@@ -4462,7 +4462,10 @@ jobs:
     name: "Windows で実行: 店の上書きと Fiber の FP (windows-latest) [advisory]"
     runs-on: windows-latest
     timeout-minutes: 15
-    continue-on-error: true  # until 2026-12-05: a new runner kind, its first runs not seen yet (fix/win-dur-rename, 2026-11-21)
+    # BLOCKING since ci/exceptions-1205 (was continue-on-error until 12-05, a new
+    # runner kind). feat/next from 3f45c6c5 (2026-11-21 03:55Z): 11 of 11 green
+    # by 11-22 (the 2 reds before it were the fix's first runs); merged only
+    # after a week of green (owner's rule #3 8-4), recounted by its audit.
     steps:
       - uses: actions/checkout@v4
       - name: build and run dur_overwrite_test, then the negative
@@ -4810,12 +4813,11 @@ jobs:
     # 2026-11-22 (ci/exceptions-1130): the only one of the 10 kept advisory.
     # 11-08..11-21: failure 28, success 7, cancelled 2. Since the PIERCE fix
     # (fix/android-pierce, audit-202; first run 44808383332 on 1bccefa3,
-    # 2026-11-21 05:06 JST) it was success 7 / failure 1, and the 1 was
-    # 64d51ff2's real GCC-15/clang build break (fixed, audit-211) = green so
-    # far, but 1.5 days, not the week the owner's rule (#3 8-4) asks for.
-    # Not in known-red.txt on purpose: a red here still stops promote. If it
-    # stays green to 12-05 (2 weeks after PIERCE), make it BLOCKING.
-    continue-on-error: true  # until 2026-12-05: Android emulator smoke, green since the PIERCE fix (11-21) but not a week yet. ROADMAP 0-2, 0-13
+    # 2026-11-21 05:06 JST) it was success 12 / failure 1 by 11-22 19:4x, and
+    # the 1 was 64d51ff2's real GCC-15/clang build break (fixed, audit-211).
+    # BLOCKING since ci/exceptions-1205 (was continue-on-error until 12-05);
+    # merged only after a week of green (owner's rule #3 8-4), recounted by
+    # its audit. The name keeps "[advisory]" (promote's records match names).
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM group perms (required for hardware-accelerated emulation)
