@@ -38,6 +38,7 @@
 #include "dtr.h"              /* dtr_reinit_weights / dtr_weights_get         */
 #include "sign.h"             /* signing.md §4.1: companion-sig per entry     */
 #include "kernel.h"
+#include "mind_snap.h"        /* 1-5: lm_self_append_snapshot (hosted only)   */
 
 /* ------------------------------------------------------------------ */
 /* output helpers (sio frame channel, like lm_consolidate.c)           */
@@ -533,6 +534,51 @@ INT lm_self_append_succession(const U1 succ_archspec_id[PFS_ID_LEN],
         U1 eid[PFS_ID_LEN];
         pfs_id_compute(&e, (UW)sizeof e, eid);
         (void)lm_self_sign_entry(eid, e.seq);   /* companion-sign, best-effort */
+    }
+    return r;
+}
+
+/* ROADMAP 1-5 (research/mind-snapshot.md §2): one self/lin entry of kind
+ * LM_SELF_EV_SNAPSHOT whose eng_digest is the MIND_SNAP record's content id —
+ * the snapshot rides the one autobiographical chain (no second chain). The
+ * rest is the unit-event append: same prev link, next seq, model_ver, sign. */
+INT lm_self_append_snapshot(const U1 snap_id[PFS_ID_LEN])
+{
+    /* model_ver: the content id of the "dtr/weights" head (the value
+     * self_compute_model_ver gives when the blob exists), zero when none.
+     * Not self_compute_model_ver: with no blob it RE-INITS the live dtr
+     * weights, and taking a snapshot must not change the mind. */
+    U1 mv[PFS_ID_LEN], mid[PFS_ID_LEN];
+    self_memset(mv, 0, PFS_ID_LEN);
+    if (pfs_dag_head_id((const UB *)GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN, mid, 0))
+        (void)pfs_dag_man_get(mid, 0, mv, 0);
+    LM_SELF_ENTRY head;
+    U1  prev[PFS_ID_LEN];
+    self_memset(prev, 0, PFS_ID_LEN);
+    U4  next_seq = 1;
+    INT rd = pfs_dag_read((const UB *)LM_SELF_REF, LM_SELF_REF_LEN,
+                          &head, (UW)sizeof head);
+    if ((rd == (INT)sizeof head || rd == LM_SELF_ENTRY_V1_SIZE)
+        && head.magic == LM_SELF_MAGIC) {
+        pfs_id_compute(&head, (UW)rd, prev);
+        next_seq = head.seq + 1;
+    }
+    LM_SELF_ENTRY e;
+    self_memset(&e, 0, sizeof e);
+    e.magic   = LM_SELF_MAGIC;
+    e.version = LM_SELF_VER;
+    e.self_id = pk_node_v1(drpc_my_node);
+    e.seq     = next_seq;
+    e.age_ms  = LM_UNIT_EV_ENCODE(LM_SELF_EV_SNAPSHOT, 0, 0);
+    if (!self_id_zero(prev)) self_memcpy(e.prev_entry, prev, PFS_ID_LEN);
+    self_memcpy(e.eng_digest, snap_id, PFS_ID_LEN);
+    self_memcpy(e.model_ver, mv, PFS_ID_LEN);
+    INT r = pfs_dag_save((const UB *)LM_SELF_REF, LM_SELF_REF_LEN,
+                         &e, (UW)sizeof e);
+    if (r == PFS_OK) {
+        U1 eid[PFS_ID_LEN];
+        pfs_id_compute(&e, (UW)sizeof e, eid);
+        (void)lm_self_sign_entry(eid, e.seq);
     }
     return r;
 }

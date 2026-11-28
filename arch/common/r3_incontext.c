@@ -52,6 +52,7 @@
 #include "swarm_stop.h" /* 0-14 S2 stage 2c: a network teach obeys the stop   */
 #endif
 #include "kernel.h"
+#include "mind_snap.h"  /* ROADMAP 1-5: r3_snap_digest, mind_snap_cmd (hosted) */
 #include <tmonitor.h>
 
 /* N3 4a (research/n3-row-ring.md §2, §5): the three "printed once per
@@ -1199,10 +1200,16 @@ static INT r3_wp_migrate_chain(U1 *buf, UW *len, UW cap)
  * and return 1. On ANY mismatch/absence: print one honest line, leave
  * rw[] untouched (lazy pretrain rebuilds on first teach/ask), return 0.
  * Bare metal / no PKERNEL_PFS_DIR: quiet no-op (returns 0). */
+#ifdef _TK_HOSTED_LIBC_
+static INT r3_fq_restore(void);                  /* mind.fq, beside mq_lprov */
+#endif
 INT r3_weights_restore_or_pretrain(void)
 {
 #ifdef _TK_HOSTED_LIBC_
     if (!pfs_dur_active()) return 0;             /* memory-only: stay lazy  */
+    /* the fact record first, and whether or not mind.rw exists: a node killed
+     * before its first sleep persist still has what it was told */
+    (void)r3_fq_restore();
 
     /* read into a v2-sized buffer. A current (v2) blob fills it exactly; an
      * older (v1) blob is shorter and is migrated forward in place. The chain
@@ -3380,6 +3387,117 @@ static const U1 *mq_lprov_find(UW local_seq)
 }
 
 #ifdef _TK_HOSTED_LIBC_
+/* =================================================================== *
+ *  mind.fq (research/mind-fq-persist.md): the record of what was taught *
+ *  survives death. rw[] has mind.rw; the fact queue r3_fq and its two   *
+ *  teacher tables were RAM only, so after kill -9 `mind ask` answered   *
+ *  from the weights while `mind explain` said "none held". Written when *
+ *  the record changes (a teach, an ask's salience, every sleep round),  *
+ *  NOT only after sleep: the record must not wait for the weights.     *
+ *  A same-image write is skipped (sha256, like mind.rw). Read at boot    *
+ *  by r3_weights_restore_or_pretrain, before mind.rw, whether or not    *
+ *  mind.rw exists. The image is this build's own struct layout: the     *
+ *  header pins the sizes and the vocab, a mismatch is refused (1 line). *
+ *  -DR3_NC_FQ_NOPERSIST (negative control): never written.              *
+ * =================================================================== */
+#define R3_FQ_FILE   "mind.fq"
+#define R3_FQ_MAGIC  0x3151464Du        /* "MFQ1" little-endian */
+#define R3_FQ_VER    1u
+typedef struct {
+    U4 magic, version;
+    U4 fq_max, npair;                   /* R3_FQ_MAX, R_NPAIR                 */
+    U4 sz_fact, sz_lprov, sz_rprov, sz_uw;
+    U1 vocab_key_id[PFS_ID_LEN];
+    U1 vocab_val_id[PFS_ID_LEN];
+    U1 payload_id[PFS_ID_LEN];          /* sha256 of the payload below        */
+} R3_FQ_HDR;
+typedef struct {
+    UW n, seq, srng;                    /* r3_fq_n, r3_fq_seq, r3_s_rng       */
+    R3_FACT        fq[R3_FQ_MAX];
+    MQ_LOCAL_PROV  lprov[R3_FQ_MAX];
+    MT_REMOTE_PROV rprov[R3_FQ_MAX];
+} R3_FQ_BODY;
+static U1 r3_fq_img[sizeof(R3_FQ_HDR) + sizeof(R3_FQ_BODY)];
+static U1 r3_fq_last[PFS_ID_LEN];
+static UB r3_fq_have_last = 0;
+
+static void r3_fq_hdr_fill(R3_FQ_HDR *h)
+{
+    h->magic = R3_FQ_MAGIC; h->version = R3_FQ_VER;
+    h->fq_max = R3_FQ_MAX; h->npair = R_NPAIR;
+    h->sz_fact = (U4)sizeof(R3_FACT); h->sz_lprov = (U4)sizeof(MQ_LOCAL_PROV);
+    h->sz_rprov = (U4)sizeof(MT_REMOTE_PROV); h->sz_uw = (U4)sizeof(UW);
+    r3_vocab_key_id_blob(h->vocab_key_id);
+    r3_vocab_val_id_blob(h->vocab_val_id);
+}
+
+/* 1 = wrote, 0 = unchanged / not kept (no PKERNEL_PFS_DIR), -1 = write failed */
+static INT r3_fq_persist(void)
+{
+#ifdef R3_NC_FQ_NOPERSIST
+    return 0;
+#else
+    INT r = 0;
+    if (!pfs_dur_active()) return 0;
+    PK_NOSW_ENTER();                    /* the shell and the dmn task both call it */
+    R3_FQ_HDR  *h = (R3_FQ_HDR *)r3_fq_img;
+    R3_FQ_BODY *b = (R3_FQ_BODY *)(r3_fq_img + sizeof(R3_FQ_HDR));
+    for (UW i = 0; i < sizeof r3_fq_img; i++) r3_fq_img[i] = 0;
+    b->n = r3_fq_n; b->seq = r3_fq_seq; b->srng = r3_s_rng;
+    for (INT i = 0; i < R3_FQ_MAX; i++) { b->fq[i] = r3_fq[i]; b->lprov[i] = mq_lprov[i]; b->rprov[i] = mt_rprov[i]; }
+    U1 pid[PFS_ID_LEN];
+    pfs_id_compute(b, (UW)sizeof(R3_FQ_BODY), pid);
+    if (!(r3_fq_have_last && r3_id_eq(pid, r3_fq_last))) {
+        r3_fq_hdr_fill(h);
+        for (INT i = 0; i < PFS_ID_LEN; i++) h->payload_id[i] = pid[i];
+        if (pfs_dur_write(R3_FQ_FILE, r3_fq_img, (unsigned)sizeof r3_fq_img) != 0) r = -1;
+        else { for (INT i = 0; i < PFS_ID_LEN; i++) r3_fq_last[i] = pid[i]; r3_fq_have_last = 1; r = 1; }
+    }
+    PK_NOSW_LEAVE();
+    return r;
+#endif
+}
+
+/* 1 = restored, 0 = none / refused (says why in one line) */
+static INT r3_fq_restore(void)
+{
+    if (!pfs_dur_active()) return 0;
+    int n = pfs_dur_read(R3_FQ_FILE, r3_fq_img, (unsigned)sizeof r3_fq_img);
+    if (n < 0) return 0;                                   /* first boot */
+    R3_FQ_HDR  *h = (R3_FQ_HDR *)r3_fq_img;
+    R3_FQ_BODY *b = (R3_FQ_BODY *)(r3_fq_img + sizeof(R3_FQ_HDR));
+    R3_FQ_HDR want;
+    for (UW i = 0; i < sizeof want; i++) ((U1 *)&want)[i] = 0;
+    r3_fq_hdr_fill(&want);
+    U1 pid[PFS_ID_LEN];
+    INT ok = (UW)n == sizeof r3_fq_img && h->magic == want.magic && h->version == want.version
+          && h->fq_max == want.fq_max && h->npair == want.npair && h->sz_fact == want.sz_fact
+          && h->sz_lprov == want.sz_lprov && h->sz_rprov == want.sz_rprov && h->sz_uw == want.sz_uw
+          && r3_id_eq(h->vocab_key_id, want.vocab_key_id) && r3_id_eq(h->vocab_val_id, want.vocab_val_id);
+    if (ok) { pfs_id_compute(b, (UW)sizeof(R3_FQ_BODY), pid); ok = r3_id_eq(pid, h->payload_id); }
+    if (ok) ok = b->n <= R3_FQ_MAX;
+    if (!ok) {
+        r_puts("[mind] persisted fact record refused (layout, vocab or hash) -> starting with none\r\n");
+        return 0;
+    }
+    r3_fq_n = (UB)b->n; r3_fq_seq = b->seq; r3_s_rng = b->srng;
+    for (INT i = 0; i < R3_FQ_MAX; i++) { r3_fq[i] = b->fq[i]; mq_lprov[i] = b->lprov[i]; mt_rprov[i] = b->rprov[i]; }
+    for (INT i = 0; i < PFS_ID_LEN; i++) r3_fq_last[i] = pid[i];
+    r3_fq_have_last = 1;
+    r_puts("[mind] restored the fact record from durable store ("); r_putdec((UW)r3_fq_n);
+    r_puts(" fact(s), "); r_putdec((UW)r3_facts_pending()); r_puts(" still pending)\r\n");
+    return 1;
+}
+
+/* the dmn sleep round's save (dmn.c, after every R3 round: state, rounds_done
+ * and yhat change there) */
+INT r3_fact_record_persist(void) { return r3_fq_persist(); }
+#define R3_FQ_SAVE() ((void)r3_fq_persist())
+#else
+#define R3_FQ_SAVE() ((void)0)          /* bare metal: no durable seam (crown) */
+#endif
+
+#ifdef _TK_HOSTED_LIBC_
 /* 1-3c: called from s_fq_reset (the [pull-answer-src] cert already cleared
  * both tables by hand before its reset). */
 static void m_prov_tables_clear(void)
@@ -4205,6 +4323,35 @@ static void m_provenance(void)
     r_puts(" teacher unknown\r\n");
 }
 
+/* ROADMAP 1-5 (research/mind-snapshot.md §2): the r3 and facts slots of a mind
+ * snapshot. r3 = sha256 of the live rw[] (seq = merge_epoch); facts = sha256 of
+ * the held (key, value) bindings sorted by key then value (seq = their count),
+ * the value being the record (val, 1-8 rule 11), not the reading. Read-only
+ * like provenance: no vote, no salience, no DMN. Called under the m_gate. */
+void r3_snap_digest(U1 rw_id[PFS_ID_LEN], UW *epoch, U1 facts_id[PFS_ID_LEN], UW *nfacts)
+{
+    static UB pr[R3_FQ_MAX * R_NPAIR * 2];
+    UW n = 0;
+    m_quiesce();                       /* read between rounds, never mid-round */
+    pfs_id_compute(rw, (UW)sizeof rw, rw_id);
+    if (epoch) *epoch = merge_epoch;
+    for (INT i = 0; i < (INT)r3_fq_n; i++) {
+        const R3_FACT *f = &r3_fq[i];
+        for (INT b = 0; b < (INT)f->n && b < R_NPAIR; b++) {
+            UB k = f->key[b], v = f->val[b];
+            UW j = n;                  /* insertion sort, (key, value) order */
+            while (j > 0 && (pr[2 * (j - 1)] > k ||
+                             (pr[2 * (j - 1)] == k && pr[2 * (j - 1) + 1] > v))) {
+                pr[2 * j] = pr[2 * (j - 1)]; pr[2 * j + 1] = pr[2 * (j - 1) + 1]; j--;
+            }
+            pr[2 * j] = k; pr[2 * j + 1] = v;
+            n++;
+        }
+    }
+    pfs_id_compute(pr, 2 * n, facts_id);
+    if (nfacts) *nfacts = n;
+}
+
 /* ROADMAP 1-4: `mind explain <key>` — what this node believes about a key,
  * from whom, and what it replaced, WITHOUT touching the mind. `mind ask`
  * votes (RNG), accrues salience (LM-13) or a want (LM-14), triggers the DMN
@@ -4453,11 +4600,11 @@ void mind_cmd(const UB *args, UW len)
     const UB *p = args, *end = args + len;
     while (p < end && (*p == ' ' || *p == '\t')) p++;
     if (p >= end)                    { m_quiesce(); m_status(); }
-    else if (m_kw(&p, end, "teach")) m_teach(p, end);
+    else if (m_kw(&p, end, "teach")) { m_teach(p, end); R3_FQ_SAVE(); }
 #if defined(_TK_HOSTED_LIBC_) && defined(MT_RX_INJECT)
     else if (m_kw(&p, end, "inject")) m_inject(p, end);       /* test builds */
 #endif
-    else if (m_kw(&p, end, "ask"))   m_ask(p, end);
+    else if (m_kw(&p, end, "ask"))   { m_ask(p, end); R3_FQ_SAVE(); }  /* salience */
     else if (m_kw(&p, end, "wait"))  m_wait(p, end);
     else if (m_kw(&p, end, "lang"))  r3_lang_test();
     else if (m_kw(&p, end, "merge")) m_merge();                /* LM-10 M-b  */
@@ -4480,6 +4627,7 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "explain")) m_explain(p, end);      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "provenance")) m_provenance();      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "dq")) r3_dq_test();                /* ROADMAP 1-6  */
+    else if (m_kw(&p, end, "snapshot")) mind_snap_cmd(p, end); /* ROADMAP 1-5  */
 #endif
     /* "pause" deliberately NOT added to this usage string: it is the ONE
      * r_puts call in mind_cmd that is NOT inside a _TK_HOSTED_LIBC_ guard

@@ -1194,6 +1194,9 @@ jobs:
           timeout 200 tests/host/run_mind_provenance.sh | tee mind_provenance.log
           grep -aF '[mind-prov] ALL PASS' mind_provenance.log
 
+      # ROADMAP 1-5 (`mind snapshot`) runs in the job generation-survives, not
+      # here: this job took 103-128 of its 150 min in 45640511994..45820528621.
+
       # ROADMAP 1-8 / rule 11: the record keeps the value given next to the
       # fast layer's reading. Forces the misread with -DR3_TEST_MISREAD_KEY=15
       # (ink); -DR3_RECORD_FROM_READING must turn rec-ink red. Rebuilds and
@@ -1202,6 +1205,9 @@ jobs:
         run: |
           timeout 600 tests/host/run_mind_record.sh | tee mind_record.log
           grep -aF '[mind-rec] ALL PASS' mind_record.log
+
+      # The mind.fq step (the fact record survives kill -9) runs in the job
+      # generation-survives, not here (this job: 103-128 of its 150 min).
 
       # ROADMAP 1-8 v4, the wire half: a pull answer carries the record, not
       # the reading (two nodes over a relay, ink misread on both by
@@ -4106,13 +4112,49 @@ jobs:
     # the evolution↔conscience floor invariant / gate 6, cross-audit #1) going RED.
     name: "世代交代 succession ([generation-survives] + F2/F5 falsifiers)"
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 65   # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq (2026-11-29)
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
         run: |
           sudo tests/ci/apt_update.sh
           sudo tests/ci/apt_install.sh gcc make
+      # ROADMAP 1-5: `mind snapshot` pins every part of the mind by content id
+      # (research/mind-snapshot.md): idempotent, read-only show, each arm moves
+      # only its slot, linked on self/lin, survives kill -9, a corrupted record
+      # is refused. One node, three lives, ~1 min. Moved here out of
+      # ump-x86_64 (103-128 of its 150 min); it runs first, on a clean tree,
+      # because the steps below leave a -DGEN_* kernel in boot/linux_x86_64.
+      - name: mind snapshot (ROADMAP 1-5)
+        run: |
+          timeout 400 tests/host/run_mind_snapshot.sh | tee mind_snapshot.log
+          grep -aF '[mind-snap] ALL PASS' mind_snapshot.log
+      # ROADMAP 1-5: the four negative controls (memo §3), each a build that
+      # must turn its one check red: BYNAME s2-code, NOFACTS s2-teach, NOLINK
+      # s3-lineage, SELFLIN s1-idem. Rebuilds boot/linux_x86_64 five times and
+      # leaves the plain build behind (~7 min in the audit container). The
+      # cure step below does its own make clean.
+      - name: mind snapshot negative controls (ROADMAP 1-5)
+        run: |
+          timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
+          grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+      # The record of what was taught survives kill -9 (mind.fq,
+      # research/mind-fq-persist.md): explain / provenance after a restart, a
+      # kill before the first sleep persist keeps the record and it still
+      # consolidates, the local seq goes on. Then the negative build
+      # -DR3_NC_FQ_NOPERSIST must turn f1 and f3 red. Two lives x 2 arms, ~4 min
+      # a run in the audit container. Moved here out of ump-x86_64; the plain
+      # kernel is the one the snapshot negatives leave behind.
+      - name: the fact record survives kill -9 (mind.fq) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq.log
+          grep -aF '[mind-fq] ALL PASS' mind_fq.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DR3_NC_FQ_NOPERSIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-fq-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
+          grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
+          grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null

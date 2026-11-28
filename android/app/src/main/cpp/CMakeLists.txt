@@ -174,6 +174,7 @@ set(COMMON_SRC
     ${ARCH_CO}/dmn.c
     ${ARCH_CO}/lm_consolidate.c
     ${ARCH_CO}/lm_self.c
+    ${ARCH_CO}/mind_snap.c
     ${ARCH_CO}/self_access.c
     ${ARCH_CO}/ark_profile.c
     ${ARCH_CO}/ga.c

@@ -349,6 +349,12 @@ static void dmn_idle_work(void)
             dmn_r3_round_count++;            /* the ONLY ++ site (VII.5) */
             galaxy_emit(EV_CONSOLIDATE, drpc_my_node, GALAXY_NODE_NONE, 1, 0);  /* S3: the taught fact sinks into rw[] (galaxy.md) */
             dmn_puts("[dmn] sleep: distilled in-context facts -> rw[]\r\n");
+#ifdef _TK_HOSTED_LIBC_
+            /* research/mind-fq-persist.md: the round moved the record (state,
+             * rounds, reading); keep it with the weights' durable store */
+            if (r3_fact_record_persist() < 0)
+                dmn_puts("[dmn] sleep: WARN durable fact-record write failed\r\n");
+#endif
             /* persistence SLICE 2 (docs/architecture/30-module/persistence.md): the
              * sleep-then-save policy. Only once the batch has fully drained
              * (no more pending facts) is rw[] in its settled post-sleep

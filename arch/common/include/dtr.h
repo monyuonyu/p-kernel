@@ -624,6 +624,11 @@ void r3_onemind_nocentral_test(void);       /* order-independence at n=R_NP  */
  * no-ops on bare metal / without PKERNEL_PFS_DIR (memory-only). */
 INT  r3_weights_persist(void);              /* 1=wrote 0=no-op -1=durable err */
 INT  r3_weights_restore_or_pretrain(void);  /* 1=restored 0=lazy-pretrain     */
+#ifdef _TK_HOSTED_LIBC_
+/* research/mind-fq-persist.md: the fact record (r3_fq + its teacher tables) in
+ * "mind.fq"; written when it changes, restored first by the function above. */
+INT  r3_fact_record_persist(void);          /* 1=wrote 0=no-op -1=durable err */
+#endif
 /* the fleet-DMN slow-band merge pulse; created in both hosted usermains
  * beside mind_net_task (Path W's production cadence). */
 void mind_merge_task(INT stacd, void *exinf);

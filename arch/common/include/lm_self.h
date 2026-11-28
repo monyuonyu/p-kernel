@@ -107,6 +107,9 @@ _Static_assert(sizeof(LM_SELF_ENTRY) <= PFS_BLOCK_MAX,
                                    /* succession entry NAMES the successor     */
                                    /* arch-spec in model_ver and the bundle    */
                                    /* manifest in eng_digest.                  */
+#define LM_SELF_EV_SNAPSHOT   7    /* ROADMAP 1-5: a mind snapshot was taken;   */
+                                   /* eng_digest = the MIND_SNAP record's id     */
+                                   /* (mind_snap.h, research/mind-snapshot.md)   */
 
 /* age_ms layout for a unit event: [31:28]=kind [27:20]=sig [19:0]=uv|to<<10 */
 #define LM_UNIT_EV_ENCODE(kind, uv, sig) \
