@@ -1194,6 +1194,24 @@ jobs:
           timeout 200 tests/host/run_mind_provenance.sh | tee mind_provenance.log
           grep -aF '[mind-prov] ALL PASS' mind_provenance.log
 
+      # ROADMAP 1-5: `mind snapshot` pins every part of the mind by content id
+      # (research/mind-snapshot.md): idempotent, read-only show, each arm moves
+      # only its slot, linked on self/lin, survives kill -9, a corrupted record
+      # is refused. One node, three lives, ~1 min.
+      - name: mind snapshot (ROADMAP 1-5)
+        run: |
+          timeout 400 tests/host/run_mind_snapshot.sh | tee mind_snapshot.log
+          grep -aF '[mind-snap] ALL PASS' mind_snapshot.log
+
+      # ROADMAP 1-5: the four negative controls (memo §3), each a build that
+      # must turn its one check red: BYNAME s2-code, NOFACTS s2-teach, NOLINK
+      # s3-lineage, SELFLIN s1-idem. Rebuilds boot/linux_x86_64 five times and
+      # leaves the plain build behind (~7 min in the audit container).
+      - name: mind snapshot negative controls (ROADMAP 1-5)
+        run: |
+          timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
+          grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+
       # ROADMAP 1-8 / rule 11: the record keeps the value given next to the
       # fast layer's reading. Forces the misread with -DR3_TEST_MISREAD_KEY=15
       # (ink); -DR3_RECORD_FROM_READING must turn rec-ink red. Rebuilds and
