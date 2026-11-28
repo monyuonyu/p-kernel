@@ -1,0 +1,21 @@
+# 知識の記録が死を越える（mind.fq、設計と合否）
+
+2026-11-29 04:15 の回。コードはまだ無い。合否は実装の前に固定。試験 tests/host/run_mind_fq_survive.sh。
+
+## 1. 見つけたこと
+1-5 の試験（run_mind_snapshot.sh）の s4-facts: kill -9 の後、重み rw[] は mind.rw から戻る（r3 の枠の id は同じ）のに、facts の枠は空（sha256 の空＝e3b0c4…）。知識の待ち行列 r3_fq と、その先生の表 mq_lprov・mt_rprov は RAM だけ。だから再起動の後、`mind ask sky` は重みで blue と答えるが、`mind explain sky` は「none held」、`mind provenance` は 0 件＝**事実が自分の記録より長生きする**（台帳 PROV-LIFETIME の (1) と同じ形。行の「再起動では非対称は無い、rw[] も RAM」は mind.rw より前の文で、今は古い）。全体の決まり 5（原本が本体、重みは司書）に反する。
+
+## 2. 作る形（hosted だけ）
+- 専用の durable ファイル "mind.fq"（mind.rw と同じ pfs_dur_write、temp＋rename）。中身: 見出し（magic・版・R3_FQ_MAX・R_NPAIR・vocab の content id・crc32）＋ r3_fq[]・r3_fq_n・r3_fq_seq・mq_lprov[]・mt_rprov[]
+- **書くのは記録が変わったとき**: teach の着いた時（PENDING のまま）、眠りの丸め（state・rounds・yhat）、追い出し、salience の加算。mind.rw のような「眠りの後だけ」にしない（F3: 眠る前に死んでも記録は残る）。同じ中身なら書かない（sha256 を覚える）
+- 起動で mind.rw の後に読む。見出しが合わなければ拒んで 1 行（mind.rw と同じ扱い）。PENDING の事実は戻った後も眠りで固まり続ける（F4）
+- 戻した後の r3_fq_seq は戻した値から続ける（F5、seq の衝突は先生の表を取り違える）
+- ベアは触らない（crown 全バイト同じ）
+
+## 3. 合否（master では F が全部赤）
+F1 explain・F2 provenance（1 件・taught here）・F3 早い kill でも explain・F4 戻った PENDING が `mind wait` で [teach-live] PASS・F5 seq が続く。C1（ask が blue）は 1-1 の対照で新しい主張ではない。陰性 `-DR3_NC_FQ_NOPERSIST`（書かない）で F1・F2・F3 が赤。
+
+## 4. 限界（先に書く）
+- 書く回数が teach ごとに増える（mind.rw の flash 摩耗の注と同じ種類、ファイルは約 1 KB 台）
+- 1-3a の履歴 mc_hist と want の表は入れない（次の版）
+- 群れの他の台から来た事実の出どころは mt_rprov の prov_head だけ戻る（名前の解決は self/prov の複製しだい）

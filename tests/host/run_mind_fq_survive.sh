@@ -1,0 +1,112 @@
+#!/bin/bash
+# tests/host/run_mind_fq_survive.sh — the record of what was taught survives death
+# (found by ROADMAP 1-5's s4-facts: after kill -9 the facts slot was empty while
+# rw[] came back). Design: docs/architecture/30-module/research/mind-fq-persist.md
+# (fixed 2026-11-29 BEFORE any implementation; on master every F check is red).
+#
+# rw[] (mind.rw) survives a kill; the fact queue r3_fq and its teacher tables
+# (mq_lprov / mt_rprov) are RAM only, so after a restart `mind explain` says
+# "none held" and `mind provenance` lists nothing although `mind ask` still
+# answers from the weights. The whole-life rule (the record is the body, the
+# weights are the librarian) wants the record back.
+#
+#   F1 explain   life 2 `mind explain sky`: current "sky" -> "blue"
+#   F2 prov      life 2 `mind provenance`: "sky" -> "blue": taught here, 1 fact(s)
+#   F3 early     killed 1 s after the teach (no sleep persist yet): life 2 still
+#                explains "sky" -> "blue" (the record does not wait for the weights)
+#   F4 pending   the early arm's fact is PENDING in life 2 and still consolidates:
+#                `mind wait 150` there prints "[teach-live] PASS"
+#   F5 seq       life 2 then `mind teach sea green`: its local seq is the next one
+#                (not 1 again, which would collide with the restored fact's seq)
+#   C1 ask       life 2 `mind ask sky` -> "blue" (what 1-1 already shows; a control
+#                that the weights path still works, not a new claim)
+#
+# Negative control (built by the implementation, memo §3): -DR3_NC_FQ_NOPERSIST
+# must turn F1 F2 F3 red.
+#
+# Output: "[mind-fq] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
+# Env: MFQ_KERNEL (binary), MFQ_WAIT (s to wait for the sleep persist, default 180),
+#      MFQ_LOGDIR (default mktemp).
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+case "$(uname -m)" in
+    aarch64|arm64) BOOT="$ROOT/boot/linux" ;;
+    *)             BOOT="$ROOT/boot/linux_x86_64" ;;
+esac
+KERNEL="${MFQ_KERNEL:-$BOOT/p-kernel}"
+if [ -z "${MFQ_KERNEL:-}" ] && [ ! -x "$KERNEL" ]; then
+    make -C "$BOOT" >/dev/null || { echo "[mind-fq] FATAL: build failed"; exit 1; }
+fi
+[ -x "$KERNEL" ] || { echo "[mind-fq] FATAL: no kernel at $KERNEL"; exit 1; }
+unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET
+WAIT="${MFQ_WAIT:-180}"
+LOGDIR="${MFQ_LOGDIR:-$(mktemp -d /tmp/mfq.XXXXXX)}"
+mkdir -p "$LOGDIR"
+REDS=""
+res() { echo "[mind-fq] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; return 0; }
+
+KPID=""
+stop_kernel() {
+    if [ -n "$KPID" ]; then kill -9 "$KPID" 2>/dev/null; wait "$KPID" 2>/dev/null; fi
+    KPID=""; exec 7>&- 2>/dev/null
+}
+trap stop_kernel EXIT
+start_kernel() {  # <dir> <log>
+    local fifo="$LOGDIR/in.$$"
+    rm -f "$fifo"; mkfifo "$fifo" || return 1
+    PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$1" "$KERNEL" <"$fifo" >"$2" 2>&1 &
+    KPID=$!; exec 7>"$fifo"; rm -f "$fifo"
+}
+life2() {  # <dir> <log> <commands...>
+    local d="$1" l="$2"; shift 2
+    { printf '%s\n' "$@"; printf 'exit\n'; } \
+        | timeout 400 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d" "$KERNEL" >"$l" 2>&1
+}
+EXPL='current: "sky" -> "blue"'
+PROV='"sky" -> "blue": .*taught here'
+
+echo "[mind-fq] kernel=$KERNEL logs=$LOGDIR"
+
+# arm 1: teach, wait for the sleep persist, kill -9, life 2
+D="$LOGDIR/a.dir"; rm -rf "$D"; mkdir -p "$D"
+L1="$LOGDIR/a-life1.log"
+start_kernel "$D" "$L1"; sleep 2
+printf 'mind teach sky blue\n' >&7
+t=0
+while ! grep -aqF '[dmn] sleep: persisted rw[]' "$L1" && [ "$t" -lt "$WAIT" ]; do sleep 1; t=$((t + 1)); done
+grep -aqF '[dmn] sleep: persisted rw[]' "$L1" || echo "[mind-fq] note: no sleep persist in ${WAIT}s"
+sleep 1; stop_kernel
+L2="$LOGDIR/a-life2.log"
+life2 "$D" "$L2" 'mind explain sky' 'mind provenance' 'mind ask sky' 'mind teach sea green' 'mind provenance'
+if grep -aqF "$EXPL" "$L2"; then res f1-explain PASS; else res f1-explain FAIL "$(grep -a 'current:' "$L2" | head -1)"; fi
+P1="$(grep -a -m1 '^\[mind\] provenance: ' "$L2")"
+if grep -aqE "$PROV" "$L2" && echo "$P1" | grep -qE '^\[mind\] provenance: 1 fact'; then res f2-prov PASS
+else res f2-prov FAIL "[$P1]"; fi
+if grep -aqE 'ask "sky" -> "blue"' "$L2"; then res c1-ask PASS; else res c1-ask FAIL "the weights path did not answer blue"; fi
+# F5: the restored fact keeps its local seq and sea gets a new one
+SKY="$(grep -aE '"sky" -> "blue": ' "$L2" | tail -1 | grep -oE 'local seq [0-9]+' | grep -oE '[0-9]+$')"
+SEA="$(grep -aE '"sea" -> "green": ' "$L2" | tail -1 | grep -oE 'local seq [0-9]+' | grep -oE '[0-9]+$')"
+if [ -n "$SKY" ] && [ -n "$SEA" ] && [ "$SEA" -gt "$SKY" ]; then res f5-seq PASS
+else res f5-seq FAIL "sky seq=[$SKY] sea seq=[$SEA]"; fi
+
+# arm 2: killed 1 s after the teach, before any sleep persist
+E="$LOGDIR/e.dir"; rm -rf "$E"; mkdir -p "$E"
+E1="$LOGDIR/e-life1.log"
+start_kernel "$E" "$E1"; sleep 2
+printf 'mind teach sky blue\n' >&7
+sleep 1
+VOID=""
+grep -aqF '[dmn] sleep: persisted rw[]' "$E1" && VOID="the persist came within 1 s"
+stop_kernel
+E2="$LOGDIR/e-life2.log"
+life2 "$E" "$E2" 'mind explain sky' 'mind wait 150' 'mind explain sky'
+if [ -n "$VOID" ]; then res f3-early FAIL "VOID: $VOID"
+elif grep -aqF "$EXPL" "$E2"; then res f3-early PASS
+else res f3-early FAIL "$(grep -a 'current:' "$E2" | head -1)"; fi
+if grep -aqF 'PENDING' "$E2" && grep -aqF '[teach-live] PASS' "$E2"; then res f4-pending PASS
+else res f4-pending FAIL "$(grep -a -E 'consolidated:|teach-live' "$E2" | head -3 | tr '\n' ' ')"; fi
+
+echo "[mind-fq] logs: $LOGDIR"
+if [ -z "$REDS" ]; then echo "[mind-fq] ALL PASS"; exit 0; fi
+echo "[mind-fq] RED:$REDS"; exit 1
