@@ -1206,6 +1206,22 @@ jobs:
           timeout 600 tests/host/run_mind_record.sh | tee mind_record.log
           grep -aF '[mind-rec] ALL PASS' mind_record.log
 
+      # The record of what was taught survives kill -9 (mind.fq,
+      # research/mind-fq-persist.md): explain / provenance after a restart, a
+      # kill before the first sleep persist keeps the record and it still
+      # consolidates, the local seq goes on. Then the negative build
+      # -DR3_NC_FQ_NOPERSIST must turn f1 and f3 red. Two lives x 2 arms, ~3 min.
+      - name: the fact record survives kill -9 (mind.fq) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq.log
+          grep -aF '[mind-fq] ALL PASS' mind_fq.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DR3_NC_FQ_NOPERSIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-fq-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
+          grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
+          grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
+
       # ROADMAP 1-8 v4, the wire half: a pull answer carries the record, not
       # the reading (two nodes over a relay, ink misread on both by
       # -DR3_TEST_MISREAD_KEY=15). Red before the change (B got A's misreading)
@@ -4551,7 +4567,10 @@ jobs:
     name: "Windows で実行: 店の上書きと Fiber の FP (windows-latest) [advisory]"
     runs-on: windows-latest
     timeout-minutes: 15
-    continue-on-error: true  # until 2026-12-05: a new runner kind, its first runs not seen yet (fix/win-dur-rename, 2026-11-21)
+    # BLOCKING since ci/exceptions-1205 (was continue-on-error until 12-05, a new
+    # runner kind). feat/next from 3f45c6c5 (2026-11-21 03:55Z): 11 of 11 green
+    # by 11-22 (the 2 reds before it were the fix's first runs); merged only
+    # after a week of green (owner's rule #3 8-4), recounted by its audit.
     steps:
       - uses: actions/checkout@v4
       - name: build and run dur_overwrite_test, then the negative
@@ -4899,12 +4918,11 @@ jobs:
     # 2026-11-22 (ci/exceptions-1130): the only one of the 10 kept advisory.
     # 11-08..11-21: failure 28, success 7, cancelled 2. Since the PIERCE fix
     # (fix/android-pierce, audit-202; first run 44808383332 on 1bccefa3,
-    # 2026-11-21 05:06 JST) it was success 7 / failure 1, and the 1 was
-    # 64d51ff2's real GCC-15/clang build break (fixed, audit-211) = green so
-    # far, but 1.5 days, not the week the owner's rule (#3 8-4) asks for.
-    # Not in known-red.txt on purpose: a red here still stops promote. If it
-    # stays green to 12-05 (2 weeks after PIERCE), make it BLOCKING.
-    continue-on-error: true  # until 2026-12-05: Android emulator smoke, green since the PIERCE fix (11-21) but not a week yet. ROADMAP 0-2, 0-13
+    # 2026-11-21 05:06 JST) it was success 12 / failure 1 by 11-22 19:4x, and
+    # the 1 was 64d51ff2's real GCC-15/clang build break (fixed, audit-211).
+    # BLOCKING since ci/exceptions-1205 (was continue-on-error until 12-05);
+    # merged only after a week of green (owner's rule #3 8-4), recounted by
+    # its audit. The name keeps "[advisory]" (promote's records match names).
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM group perms (required for hardware-accelerated emulation)
