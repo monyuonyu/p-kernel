@@ -1206,21 +1206,8 @@ jobs:
           timeout 600 tests/host/run_mind_record.sh | tee mind_record.log
           grep -aF '[mind-rec] ALL PASS' mind_record.log
 
-      # The record of what was taught survives kill -9 (mind.fq,
-      # research/mind-fq-persist.md): explain / provenance after a restart, a
-      # kill before the first sleep persist keeps the record and it still
-      # consolidates, the local seq goes on. Then the negative build
-      # -DR3_NC_FQ_NOPERSIST must turn f1 and f3 red. Two lives x 2 arms, ~3 min.
-      - name: the fact record survives kill -9 (mind.fq) and its negative
-        run: |
-          timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq.log
-          grep -aF '[mind-fq] ALL PASS' mind_fq.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DR3_NC_FQ_NOPERSIST >/dev/null
-          cp boot/linux_x86_64/p-kernel /tmp/pk-fq-nc
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
-          MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
-          grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
-          grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
+      # The mind.fq step (the fact record survives kill -9) runs in the job
+      # generation-survives, not here (this job: 103-128 of its 150 min).
 
       # ROADMAP 1-8 v4, the wire half: a pull answer carries the record, not
       # the reading (two nodes over a relay, ink misread on both by
@@ -4125,7 +4112,7 @@ jobs:
     # the evolution↔conscience floor invariant / gate 6, cross-audit #1) going RED.
     name: "世代交代 succession ([generation-survives] + F2/F5 falsifiers)"
     runs-on: ubuntu-latest
-    timeout-minutes: 50   # 35 + 15 for the two ROADMAP 1-5 steps (2026-11-29)
+    timeout-minutes: 65   # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq (2026-11-29)
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -4151,6 +4138,23 @@ jobs:
         run: |
           timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
           grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+      # The record of what was taught survives kill -9 (mind.fq,
+      # research/mind-fq-persist.md): explain / provenance after a restart, a
+      # kill before the first sleep persist keeps the record and it still
+      # consolidates, the local seq goes on. Then the negative build
+      # -DR3_NC_FQ_NOPERSIST must turn f1 and f3 red. Two lives x 2 arms, ~4 min
+      # a run in the audit container. Moved here out of ump-x86_64; the plain
+      # kernel is the one the snapshot negatives leave behind.
+      - name: the fact record survives kill -9 (mind.fq) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq.log
+          grep -aF '[mind-fq] ALL PASS' mind_fq.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DR3_NC_FQ_NOPERSIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-fq-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
+          grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
+          grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
