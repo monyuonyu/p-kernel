@@ -139,6 +139,11 @@ step h36-anchor   "bash tests/llm/run_h36_sync_order.sh"
 # ALL OK 96 on the merged tree (audit-231 did not run it).
 step unbounded-swim  "bash tests/unbounded/swim_coupling.sh"
 step unbounded-dnode "bash tests/unbounded/dnode_coupling.sh"
+# [n2-narrow] (UMP x86_64, BLOCKING): the hosted build with -Wconversion, red on a
+# pk_node_t cut to a byte. CI 45832007520 / 45852542488 went red on region.c's
+# supernode_select / teacher_select (N3 4a widened the loop, the return stayed UB)
+# after build_all said ALL OK 98 on the merged tree (audit-239 did not run it).
+step n2-narrow    "bash tests/host/run_n2_narrow.sh"
 
 if [ "$fails" -eq 0 ]; then
     echo "[build] ALL OK (logs: $LOG)"

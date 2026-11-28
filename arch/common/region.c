@@ -202,7 +202,7 @@ void region_super_init(void)
 static UB supernode_select(const UB *mbr, const UB *cap)
 {
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
-        if (mbr[n] && cap[n]) return n;   /* lowest id wins */
+        if (mbr[n] && cap[n]) return pk_node_v1(n); /* lowest id wins; a wide id is 0xFF, not an alias */
     }
     return 0xFF;                          /* no capable member → relay */
 }
@@ -256,7 +256,7 @@ BOOL region_is_teacher_capable(pk_node_t node)
 static UB teacher_select(const UB *mbr, const UB *tch)
 {
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
-        if (mbr[n] && tch[n]) return n;   /* lowest id wins */
+        if (mbr[n] && tch[n]) return pk_node_v1(n); /* lowest id wins; a wide id is 0xFF, not an alias */
     }
     return 0xFF;                          /* no teacher member → degrade */
 }
