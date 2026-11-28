@@ -18,7 +18,7 @@
 #   plain       teach sky->blue, wait for "[dmn] sleep: persisted rw[]", SIGKILL,
 #               reboot the same dir: restore line, no pretrain, `ask sky` ->
 #               blue, and self/prov comes back with the same content-id.
-#   nc-early    teach sky->blue, SIGKILL after 1 s — before the sleep persisted
+#   nc-early    teach sky->blue, SIGKILL right after [teach-arrival] — before the sleep persisted
 #               anything. Reboot: must NOT answer blue. (The answer in `plain`
 #               comes from the persist, not from the binary or the teach alone.)
 #   nc-freshdir the `plain` arm's reboot, but on a new empty dir. Must NOT answer
@@ -112,9 +112,16 @@ fi
 D2="$LOGDIR/early.dir"; rm -rf "$D2"; mkdir -p "$D2"
 start_kernel "$D2" "$LOGDIR/early-life1.log"
 printf 'mind teach sky blue\n' >&7
-sleep 1
+# kill as soon as the fact has arrived. Not "1 s after the teach": on a fresh
+# dir the first teach runs the 12 s substrate pretrain first, so the 1 s kill
+# taught nothing at all and the arm only showed "an untaught node is not blue"
+# (2026-11-29: 0 [teach-arrival] lines in early-life1.log, audit container).
+t=0
+while ! grep -aqF '[teach-arrival]' "$LOGDIR/early-life1.log" && [ "$t" -lt 120 ]; do sleep 1; t=$((t + 1)); done
+grep -aqF '[teach-arrival]' "$LOGDIR/early-life1.log" \
+    || bad nc-early "VOID: no [teach-arrival] in 120 s, the fact never arrived"
 if grep -aqF '[dmn] sleep: persisted rw[]' "$LOGDIR/early-life1.log"; then
-    bad nc-early "VOID: the persist happened within 1 s, this arm cannot test anything"
+    bad nc-early "VOID: the persist happened before the kill, this arm cannot test anything"
 fi
 kill -9 "$KPID"; wait "$KPID" 2>/dev/null; KPID=""; exec 7>&-
 boot_ask "$D2" "$LOGDIR/early-life2.log"
