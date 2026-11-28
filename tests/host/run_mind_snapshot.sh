@@ -94,6 +94,10 @@ D="$LOGDIR/d"; rm -rf "$D"; mkdir -p "$D"
 L1="$LOGDIR/life1.log"
 start_kernel "$D" "$L1"
 sleep 2
+# the unit exists before T1, so T5->T6 is a NEW VERSION of the same name (a
+# name-only summary, MSNAP_NC_BYNAME, cannot see it; the first save would add a
+# name and change even that summary). Added 2026-11-29 with the implementation.
+send 'selfc save snapt.c'; sleep 1
 take 1; take 2
 send 'mind snapshot show'; send 'mind snapshot show'; send 'mind snapshot show'
 take 3

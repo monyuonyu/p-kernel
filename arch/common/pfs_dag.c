@@ -25,6 +25,7 @@
 #include "kdds.h"
 #include "drpc.h"
 #include "kernel.h"
+#include "mind_snap.h"   /* 1-5: pfs_dag_head_id / pfs_dag_man_get (hosted only) */
 
 /* G24 durable backend (arch/linux/pfs_durable.c). Refs are the only
  * mutable thing p-fs has; manifests + content survive automatically as
@@ -984,3 +985,33 @@ UW pfs_dag_foreach_ref(void (*cb)(void *ctx, const char *name, UW seq,
     }
     return n;
 }
+
+#ifdef _TK_HOSTED_LIBC_
+/* ROADMAP 1-5 (research/mind-snapshot.md §2): what a mind snapshot needs from
+ * the ref table and the manifests, read-only and silent (no WANT, no print).
+ * Hosted only (bare metal has no `mind snapshot`; its .text is unchanged). */
+INT pfs_dag_head_id(const UB *name, UW nlen, U1 man_id[PFS_ID_LEN], UW *seq)
+{
+    if (!name || nlen == 0 || nlen > PFS_NAME_MAX) return 0;
+    PFSD_REF *r = ref_find((const char *)name, nlen);
+    if (!r) return 0;
+    pd_memcpy(man_id, r->e.head, PFS_ID_LEN);
+    if (seq) *seq = r->e.seq;
+    return 1;
+}
+
+static PFSD_MANIFEST snap_man;           /* the snapshot's own scratch */
+
+INT pfs_dag_man_get(const U1 id[PFS_ID_LEN], U1 prev[PFS_ID_LEN],
+                    U1 content[PFS_ID_LEN], UW *seq)
+{
+    if (!pfs_has(id)) return 0;
+    INT g = pfs_get(id, &snap_man, (UW)sizeof(snap_man));
+    if (g != (INT)sizeof(snap_man) || snap_man.magic != PFSD_MAN_MAGIC ||
+        snap_man.version != PFSD_VERSION) return 0;
+    if (prev)    pd_memcpy(prev, snap_man.prev, PFS_ID_LEN);
+    if (content) pd_memcpy(content, snap_man.content, PFS_ID_LEN);
+    if (seq)     *seq = snap_man.seq;
+    return 1;
+}
+#endif

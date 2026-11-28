@@ -52,6 +52,7 @@
 #include "swarm_stop.h" /* 0-14 S2 stage 2c: a network teach obeys the stop   */
 #endif
 #include "kernel.h"
+#include "mind_snap.h"  /* ROADMAP 1-5: r3_snap_digest, mind_snap_cmd (hosted) */
 #include <tmonitor.h>
 
 /* N3 4a (research/n3-row-ring.md §2, §5): the three "printed once per
@@ -4205,6 +4206,35 @@ static void m_provenance(void)
     r_puts(" teacher unknown\r\n");
 }
 
+/* ROADMAP 1-5 (research/mind-snapshot.md §2): the r3 and facts slots of a mind
+ * snapshot. r3 = sha256 of the live rw[] (seq = merge_epoch); facts = sha256 of
+ * the held (key, value) bindings sorted by key then value (seq = their count),
+ * the value being the record (val, 1-8 rule 11), not the reading. Read-only
+ * like provenance: no vote, no salience, no DMN. Called under the m_gate. */
+void r3_snap_digest(U1 rw_id[PFS_ID_LEN], UW *epoch, U1 facts_id[PFS_ID_LEN], UW *nfacts)
+{
+    static UB pr[R3_FQ_MAX * R_NPAIR * 2];
+    UW n = 0;
+    m_quiesce();                       /* read between rounds, never mid-round */
+    pfs_id_compute(rw, (UW)sizeof rw, rw_id);
+    if (epoch) *epoch = merge_epoch;
+    for (INT i = 0; i < (INT)r3_fq_n; i++) {
+        const R3_FACT *f = &r3_fq[i];
+        for (INT b = 0; b < (INT)f->n && b < R_NPAIR; b++) {
+            UB k = f->key[b], v = f->val[b];
+            UW j = n;                  /* insertion sort, (key, value) order */
+            while (j > 0 && (pr[2 * (j - 1)] > k ||
+                             (pr[2 * (j - 1)] == k && pr[2 * (j - 1) + 1] > v))) {
+                pr[2 * j] = pr[2 * (j - 1)]; pr[2 * j + 1] = pr[2 * (j - 1) + 1]; j--;
+            }
+            pr[2 * j] = k; pr[2 * j + 1] = v;
+            n++;
+        }
+    }
+    pfs_id_compute(pr, 2 * n, facts_id);
+    if (nfacts) *nfacts = n;
+}
+
 /* ROADMAP 1-4: `mind explain <key>` — what this node believes about a key,
  * from whom, and what it replaced, WITHOUT touching the mind. `mind ask`
  * votes (RNG), accrues salience (LM-13) or a want (LM-14), triggers the DMN
@@ -4480,6 +4510,7 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "explain")) m_explain(p, end);      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "provenance")) m_provenance();      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "dq")) r3_dq_test();                /* ROADMAP 1-6  */
+    else if (m_kw(&p, end, "snapshot")) mind_snap_cmd(p, end); /* ROADMAP 1-5  */
 #endif
     /* "pause" deliberately NOT added to this usage string: it is the ONE
      * r_puts call in mind_cmd that is NOT inside a _TK_HOSTED_LIBC_ guard

@@ -172,6 +172,7 @@ COMMON_C_SRCS = \
     dmn.c \
     lm_consolidate.c \
     lm_self.c \
+    mind_snap.c \
     self_access.c \
     ark_profile.c \
     ga.c \

@@ -48,6 +48,7 @@
 #include "sign.h"
 #include "kdds.h"         /* [live]: the swarm-wide "swarm/stop" topic */
 #include "pk_nosw.h"      /* [live]: the console and mind_net_task share the state */
+#include "mind_snap.h"    /* 1-5: swarm_stop_snap (hosted only) */
 
 static U1  ss_keys[SWARM_STOP_KEYS_MAX][ED25519_PUBLIC_KEY_LEN];
 static INT ss_nkeys   = 0;
@@ -253,6 +254,28 @@ void swarm_stop_restore(void (*out)(const char *))
 #else
 static void ss_persist(void) { (void)ss_quiet; (void)ss_file; (void)ss_save_bad; }
 void swarm_stop_restore(void (*out)(const char *)) { (void)out; }
+#endif
+
+#ifdef _TK_HOSTED_LIBC_
+/* ROADMAP 1-5 (research/mind-snapshot.md §2): the stop slot of a mind snapshot,
+ * sha256 over the state that swarm-stop.st keeps (signed stop, local stop,
+ * epoch, the keys), so a restart that restores it gives the same id. */
+void swarm_stop_snap(U1 id[PFS_ID_LEN], UW *nkeys)
+{
+    static U1 img[8 + SWARM_STOP_KEYS_MAX * ED25519_PUBLIC_KEY_LEN];
+    UW n = 8, i;
+    INT k;
+    img[0] = (U1)(ss_stopped ? 1 : 0);
+    img[1] = (U1)(ss_local ? 1 : 0);
+    img[2] = (U1)ss_nkeys;
+    img[3] = 0;
+    img[4] = (U1)ss_epoch; img[5] = (U1)(ss_epoch >> 8);
+    img[6] = (U1)(ss_epoch >> 16); img[7] = (U1)(ss_epoch >> 24);
+    for (k = 0; k < ss_nkeys; k++)
+        for (i = 0; i < ED25519_PUBLIC_KEY_LEN; i++) img[n++] = ss_keys[k][i];
+    pfs_id_compute(img, n, id);
+    if (nkeys) *nkeys = (UW)ss_nkeys;
+}
 #endif
 
 /* ------------------------------------------------------------------ */
