@@ -12,10 +12,10 @@
 #
 #   F1 explain   life 2 `mind explain sky`: current "sky" -> "blue"
 #   F2 prov      life 2 `mind provenance`: "sky" -> "blue": taught here, 1 fact(s)
-#   F3 early     killed 1 s after the teach (no sleep persist yet): life 2 still
+#   F3 early     killed right after [teach-arrival] (no sleep persist yet): life 2 still
 #                explains "sky" -> "blue" (the record does not wait for the weights)
 #   F4 pending   the early arm's fact is PENDING in life 2 and still consolidates:
-#                `mind wait 150` there prints "[teach-live] PASS"
+#                after `mind wait 150` ("wait: drained") the explain says RETAINED
 #   F5 seq       life 2 then `mind teach sea green`: its local seq is the next one
 #                (not 1 again, which would collide with the restored fact's seq)
 #   C1 ask       life 2 `mind ask sky` -> "blue" (what 1-1 already shows; a control
@@ -95,17 +95,28 @@ E="$LOGDIR/e.dir"; rm -rf "$E"; mkdir -p "$E"
 E1="$LOGDIR/e-life1.log"
 start_kernel "$E" "$E1"; sleep 2
 printf 'mind teach sky blue\n' >&7
-sleep 1
+# kill as soon as the fact is in the queue. Not "1 s after the teach": on a
+# fresh node the first teach runs the substrate pretrain first (12 s in the
+# audit container), so a 1 s kill taught nothing at all (found 2026-11-29 by
+# the first implementation run; the VOID check below did not see it).
+t=0
+while ! grep -aqF '[teach-arrival]' "$E1" && [ "$t" -lt 120 ]; do sleep 1; t=$((t + 1)); done
 VOID=""
-grep -aqF '[dmn] sleep: persisted rw[]' "$E1" && VOID="the persist came within 1 s"
+grep -aqF '[teach-arrival]' "$E1" || VOID="no [teach-arrival] in 120 s"
+grep -aqF '[dmn] sleep: persisted rw[]' "$E1" && VOID="the weights were persisted before the kill"
 stop_kernel
 E2="$LOGDIR/e-life2.log"
 life2 "$E" "$E2" 'mind explain sky' 'mind wait 150' 'mind explain sky'
 if [ -n "$VOID" ]; then res f3-early FAIL "VOID: $VOID"
 elif grep -aqF "$EXPL" "$E2"; then res f3-early PASS
 else res f3-early FAIL "$(grep -a 'current:' "$E2" | head -1)"; fi
-if grep -aqF 'PENDING' "$E2" && grep -aqF '[teach-live] PASS' "$E2"; then res f4-pending PASS
-else res f4-pending FAIL "$(grep -a -E 'consolidated:|teach-live' "$E2" | head -3 | tr '\n' ' ')"; fi
+# F4 reads the two explains around the wait, not [teach-live]: that gate counts
+# >= 10 rounds since the last teach, and a fact restored with rounds already
+# done needs fewer (the first green run had 0/10 at the kill, by timing only)
+C1="$(grep -a 'consolidated:' "$E2" | sed -n 1p)"; C2="$(grep -a 'consolidated:' "$E2" | sed -n 2p)"
+if echo "$C1" | grep -qF 'PENDING' && echo "$C2" | grep -qF 'RETAINED' && grep -aqF '[mind] wait: drained' "$E2"
+then res f4-pending PASS "${C1#*consolidated: } -> ${C2#*consolidated: }"
+else res f4-pending FAIL "[$C1] [$C2]"; fi
 
 echo "[mind-fq] logs: $LOGDIR"
 if [ -z "$REDS" ]; then echo "[mind-fq] ALL PASS"; exit 0; fi

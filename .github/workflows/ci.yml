@@ -1203,6 +1203,22 @@ jobs:
           timeout 600 tests/host/run_mind_record.sh | tee mind_record.log
           grep -aF '[mind-rec] ALL PASS' mind_record.log
 
+      # The record of what was taught survives kill -9 (mind.fq,
+      # research/mind-fq-persist.md): explain / provenance after a restart, a
+      # kill before the first sleep persist keeps the record and it still
+      # consolidates, the local seq goes on. Then the negative build
+      # -DR3_NC_FQ_NOPERSIST must turn f1 and f3 red. Two lives x 2 arms, ~3 min.
+      - name: the fact record survives kill -9 (mind.fq) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq.log
+          grep -aF '[mind-fq] ALL PASS' mind_fq.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DR3_NC_FQ_NOPERSIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-fq-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
+          grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
+          grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
+
       # ROADMAP 1-8 v4, the wire half: a pull answer carries the record, not
       # the reading (two nodes over a relay, ink misread on both by
       # -DR3_TEST_MISREAD_KEY=15). Red before the change (B got A's misreading)

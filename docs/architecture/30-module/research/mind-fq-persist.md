@@ -13,7 +13,8 @@
 - ベアは触らない（crown 全バイト同じ）
 
 ## 3. 合否（master では F が全部赤）
-F1 explain・F2 provenance（1 件・taught here）・F3 早い kill でも explain・F4 戻った PENDING が `mind wait` で [teach-live] PASS・F5 seq が続く。C1（ask が blue）は 1-1 の対照で新しい主張ではない。陰性 `-DR3_NC_FQ_NOPERSIST`（書かない）で F1・F2・F3 が赤。
+F1 explain・F2 provenance（1 件・taught here）・F3 早い kill でも explain・F4 戻った PENDING が `mind wait` の後 RETAINED・F5 seq が続く。
+（同じ回の実装で試験を 2 か所直した。線は同じ: ① F3 の「teach の 1 秒後に kill」は、新しい node の最初の teach が先に下地の学習（容器で 12 秒）をするので何も教わっていなかった→[teach-arrival] を待ってから kill ② F4 の [teach-live] は「最後の teach から 10 回」を数えるので、回数が済んだ状態で戻ると届かない→前後の explain の PENDING→RETAINED で見る。直した試験も master では F1〜F5 が赤）C1（ask が blue）は 1-1 の対照で新しい主張ではない。陰性 `-DR3_NC_FQ_NOPERSIST`（書かない）で F1・F2・F3 が赤。
 
 ## 4. 限界（先に書く）
 - 書く回数が teach ごとに増える（mind.rw の flash 摩耗の注と同じ種類、ファイルは約 1 KB 台）
