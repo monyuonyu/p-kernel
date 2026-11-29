@@ -4220,7 +4220,8 @@ jobs:
       # Then the four negative builds, each must turn its check red:
       # NC_EVERY m2-once, NC_LEAK m3-no-leak, NC_ANY m5-forged, NC_COUNT m7-page
       # (a views field), NC_VALUE_NOW m10-value (the card shows the value now,
-      # not the one that answered). Leaves the plain
+      # not the one that answered), NC_ECHO m12-echo (B takes its own notice
+      # back and prints dropped). Leaves the plain
       # kernel for the steps below (they make clean themselves).
       - name: the moment card (mind/used, first moment) and its negatives
         run: |
@@ -4230,7 +4231,7 @@ jobs:
           timeout 300 tests/host/run_moment_badfile.sh | tee moment_badfile.log
           grep -aF '[mukey] ALL PASS' moment_badfile.log
           # red for its own reason, not a VOID precondition
-          for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines' 'COUNT:m7-page FAIL m7-shape FAIL' 'VALUE_NOW:m10-value FAIL'; do
+          for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines' 'COUNT:m7-page FAIL m7-shape FAIL' 'VALUE_NOW:m10-value FAIL' 'ECHO:m12-echo FAIL B dropped'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMOMENT_NC_${nc%%:*} >/dev/null
             cp boot/linux_x86_64/p-kernel /tmp/pk-mom-nc
             MOM_KERNEL=/tmp/pk-mom-nc timeout 900 tests/host/run_moment.sh | tee moment_nc.log || true

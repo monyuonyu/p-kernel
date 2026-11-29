@@ -48,6 +48,7 @@
 #   -DMOMENT_NC_LEAK  (B's handle in the notice) -> M3 red
 #   -DMOMENT_NC_ANY   (A does not match)       -> M5 red
 #   -DMOMENT_NC_COUNT (a "views" field in moments.json) -> M7 red (added with M7)
+#   -DMOMENT_NC_ECHO  (B takes its own notice back) -> M12 red (added with M12)
 # Output: "[moment] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MOM_PORT (default 7543), MOM_KERNEL (binary).
 set -u

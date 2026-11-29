@@ -5443,8 +5443,20 @@ static void mu_take(W r)
         mu_puthex((const U1 *)&mu_rx, r > (W)sizeof mu_rx ? (W)sizeof mu_rx : r); r_puts("\r\n");
     }
     if (r < (W)sizeof mu_rx || mu_rx.ver != MU_VER) return;
-    if (mu_moments_off) { r_puts("[moment] dropped: moments off\r\n"); return; }
-    m_gate_acquire();
+    m_gate_acquire();                              /* mu_tx is written by m_ask under the gate */
+#ifndef MOMENT_NC_ECHO
+    /* MU-ECHO: kdds_pub also updates our own subscription, so the notice we
+     * sent comes back here (the packet has no sender). Its prov_head is the
+     * TEACHER's record, never one of ours, so it is never "taught here":
+     * skip it silently (like mind/teach's own echo). run_moment.sh M12 */
+    if (mu_tx.ver == MU_VER) {
+        INT same = 1;
+        for (UW i = 0; i < sizeof mu_tx; i++)
+            if (((const U1 *)&mu_tx)[i] != ((const U1 *)&mu_rx)[i]) { same = 0; break; }
+        if (same) { m_gate_release(); if (mu_trace) r_puts("[moment] trace: own notice echoed, ignored\r\n"); return; }
+    }
+#endif
+    if (mu_moments_off) { m_gate_release(); r_puts("[moment] dropped: moments off\r\n"); return; }
     mu_load();
     UW seq = 0; INT found = 0;
 #ifndef MOMENT_NC_ANY
