@@ -2964,6 +2964,17 @@ int st_round_outer(st_model *cand, const float *anchor, float *mom, float lr, fl
     return 1;
 }
 
+/* st_shard_start (B5 step 12, research/b5-shard.md §3): member `rank` of `n`
+ * starts at window floor(rank*windows/n). Pure arithmetic, no state. The
+ * test's -DB5S_NC_ZERO (every rank at 0 = the product today) lives in the
+ * test, not here. Not called by st_region_round (rule P).                 */
+int st_shard_start(int rank, int n, int windows)
+{
+    if (n < 1 || n > ST_SHARD_MAX || rank < 0 || rank >= n || windows < n)
+        return ST_E_ARG;
+    return (int)(((long long)rank * (long long)windows) / (long long)n);
+}
+
 /* ------------------------------------------------------------------ */
 /* B5 wire, stage 1 (research/b5-wire.md): one round with the region.   */
 /* ------------------------------------------------------------------ */

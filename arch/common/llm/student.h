@@ -495,6 +495,15 @@ int  st_round_adopt(st_model *live, st_model *cand, const uint8_t *bytes,
 #define ST_OUTER_MU 0.9f
 int  st_round_outer(st_model *cand, const float *anchor, float *mom, float lr, float mu);
 
+/* st_shard_start (B5 step 12, research/b5-shard.md §3): the first window of
+ * member `rank` of a round of `n` members over `windows` windows, so that the
+ * members learn different parts of a corpus: floor(rank*windows/n), in 64-bit
+ * (no overflow for windows up to INT_MAX). ST_E_ARG when n < 1, n >
+ * ST_SHARD_MAX (7 peers and self), rank outside [0, n) or windows < n.
+ * Not called by the product (rule P of the design). Hosted only.          */
+#define ST_SHARD_MAX 8
+int  st_shard_start(int rank, int n, int windows);
+
 /* st_region_round (B5 wire, stage 1, research/b5-wire.md): one round of the
  * resident student with its region. A peer's blob is an envelope of ST_RG_HDR
  * bytes (magic ST_RG_MAGIC, the round's generation, the st_save length, 0)
