@@ -5522,6 +5522,11 @@ static UW mu_js_put(char *o, UW cap, UW n, const char *s)
     }
     return n;
 }
+static UW mu_js_raw(char *o, UW cap, UW n, const char *s)   /* the JSON's own marks */
+{
+    for (; *s; s++) { if (n + 1 >= cap) return cap; o[n++] = *s; }
+    return n;
+}
 static UW mu_js_dec(char *o, UW cap, UW n, UW v)
 {
     char t[12]; INT k = 0;
@@ -5534,24 +5539,24 @@ INT r3_moments_json(char *o, UW cap)
     if (!o || cap < 16) return -1;
     m_gate_acquire();
     mu_load();
-    UW n = mu_js_put(o, cap, 0, "{\"moments\":[");
+    UW n = mu_js_raw(o, cap, 0, "{\"moments\":[");
     for (UW i = 0; i < mu_file.n && n < cap; i++) {
         const MU_REC *m = &mu_file.r[i];
         const char *vw = "";
         for (INT j = 0; j < (INT)r3_fq_n; j++)
             if (r3_fq[j].seq == m->seq) { vw = r3_vocab_val_word(r3_fq[j].val[0]); break; }
-        n = mu_js_put(o, cap, n, i ? ",{\"key\":\"" : "{\"key\":\"");
+        n = mu_js_raw(o, cap, n, i ? ",{\"key\":\"" : "{\"key\":\"");
         n = mu_js_put(o, cap, n, r3_vocab_key_word(m->key));
-        n = mu_js_put(o, cap, n, "\",\"value\":\"");
+        n = mu_js_raw(o, cap, n, "\",\"value\":\"");
         n = mu_js_put(o, cap, n, vw);
-        n = mu_js_put(o, cap, n, "\",\"at\":");
+        n = mu_js_raw(o, cap, n, "\",\"at\":");
         n = mu_js_dec(o, cap, n, (UW)m->t);
 #ifdef MOMENT_NC_COUNT
-        n = mu_js_put(o, cap, n, ",\"views\":1");
+        n = mu_js_raw(o, cap, n, ",\"views\":1");
 #endif
-        n = mu_js_put(o, cap, n, "}");
+        n = mu_js_raw(o, cap, n, "}");
     }
-    n = mu_js_put(o, cap, n, "]}\n");
+    n = mu_js_raw(o, cap, n, "]}\n");
     m_gate_release();
     if (n >= cap) return -1;
     o[n] = 0;
