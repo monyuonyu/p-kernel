@@ -1407,6 +1407,7 @@ IMPORT INT ark_rec_http_put(INT no, const U1 *b, UW len, UW *out_no, UW *out_seq
 IMPORT INT ark_rec_http_flag(UW no, INT vis, INT learn, UW *out_seq);
 IMPORT INT ark_rec_http_get(UW no, const U1 **out, UW *len);
 IMPORT INT ark_rec_http_list(char *o, UW cap);
+IMPORT INT r3_moments_json(char *o, UW cap);       /* r3_incontext.c, the moment card M7 */
 IMPORT INT ark_key_backup_hex(char out[65]);
 IMPORT INT ark_key_backup_done(void);
 IMPORT INT ark_key_backup_is_done(void);
@@ -1472,6 +1473,13 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         if (!q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "POST only"); return; }
         if (ark_key_backup_done() == 0) gx_ark_status(slot, "200 OK", "ok");
         else gx_ark_status(slot, "409 Conflict", "the key has not been shown");
+        return;
+    }
+    if (gx_streq(p, "/moments.json")) {             /* ark-moment-card.md M7: behind the pass only */
+        if (q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "GET only"); return; }
+        INT n = r3_moments_json(gx_arkjson, sizeof gx_arkjson);
+        if (n < 0) gx_ark_status(slot, "500 Internal Server Error", "the list is not ready");
+        else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
         return;
     }
     INT is_heir = gx_streq(p, "/heir");

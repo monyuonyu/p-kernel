@@ -4178,15 +4178,18 @@ jobs:
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice
       # carries neither B's handle nor the asked word. Two nodes + relay, ~6 min.
-      # Then the three negative builds, each must turn its check red:
-      # NC_EVERY m2-once, NC_LEAK m3-no-leak, NC_ANY m5-forged. Leaves the plain
+      # M7 the page's list /ark/moments.json and the card sentence, M8 the first
+      # moment survives kill -9, M9 both restarted: A says again, not first.
+      # Then the four negative builds, each must turn its check red:
+      # NC_EVERY m2-once, NC_LEAK m3-no-leak, NC_ANY m5-forged, NC_COUNT m7-page
+      # (a views field). Leaves the plain
       # kernel for the steps below (they make clean themselves).
       - name: the moment card (mind/used, first moment) and its negatives
         run: |
           timeout 900 tests/host/run_moment.sh | tee moment.log
           grep -aF '[moment] ALL PASS' moment.log
           # red for its own reason, not a VOID precondition
-          for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines'; do
+          for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines' 'COUNT:m7-page FAIL m7-shape FAIL'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMOMENT_NC_${nc%%:*} >/dev/null
             cp boot/linux_x86_64/p-kernel /tmp/pk-mom-nc
             MOM_KERNEL=/tmp/pk-mom-nc timeout 900 tests/host/run_moment.sh | tee moment_nc.log || true

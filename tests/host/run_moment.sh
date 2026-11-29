@@ -20,8 +20,17 @@
 #                 A `mind moments off`, B asks fire -> B sends, A records nothing
 #   M8 persist    (audit-243) kill -9 A, restart it on the same dir alone:
 #                 `mind moments` still lists sky with a unix time
-#   M7            moments.json and the card (no counts, no node number) are the
-#                 next slice (tests/web); not checked here
+#   M7 page       (11-29, second slice, fixed before the code) A's GET
+#                 /ark/moments.json with the pass is 200 and lists sky -> blue
+#                 with a unix time; each entry has exactly key, value, at (no
+#                 node, no handle, no count); without the pass it is 401; the
+#                 list and the page GET / have none of the A5 words (counting,
+#                 ranking); the card sentence (mo_line, en and ja) has the
+#                 slots {k} {v} {d} and no other. Checks: moment_page.py
+#   M9 again      (audit-244 hole) A and B both restarted on their dirs with the
+#                 relay: B asks sky (its sent mark was RAM, so it tells A again)
+#                 -> A prints [moment] again: "sky" and no first: "sky" (an A
+#                 whose take path forgot the file would write first again)
 # Interface the implementation prints (fixed here, before the code):
 #   B: [moment] sent: "<key>"           once per fact that answered B's ask
 #   A: [moment] rx <n> B: <hex>         every mind/used payload (trace env only)
@@ -31,6 +40,7 @@
 #   -DMOMENT_NC_EVERY (send on every answer)  -> M2 red
 #   -DMOMENT_NC_LEAK  (B's handle in the notice) -> M3 red
 #   -DMOMENT_NC_ANY   (A does not match)       -> M5 red
+#   -DMOMENT_NC_COUNT (a "views" field in moments.json) -> M7 red (added with M7)
 # Output: "[moment] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MOM_PORT (default 7543), MOM_KERNEL (binary).
 set -u
@@ -167,6 +177,17 @@ elif [ "$NRX" -lt 2 ]; then res m3-no-leak FAIL "A traced $NRX payload(s) (want 
 elif [ -z "$LEAK" ]; then res m3-no-leak PASS "$NRX payload(s), handle hex $HXH absent"
 else res m3-no-leak FAIL "in the payload:$LEAK"; fi
 
+# M7: A's page (A still runs; its galaxy port is in its log)
+APORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$AL" | grep -aoE '[0-9]+$' | head -1)
+ATOK="$(cat "$WORK/ea/galaxy.token" 2>/dev/null)"
+if [ -z "$APORT" ] || [ -z "$ATOK" ]; then res m7-page FAIL "VOID: A's galaxy port or pass not found"
+else
+    M7OUT=$(python3 "$HERE/moment_page.py" "$APORT" "$ATOK" sky blue 2>&1)
+    echo "$M7OUT" | sed 's/^/[moment]   /'
+    if echo "$M7OUT" | grep -q '^ALL PASS'; then res m7-page PASS
+    else res m7-page FAIL "$(echo "$M7OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
+fi
+
 # M8 (audit-243): the first moment is kept in PKERNEL_PFS_DIR/moments, so it
 # survives kill -9 of A (a restarted A that forgot would write "first" again).
 # A alone on the same dir, no relay: `mind moments` lists sky with a time.
@@ -177,7 +198,30 @@ A2L="$WORK/a2.log"
 if grep -aqE '\[moment\]   "sky" at unix [1-9][0-9]*' "$A2L"; then res m8-persist PASS
 else res m8-persist FAIL "after kill -9, A lists: $(grep -a '\[moment\]' "$A2L" | tr '\r\n' '  ' | head -c 200)"; fi
 
+# M9 (audit-244 hole): both restarted on their dirs, with the relay. B's sent
+# mark is RAM, so B tells A about sky once more; A must say "again", not "first".
+kill -9 "$B" 2>/dev/null; wait "$B" 2>/dev/null; B=0; exec 4>&- 2>/dev/null
+A3L="$WORK/a3.log"; B3L="$WORK/b3.log"
+mkfifo "$WORK/a3" "$WORK/b3"
+env PKERNEL_GALAXY_PORT=$GPA PKERNEL_MOMENT_TRACE=1 PKERNEL_NODE_ID=1 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/ea" PKERNEL_RELAY="127.0.0.1:$PORT" \
+    "$KERNEL" < "$WORK/a3" > "$A3L" 2>&1 &
+A=$!; exec 3<>"$WORK/a3"
+env PKERNEL_GALAXY_PORT=$GPB PKERNEL_NODE_ID=2 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/eb" PKERNEL_RELAY="127.0.0.1:$PORT" \
+    "$KERNEL" < "$WORK/b3" > "$B3L" 2>&1 &
+B=$!; exec 4<>"$WORK/b3"
+wait_for "$A3L" 'mind_net_task up' 90 || echo "[moment] note: A (3rd) mind_net_task not seen"
+wait_for "$B3L" 'mind_net_task up' 90 || echo "[moment] note: B (2nd) mind_net_task not seen"
+sleep 5
+printf 'mind ask sky\n' >&4
+wait_for "$B3L" '\[moment\] sent: "sky"' 60
+wait_for "$A3L" '\[moment\] (again|first): "sky"' 90
+NB9=$(cnt "$B3L" '\[moment\] sent: "sky"'); NA9=$(cnt "$A3L" '\[moment\] again: "sky"'); NF9=$(cnt "$A3L" '\[moment\] first: "sky"')
+if [ "$NB9" -lt 1 ]; then res m9-again FAIL "VOID: the restarted B did not tell A about sky ($(grep -aE 'ask "sky"|taught by' "$B3L" | tail -2 | tr '\r\n' '  ' | head -c 160))"
+elif [ "$NF9" = 0 ] && [ "$NA9" -ge 1 ]; then res m9-again PASS "again lines $NA9"
+else res m9-again FAIL "restarted A: first lines $NF9, again lines $NA9 (want 0 and >= 1)"; fi
+
 grep -aE '\[moment\]' "$AL" "$BL" | head -30
+grep -aE '\[moment\] (sent|first|again|dropped)' "$A3L" "$B3L" 2>/dev/null | head -10
 echo "[moment] logs: $WORK"
 if [ -z "$REDS" ]; then echo "[moment] ALL PASS"; GREEN=1; exit 0; fi
 echo "[moment] RED:$REDS"; exit 1
