@@ -4112,7 +4112,7 @@ jobs:
     # the evolution↔conscience floor invariant / gate 6, cross-audit #1) going RED.
     name: "世代交代 succession ([generation-survives] + F2/F5 falsifiers)"
     runs-on: ubuntu-latest
-    timeout-minutes: 65   # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq (2026-11-29)
+    timeout-minutes: 95   # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq + 30 for the moment card (2026-11-29)
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -4155,6 +4155,25 @@ jobs:
           MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
           grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
           grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
+      # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
+      # that A's fact answered B's ask (mind/used), A keeps the first moment
+      # only, a forged notice and the two off switches keep nothing, the notice
+      # carries neither B's handle nor the asked word. Two nodes + relay, ~6 min.
+      # Then the three negative builds, each must turn its check red:
+      # NC_EVERY m2-once, NC_LEAK m3-no-leak, NC_ANY m5-forged. Leaves the plain
+      # kernel for the steps below (they make clean themselves).
+      - name: the moment card (mind/used, first moment) and its negatives
+        run: |
+          timeout 900 tests/host/run_moment.sh | tee moment.log
+          grep -aF '[moment] ALL PASS' moment.log
+          # red for its own reason, not a VOID precondition
+          for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines'; do
+            make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMOMENT_NC_${nc%%:*} >/dev/null
+            cp boot/linux_x86_64/p-kernel /tmp/pk-mom-nc
+            MOM_KERNEL=/tmp/pk-mom-nc timeout 900 tests/host/run_moment.sh | tee moment_nc.log || true
+            grep -aF "[moment] ${nc#*:}" moment_nc.log
+          done
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
