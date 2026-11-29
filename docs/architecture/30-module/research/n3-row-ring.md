@@ -62,3 +62,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - protect が口に登録（protect_init、hosted）: 行 r を渡す前に、全部の保護単位の holders[r] を 0 にし holder_count を 1 減らす（次の持ち主はまだ持っていると告げていない）。`nodes rowclr` は r3 の後に protect の自己試験＝空きの枠に試験の単位（行 r と r-1 を持つ、数 2）→ r の口 → r-1 だけ・数 1。生きた単位の行 r は戻す、間に切替えなし
 - 試験 run_n3_rowclear.sh に protect: master（4b1）で protect だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PROTECT_KEEP（数を減らさない）で protect だけ赤、NO_CLEAR で 3 つとも赤、R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5（変わらず）・R2 PASS
 - 限界: 行はまだ渡さない。`nodes rowclr` は r3 の自己試験の口の呼び出しで、protect の本物の単位の最後の行も本当に消す（試験の命令だけ、その行を使うのは広い番号 32 個目）。残る表は region・pfs_repl
+
+## 10. 4b の 3 切れ目（同じ回、同じ枝、監査待ち）
+
+- pfs_repl が口に登録（pfs_repl_init、hosted）: 行 r の last_ann_seq・last_want_seq・last_sync_seq を 0 に（次の持ち主の最初の ANNOUNCE・WANT・SYNC を受ける。前の持ち主の遅れた再送を 1 回受けうるのは §3 のとおり）。`nodes rowclr` は protect の後に pfs の自己試験
+- 2 切れ目の木で pfs だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PFS_KEEP（last_sync_seq を残す）で pfs だけ赤、NO_CLEAR で 4 つとも赤、R3_KEEP・PROTECT_KEEP はそれぞれ自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS（変わらず）
+- 限界: 自己試験どうしが口を全部呼ぶので、r3・protect の試験も pfs の本物の最後の行の印を消す（§9 と同じ形）。残る表は region
