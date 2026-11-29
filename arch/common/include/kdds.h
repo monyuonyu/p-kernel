@@ -39,7 +39,8 @@
 /* ROADMAP 1-3c adds "mind/have" (hosted only, like mind_net_task): the named
  * obligation below is paid here, 16 -> 20, on hosted only, so the bare-metal
  * tables (and the crown) do not move. 1-3c (3) adds "mind/hist" in the same
- * boot window (named worst case 15 + 2 = 17 of 20). */
+ * boot window (named worst case 15 + 2 = 17 of 20). The moment card adds
+ * "mind/used" in the same window (18 of 20, ark-moment-card.md). */
 #define KDDS_SINGLETON_TOPICS 20
 #else
 #define KDDS_SINGLETON_TOPICS 16 /* cluster-wide SINGLE topics (NOT per-node):

@@ -3007,6 +3007,7 @@ static void mw_ann_open(void);
 static void mq_want_open(void);
 #ifdef _TK_HOSTED_LIBC_
 static void mh_have_open(void);      /* 1-3c, defined beside mq_publish_wants */
+static void mu_open(void);           /* moment card: "mind/used", beside mh_tick */
 #endif
 
 void mind_net_open(void)
@@ -3025,6 +3026,7 @@ void mind_net_open(void)
     mq_want_open();
 #ifdef _TK_HOSTED_LIBC_
     mh_have_open();       /* 1-3c: "mind/have", same boot window */
+    mu_open();            /* moment card: "mind/used", same boot window (18 of 20) */
 #endif
 }
 
@@ -4455,6 +4457,11 @@ static void m_explain(const UB *p, const UB *end)
 }
 #endif
 
+#ifdef _TK_HOSTED_LIBC_
+static void mu_note_used(UW local_seq, const MT_REMOTE_PROV *rp);  /* moment card */
+static void mu_cmd_used(const UB *p, const UB *end);
+static void mu_cmd_moments(const UB *p, const UB *end);
+#endif
 static void m_ask(const UB *p, const UB *end)
 {
     INT k;
@@ -4556,6 +4563,9 @@ static void m_ask(const UB *p, const UB *end)
             if (named && handle[0]) { r_puts(" ("); r_puts(handle); r_puts(")"); }
             else                    r_puts(" (anonymous)");
             r_puts(" — remote teach, provenance via self/prov\r\n");
+#ifdef _TK_HOSTED_LIBC_
+            mu_note_used(r3_fq[fi].seq, rp);     /* moment card: tell A, once */
+#endif
         }
     }
 #ifdef _TK_HOSTED_LIBC_
@@ -4679,6 +4689,8 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "provenance")) m_provenance();      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "dq")) r3_dq_test();                /* ROADMAP 1-6  */
     else if (m_kw(&p, end, "snapshot")) mind_snap_cmd(p, end); /* ROADMAP 1-5  */
+    else if (m_kw(&p, end, "used")) mu_cmd_used(p, end);       /* moment card */
+    else if (m_kw(&p, end, "moments")) mu_cmd_moments(p, end); /* moment card */
 #endif
     /* "pause" deliberately NOT added to this usage string: it is the ONE
      * r_puts call in mind_cmd that is NOT inside a _TK_HOSTED_LIBC_ guard
@@ -5290,7 +5302,210 @@ static void mhi_recv(void)
     m_gate_release();
 #endif
 }
-#define MH_TICK() do { mh_tick(); mhi_tick(); } while (0)
+
+/* ---- the moment card, first slice (docs/architecture/30-module/ark-moment-card.md §2) ----
+ * B answers an ask from a fact another node taught (m_ask found mt_rprov):
+ * B publishes ONE "mind/used" notice per fact (the teacher's stamp and the
+ * content-id of the teacher's self/prov, nothing else: no question text, no
+ * handle, no count). A takes a notice only when the prov_head is one of its
+ * OWN local provenance records (mq_lprov), and keeps the FIRST moment of each
+ * fact (time only) in PKERNEL_PFS_DIR/moments; later notices are dropped, so
+ * no count exists anywhere (whole rule 10). `mind used off` (B sends nothing),
+ * `mind moments off` (A keeps nothing). PKERNEL_MOMENT_TRACE=1 prints each
+ * received payload in hex (run_moment.sh M3). Hosted only (bare metal: no
+ * mind_net_task tick, crown unchanged). Topic budget: hosted singletons 18 of
+ * 20 named (kdds.h). Falsifiers (cert only): -DMOMENT_NC_EVERY (B sends on
+ * every answer), -DMOMENT_NC_LEAK (B's handle rides in the notice),
+ * -DMOMENT_NC_ANY (A does not match the notice to its own facts).
+ * Limits: one LATEST_ONLY slot per topic (two notices between two polls: the
+ * older is lost, like mind/have); B's sent marks are RAM only (a restarted B
+ * may send once more; A still keeps one moment); no signature (a forged
+ * notice with a real prov_head makes a moment). */
+#define MIND_USED_TOPIC "mind/used"
+#define MU_VER 1u
+typedef struct {
+    U1 ver, rsv[3];
+    UW stamp;                     /* the teacher's stamp of the fact (mc_stamp_of on B) */
+    U1 prov_head[PFS_ID_LEN];     /* content-id of the teacher's self/prov record       */
+#ifdef MOMENT_NC_LEAK
+    char handle[ARK_HANDLE_MAX];  /* falsifier only: B's own handle                     */
+#endif
+} __attribute__((packed)) MU_USED_PKT;
+_Static_assert(sizeof(MU_USED_PKT) <= KDDS_DATA_MAX, "mind/used fits one K-DDS payload");
+typedef struct { UW seq; U4 t; UB key; UB rsv[3]; } MU_REC;    /* A: one per fact */
+typedef struct { U4 magic; U4 n; MU_REC r[R3_FQ_MAX]; } MU_FILE;
+#define MU_FILE_NAME  "moments"
+#define MU_FILE_MAGIC 0x4D4F4D31u                               /* "MOM1" */
+static W mu_sub = -1, mu_pub = -1;
+static MU_USED_PKT mu_tx, mu_rx;      /* file-static (no task-stack packets) */
+static UW mu_sent[R3_FQ_MAX];          /* B: local seqs already told (0 = free) */
+static UB mu_sent_used[R3_FQ_MAX], mu_sent_next;
+static MU_FILE mu_file;                /* A: the first moments                  */
+static UB mu_used_off, mu_moments_off, mu_trace = 0xFF, mu_loaded;
+/* the same notice again, ~5 s apart for ~60 s: in the first runs a busy A
+ * lost one notice (fire), then all four sends of another (sky, 3 resends 2 s
+ * apart) — the shared K-DDS ring of kdds_sub_next is overwritten while A's
+ * tick is late (run_moment.sh, 2026-11-29; the trace prints the ring's drop
+ * count). A keeps the first and drops the rest ("again"): no count. */
+#define MU_RESENDS      12
+#define MU_RESEND_EVERY 10            /* ticks of MT_POLL_MS */
+static UB mu_resend, mu_rs_tick;
+static UW mu_qdrop_seen;
+extern long time(long *);
+
+static void mu_open(void)
+{
+    if (mu_sub < 0)
+        mu_sub = kdds_open_poll_scoped(MIND_USED_TOPIC, KDDS_QOS_LATEST_ONLY, KDDS_SCOPE_REGION);
+}
+static void mu_load(void)
+{
+    if (mu_loaded) return;
+    mu_loaded = 1;
+    if (!pfs_dur_active()) return;
+    MU_FILE f;
+    int got = pfs_dur_read(MU_FILE_NAME, &f, (unsigned)sizeof f);
+    if (got == (int)sizeof f && f.magic == MU_FILE_MAGIC && f.n <= R3_FQ_MAX) mu_file = f;
+}
+static INT mu_publish(void)
+{
+    mu_open();
+    if (mu_pub < 0)
+        mu_pub = kdds_open_poll_scoped(MIND_USED_TOPIC, KDDS_QOS_LATEST_ONLY, KDDS_SCOPE_REGION);
+    if (mu_pub < 0) return 0;
+    return kdds_pub(mu_pub, &mu_tx, (W)sizeof mu_tx) >= 0 ? 1 : 0;
+}
+static void mu_note_used(UW local_seq, const MT_REMOTE_PROV *rp)
+{
+    if (mu_used_off || !rp) return;
+#ifndef MOMENT_NC_EVERY
+    for (INT i = 0; i < R3_FQ_MAX; i++)
+        if (mu_sent_used[i] && mu_sent[i] == local_seq) return;   /* told once */
+#endif
+    pk_node_t o;
+    for (UW i = 0; i < sizeof mu_tx; i++) ((U1 *)&mu_tx)[i] = 0;
+    mu_tx.ver = MU_VER;
+    mu_tx.stamp = mc_stamp_of(local_seq, &o);
+    for (INT i = 0; i < PFS_ID_LEN; i++) mu_tx.prov_head[i] = rp->prov_head[i];
+#ifdef MOMENT_NC_LEAK
+    {
+        ARK_PROFILE pr;
+        if (ark_profile_head(&pr) > 0)
+            for (INT i = 0; i < ARK_HANDLE_MAX; i++) mu_tx.handle[i] = pr.handle[i];
+    }
+#endif
+    if (!mu_publish()) return;
+    mu_resend = MU_RESENDS;
+    mu_sent[mu_sent_next] = local_seq; mu_sent_used[mu_sent_next] = 1;
+    mu_sent_next = (UB)((mu_sent_next + 1) % R3_FQ_MAX);
+    INT fi = -1;
+    for (INT j = 0; j < (INT)r3_fq_n; j++) if (r3_fq[j].seq == local_seq) { fi = j; break; }
+    r_puts("[moment] sent: \"");
+    r_puts(fi >= 0 ? r3_vocab_key_word(r3_fq[fi].key[0]) : "?");
+    r_puts("\"\r\n");
+}
+static void mu_puthex(const U1 *b, W n)
+{
+    static const char hx[] = "0123456789abcdef";
+    char two[3]; two[2] = 0;
+    for (W i = 0; i < n; i++) { two[0] = hx[b[i] >> 4]; two[1] = hx[b[i] & 15]; r_puts(two); }
+}
+static void mu_take(W r)
+{
+    if (mu_trace == 0xFF) { const char *e = getenv("PKERNEL_MOMENT_TRACE"); mu_trace = (e && e[0] == '1') ? 1 : 0; }
+    if (mu_trace) {
+        r_puts("[moment] rx "); r_putdec((UW)r); r_puts(" B: ");
+        mu_puthex((const U1 *)&mu_rx, r > (W)sizeof mu_rx ? (W)sizeof mu_rx : r); r_puts("\r\n");
+    }
+    if (r < (W)sizeof mu_rx || mu_rx.ver != MU_VER) return;
+    if (mu_moments_off) { r_puts("[moment] dropped: moments off\r\n"); return; }
+    m_gate_acquire();
+    mu_load();
+    UW seq = 0; INT found = 0;
+#ifndef MOMENT_NC_ANY
+    for (INT i = 0; i < R3_FQ_MAX && !found; i++) {
+        if (!mq_lprov[i].used) continue;
+        INT eq = 1;
+        for (INT j = 0; j < PFS_ID_LEN; j++) if (mq_lprov[i].prov_head[j] != mu_rx.prov_head[j]) { eq = 0; break; }
+        if (eq) { seq = mq_lprov[i].seq; found = 1; }
+    }
+#else
+    seq = mu_rx.stamp; found = 1;
+#endif
+    if (!found) { m_gate_release(); r_puts("[moment] dropped: not taught here\r\n"); return; }
+    INT fi = -1;
+    for (INT j = 0; j < (INT)r3_fq_n; j++) if (r3_fq[j].seq == seq) { fi = j; break; }
+    const char *kw = fi >= 0 ? r3_vocab_key_word(r3_fq[fi].key[0]) : "?";
+    for (UW i = 0; i < mu_file.n; i++)
+        if (mu_file.r[i].seq == seq) {
+            m_gate_release();
+            r_puts("[moment] again: \""); r_puts(kw); r_puts("\" (dropped, the first is kept)\r\n");
+            return;
+        }
+    UW slot = mu_file.n < R3_FQ_MAX ? mu_file.n++ : (UW)(seq % R3_FQ_MAX);
+    long t = time((long *)0);
+    mu_file.magic = MU_FILE_MAGIC;
+    mu_file.r[slot].seq = seq;
+    mu_file.r[slot].t = t > 0 ? (U4)t : 0;
+    mu_file.r[slot].key = fi >= 0 ? r3_fq[fi].key[0] : 0;
+    if (pfs_dur_active()) (void)pfs_dur_write(MU_FILE_NAME, &mu_file, (unsigned)sizeof mu_file);
+    m_gate_release();
+    r_puts("[moment] first: \""); r_puts(kw); r_puts("\"\r\n");
+}
+static void mu_tick(void)
+{
+    mu_open();
+    if (mu_sub < 0 || drpc_my_node == 0xFF) return;
+    if (mu_trace == 0xFF) { const char *e = getenv("PKERNEL_MOMENT_TRACE"); mu_trace = (e && e[0] == '1') ? 1 : 0; }
+    if (mu_trace == 1) {
+        UW d = kdds_queue_dropped(mu_sub);
+        if (d != mu_qdrop_seen) {
+            mu_qdrop_seen = d;
+            r_puts("[moment] trace: the ring dropped "); r_putdec(d); r_puts(" mind/used message(s) unread\r\n");
+        }
+    }
+    if (mu_resend && ++mu_rs_tick >= MU_RESEND_EVERY) {
+        mu_rs_tick = 0;
+        m_gate_acquire();                          /* mu_tx is written by m_ask under the gate */
+        if (mu_resend) { mu_resend--; (void)mu_publish(); }
+        m_gate_release();
+    }
+    for (INT k = 0; k < 4; k++) {
+        W r = kdds_sub_next(mu_sub, &mu_rx, (W)sizeof mu_rx);
+        if (r <= 0) break;
+        mu_take(r);
+    }
+}
+static void mu_cmd_used(const UB *p, const UB *end)
+{
+    while (p < end && *p == ' ') p++;
+    if (m_kw(&p, end, "off"))   { mu_used_off = 1; r_puts("[moment] used off: answers from others' facts are not told\r\n"); }
+    else if (m_kw(&p, end, "on")) { mu_used_off = 0; r_puts("[moment] used on\r\n"); }
+    else if (m_kw(&p, end, "forge")) {             /* cert: a notice for a fact nobody taught */
+        for (UW i = 0; i < sizeof mu_tx; i++) ((U1 *)&mu_tx)[i] = 0;
+        mu_tx.ver = MU_VER; mu_tx.stamp = 0x7FFFFFF0u;
+        for (INT i = 0; i < PFS_ID_LEN; i++) mu_tx.prov_head[i] = (U1)(0xA5 ^ i);
+        INT ok = mu_publish();
+        if (ok) mu_resend = MU_RESENDS;
+        r_puts(ok ? "[moment] forged notice sent\r\n" : "[moment] forge: no topic\r\n");
+    }
+    else r_puts("usage: mind used [off | on | forge]\r\n");
+}
+static void mu_cmd_moments(const UB *p, const UB *end)
+{
+    while (p < end && *p == ' ') p++;
+    if (m_kw(&p, end, "off"))     { mu_moments_off = 1; r_puts("[moment] moments off: notices are not kept\r\n"); }
+    else if (m_kw(&p, end, "on")) { mu_moments_off = 0; r_puts("[moment] moments on\r\n"); }
+    else {
+        mu_load();
+        r_puts("[moment] first moments of facts taught here:\r\n");
+        for (UW i = 0; i < mu_file.n; i++) {
+            r_puts("[moment]   \""); r_puts(r3_vocab_key_word(mu_file.r[i].key));
+            r_puts("\" at unix "); r_putdec(mu_file.r[i].t); r_puts("\r\n");
+        }
+    }
+}
+#define MH_TICK() do { mh_tick(); mhi_tick(); mu_tick(); } while (0)
 #else
 #define MH_TICK() do { } while (0)
 #endif

@@ -1,0 +1,171 @@
+#!/bin/bash
+# tests/host/run_moment.sh — the moment card, first slice (mind/used and A's
+# first moment per fact). Design: docs/architecture/30-module/ark-moment-card.md
+# §2-§3 (M1-M7 and the three negative controls fixed 2026-11-21, audit-207).
+# Written BEFORE the implementation: on master nothing prints "[moment]", so
+# every M check is red (the VOID preconditions stay green: they test the
+# existing remote teach, not the new code).
+#
+# Two nodes and a relay. A (id 1) teaches sky blue, sun warm, fire bright;
+# B (id 2) receives them, teaches grass green itself, names itself with a
+# handle, then asks.
+#   M1 first      B asks sky (A's fact) -> A prints [moment] first: "sky" in 60 s
+#   M2 once       B asks sky twice more -> B sent 1 notice for sky, A has 1 line
+#   M3 no-leak    every notice A received (PKERNEL_MOMENT_TRACE=1 prints the
+#                 payload in hex) has neither B's handle nor the asked key
+#   M4 own        B asks grass (its own fact) -> B sends nothing for grass
+#   M5 forged     B `mind used forge` (a notice for a seq/prov A never had) ->
+#                 A says "dropped: not taught here" and records nothing new
+#   M6 off        B `mind used off`, asks sun -> no notice for sun;
+#                 A `mind moments off`, B asks fire -> B sends, A records nothing
+#   M7            moments.json and the card (no counts, no node number) are the
+#                 next slice (tests/web); not checked here
+# Interface the implementation prints (fixed here, before the code):
+#   B: [moment] sent: "<key>"           once per fact that answered B's ask
+#   A: [moment] rx <n> B: <hex>         every mind/used payload (trace env only)
+#   A: [moment] first: "<key>"          the first moment of A's own fact
+#   A: [moment] dropped: not taught here | dropped: moments off
+# Negative controls (built by the implementation, make EXTRA_CFLAGS=...):
+#   -DMOMENT_NC_EVERY (send on every answer)  -> M2 red
+#   -DMOMENT_NC_LEAK  (B's handle in the notice) -> M3 red
+#   -DMOMENT_NC_ANY   (A does not match)       -> M5 red
+# Output: "[moment] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
+# Env: MOM_PORT (default 7543), MOM_KERNEL (binary).
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+case "$(uname -m)" in
+    aarch64|arm64) BOOT="$ROOT/boot/linux" ;;
+    *)             BOOT="$ROOT/boot/linux_x86_64" ;;
+esac
+KERNEL="${MOM_KERNEL:-$BOOT/p-kernel}"
+if [ -z "${MOM_KERNEL:-}" ] && [ ! -x "$KERNEL" ]; then
+    make -C "$BOOT" >/dev/null || { echo "[moment] FATAL: build failed"; exit 1; }
+fi
+[ -x "$KERNEL" ] || { echo "[moment] FATAL: no kernel at $KERNEL"; exit 1; }
+[ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay" >/dev/null || exit 1
+export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
+PORT="${MOM_PORT:-7543}"
+GPA=$((PORT + 300)); GPB=$((PORT + 301))   # galaxy ports of A and B (two runs at once must not share 7800+id)
+WORK="$(mktemp -d /tmp/moment.XXXXXX)"
+REDS=""; RELAY=0; A=0; B=0; GREEN=0
+res() { echo "[moment] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; return 0; }
+cleanup() {
+    for p in "$A" "$B" "$RELAY"; do [ "$p" != 0 ] && kill -9 "$p" 2>/dev/null; done
+    exec 3>&- 4>&- 2>/dev/null; wait 2>/dev/null
+    [ "$GREEN" = 1 ] && rm -rf "$WORK"/ea "$WORK"/eb   # a red run keeps its stores
+}
+trap cleanup EXIT
+wait_for() {  # <file> <ERE> <secs>
+    local n=0
+    while [ "$n" -lt "$(( $3 * 2 ))" ]; do
+        grep -aqE "$2" "$1" 2>/dev/null && return 0
+        sleep 0.5; n=$((n + 1))
+    done
+    return 1
+}
+cnt() { grep -acE "$2" "$1" 2>/dev/null; }   # <file> <ERE>
+HANDLE=mkbeta   # B's handle (M3); not a word the logs print otherwise
+
+echo "[moment] kernel=$KERNEL logs=$WORK"
+"$ROOT/relay/relay" -p "$PORT" > "$WORK/relay.log" 2>&1 & RELAY=$!
+sleep 1
+AL="$WORK/a.log"; BL="$WORK/b.log"
+mkfifo "$WORK/a" "$WORK/b"; mkdir -p "$WORK/ea" "$WORK/eb"
+env PKERNEL_GALAXY_PORT=$GPA PKERNEL_MOMENT_TRACE=1 PKERNEL_NODE_ID=1 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/ea" PKERNEL_RELAY="127.0.0.1:$PORT" \
+    "$KERNEL" < "$WORK/a" > "$AL" 2>&1 &
+A=$!; exec 3<>"$WORK/a"
+env PKERNEL_GALAXY_PORT=$GPB PKERNEL_NODE_ID=2 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/eb" PKERNEL_RELAY="127.0.0.1:$PORT" \
+    "$KERNEL" < "$WORK/b" > "$BL" 2>&1 &
+B=$!; exec 4<>"$WORK/b"
+wait_for "$AL" 'mind_net_task up' 90 || echo "[moment] note: A mind_net_task not seen"
+wait_for "$BL" 'mind_net_task up' 90 || echo "[moment] note: B mind_net_task not seen"
+
+# B's handle over its galaxy HTTP (the way samples/41_shared_mind declares one)
+wait_for "$BL" 'galaxy\] listening on [0-9.]+:[0-9]+' 60 || echo "[moment] note: B's galaxy is not listening"
+HSET=0
+GPORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$BL" | grep -aoE '[0-9]+$' | head -1)
+if [ -n "$GPORT" ] && command -v curl >/dev/null 2>&1; then
+    TOK="$(cat "$WORK/eb/galaxy.token" 2>/dev/null)"
+    # the manifesto id: POST /profile without it answers 409 with "manifesto_id"
+    # (there is no /manifesto.json route; samples/41 never set a handle either)
+    MID=$(curl -s -X POST "http://127.0.0.1:$GPORT/profile" -H "X-Galaxy-Token: $TOK" -d "ack=1&mid=0&handle=$HANDLE" 2>/dev/null \
+        | grep -aoE '"manifesto_id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]{16,}')
+    [ -n "$MID" ] && curl -sf -X POST "http://127.0.0.1:$GPORT/profile" -H "X-Galaxy-Token: $TOK" \
+        -d "ack=1&mid=$MID&handle=$HANDLE" >/dev/null 2>&1 && HSET=1
+fi
+[ "$HSET" = 1 ] || echo "[moment] note: B's handle was not set (M3 is VOID)"
+
+for kv in "sky blue" "sun warm" "fire bright"; do
+    set -- $kv
+    printf 'mind teach %s %s\n' "$1" "$2" >&3
+    wait_for "$AL" "teach \"$1\"->\"$2\"" 120 || echo "[moment] note: A did not teach $1"
+    wait_for "$BL" "remote teach arrived: \"$1\"" 120 || echo "[moment] note: $1 never reached B"
+done
+printf 'mind teach grass green\n' >&4
+wait_for "$BL" 'teach "grass"->"green"' 120 || echo "[moment] note: B did not teach grass"
+
+# M1: B asks sky; the precondition is that B answers from A's fact
+printf 'mind ask sky\n' >&4
+wait_for "$BL" 'taught by node [0-9]+' 60
+VOID1=""; grep -aqE 'taught by node [0-9]+' "$BL" || VOID1="VOID: B's ask did not name A as the teacher"
+wait_for "$AL" '\[moment\] first: "sky"' 60
+if [ -n "$VOID1" ]; then res m1-first FAIL "$VOID1"
+elif grep -aqF '[moment] first: "sky"' "$AL"; then res m1-first PASS
+else res m1-first FAIL "no [moment] first: \"sky\" on A in 60 s"; fi
+
+# M2: twice more
+printf 'mind ask sky\n' >&4; sleep 3; printf 'mind ask sky\n' >&4; sleep 15
+NS=$(cnt "$BL" '\[moment\] sent: "sky"'); NF=$(cnt "$AL" '\[moment\] first: "sky"')
+if [ "$NS" = 1 ] && [ "$NF" = 1 ]; then res m2-once PASS
+else res m2-once FAIL "B sent $NS for sky, A first lines $NF (want 1 and 1)"; fi
+
+# M4: B's own fact
+printf 'mind ask grass\n' >&4; sleep 15
+NT=$(cnt "$BL" '\[moment\] sent: "grass"')
+# (the precondition is that B holds grass as its own teach and answered; the
+# answer's value is the weights' and may still be wrong this early)
+if ! grep -aqF 'teach "grass"->"green"' "$BL" || ! grep -aqE 'ask "grass" -> ' "$BL"; then res m4-own FAIL "VOID: B did not teach or answer grass"
+elif [ "$NT" = 0 ]; then res m4-own PASS
+else res m4-own FAIL "B sent $NT notice(s) for its own fact"; fi
+
+# M5: a forged notice
+NF0=$(cnt "$AL" '\[moment\] first: ')
+printf 'mind used forge\n' >&4
+wait_for "$AL" '\[moment\] dropped: not taught here' 60
+NF1=$(cnt "$AL" '\[moment\] first: ')
+if grep -aqF '[moment] dropped: not taught here' "$AL" && [ "$NF1" = "$NF0" ]; then res m5-forged PASS
+else res m5-forged FAIL "first lines $NF0 -> $NF1, dropped line: $(cnt "$AL" 'dropped: not taught here')"; fi
+
+# M6: B used off (sun), then A moments off (fire)
+printf 'mind used off\n' >&4; sleep 2
+printf 'mind ask sun\n' >&4; sleep 15
+NM=$(cnt "$BL" '\[moment\] sent: "sun"'); AM=$(cnt "$AL" '\[moment\] first: "sun"')
+printf 'mind used on\n' >&4; sleep 2
+printf 'mind moments off\n' >&3; sleep 2
+printf 'mind ask fire\n' >&4
+wait_for "$BL" '\[moment\] sent: "fire"' 30
+wait_for "$AL" '\[moment\] dropped: moments off' 60
+AS=$(cnt "$AL" '\[moment\] first: "fire"'); BS=$(cnt "$BL" '\[moment\] sent: "fire"')
+if [ "$NM" = 0 ] && [ "$AM" = 0 ] && [ "$BS" = 1 ] && [ "$AS" = 0 ] && grep -aqF '[moment] dropped: moments off' "$AL"
+then res m6-off PASS
+else res m6-off FAIL "sun sent $NM first $AM; fire sent $BS first $AS"; fi
+
+# M3: every payload A saw
+HXH=$(printf '%s' "$HANDLE" | od -An -tx1 | tr -d ' \n')
+NRX=$(cnt "$AL" '\[moment\] rx [0-9]+ B: ')
+LEAK=""
+for w in "$HANDLE" sky sun fire grass; do
+    hx=$(printf '%s' "$w" | od -An -tx1 | tr -d ' \n')
+    grep -aE '\[moment\] rx [0-9]+ B: ' "$AL" | grep -qi "$hx" && LEAK="$LEAK $w"
+done
+if [ "$HSET" != 1 ]; then res m3-no-leak FAIL "VOID: B's handle not set"
+elif [ "$NRX" -lt 2 ]; then res m3-no-leak FAIL "A traced $NRX payload(s) (want >= 2: sky, forge)"
+elif [ -z "$LEAK" ]; then res m3-no-leak PASS "$NRX payload(s), handle hex $HXH absent"
+else res m3-no-leak FAIL "in the payload:$LEAK"; fi
+
+grep -aE '\[moment\]' "$AL" "$BL" | head -30
+echo "[moment] logs: $WORK"
+if [ -z "$REDS" ]; then echo "[moment] ALL PASS"; GREEN=1; exit 0; fi
+echo "[moment] RED:$REDS"; exit 1
