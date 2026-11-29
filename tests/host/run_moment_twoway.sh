@@ -58,6 +58,7 @@ cleanup() {
     for p in "$A" "$B" "$RELAY"; do [ "$p" != 0 ] && kill -9 "$p" 2>/dev/null; done
     exec 3>&- 4>&- 2>/dev/null; wait 2>/dev/null
     [ "$GREEN" = 1 ] && [ -z "${METW_KEEP:-}" ] && rm -rf "$WORK"
+    [ -n "$JUDGE" ] && rm -rf "$WORK"   # judge mode never writes to WORK
 }
 trap cleanup EXIT
 wait_for() {  # <file> <ERE> <secs>
@@ -164,4 +165,4 @@ else res w4-echo-seen FAIL "own echo traced A $EA, B $EB (want >= 1 each)"; fi
 
 grep -aE '\[moment\] (sent|first|again|dropped)' "$AL" "$BL" | head -12
 if [ -z "$REDS" ]; then echo "[metw] ALL PASS"; GREEN=1; exit 0; fi
-echo "[metw] RED:$REDS (logs $WORK)"; exit 1
+echo "[metw] RED:$REDS (logs ${JUDGE:-$WORK})"; exit 1
