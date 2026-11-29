@@ -5338,7 +5338,10 @@ typedef struct {
 #endif
 } __attribute__((packed)) MU_USED_PKT;
 _Static_assert(sizeof(MU_USED_PKT) <= KDDS_DATA_MAX, "mind/used fits one K-DDS payload");
-typedef struct { UW seq; U4 t; UB key; UB rsv[3]; } MU_REC;    /* A: one per fact */
+/* A: one per fact. val/has_val (M10): the value the fact held at the first
+ * moment (the card says "the K -> V you taught answered"); a record from
+ * before M10 has has_val 0 (was rsv) and shows the value the fact holds now. */
+typedef struct { UW seq; U4 t; UB key; UB val; UB has_val; UB rsv; } MU_REC;
 typedef struct { U4 magic; U4 n; MU_REC r[R3_FQ_MAX]; } MU_FILE;
 #define MU_FILE_NAME  "moments"
 #define MU_FILE_MAGIC 0x4D4F4D31u                               /* "MOM1" */
@@ -5378,10 +5381,13 @@ static void mu_load(void)
      * good ones kept in order (run_moment_badfile.sh). */
     UW k = 0;
     for (UW i = 0; i < f.n; i++)
-        if (f.r[i].key < R3_VOCAB_KEYS) f.r[k++] = f.r[i];
+        if (f.r[i].key < R3_VOCAB_KEYS) {
+            if (f.r[i].has_val && f.r[i].val >= R3_VOCAB_VALS) f.r[i].has_val = 0;   /* no word: the value now */
+            f.r[k++] = f.r[i];
+        }
     if (k != f.n) {
         r_puts("[moment] dropped "); r_putdec(f.n - k); r_puts(" record(s) of the moments file: key out of the vocabulary\r\n");
-        for (UW i = k; i < R3_FQ_MAX; i++) { f.r[i].seq = 0; f.r[i].t = 0; f.r[i].key = 0; }
+        for (UW i = k; i < R3_FQ_MAX; i++) { f.r[i].seq = 0; f.r[i].t = 0; f.r[i].key = 0; f.r[i].val = 0; f.r[i].has_val = 0; }
         f.n = k;
     }
     mu_file = f;
@@ -5467,6 +5473,12 @@ static void mu_take(W r)
     mu_file.r[slot].seq = seq;
     mu_file.r[slot].t = t > 0 ? (U4)t : 0;
     mu_file.r[slot].key = fi >= 0 ? r3_fq[fi].key[0] : 0;
+#ifndef MOMENT_NC_VALUE_NOW
+    mu_file.r[slot].val = fi >= 0 ? r3_fq[fi].val[0] : 0;
+    mu_file.r[slot].has_val = fi >= 0 ? 1 : 0;
+#else
+    mu_file.r[slot].val = 0; mu_file.r[slot].has_val = 0;   /* falsifier: the value now (M10 red) */
+#endif
     if (pfs_dur_active()) (void)pfs_dur_write(MU_FILE_NAME, &mu_file, (unsigned)sizeof mu_file);
     m_gate_release();
     r_puts("[moment] first: \""); r_puts(kw); r_puts("\"\r\n");
@@ -5526,8 +5538,8 @@ static void mu_cmd_moments(const UB *p, const UB *end)
 }
 /* M7 (ark-moment-card.md §2 4): the first moments for the page, GET
  * /ark/moments.json (galaxy.c, behind the pass). Each entry is the key, the
- * value the fact holds now (r3_fq by seq; "" once the fact left the queue)
- * and the unix time: no node, no handle, no count (whole rule 10). Called
+ * value that answered (M10: kept at the first moment; a record from before
+ * M10: the value the fact holds now, "" once it left the queue) and the unix time: no node, no handle, no count (whole rule 10). Called
  * from the galaxy task, so under the mind gate like mind_cmd. Returns the
  * length, or -1 when it does not fit. -DMOMENT_NC_COUNT adds a "views"
  * field (falsifier only: run_moment.sh M7 red). */
@@ -5562,8 +5574,11 @@ INT r3_moments_json(char *o, UW cap)
     for (UW i = 0; i < mu_file.n && n < cap; i++) {
         const MU_REC *m = &mu_file.r[i];
         const char *vw = "";
-        for (INT j = 0; j < (INT)r3_fq_n; j++)
-            if (r3_fq[j].seq == m->seq) { vw = r3_vocab_val_word(r3_fq[j].val[0]); break; }
+        if (m->has_val) vw = r3_vocab_val_word((INT)m->val);         /* M10: the value that answered */
+        else
+            for (INT j = 0; j < (INT)r3_fq_n; j++)
+                if (r3_fq[j].seq == m->seq) { vw = r3_vocab_val_word(r3_fq[j].val[0]); break; }
+        if (!vw) vw = "";
         n = mu_js_raw(o, cap, n, i ? ",{\"key\":\"" : "{\"key\":\"");
         n = mu_js_put(o, cap, n, r3_vocab_key_word(m->key));
         n = mu_js_raw(o, cap, n, "\",\"value\":\"");
