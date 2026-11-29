@@ -18,6 +18,8 @@
 #                 A says "dropped: not taught here" and records nothing new
 #   M6 off        B `mind used off`, asks sun -> no notice for sun;
 #                 A `mind moments off`, B asks fire -> B sends, A records nothing
+#   M8 persist    (audit-243) kill -9 A, restart it on the same dir alone:
+#                 `mind moments` still lists sky with a unix time
 #   M7            moments.json and the card (no counts, no node number) are the
 #                 next slice (tests/web); not checked here
 # Interface the implementation prints (fixed here, before the code):
@@ -164,6 +166,16 @@ if [ "$HSET" != 1 ]; then res m3-no-leak FAIL "VOID: B's handle not set"
 elif [ "$NRX" -lt 2 ]; then res m3-no-leak FAIL "A traced $NRX payload(s) (want >= 2: sky, forge)"
 elif [ -z "$LEAK" ]; then res m3-no-leak PASS "$NRX payload(s), handle hex $HXH absent"
 else res m3-no-leak FAIL "in the payload:$LEAK"; fi
+
+# M8 (audit-243): the first moment is kept in PKERNEL_PFS_DIR/moments, so it
+# survives kill -9 of A (a restarted A that forgot would write "first" again).
+# A alone on the same dir, no relay: `mind moments` lists sky with a time.
+kill -9 "$A" 2>/dev/null; wait "$A" 2>/dev/null; A=0; exec 3>&- 2>/dev/null
+A2L="$WORK/a2.log"
+{ sleep 3; printf '%s\n' 'mind moments' 'exit'; } \
+    | timeout 120 env PKERNEL_GALAXY_PORT=$GPA PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/ea" "$KERNEL" > "$A2L" 2>&1
+if grep -aqE '\[moment\]   "sky" at unix [1-9][0-9]*' "$A2L"; then res m8-persist PASS
+else res m8-persist FAIL "after kill -9, A lists: $(grep -a '\[moment\]' "$A2L" | tr '\r\n' '  ' | head -c 200)"; fi
 
 grep -aE '\[moment\]' "$AL" "$BL" | head -30
 echo "[moment] logs: $WORK"
