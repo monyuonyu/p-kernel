@@ -13,6 +13,8 @@
 #               and `mind ask sky` prints "conflict history: ... "sky": "blue""
 #   V3 current  life 2 `mind explain sky`: current: "sky" -> "green" (mind.fq; control)
 #   V4 snap     life 1 snapshots before and after the revision differ in facts (control)
+#   V5 after    life 3 (same dir) teaches sky blue again: 2 kept, the restored
+#               record is not overwritten (the ring index survives too)
 # Negative control (built by the implementation): -DMC_NC_NOPERSIST -> V2 red.
 #
 # Output: "[surv4] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
@@ -91,6 +93,21 @@ then res v2-survives PASS
 else res v2-survives FAIL "life 2: $(grep -a '\[mind\] conflicts:' "$L2" | head -1)"; fi
 if grep -aqF 'current: "sky" -> "green"' "$L2"; then res v3-current PASS
 else res v3-current FAIL "$(grep -a 'current:' "$L2" | head -1)"; fi
+
+# V5 (audit-243): life 3 adds a revision on top of the restored ring. The ring
+# index is part of what survives: if it came back as 0, the new record would
+# overwrite the restored one (blue -> green) and `mind conflicts` would say
+# 1 kept. Teach sky blue again = a new record "green" superseded by "blue".
+L3="$LOGDIR/life3.log"
+REC2='conflict key [0-9]+ "sky": "green" \(taught here.*superseded by "blue" taught here'
+start_kernel "$D" "$L3"; sleep 2
+send 'mind teach sky blue';         wait_count "$L3" 'conflict recorded' 1 120
+send 'mind conflicts';              wait_count "$L3" '\[mind\] conflicts: [0-9]+ kept' 1 30
+sleep 2
+if grep -aqE '\[mind\] conflicts: 2 kept' "$L3" && grep -aqE "$REC" "$L3" && grep -aqE "$REC2" "$L3"
+then res v5-after PASS
+else res v5-after FAIL "life 3: $(grep -a '\[mind\] conflicts:' "$L3" | tail -1)"; fi
+stop_kernel
 
 echo "[surv4] logs: $LOGDIR"
 if [ -z "$REDS" ]; then echo "[surv4] ALL PASS"; exit 0; fi
