@@ -4173,6 +4173,15 @@ jobs:
           SV4_KERNEL=/tmp/pk-mc-nc timeout 400 tests/host/run_survival4.sh | tee surv4_nc.log || true
           grep -aF '[surv4] v2-survives FAIL life 2:' surv4_nc.log
           grep -aF '[surv4] v1-before PASS' surv4_nc.log
+          # second slice: a revision that came over the network (and who taught
+          # each value) survives kill -9 of both nodes (run_survival4_net.sh, two
+          # nodes + relay, ~3 min). The same NOPERSIST kernel reddens n2 and n3.
+          timeout 900 tests/host/run_survival4_net.sh | tee surv4n.log
+          grep -aF '[surv4n] ALL PASS' surv4n.log
+          SV4N_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_net.sh | tee surv4n_nc.log || true
+          grep -aF '[surv4n] n2-a-net FAIL' surv4n_nc.log
+          grep -aF '[surv4n] n3-b-origin FAIL' surv4n_nc.log
+          grep -aF '[surv4n] n1-before PASS' surv4n_nc.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
