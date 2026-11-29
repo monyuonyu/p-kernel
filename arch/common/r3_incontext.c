@@ -5472,7 +5472,28 @@ static void mu_take(W r)
     if (!found) { m_gate_release(); r_puts("[moment] dropped: not taught here\r\n"); return; }
     INT fi = -1;
     for (INT j = 0; j < (INT)r3_fq_n; j++) if (r3_fq[j].seq == seq) { fi = j; break; }
-    const char *kw = fi >= 0 ? r3_vocab_key_word(r3_fq[fi].key[0]) : "?";
+    UB fk = 0, fv = 0, fhv = 0, have = 0;
+    if (fi >= 0) { fk = r3_fq[fi].key[0]; fv = r3_fq[fi].val[0]; fhv = 1; have = 1; }
+#ifndef MOMENT_NC_ANY
+    else {
+        /* MU-FI (audit-246 read): the fact has left A's queue (evicted by later
+         * arrivals) but mq_lprov still names it. The notice's prov_head is the
+         * content-id of A's own ARK_PROV for this fact, which holds key and
+         * val (the original is the body, rule 11). Unreadable -> drop: never
+         * write key 0, which reads as another fact ("sky"). run_moment_evicted.sh */
+        static ARK_PROV mu_pv;            /* static: off the task stack */
+        INT pn = pfs_get(mu_rx.prov_head, &mu_pv, (UW)sizeof mu_pv);
+        if (pn != (INT)sizeof mu_pv || mu_pv.magic != ARK_PROV_MAGIC ||
+            mu_pv.fact_seq != (U4)seq || mu_pv.key >= R3_VOCAB_KEYS) {
+            m_gate_release();
+            r_puts("[moment] dropped: the fact left the queue and its record is not readable\r\n");
+            return;
+        }
+        fk = mu_pv.key; have = 1;
+        if (mu_pv.val < R3_VOCAB_VALS) { fv = mu_pv.val; fhv = 1; }
+    }
+#endif
+    const char *kw = have ? r3_vocab_key_word(fk) : "?";
     for (UW i = 0; i < mu_file.n; i++)
         if (mu_file.r[i].seq == seq) {
             m_gate_release();
@@ -5484,10 +5505,10 @@ static void mu_take(W r)
     mu_file.magic = MU_FILE_MAGIC;
     mu_file.r[slot].seq = seq;
     mu_file.r[slot].t = t > 0 ? (U4)t : 0;
-    mu_file.r[slot].key = fi >= 0 ? r3_fq[fi].key[0] : 0;
+    mu_file.r[slot].key = fk;
 #ifndef MOMENT_NC_VALUE_NOW
-    mu_file.r[slot].val = fi >= 0 ? r3_fq[fi].val[0] : 0;
-    mu_file.r[slot].has_val = fi >= 0 ? 1 : 0;
+    mu_file.r[slot].val = fv;
+    mu_file.r[slot].has_val = fhv;
 #else
     mu_file.r[slot].val = 0; mu_file.r[slot].has_val = 0;   /* falsifier: the value now (M10 red) */
 #endif

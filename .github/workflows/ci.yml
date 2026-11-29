@@ -4230,6 +4230,10 @@ jobs:
           # MU-KEY: a moments file with a key out of the vocabulary (one node, ~15 s)
           timeout 300 tests/host/run_moment_badfile.sh | tee moment_badfile.log
           grep -aF '[mukey] ALL PASS' moment_badfile.log
+          # MU-FI: the first moment of a fact already evicted from A's queue keeps
+          # its own key (from A's ARK_PROV), never key 0 = sky (two nodes, ~1-2 min)
+          timeout 600 tests/host/run_moment_evicted.sh | tee moment_evicted.log
+          grep -aF '[mufi] ALL PASS' moment_evicted.log
           # red for its own reason, not a VOID precondition
           for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines' 'COUNT:m7-page FAIL m7-shape FAIL' 'VALUE_NOW:m10-value FAIL' 'ECHO:m12-echo FAIL B dropped'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMOMENT_NC_${nc%%:*} >/dev/null
