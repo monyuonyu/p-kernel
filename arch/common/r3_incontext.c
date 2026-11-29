@@ -1264,6 +1264,11 @@ INT r3_weights_restore_or_pretrain(void)
 
     r3_weights_set(payload);
     m_ready = 1;                                  /* skip lazy pretrain      */
+    /* the weights come back WITH their epoch (the v2 field this blob was
+     * written with). Left at 0, a restarted node publishes epochs a peer that
+     * folded it before refuses as stale until they climb past the old one
+     * (tests/host/run_r3_epoch_restart.sh E2). A v1 blob migrates to 0. */
+    merge_epoch = (UW)h->merge_epoch;
     for (INT i = 0; i < PFS_ID_LEN; i++) r3_wp_last_id[i] = pid[i];
     r3_wp_have_last = 1;
     r_puts("[mind] restored learned weights from durable store "
