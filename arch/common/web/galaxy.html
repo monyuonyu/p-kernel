@@ -252,6 +252,10 @@
     font-size:12px;color:#cdd6f4}
   #arlist .arrow:hover{background:#11131c}
   #arnew,#aredit{height:110px}
+  #molist .morow{padding:9px 6px;border-bottom:1px solid #181825;font-size:12px;color:#cdd6f4;
+    display:flex;justify-content:space-between;align-items:center;gap:10px}
+  #molist .morow button{background:#181825;color:#cdd6f4;border:1px solid #313244;
+    border-radius:4px;padding:4px 8px;font-family:inherit;font-size:11px;cursor:pointer;flex:none}
 </style>
 </head>
 <body>
@@ -319,6 +323,10 @@
     <label id="lblarnew">…</label>
     <textarea id="arnew"></textarea>
     <div class="row"><button class="primary" id="arnewsave">…</button></div>
+    <!-- ark-moment-card.md §2 4: the first moment of each fact taught here (one
+         line each, no count), and a card (canvas -> PNG) the owner may post -->
+    <label id="lblmo">…</label>
+    <div id="molist"></div>
   </div>
   <div id="arview" style="display:none">
     <div class="row"><button id="arback">…</button></div>
@@ -503,7 +511,10 @@ Object.assign(I18N.en,{
   ar_lbllearn:"Used for learning", ar_lbledit:"Write a new version (the old ones stay)",
   ar_editsave:"Keep the new version", ar_vis_self:"only me", ar_vis_heir:"my heir",
   ar_vis_public:"anyone", ar_learn_no:"not used for learning", ar_learn_yes:"used for learning",
-  ar_missing:"not readable on this device"
+  ar_missing:"not readable on this device",
+  mo_h:"When your words helped", mo_none:"none yet",
+  mo_line:"The words you taught, “{k} → {v}”, answered a question on another device ({d})",
+  mo_card:"make a card", mo_card_foot:"p-kernel · an ark of lived records"
 });
 Object.assign(I18N.ja,{
   ae_keyh:"記録の鍵の控え（一度だけ表示します）",
@@ -526,7 +537,10 @@ Object.assign(I18N.ja,{
   ar_lbllearn:"学習に使うか", ar_lbledit:"新しい版を書く（前の版は消えません）",
   ar_editsave:"新しい版を残す", ar_vis_self:"自分だけ", ar_vis_heir:"継ぐ人へ",
   ar_vis_public:"だれでも", ar_learn_no:"学習に使わない", ar_learn_yes:"学習に使う",
-  ar_missing:"この端末では読めません"
+  ar_missing:"この端末では読めません",
+  mo_h:"あなたの言葉が役に立った瞬間", mo_none:"まだありません",
+  mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
+  mo_card:"カードにする", mo_card_foot:"p-kernel · 生きた記録の方舟"
 });
 function L(){ return I18N[curLang] || I18N.en; }
 function S(k){ const t=L(); return (t && t[k]!=null) ? t[k] : I18N.en[k]; }
@@ -556,6 +570,7 @@ function applyStrings(){
    "aeheirskip","aerech","aerecwhy","aerecsave","aereclater"].forEach(id=>
     set(id,S("ae_"+id.slice(2))));
   set("arrech",S("ar_h")); set("arclose",S("ar_close")); set("arback",S("ar_back"));
+  set("lblmo",S("mo_h"));
   set("lblarnew",S("ar_new")); set("arnewsave",S("ar_newsave")); set("lblarvis",S("ar_lblvis"));
   set("lblarlearn",S("ar_lbllearn")); set("lblaredit",S("ar_lbledit")); set("areditsave",S("ar_editsave"));
   const br=document.getElementById("brec"); if(br) br.textContent="\u{1F4D6} "+S("ar_btn");
@@ -2162,6 +2177,50 @@ async function arLoad(){
       : arDate(x.time)+" · "+S("ar_vis_"+x.vis)+" · "+S("ar_learn_"+x.learn);
     if(!x.missing) d.onclick=()=>arOpen(x.no);
     box.appendChild(d);
+  }
+  moLoad();
+}
+// ark-moment-card.md §2 4 (M7): the first moments, one line per fact (the list
+// has key, value, at only: no count, no node). The card is drawn from the same
+// sentence; the owner saves it and posts it themself.
+function moText(m){
+  let d; try{ d=new Date(m.at*1000).toLocaleDateString(curLang); }catch(_){ d=""; }
+  return S("mo_line").split("{k}").join(m.key).split("{v}").join(m.value).split("{d}").join(d);
+}
+function moCard(m){
+  const c=document.createElement("canvas"); c.width=1080; c.height=1080;
+  const g=c.getContext("2d");
+  g.fillStyle="#0b0d14"; g.fillRect(0,0,c.width,c.height);
+  g.fillStyle="#cdd6f4"; g.font="56px sans-serif"; g.textBaseline="top";
+  const words=Array.from(moText(m)), lines=[]; let cur="";        // wrap by width (CJK has no spaces)
+  for(const ch of words){
+    if(g.measureText(cur+ch).width>c.width-160){ lines.push(cur); cur=ch.trim()?ch:""; }
+    else cur+=ch;
+  }
+  if(cur) lines.push(cur);
+  let y=Math.max(120,(c.height-lines.length*80)/2-40);
+  for(const l of lines){ g.fillText(l,80,y); y+=80; }
+  g.fillStyle="#6c7086"; g.font="32px sans-serif"; g.fillText(S("mo_card_foot"),80,c.height-110);
+  c.toBlob(b=>{
+    if(!b) return;
+    const a=document.createElement("a"); a.href=URL.createObjectURL(b);
+    a.download="moment-"+m.key+".png"; document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  },"image/png");
+}
+async function moLoad(){
+  const box=document.getElementById("molist"); box.textContent="";
+  let rows=[];
+  try{
+    const r=await fetch("/ark/moments.json");
+    if(r.ok) rows=(await r.json()).moments||[];
+  }catch(_){}
+  if(!rows.length){ const e=document.createElement("div"); e.className="morow"; e.textContent=S("mo_none"); box.appendChild(e); return; }
+  for(const m of rows.slice().reverse()){                  // the latest moment first
+    const d=document.createElement("div"); d.className="morow";
+    const t=document.createElement("span"); t.textContent=moText(m);
+    const b=document.createElement("button"); b.textContent=S("mo_card"); b.onclick=()=>moCard(m);
+    d.appendChild(t); d.appendChild(b); box.appendChild(d);
   }
 }
 async function arOpen(no){

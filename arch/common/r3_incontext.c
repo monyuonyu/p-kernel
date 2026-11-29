@@ -5505,6 +5505,58 @@ static void mu_cmd_moments(const UB *p, const UB *end)
         }
     }
 }
+/* M7 (ark-moment-card.md §2 4): the first moments for the page, GET
+ * /ark/moments.json (galaxy.c, behind the pass). Each entry is the key, the
+ * value the fact holds now (r3_fq by seq; "" once the fact left the queue)
+ * and the unix time: no node, no handle, no count (whole rule 10). Called
+ * from the galaxy task, so under the mind gate like mind_cmd. Returns the
+ * length, or -1 when it does not fit. -DMOMENT_NC_COUNT adds a "views"
+ * field (falsifier only: run_moment.sh M7 red). */
+static UW mu_js_put(char *o, UW cap, UW n, const char *s)
+{
+    for (; *s; s++) {
+        char c = *s;
+        if (c == '"' || c == '\\') { if (n + 2 >= cap) return cap; o[n++] = '\\'; o[n++] = c; }
+        else if ((unsigned char)c < 0x20) continue;
+        else { if (n + 1 >= cap) return cap; o[n++] = c; }
+    }
+    return n;
+}
+static UW mu_js_dec(char *o, UW cap, UW n, UW v)
+{
+    char t[12]; INT k = 0;
+    do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 11);
+    while (k > 0) { if (n + 1 >= cap) return cap; o[n++] = t[--k]; }
+    return n;
+}
+INT r3_moments_json(char *o, UW cap)
+{
+    if (!o || cap < 16) return -1;
+    m_gate_acquire();
+    mu_load();
+    UW n = mu_js_put(o, cap, 0, "{\"moments\":[");
+    for (UW i = 0; i < mu_file.n && n < cap; i++) {
+        const MU_REC *m = &mu_file.r[i];
+        const char *vw = "";
+        for (INT j = 0; j < (INT)r3_fq_n; j++)
+            if (r3_fq[j].seq == m->seq) { vw = r3_vocab_val_word(r3_fq[j].val[0]); break; }
+        n = mu_js_put(o, cap, n, i ? ",{\"key\":\"" : "{\"key\":\"");
+        n = mu_js_put(o, cap, n, r3_vocab_key_word(m->key));
+        n = mu_js_put(o, cap, n, "\",\"value\":\"");
+        n = mu_js_put(o, cap, n, vw);
+        n = mu_js_put(o, cap, n, "\",\"at\":");
+        n = mu_js_dec(o, cap, n, (UW)m->t);
+#ifdef MOMENT_NC_COUNT
+        n = mu_js_put(o, cap, n, ",\"views\":1");
+#endif
+        n = mu_js_put(o, cap, n, "}");
+    }
+    n = mu_js_put(o, cap, n, "]}\n");
+    m_gate_release();
+    if (n >= cap) return -1;
+    o[n] = 0;
+    return (INT)n;
+}
 #define MH_TICK() do { mh_tick(); mhi_tick(); mu_tick(); } while (0)
 #else
 #define MH_TICK() do { } while (0)
