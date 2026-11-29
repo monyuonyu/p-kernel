@@ -865,6 +865,7 @@ EXPORT INT usermain(void)
      * topics + chunk port and hooks pfs_put; must follow pmesh_init()
      * and kdds_init(). The poll task starts in cmd_net. */
     pfs_repl_init();
+    region_rows_init();   /* N3 4b fourth slice: region's row-clear hook, before any row is handed over */
     /* p-fs P2 — version DAG + ref gossip on "pfs/ref". Manifests ride
      * the P1 block replication; only refs are mutable. */
     pfs_dag_init();
@@ -1056,7 +1057,7 @@ EXPORT INT usermain(void)
             /* N2b: `nodes rows` checks the id -> table-row map (drpc.c). */
             else if (al >= 4 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='s') pk_node_row_self_test(print);
             /* N3 4b first slice: `nodes rowclr` (a handed-over row starts from zero in r3). */
-            else if (al >= 6 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='c'&&a[4]=='l'&&a[5]=='r') { r3_row_clear_self_test(print); protect_row_clear_self_test(print); pfs_repl_row_clear_self_test(print); }
+            else if (al >= 6 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='c'&&a[4]=='l'&&a[5]=='r') { r3_row_clear_self_test(print); protect_row_clear_self_test(print); pfs_repl_row_clear_self_test(print); region_row_clear_self_test(print); }
             /* X3F: `nodes mtq` / `nodes mqq` check that mind/teach / mind/want read every packet of a tick (r3). */
             else if (al >= 3 && a[0]=='m'&&a[1]=='t'&&a[2]=='q') mt_queue_self_test(print);
             else if (al >= 3 && a[0]=='m'&&a[1]=='q'&&a[2]=='q') mq_queue_self_test(print);
