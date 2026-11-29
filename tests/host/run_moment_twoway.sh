@@ -12,7 +12,10 @@
 #   B asks rose -> B answers from A's fact and sends a notice
 #   A, which has sent one already, must record its first moment of rose.
 #   W0 (VOID guards) both facts crossed, both asks were answered from the
-#                    peer's fact, both nodes sent a notice
+#                    peer's fact, both nodes sent a notice, and in A's log
+#                    A's own 'sent: "sea"' comes before 'first: "rose"'
+#                    (else A took the moment before it was a sender and the
+#                    "always" mutant would pass W2: audit-250 limit 2)
 #   W1 b-first   B prints [moment] first: "sea"
 #   W2 a-first   A (a sender) prints [moment] first: "rose"   <- "always" red
 #   W3 no-drop   neither node prints "[moment] dropped" (no own echo, no peer
@@ -21,6 +24,11 @@
 #                ("own notice echoed, ignored") = the echo path was exercised
 # Output: "[metw] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: METW_PORT (relay, default 7583; galaxy ports +300/+301), METW_KERNEL.
+#      METW_JUDGE=<dir>: run nothing, judge <dir>/a.log and <dir>/b.log
+#      (saved logs; used to show the judge itself goes red on a forged log).
+#      The "answered from the peer's fact" guard then only needs one
+#      'taught by node' line per log (the before/after counts are not saved).
+#      METW_KEEP=1: keep the logs of a green run too.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -28,12 +36,17 @@ case "$(uname -m)" in
     aarch64|arm64) BOOT="$ROOT/boot/linux" ;;
     *)             BOOT="$ROOT/boot/linux_x86_64" ;;
 esac
+JUDGE="${METW_JUDGE:-}"
 KERNEL="${METW_KERNEL:-$BOOT/p-kernel}"
-if [ -z "${METW_KERNEL:-}" ] && [ ! -x "$KERNEL" ]; then
+if [ -n "$JUDGE" ]; then
+    :
+elif [ -z "${METW_KERNEL:-}" ] && [ ! -x "$KERNEL" ]; then
     make -C "$BOOT" >/dev/null || { echo "[metw] FATAL: build failed"; exit 1; }
 fi
-[ -x "$KERNEL" ] || { echo "[metw] FATAL: no kernel at $KERNEL"; exit 1; }
-[ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay" >/dev/null || exit 1
+if [ -z "$JUDGE" ]; then
+    [ -x "$KERNEL" ] || { echo "[metw] FATAL: no kernel at $KERNEL"; exit 1; }
+    [ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay" >/dev/null || exit 1
+fi
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 PORT="${METW_PORT:-7583}"
@@ -44,7 +57,7 @@ res() { echo "[metw] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; return 0
 cleanup() {
     for p in "$A" "$B" "$RELAY"; do [ "$p" != 0 ] && kill -9 "$p" 2>/dev/null; done
     exec 3>&- 4>&- 2>/dev/null; wait 2>/dev/null
-    [ "$GREEN" = 1 ] && rm -rf "$WORK"
+    [ "$GREEN" = 1 ] && [ -z "${METW_KEEP:-}" ] && rm -rf "$WORK"
 }
 trap cleanup EXIT
 wait_for() {  # <file> <ERE> <secs>
@@ -67,6 +80,12 @@ retained() {  # <fd> <log> <key> <secs>   (see run_moment_evicted.sh)
     echo "[metw] note: $3 not RETAINED in $4 s ($2)"; return 1
 }
 
+if [ -n "$JUDGE" ]; then
+AL="$JUDGE/a.log"; BL="$JUDGE/b.log"
+echo "[metw] judge only: $AL $BL"
+NA0=0; NA1=$(cnt "$AL" 'taught by node [0-9]+')
+NB0=0; NB1=$(cnt "$BL" 'taught by node [0-9]+')
+else
 echo "[metw] kernel=$KERNEL logs=$WORK"
 "$ROOT/relay/relay" -p "$PORT" > "$WORK/relay.log" 2>&1 & RELAY=$!
 sleep 1
@@ -106,6 +125,7 @@ wait_for "$AL" '\[moment\] (first|again|dropped)' 90
 NB1=$(cnt "$BL" 'taught by node [0-9]+')
 # let both resend rounds come back (12 resends ~5 s apart)
 sleep 30
+fi
 
 V=""
 grep -aqF 'remote teach arrived: "rose"' "$BL" || V="$V rose never reached B;"
@@ -114,6 +134,13 @@ grep -aqF 'remote teach arrived: "sea"' "$AL" || V="$V sea never reached A;"
 [ "$NB1" -gt "$NB0" ] || V="$V B's ask was not answered from A's fact;"
 grep -aqF '[moment] sent: "sea"' "$AL" || V="$V A sent no notice;"
 grep -aqF '[moment] sent: "rose"' "$BL" || V="$V B sent no notice;"
+# order on A: A must already be a sender when it takes B's notice. Only a
+# present-but-early moment is VOID; no moment at all is W2's red.
+LS=$(grep -anF '[moment] sent: "sea"' "$AL" | head -1 | cut -d: -f1)
+LF=$(grep -anF '[moment] first: "rose"' "$AL" | head -1 | cut -d: -f1)
+if [ -n "$LS" ] && [ -n "$LF" ] && [ "$LF" -lt "$LS" ]; then
+    V="$V A took rose (line $LF) before it sent sea (line $LS);"
+fi
 if [ -z "$V" ]; then res w0-guards PASS
 else res w0-guards FAIL "VOID:$V"; fi
 
