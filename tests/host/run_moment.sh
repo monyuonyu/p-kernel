@@ -33,6 +33,9 @@
 #                 whose take path forgot the file would write first again)
 #   M10 value     (11-29, MO7 limit 2) the restarted A teaches sky green: the
 #                 page still lists sky -> blue (the value when it answered)
+#   M11 second    (audit-246 hole) the restarted B asks sun, A's second fact:
+#                 the page lists sun -> warm (the value of the fact that
+#                 answered, not of the head of A's queue)
 # Interface the implementation prints (fixed here, before the code):
 #   B: [moment] sent: "<key>"           once per fact that answered B's ask
 #   A: [moment] rx <n> B: <hex>         every mind/used payload (trace env only)
@@ -237,6 +240,22 @@ else
     echo "$M10OUT" | grep FAIL | sed 's/^/[moment]   m10 /'
     if echo "$M10OUT" | grep -q '^ALL PASS'; then res m10-value PASS
     else res m10-value FAIL "$(echo "$M10OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
+fi
+
+# M11 (audit-246 hole): every moment so far is sky, the first fact A taught, so
+# an A that takes the value from the head of its queue (not from the fact that
+# answered) passed M10. The restarted B asks sun (A's second fact): the page
+# must list sun -> warm (the head of the queue is sky, now green).
+printf 'mind ask sun\n' >&4
+wait_for "$B3L" '\[moment\] sent: "sun"' 60
+wait_for "$A3L" '\[moment\] first: "sun"' 90
+if ! grep -aqF '[moment] sent: "sun"' "$B3L"; then res m11-second FAIL "VOID: the restarted B did not tell A about sun ($(grep -aE 'ask "sun"|taught by' "$B3L" | tail -2 | tr '\r\n' '  ' | head -c 160))"
+elif ! grep -aqF '[moment] first: "sun"' "$A3L"; then res m11-second FAIL "VOID: A (3rd) took no first moment for sun"
+else
+    M11OUT=$(python3 "$HERE/moment_page.py" "$APORT3" "$ATOK3" sun warm 2>&1)
+    echo "$M11OUT" | grep FAIL | sed 's/^/[moment]   m11 /'
+    if echo "$M11OUT" | grep -q '^ALL PASS'; then res m11-second PASS
+    else res m11-second FAIL "$(echo "$M11OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
 fi
 
 grep -aE '\[moment\]' "$AL" "$BL" | head -30
