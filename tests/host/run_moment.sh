@@ -6,18 +6,18 @@
 # every M check is red (the VOID preconditions stay green: they test the
 # existing remote teach, not the new code).
 #
-# Two nodes and a relay. A (id 1) teaches sky blue, moon round, star bright;
-# B (id 2) receives them, teaches tree green itself, names itself with a
+# Two nodes and a relay. A (id 1) teaches sky blue, sun warm, fire bright;
+# B (id 2) receives them, teaches grass green itself, names itself with a
 # handle, then asks.
 #   M1 first      B asks sky (A's fact) -> A prints [moment] first: "sky" in 60 s
 #   M2 once       B asks sky twice more -> B sent 1 notice for sky, A has 1 line
 #   M3 no-leak    every notice A received (PKERNEL_MOMENT_TRACE=1 prints the
 #                 payload in hex) has neither B's handle nor the asked key
-#   M4 own        B asks tree (its own fact) -> B sends nothing for tree
+#   M4 own        B asks grass (its own fact) -> B sends nothing for grass
 #   M5 forged     B `mind used forge` (a notice for a seq/prov A never had) ->
 #                 A says "dropped: not taught here" and records nothing new
-#   M6 off        B `mind used off`, asks moon -> no notice for moon;
-#                 A `mind moments off`, B asks star -> B sends, A records nothing
+#   M6 off        B `mind used off`, asks sun -> no notice for sun;
+#                 A `mind moments off`, B asks fire -> B sends, A records nothing
 #   M7            moments.json and the card (no counts, no node number) are the
 #                 next slice (tests/web); not checked here
 # Interface the implementation prints (fixed here, before the code):
@@ -82,24 +82,25 @@ wait_for "$AL" 'mind_net_task up' 90 || echo "[moment] note: A mind_net_task not
 wait_for "$BL" 'mind_net_task up' 90 || echo "[moment] note: B mind_net_task not seen"
 
 # B's handle over its galaxy HTTP (the way samples/41_shared_mind declares one)
+wait_for "$BL" 'galaxy\] listening on [0-9.]+:[0-9]+' 60 || echo "[moment] note: B's galaxy is not listening"
 HSET=0
 GPORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$BL" | grep -aoE '[0-9]+$' | head -1)
 if [ -n "$GPORT" ] && command -v curl >/dev/null 2>&1; then
     MID=$(curl -s "http://127.0.0.1:$GPORT/manifesto.json" 2>/dev/null | grep -aoE '"id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]+')
-    [ -n "$MID" ] && curl -s -X POST "http://127.0.0.1:$GPORT/profile" \
+    [ -n "$MID" ] && curl -sf -X POST "http://127.0.0.1:$GPORT/profile" \
         -H "X-Galaxy-Token: $(cat "$WORK/eb/galaxy.token" 2>/dev/null)" \
         -d "ack=1&mid=$MID&handle=$HANDLE" >/dev/null 2>&1 && HSET=1
 fi
 [ "$HSET" = 1 ] || echo "[moment] note: B's handle was not set (M3 is VOID)"
 
-for kv in "sky blue" "moon round" "star bright"; do
+for kv in "sky blue" "sun warm" "fire bright"; do
     set -- $kv
     printf 'mind teach %s %s\n' "$1" "$2" >&3
     wait_for "$AL" "teach \"$1\"->\"$2\"" 120 || echo "[moment] note: A did not teach $1"
     wait_for "$BL" "remote teach arrived: \"$1\"" 120 || echo "[moment] note: $1 never reached B"
 done
-printf 'mind teach tree green\n' >&4
-wait_for "$BL" 'teach "tree"->"green"' 120 || echo "[moment] note: B did not teach tree"
+printf 'mind teach grass green\n' >&4
+wait_for "$BL" 'teach "grass"->"green"' 120 || echo "[moment] note: B did not teach grass"
 
 # M1: B asks sky; the precondition is that B answers from A's fact
 printf 'mind ask sky\n' >&4
@@ -117,9 +118,9 @@ if [ "$NS" = 1 ] && [ "$NF" = 1 ]; then res m2-once PASS
 else res m2-once FAIL "B sent $NS for sky, A first lines $NF (want 1 and 1)"; fi
 
 # M4: B's own fact
-printf 'mind ask tree\n' >&4; sleep 15
-NT=$(cnt "$BL" '\[moment\] sent: "tree"')
-if ! grep -aqE 'ask "tree" -> "green"' "$BL"; then res m4-own FAIL "VOID: B did not answer tree"
+printf 'mind ask grass\n' >&4; sleep 15
+NT=$(cnt "$BL" '\[moment\] sent: "grass"')
+if ! grep -aqE 'ask "grass" -> "green"' "$BL"; then res m4-own FAIL "VOID: B did not answer grass"
 elif [ "$NT" = 0 ]; then res m4-own PASS
 else res m4-own FAIL "B sent $NT notice(s) for its own fact"; fi
 
@@ -131,25 +132,25 @@ NF1=$(cnt "$AL" '\[moment\] first: ')
 if grep -aqF '[moment] dropped: not taught here' "$AL" && [ "$NF1" = "$NF0" ]; then res m5-forged PASS
 else res m5-forged FAIL "first lines $NF0 -> $NF1, dropped line: $(cnt "$AL" 'dropped: not taught here')"; fi
 
-# M6: B used off (moon), then A moments off (star)
+# M6: B used off (sun), then A moments off (fire)
 printf 'mind used off\n' >&4; sleep 2
-printf 'mind ask moon\n' >&4; sleep 15
-NM=$(cnt "$BL" '\[moment\] sent: "moon"'); AM=$(cnt "$AL" '\[moment\] first: "moon"')
+printf 'mind ask sun\n' >&4; sleep 15
+NM=$(cnt "$BL" '\[moment\] sent: "sun"'); AM=$(cnt "$AL" '\[moment\] first: "sun"')
 printf 'mind used on\n' >&4; sleep 2
 printf 'mind moments off\n' >&3; sleep 2
-printf 'mind ask star\n' >&4
-wait_for "$BL" '\[moment\] sent: "star"' 30
+printf 'mind ask fire\n' >&4
+wait_for "$BL" '\[moment\] sent: "fire"' 30
 wait_for "$AL" '\[moment\] dropped: moments off' 60
-AS=$(cnt "$AL" '\[moment\] first: "star"'); BS=$(cnt "$BL" '\[moment\] sent: "star"')
+AS=$(cnt "$AL" '\[moment\] first: "fire"'); BS=$(cnt "$BL" '\[moment\] sent: "fire"')
 if [ "$NM" = 0 ] && [ "$AM" = 0 ] && [ "$BS" = 1 ] && [ "$AS" = 0 ] && grep -aqF '[moment] dropped: moments off' "$AL"
 then res m6-off PASS
-else res m6-off FAIL "moon sent $NM first $AM; star sent $BS first $AS"; fi
+else res m6-off FAIL "sun sent $NM first $AM; fire sent $BS first $AS"; fi
 
 # M3: every payload A saw
 HXH=$(printf '%s' "$HANDLE" | od -An -tx1 | tr -d ' \n')
 NRX=$(cnt "$AL" '\[moment\] rx [0-9]+ B: ')
 LEAK=""
-for w in "$HANDLE" sky moon star tree; do
+for w in "$HANDLE" sky sun fire grass; do
     hx=$(printf '%s' "$w" | od -An -tx1 | tr -d ' \n')
     grep -aE '\[moment\] rx [0-9]+ B: ' "$AL" | grep -qi "$hx" && LEAK="$LEAK $w"
 done
