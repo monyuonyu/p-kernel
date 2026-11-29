@@ -35,6 +35,17 @@ int       pk_node_row_find(pk_node_t id);   /* the row if it has one, else -1   
 pk_node_t pk_node_of_row(int r);            /* the id in row r, or PK_NODE_NONE  */
 unsigned  pk_node_row_refused(void);        /* new ids that found the rows full  */
 int       pk_node_row_self_test(void (*emit)(const char *));
+/* N3 4b (research/n3-row-ring.md §2, first slice): a table's owner registers
+ * "clear row r" once; before a row is handed to another id, every one is
+ * called (pk_node_row_reuse_clear), so the next owner of the row starts from
+ * zero. Nothing hands a row over yet (rows are still kept for life); the
+ * handover of §3 is the next slice. PK_NODE_ROW_HOOKS owners at most. */
+#ifndef PK_NODE_ROW_HOOKS
+#define PK_NODE_ROW_HOOKS 8
+#endif
+typedef void (*pk_node_row_clear_fn)(int row);
+int       pk_node_row_on_reuse(pk_node_row_clear_fn fn);  /* 0, or -1 when full */
+int       pk_node_row_reuse_clear(int row);               /* the hooks called   */
 #else
 #define DNODE_ROWS DNODE_MAX
 #define pk_node_row(id)      ((id) < DNODE_MAX ? (int)(id) : -1)
