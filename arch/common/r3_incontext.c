@@ -1202,6 +1202,7 @@ static INT r3_wp_migrate_chain(U1 *buf, UW *len, UW cap)
  * Bare metal / no PKERNEL_PFS_DIR: quiet no-op (returns 0). */
 #ifdef _TK_HOSTED_LIBC_
 static INT r3_fq_restore(void);                  /* mind.fq, beside mq_lprov */
+static void mc_restore(void);                    /* mind.mc, beside mc_hist (1-7) */
 #endif
 INT r3_weights_restore_or_pretrain(void)
 {
@@ -1209,6 +1210,7 @@ INT r3_weights_restore_or_pretrain(void)
     if (!pfs_dur_active()) return 0;             /* memory-only: stay lazy  */
     /* the fact record first, and whether or not mind.rw exists: a node killed
      * before its first sleep persist still has what it was told */
+    mc_restore();                                /* 1-7: and what it was told before */
     (void)r3_fq_restore();
 
     /* read into a v2-sized buffer. A current (v2) blob fills it exactly; an
@@ -3546,6 +3548,47 @@ typedef struct {
 static MC_REC mc_hist[MC_MAX];
 static UW mc_next, mc_dropped;
 
+/* 1-7 S2xS4 (research/survival-4.md): the conflict history survives kill -9.
+ * Before, mc_hist was RAM only: after a restart `mind conflicts` said 0 kept
+ * and the superseded value was gone while the current one came back from
+ * mind.fq (rule 5, the record is the body). The whole ring is written to the
+ * durable file mind.mc whenever a record is added or changed (a revision is
+ * rare: one write of ~0.6 KB), and read before mind.fq at boot. at_ms is the
+ * old life's clock (shown as is). -DMC_NC_NOPERSIST: never write (negative
+ * control, run_survival4.sh V2 red). Hosted only, like mc_hist. */
+#define MC_FILE       "mind.mc"
+#define MC_FILE_MAGIC 0x4D434831u                       /* "MCH1" */
+typedef struct { U4 magic; U4 rec_size; UW next, dropped; MC_REC h[MC_MAX]; } MC_FILE_IMG;
+static MC_FILE_IMG mc_img;
+static void mc_persist(void)
+{
+#ifndef MC_NC_NOPERSIST
+    if (!pfs_dur_active()) return;
+    PK_NOSW_ENTER();
+    mc_img.magic = MC_FILE_MAGIC; mc_img.rec_size = (U4)sizeof(MC_REC);
+    mc_img.next = mc_next; mc_img.dropped = mc_dropped;
+    for (INT i = 0; i < MC_MAX; i++) mc_img.h[i] = mc_hist[i];
+    if (pfs_dur_write(MC_FILE, &mc_img, (unsigned)sizeof mc_img) != 0)
+        r_puts("[mind] conflicts: mind.mc write FAILED (the history stays in RAM)\r\n");
+    PK_NOSW_LEAVE();
+#endif
+}
+static void mc_restore(void)
+{
+    if (!pfs_dur_active()) return;
+    int got = pfs_dur_read(MC_FILE, &mc_img, (unsigned)sizeof mc_img);
+    if (got <= 0) return;                                /* none yet          */
+    if (got != (int)sizeof mc_img || mc_img.magic != MC_FILE_MAGIC ||
+        mc_img.rec_size != (U4)sizeof(MC_REC)) {
+        r_puts("[mind] conflicts: mind.mc refused (size or magic), history starts empty\r\n");
+        return;
+    }
+    UW kept = 0;
+    for (INT i = 0; i < MC_MAX; i++) { mc_hist[i] = mc_img.h[i]; if (mc_hist[i].used) kept++; }
+    mc_next = mc_img.next; mc_dropped = mc_img.dropped;
+    r_puts("[mind] conflicts: restored "); r_putdec(kept); r_puts(" record(s) from mind.mc\r\n");
+}
+
 /* "from node N" (remote, 0-based like m_ask), "taught here" (+ this node's
  * id once networking has one), or "teacher unknown". Not "taught by node N":
  * that is m_ask's teacher line, and run_mind_gen0_b.sh (E3) reads the last
@@ -3645,10 +3688,12 @@ static void mc_add(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_stam
             if (r->heard_from != 0xFF) {      /* heard first, now seen here too */
                 r->heard_from = 0xFF;
                 mc_print(r, "[mind] conflict seen here too: ");
+                mc_persist();
                 return;
             }
             if (r->n < 255) r->n++;
             mc_print(r, "[mind] conflict again: ");
+            mc_persist();
             return;
         }
     }
@@ -3665,6 +3710,7 @@ static void mc_add(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_stam
     r->heard_from = heard_from; r->hist_told = 0;
     for (INT i = 0; i < PFS_ID_LEN; i++) r->lost_prov[i] = prov ? prov[i] : 0;
     mc_print(r, "[mind] conflict recorded: ");
+    mc_persist();
 }
 
 /* fi/bind = the engram about to be revised; call BEFORE r3_fact_revise.
