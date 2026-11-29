@@ -19,7 +19,8 @@
  *   rp       with probability RP_F a window from st_replay_window (the past
  *            lessons, each added when the next one arrives)
  *   foreign  the same, but the store holds NL slices of the same text from
- *            far away (as much variety, none of it the past lessons)
+ *            far away (as much text, none of it the past lessons; a reading:
+ *            on the seen seeds rp - foreign was only -0.024 -0.011 on old)
  * Rulers at the end only: old = mean held bpb over lessons 0..NL-2, cur =
  * held bpb of the last lesson, gen = b1_held.txt bpb. -DSTRP_NC_NONE is the
  * negative control (the store never gives a window = ring).
