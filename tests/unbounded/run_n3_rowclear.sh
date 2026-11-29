@@ -11,11 +11,17 @@
 #           row, a row outside the rows calls nothing)
 #   rowclr  `nodes rowclr` prints [row-clear] PASS (r3's hook is registered at
 #           boot and clears the row in all three tables)
+#   protect `nodes rowclr` also prints [row-clear-protect] PASS (second slice,
+#           11-29: protect registers too; a unit whose holders had the row
+#           loses that holder and one from its count, another row is kept)
 # On master `nodes rowclr` is not a command and `nodes rows` has no hook lines:
-# rowclr is red there (rows is green: its old rules).
+# rowclr is red there (rows is green: its old rules). protect is red on the
+# first slice (no [row-clear-protect] line).
 # Negative controls (make EXTRA_CFLAGS=...):
 #   -DN3R_NC_NO_CLEAR  (drpc.c calls no hook) -> rows and rowclr red
 #   -DN3R_NC_R3_KEEP   (r3 leaves mt_ver_drop_seen) -> rowclr red, rows green
+#   -DN3R_NC_PROTECT_KEEP (protect clears the holder but keeps the count)
+#                      -> protect red, rows and rowclr green
 # Output: "[n3-rowclear] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: N3RC_KERNEL (binary; default the tree's hosted build).
 set -u
@@ -38,12 +44,14 @@ res() { echo "[n3-rowclear] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; r
 
 { sleep 4; printf '%s\n' 'nodes rows' 'nodes rowclr' 'exit'; } \
     | timeout 90 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/s" PKERNEL_GALAXY=0 "$KERNEL" > "$WORK/k.log" 2>&1
-grep -aE '\[(node-row|row-clear)\]' "$WORK/k.log" | head -20
+grep -aE '\[(node-row|row-clear|row-clear-protect)\]' "$WORK/k.log" | head -20
 
 if grep -aqF '[node-row] PASS' "$WORK/k.log" && ! grep -aqF '[node-row] FAIL' "$WORK/k.log"; then res rows PASS
 else res rows FAIL "$(grep -a '\[node-row\]' "$WORK/k.log" | tr '\r\n' '  ' | head -c 300)"; fi
 if grep -aqF '[row-clear] PASS' "$WORK/k.log" && ! grep -aqF '[row-clear] FAIL' "$WORK/k.log"; then res rowclr PASS
 else res rowclr FAIL "$(grep -a '\[row-clear\]' "$WORK/k.log" | tr '\r\n' '  ' | head -c 300)"; fi
+if grep -aqF '[row-clear-protect] PASS' "$WORK/k.log" && ! grep -aqF '[row-clear-protect] FAIL' "$WORK/k.log"; then res protect PASS
+else res protect FAIL "$(grep -a '\[row-clear-protect\]' "$WORK/k.log" | tr '\r\n' '  ' | head -c 300)"; fi
 
 if [ -z "$REDS" ]; then echo "[n3-rowclear] ALL PASS"; exit 0; fi
 echo "[n3-rowclear] RED:$REDS"; exit 1
