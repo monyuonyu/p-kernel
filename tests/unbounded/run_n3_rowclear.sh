@@ -1,0 +1,49 @@
+#!/bin/bash
+# tests/unbounded/run_n3_rowclear.sh — N3 4b, first slice
+# (docs/architecture/30-module/research/n3-row-ring.md §2 and §7, the note of
+# audit-239): an owner of a per-row table registers "clear row r"; before a row
+# goes to another id every hook runs, so r3's three "printed once per sender"
+# tables (mhi_bad, mq_ver_drop_seen, mt_ver_drop_seen) start from zero for the
+# next owner. Nothing hands a row over yet; this fixes the hook first.
+# One hosted node, no relay:
+#   rows    `nodes rows` prints [node-row] PASS (the map's rules, and now the
+#           hooks: one hook for the same function twice, the hook gets the
+#           row, a row outside the rows calls nothing)
+#   rowclr  `nodes rowclr` prints [row-clear] PASS (r3's hook is registered at
+#           boot and clears the row in all three tables)
+# On master `nodes rowclr` is not a command and `nodes rows` has no hook lines:
+# rowclr is red there (rows is green: its old rules).
+# Negative controls (make EXTRA_CFLAGS=...):
+#   -DN3R_NC_NO_CLEAR  (drpc.c calls no hook) -> rows and rowclr red
+#   -DN3R_NC_R3_KEEP   (r3 leaves mt_ver_drop_seen) -> rowclr red, rows green
+# Output: "[n3-rowclear] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
+# Env: N3RC_KERNEL (binary; default the tree's hosted build).
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+case "$(uname -m)" in
+    aarch64|arm64) BOOT="$ROOT/boot/linux" ;;
+    *)             BOOT="$ROOT/boot/linux_x86_64" ;;
+esac
+KERNEL="${N3RC_KERNEL:-$BOOT/p-kernel}"
+if [ -z "${N3RC_KERNEL:-}" ] && [ ! -x "$KERNEL" ]; then
+    make -C "$BOOT" >/dev/null || { echo "[n3-rowclear] FATAL: build failed"; exit 1; }
+fi
+[ -x "$KERNEL" ] || { echo "[n3-rowclear] FATAL: no kernel at $KERNEL"; exit 1; }
+unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET
+WORK="$(mktemp -d /tmp/n3rc.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+REDS=""
+res() { echo "[n3-rowclear] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; return 0; }
+
+{ sleep 4; printf '%s\n' 'nodes rows' 'nodes rowclr' 'exit'; } \
+    | timeout 90 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/s" PKERNEL_GALAXY=0 "$KERNEL" > "$WORK/k.log" 2>&1
+grep -aE '\[(node-row|row-clear)\]' "$WORK/k.log" | head -20
+
+if grep -aqF '[node-row] PASS' "$WORK/k.log" && ! grep -aqF '[node-row] FAIL' "$WORK/k.log"; then res rows PASS
+else res rows FAIL "$(grep -a '\[node-row\]' "$WORK/k.log" | tr '\r\n' '  ' | head -c 300)"; fi
+if grep -aqF '[row-clear] PASS' "$WORK/k.log" && ! grep -aqF '[row-clear] FAIL' "$WORK/k.log"; then res rowclr PASS
+else res rowclr FAIL "$(grep -a '\[row-clear\]' "$WORK/k.log" | tr '\r\n' '  ' | head -c 300)"; fi
+
+if [ -z "$REDS" ]; then echo "[n3-rowclear] ALL PASS"; exit 0; fi
+echo "[n3-rowclear] RED:$REDS"; exit 1
