@@ -68,3 +68,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - pfs_repl が口に登録（pfs_repl_init、hosted）: 行 r の last_ann_seq・last_want_seq・last_sync_seq を 0 に（次の持ち主の最初の ANNOUNCE・WANT・SYNC を受ける。前の持ち主の遅れた再送を 1 回受けうるのは §3 のとおり）。`nodes rowclr` は protect の後に pfs の自己試験
 - 2 切れ目の木で pfs だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PFS_KEEP（last_sync_seq を残す）で pfs だけ赤、NO_CLEAR で 4 つとも赤、R3_KEEP・PROTECT_KEEP はそれぞれ自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS（変わらず）
 - 限界: 自己試験どうしが口を全部呼ぶので、r3・protect の試験も pfs の本物の最後の行の印を消す（§9 と同じ形）。残る表は region
+
+## 11. 4b の 4 切れ目（同じ回、同じ枝、監査待ち）
+
+- region が口に登録（region_rows_init、linux の usermain 2 つが pfs_repl_init の後に呼ぶ、hosted）: 行 r の member・super_capable・teacher_capable を 0 に（member なら member_cnt を 1 減らす。coord は次の region_recompute が作り直す）＝次の持ち主が前の番号の「supernode になれる」「先生になれる」を受け継がない。`nodes rowclr` の最後に region の自己試験（切替えなし）
+- 3 切れ目の木で region だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_REGION_KEEP（teacher_capable を残す）で region だけ赤、NO_CLEAR で 5 つとも赤、ほかの 3 つは自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS
+- これで §1 の持ち主（r3・protect・pfs_repl・region）の表が全部口に乗った。次は §3 の渡し方（行ごとの最後に触った時刻、PK_ROW_IDLE_MS、SWIM の枠を持つ番号は渡さない）＝R4・R6。限界: Windows の usermain は region_rows_init を呼ばない（行を渡す切れで一緒に）
