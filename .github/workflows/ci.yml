@@ -4133,7 +4133,7 @@ jobs:
     # the evolution↔conscience floor invariant / gate 6, cross-audit #1) going RED.
     name: "世代交代 succession ([generation-survives] + F2/F5 falsifiers)"
     runs-on: ubuntu-latest
-    timeout-minutes: 95   # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq + 30 for the moment card (2026-11-29)
+    timeout-minutes: 105  # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq + 30 for the moment card + 10 for 1-7 mind/hist (2026-11-29)
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -4182,6 +4182,14 @@ jobs:
           grep -aF '[surv4n] n2-a-net FAIL' surv4n_nc.log
           grep -aF '[surv4n] n3-b-origin FAIL' surv4n_nc.log
           grep -aF '[surv4n] n1-before PASS' surv4n_nc.log
+          # third slice: a record heard as history (mind/hist) survives kill -9 of
+          # the node that heard it (run_survival4_hist.sh, three nodes + relay,
+          # ~4 min). The same NOPERSIST kernel reddens h2 only.
+          timeout 900 tests/host/run_survival4_hist.sh | tee surv4h.log
+          grep -aF '[surv4h] ALL PASS' surv4h.log
+          SV4H_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_hist.sh | tee surv4h_nc.log || true
+          grep -aF '[surv4h] h2-survives FAIL C life 2:' surv4h_nc.log
+          grep -aF '[surv4h] h1-heard PASS' surv4h_nc.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
