@@ -56,3 +56,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 持ち主が「行 r を空ける関数」を登録する口（pk_node_row_on_reuse、最大 8、同じ関数は 1 つ）と、全員を呼ぶ pk_node_row_reuse_clear（drpc.c、hosted）。r3 は mind_net_open で登録し、mhi_bad・mq_ver_drop_seen・mt_ver_drop_seen のその行を 0 に（§7 の注）。**行はまだ渡さない**（§3 の渡し方は次の切れ）＝今は自己試験だけが呼ぶ
 - 試験 tests/unbounded/run_n3_rowclear.sh（`nodes rows` に口の決まり 3 つ、`nodes rowclr`）: master で rowclr 赤、実装 ALL PASS 2/2、陰性 N3R_NC_NO_CLEAR で両方赤・N3R_NC_R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ、R1 は 4/5 赤のまま（変わらず）
 - 限界: rowclr は最後の行 1 つだけを見る。protect・region・pfs_repl の表はまだ登録していない（行を渡す切れで一緒に）
+
+## 9. 4b の 2 切れ目（11-29 20:05 の回、枝 feat/n3-row-4b2、監査待ち）
+
+- protect が口に登録（protect_init、hosted）: 行 r を渡す前に、全部の保護単位の holders[r] を 0 にし holder_count を 1 減らす（次の持ち主はまだ持っていると告げていない）。`nodes rowclr` は r3 の後に protect の自己試験＝空きの枠に試験の単位（行 r と r-1 を持つ、数 2）→ r の口 → r-1 だけ・数 1。生きた単位の行 r は戻す、間に切替えなし
+- 試験 run_n3_rowclear.sh に protect: master（4b1）で protect だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PROTECT_KEEP（数を減らさない）で protect だけ赤、NO_CLEAR で 3 つとも赤、R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5（変わらず）・R2 PASS
+- 限界: 行はまだ渡さない。`nodes rowclr` は r3 の自己試験の口の呼び出しで、protect の本物の単位の最後の行も本当に消す（試験の命令だけ、その行を使うのは広い番号 32 個目）。残る表は region・pfs_repl
