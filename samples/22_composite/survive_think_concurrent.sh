@@ -244,6 +244,13 @@ for id in 2 3; do
     else fail "P1: node$id never received 'dtr/weights' via gossip"; fi
 done
 log "P1: node4 left untrained + unloaded (pure memory-only thinker)"
+# node4's eval in the storm can only think with engrams it already has: wait
+# until the 'dtr/engrams' ref has reached it by gossip (a precondition, not a
+# pass). CI 46234174523 (2026-11-29): node4 ran its one storm eval before the
+# ref arrived ("no 'dtr/engrams' in p-fs", the ref adopted 29 lines later) and
+# the job was red for a race of the harness, not of the swarm.
+if wait_log 4 0 "ref 'dtr/engrams' -> seq" 90; then ok "P1: node4 holds the 'dtr/engrams' ref (gossip)"
+else fail "P1: node4 never received the 'dtr/engrams' ref via gossip"; fi
 
 # ===========================================================================
 log "================ PHASE 2: THE STORM — 殺す ∧ 同時多発 ∧ 記憶で考える ================"
