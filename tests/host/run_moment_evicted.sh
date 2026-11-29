@@ -59,6 +59,19 @@ wait_for() {  # <file> <ERE> <secs>
     return 1
 }
 cnt() { grep -acE "$2" "$1" 2>/dev/null; }
+# a fact is evicted only once RETAINED (a queue of PENDING facts refuses the
+# arrival), and it takes ~10 idle sleep rounds: ask `mind explain <key>` on
+# the node until a new "consolidated: RETAINED" line appears
+retained() {  # <fd> <log> <key> <secs>
+    local n0 n=0
+    n0=$(cnt "$2" 'consolidated: RETAINED')
+    while [ "$n" -lt "$4" ]; do
+        printf 'mind explain %s\n' "$3" >&"$1"
+        sleep 3; n=$((n + 3))
+        [ "$(cnt "$2" 'consolidated: RETAINED')" -gt "$n0" ] && return 0
+    done
+    echo "[mufi] note: $3 not RETAINED in $4 s ($2)"; return 1
+}
 
 echo "[mufi] kernel=$KERNEL logs=$WORK"
 "$ROOT/relay/relay" -p "$PORT" > "$WORK/relay.log" 2>&1 & RELAY=$!
@@ -78,6 +91,8 @@ wait_for "$AL" 'galaxy\] listening on [0-9.]+:[0-9]+' 60 || echo "[mufi] note: A
 printf 'mind teach rose deep\n' >&3
 wait_for "$AL" 'teach "rose"->"deep"' 120 || echo "[mufi] note: A did not teach rose"
 wait_for "$BL" 'remote teach arrived: "rose"' 120 || echo "[mufi] note: rose never reached B"
+retained 3 "$AL" rose 120
+retained 4 "$BL" rose 120
 
 # B raises rose's salience on B only, telling nobody
 printf 'mind used off\n' >&4
@@ -92,19 +107,20 @@ for kv in "sea cold" "gold silver" "snow white" "leaf green"; do
     printf 'mind teach %s %s\n' "$1" "$2" >&4
     wait_for "$BL" "teach \"$1\"->\"$2\"" 120 || echo "[mufi] note: B did not teach $1"
     wait_for "$AL" "remote teach arrived: \"$1\"" 120 || echo "[mufi] note: $1 never reached A"
+    [ "$1" = leaf ] || retained 4 "$BL" "$1" 120
 done
 sleep 2
 
 # B asks rose: it answers from A's fact and tells A
-NT0=$(cnt "$BL" 'taught by node 1')
+NT0=$(cnt "$BL" 'taught by node [0-9]+')
 printf 'mind ask rose\n' >&4
 wait_for "$BL" '\[moment\] sent: "rose"' 60
 wait_for "$AL" '\[moment\] (first|again|dropped)' 90
 sleep 2
-NT1=$(cnt "$BL" 'taught by node 1')
+NT1=$(cnt "$BL" 'taught by node [0-9]+')
 V=""
 grep -aqF '[r3-fq] EVICT fact' "$AL" || V="$V A never evicted a fact;"
-[ "$NT1" -gt "$NT0" ] || V="$V B's last ask was not answered from node 1;"
+[ "$NT1" -gt "$NT0" ] || V="$V B's last ask was not answered from A's fact;"
 grep -aqF '[moment] sent: "rose"' "$BL" || V="$V B sent no notice for rose;"
 if [ -z "$V" ]; then res e0-guards PASS
 else res e0-guards FAIL "VOID:$V"; fi
