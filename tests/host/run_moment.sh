@@ -31,6 +31,8 @@
 #                 relay: B asks sky (its sent mark was RAM, so it tells A again)
 #                 -> A prints [moment] again: "sky" and no first: "sky" (an A
 #                 whose take path forgot the file would write first again)
+#   M10 value     (11-29, MO7 limit 2) the restarted A teaches sky green: the
+#                 page still lists sky -> blue (the value when it answered)
 # Interface the implementation prints (fixed here, before the code):
 #   B: [moment] sent: "<key>"           once per fact that answered B's ask
 #   A: [moment] rx <n> B: <hex>         every mind/used payload (trace env only)
@@ -219,6 +221,23 @@ NB9=$(cnt "$B3L" '\[moment\] sent: "sky"'); NA9=$(cnt "$A3L" '\[moment\] again: 
 if [ "$NB9" -lt 1 ]; then res m9-again FAIL "VOID: the restarted B did not tell A about sky ($(grep -aE 'ask "sky"|taught by' "$B3L" | tail -2 | tr '\r\n' '  ' | head -c 160))"
 elif [ "$NF9" = 0 ] && [ "$NA9" -ge 1 ]; then res m9-again PASS "again lines $NA9"
 else res m9-again FAIL "restarted A: first lines $NF9, again lines $NA9 (want 0 and >= 1)"; fi
+
+# M10 (11-29, the MO7 limit 2): the card says "the K -> V you taught answered",
+# so V is the value at the first moment. A (3rd) teaches sky green over it:
+# the page must still say sky -> blue (an A that shows the value it holds now
+# says "" for the old seq, or green).
+printf 'mind teach sky green\n' >&3
+wait_for "$A3L" 'teach "sky"->"green"' 60 || echo "[moment] note: A (3rd) did not teach sky green"
+ATOK3="$(cat "$WORK/ea/galaxy.token" 2>/dev/null)"
+APORT3=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$A3L" | grep -aoE '[0-9]+$' | head -1)
+if ! grep -aqF 'teach "sky"->"green"' "$A3L"; then res m10-value FAIL "VOID: A did not teach sky green"
+elif [ -z "$APORT3" ] || [ -z "$ATOK3" ]; then res m10-value FAIL "VOID: A (3rd) galaxy port or pass not found"
+else
+    M10OUT=$(python3 "$HERE/moment_page.py" "$APORT3" "$ATOK3" sky blue 2>&1)
+    echo "$M10OUT" | grep FAIL | sed 's/^/[moment]   m10 /'
+    if echo "$M10OUT" | grep -q '^ALL PASS'; then res m10-value PASS
+    else res m10-value FAIL "$(echo "$M10OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
+fi
 
 grep -aE '\[moment\]' "$AL" "$BL" | head -30
 grep -aE '\[moment\] (sent|first|again|dropped)' "$A3L" "$B3L" 2>/dev/null | head -10
