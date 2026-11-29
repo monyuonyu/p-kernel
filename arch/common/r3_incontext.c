@@ -5371,7 +5371,20 @@ static void mu_load(void)
     if (!pfs_dur_active()) return;
     MU_FILE f;
     int got = pfs_dur_read(MU_FILE_NAME, &f, (unsigned)sizeof f);
-    if (got == (int)sizeof f && f.magic == MU_FILE_MAGIC && f.n <= R3_FQ_MAX) mu_file = f;
+    if (got != (int)sizeof f || f.magic != MU_FILE_MAGIC || f.n > R3_FQ_MAX) return;
+    /* MU-KEY (audit-245): a record whose key is out of the vocabulary has no
+     * word (r3_vocab_key_word is NULL), and every reader prints the word; such
+     * a file was not written by this node, so the record is dropped here, the
+     * good ones kept in order (run_moment_badfile.sh). */
+    UW k = 0;
+    for (UW i = 0; i < f.n; i++)
+        if (f.r[i].key < R3_VOCAB_KEYS) f.r[k++] = f.r[i];
+    if (k != f.n) {
+        r_puts("[moment] dropped "); r_putdec(f.n - k); r_puts(" record(s) of the moments file: key out of the vocabulary\r\n");
+        for (UW i = k; i < R3_FQ_MAX; i++) { f.r[i].seq = 0; f.r[i].t = 0; f.r[i].key = 0; }
+        f.n = k;
+    }
+    mu_file = f;
 }
 static INT mu_publish(void)
 {
