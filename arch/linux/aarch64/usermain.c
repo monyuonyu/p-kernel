@@ -78,6 +78,7 @@ IMPORT INT  mh_queue_self_test(void (*emit)(const char *));   /* X3H, mind/have 
 IMPORT INT  mt_queue_self_test(void (*emit)(const char *));   /* X3F, mind/teach reads every packet, r3_incontext.c */
 IMPORT INT  r3_row_clear_self_test(void (*emit)(const char *)); /* N3 4b, the reuse hook clears r3 rows */
 IMPORT INT  protect_row_clear_self_test(void (*emit)(const char *)); /* N3 4b second slice, and protect's holders */
+IMPORT INT  pfs_repl_row_clear_self_test(void (*emit)(const char *)); /* N3 4b third slice, and pfs_repl's dedup marks */
 IMPORT INT  mq_queue_self_test(void (*emit)(const char *));   /* X3F, mind/want reads every packet, r3_incontext.c */
 IMPORT INT  net_onlink_self_test(void (*emit)(const char *));   /* N2, netstack.c */
 IMPORT void kdds_list(void);
@@ -1055,7 +1056,7 @@ EXPORT INT usermain(void)
             /* N2b: `nodes rows` checks the id -> table-row map (drpc.c). */
             else if (al >= 4 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='s') pk_node_row_self_test(print);
             /* N3 4b first slice: `nodes rowclr` (a handed-over row starts from zero in r3). */
-            else if (al >= 6 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='c'&&a[4]=='l'&&a[5]=='r') { r3_row_clear_self_test(print); protect_row_clear_self_test(print); }
+            else if (al >= 6 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='c'&&a[4]=='l'&&a[5]=='r') { r3_row_clear_self_test(print); protect_row_clear_self_test(print); pfs_repl_row_clear_self_test(print); }
             /* X3F: `nodes mtq` / `nodes mqq` check that mind/teach / mind/want read every packet of a tick (r3). */
             else if (al >= 3 && a[0]=='m'&&a[1]=='t'&&a[2]=='q') mt_queue_self_test(print);
             else if (al >= 3 && a[0]=='m'&&a[1]=='q'&&a[2]=='q') mq_queue_self_test(print);

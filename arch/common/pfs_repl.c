@@ -1370,8 +1370,45 @@ void pfs_repl_ls(void)
 /* init                                                                */
 /* ------------------------------------------------------------------ */
 
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b third slice (research/n3-row-ring.md §2, §10): before row r goes to
+ * another id, its three dedup marks start from zero (the next owner's first
+ * ANNOUNCE / WANT / SYNC is taken; the old owner's late resend may be taken
+ * once, §3). Registered in pfs_repl_init. -DN3R_NC_PFS_KEEP leaves
+ * last_sync_seq (falsifier: `nodes rowclr` pfs red). */
+static void pfs_repl_row_clear(int row)
+{
+    if (row < 0 || row >= DNODE_ROWS) return;
+    last_ann_seq[row] = 0;
+    last_want_seq[row] = 0;
+#ifndef N3R_NC_PFS_KEEP
+    last_sync_seq[row] = 0;
+#endif
+}
+/* `nodes rowclr` (after protect's part): mark the last row in all three, run
+ * the hooks, see all three at zero, put the marks back. */
+INT pfs_repl_row_clear_self_test(void (*emit)(const char *))
+{
+    const int r = DNODE_ROWS - 1;
+    UW k0 = last_ann_seq[r], k1 = last_want_seq[r], k2 = last_sync_seq[r];
+    last_ann_seq[r] = last_want_seq[r] = last_sync_seq[r] = 7;
+    int n = pk_node_row_reuse_clear(r);
+    INT bad = 0;
+    if (n < 1)             { emit("[row-clear-pfs] FAIL: no reuse hook ran\r\n"); bad++; }
+    if (last_ann_seq[r])   { emit("[row-clear-pfs] FAIL: last_ann_seq kept the row\r\n"); bad++; }
+    if (last_want_seq[r])  { emit("[row-clear-pfs] FAIL: last_want_seq kept the row\r\n"); bad++; }
+    if (last_sync_seq[r])  { emit("[row-clear-pfs] FAIL: last_sync_seq kept the row\r\n"); bad++; }
+    last_ann_seq[r] = k0; last_want_seq[r] = k1; last_sync_seq[r] = k2;
+    emit(bad ? "[row-clear-pfs] RED\r\n" : "[row-clear-pfs] PASS\r\n");
+    return bad;
+}
+#endif
+
 void pfs_repl_init(void)
 {
+#ifdef _TK_HOSTED_LIBC_
+    (void)pk_node_row_on_reuse(pfs_repl_row_clear);   /* before any row can be handed over */
+#endif
     pr_memset(pending,       0, (UW)sizeof(pending));
     pr_memset(&rx_state,     0, (UW)sizeof(rx_state));
     pr_memset(last_ann_seq,  0, (UW)sizeof(last_ann_seq));
