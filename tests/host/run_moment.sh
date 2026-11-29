@@ -87,8 +87,11 @@ wait_for "$BL" 'galaxy\] listening on [0-9.]+:[0-9]+' 60 || echo "[moment] note:
 HSET=0
 GPORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$BL" | grep -aoE '[0-9]+$' | head -1)
 if [ -n "$GPORT" ] && command -v curl >/dev/null 2>&1; then
-    TOK="$(cat "$WORK/eb/galaxy.token" 2>/dev/null)"   # manifesto.json wants the pass too
-    MID=$(curl -s -H "X-Galaxy-Token: $TOK" "http://127.0.0.1:$GPORT/manifesto.json" 2>/dev/null | grep -aoE '"id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]{16,}')
+    TOK="$(cat "$WORK/eb/galaxy.token" 2>/dev/null)"
+    # the manifesto id: POST /profile without it answers 409 with "manifesto_id"
+    # (there is no /manifesto.json route; samples/41 never set a handle either)
+    MID=$(curl -s -X POST "http://127.0.0.1:$GPORT/profile" -H "X-Galaxy-Token: $TOK" -d "ack=1&mid=0&handle=$HANDLE" 2>/dev/null \
+        | grep -aoE '"manifesto_id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]{16,}')
     [ -n "$MID" ] && curl -sf -X POST "http://127.0.0.1:$GPORT/profile" -H "X-Galaxy-Token: $TOK" \
         -d "ack=1&mid=$MID&handle=$HANDLE" >/dev/null 2>&1 && HSET=1
 fi
