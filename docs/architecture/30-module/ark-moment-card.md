@@ -18,6 +18,7 @@
 4. **ページ**: `GET /ark/moments.json`（合言葉の後ろ、数の欄なし）と画面の 1 行「あなたが教えた『K → V』が、別の端末の問いに答えました（日時）」。「カードにする」で canvas から PNG（言葉と一文と日付だけ。handle は本人が選んだときだけ、台の番号は入れない）。貼るのは本人（保存・共有）
 5. hosted だけ（r3_incontext.c はベアにも入る＝作る回は `_TK_HOSTED_LIBC_` の中に置き、crown を測る）
 6. （11-29 最初の切れ）話題 mind/used は hosted の singleton（名前つき 18/20、kdds.h）。A の照合は **prov_head が自分の mq_lprov のどれかと同じ**こと（stamp は B の側で Lamport により動きうるので使わない）。B の送った印は RAM だけ。試験 run_moment.sh の頭に印字の形を固定した。M7（ページとカード）は次の切れ
+7. （11-29 二つ目の切れ＝M7・M9）`GET /ark/moments.json` は合言葉の後ろだけ（同意・鍵の控えの門は通さない＝瞬間は記録ではない）。中身は key・value（事実がいま持つ値、列から出たら ""）・at だけ。画面は「わたしの記録」の中に 1 行ずつと「カードにする」（1080×1080 の PNG、文は mo_line と同じ、handle は入れない＝本人が選ぶ形は次）。陰性 `-DMOMENT_NC_COUNT`（views の欄→M7 赤）。M9＝A と B の両方を再起動して B がもう一度知らせる→A は again（監査-244 の穴）。canvas の絵そのものは DOM の試験（tests/web、Playwright）で見ていない＝限界
 
 ## 3. 合否（作る前に固定。`tests/host/run_moment.sh`、2 台＋中継、ページは tests/web）
 
