@@ -4143,6 +4143,20 @@ jobs:
         run: |
           timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
           grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+      # ROADMAP 1-7 first slice (research/survival-4.md): the record of a
+      # revision (blue superseded by green, `mind conflicts`) survives kill -9
+      # (mind.mc). Then -DMC_NC_NOPERSIST must turn v2 red for its reason.
+      # One node, two lives, ~2 min a run. Leaves the plain kernel.
+      - name: a revision's record survives kill -9 (1-7) and its negative
+        run: |
+          timeout 400 tests/host/run_survival4.sh | tee surv4.log
+          grep -aF '[surv4] ALL PASS' surv4.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMC_NC_NOPERSIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mc-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SV4_KERNEL=/tmp/pk-mc-nc timeout 400 tests/host/run_survival4.sh | tee surv4_nc.log || true
+          grep -aF '[surv4] v2-survives FAIL life 2:' surv4_nc.log
+          grep -aF '[surv4] v1-before PASS' surv4_nc.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
