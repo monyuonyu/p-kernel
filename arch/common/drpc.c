@@ -134,6 +134,40 @@ pk_node_t pk_node_of_row(int r)
 
 unsigned pk_node_row_refused(void) { return (unsigned)row_refused; }
 
+/* N3 4b first slice (pk_node_row.h): the owners' "clear row r". Registered
+ * once per owner (the same function twice is one hook). -DN3R_NC_NO_CLEAR
+ * calls none (falsifier: `nodes rows` and `nodes rowclr` red). */
+static pk_node_row_clear_fn row_hook[PK_NODE_ROW_HOOKS];
+static UB row_hooks;
+
+int pk_node_row_on_reuse(pk_node_row_clear_fn fn)
+{
+    if (!fn) return -1;
+    int r = 0;
+    PK_NOSW_ENTER();
+    UB i;
+    for (i = 0; i < row_hooks; i++) if (row_hook[i] == fn) break;
+    if (i == row_hooks) {
+        if (row_hooks < PK_NODE_ROW_HOOKS) row_hook[row_hooks++] = fn;
+        else r = -1;
+    }
+    PK_NOSW_LEAVE();
+    return r;
+}
+
+int pk_node_row_reuse_clear(int row)
+{
+    if (row < 0 || row >= DNODE_ROWS) return 0;
+    int n = 0;
+#ifndef N3R_NC_NO_CLEAR
+    for (UB i = 0; i < row_hooks; i++) { row_hook[i](row); n++; }
+#endif
+    return n;
+}
+
+static int rh_test_row = -1, rh_test_calls;
+static void rh_test_hook(int row) { rh_test_row = row; rh_test_calls++; }
+
 /* `nodes rows`: the rules above, on the live table. It takes rows for ids
  * >= 60000 (no node uses them) and puts the table back as it found it; no
  * switch in between, so no real id can take a row meanwhile. */
@@ -168,6 +202,20 @@ int pk_node_row_self_test(void (*emit)(const char *))
     RT(pk_node_row(61000) == -1, "full rows refuse a new id");
     RT(pk_node_row_refused() > r0, "and count it");
     RT(a < 0 || pk_node_row(60001) == a, "a kept row survives the rows filling up");
+    /* N3 4b first slice: the reuse hooks, with the live owners set aside (the
+     * test's own hook alone, so no owner's table is touched) */
+    pk_node_row_clear_fn keep_hook[PK_NODE_ROW_HOOKS]; UB keep_hooks = row_hooks;
+    for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) keep_hook[i] = row_hook[i];
+    row_hooks = 0; rh_test_row = -1; rh_test_calls = 0;
+    RT(pk_node_row_on_reuse(rh_test_hook) == 0 && pk_node_row_on_reuse(rh_test_hook) == 0 && row_hooks == 1,
+       "a hook registered twice is one hook");
+    RT(pk_node_row_reuse_clear(DNODE_ROWS - 1) == 1 && rh_test_row == DNODE_ROWS - 1 && rh_test_calls == 1,
+       "reuse calls the hook with the row");
+    RT(pk_node_row_reuse_clear(DNODE_ROWS) == 0 && pk_node_row_reuse_clear(-1) == 0 && rh_test_calls == 1,
+       "a row outside the rows calls nothing");
+    RT(pk_node_row_on_reuse(0) == -1, "no hook is not registered");
+    for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) row_hook[i] = keep_hook[i];
+    row_hooks = keep_hooks;
 #undef RT
     for (UH i = 0; i < DNODE_WIDE_ROWS; i++) row_id[i] = keep_id[i];
     row_used = keep_used; row_refused = keep_refused;

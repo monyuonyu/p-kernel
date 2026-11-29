@@ -3010,8 +3010,14 @@ static void mh_have_open(void);      /* 1-3c, defined beside mq_publish_wants */
 static void mu_open(void);           /* moment card: "mind/used", beside mh_tick */
 #endif
 
+#ifdef _TK_HOSTED_LIBC_
+static void r3_row_clear(int row);     /* N3 4b: the three per-row "once" tables */
+#endif
 void mind_net_open(void)
 {
+#ifdef _TK_HOSTED_LIBC_
+    (void)pk_node_row_on_reuse(r3_row_clear);   /* before any row can be handed over */
+#endif
     if (mt_topic_open) return;
     /* create the region-scoped topic slot now; the handle is discarded —
      * the slot persists in the topic table for the pub/sub handles below. */
@@ -10110,6 +10116,40 @@ INT mt_queue_self_test(void (*emit)(const char *))
 {
     return x3fq_test(emit, "test/mtq", "[mtq]", mt_rx_read);
 }
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b first slice (research/n3-row-ring.md §7, the note of audit-239): the
+ * three tables r3 indexes by a sender's row ("out of range" / "version drop"
+ * printed once per sender, r3_once) start from zero for the next owner of a
+ * row. Registered in mind_net_open. -DN3R_NC_R3_KEEP leaves mt_ver_drop_seen
+ * (falsifier: `nodes rowclr` red). */
+static void r3_row_clear(int row)
+{
+    if (row < 0 || row >= DNODE_ROWS) return;
+    mhi_bad[row] = 0;
+    mq_ver_drop_seen[row] = 0;
+#ifndef N3R_NC_R3_KEEP
+    mt_ver_drop_seen[row] = 0;
+#endif
+}
+/* `nodes rowclr`: mark the last row in all three, hand it over through
+ * drpc.c's hooks (the live owners, r3's among them), see all three at zero,
+ * then put the marks back as they were. */
+INT r3_row_clear_self_test(void (*emit)(const char *))
+{
+    const int r = DNODE_ROWS - 1;
+    UB k0 = mhi_bad[r], k1 = mq_ver_drop_seen[r], k2 = mt_ver_drop_seen[r];
+    mhi_bad[r] = mq_ver_drop_seen[r] = mt_ver_drop_seen[r] = 1;
+    int n = pk_node_row_reuse_clear(r);
+    int bad = 0;
+    if (n < 1) { emit("[row-clear] FAIL: no reuse hook ran (mind_net_open not called?)\r\n"); bad++; }
+    if (mhi_bad[r])          { emit("[row-clear] FAIL: mhi_bad kept the row\r\n"); bad++; }
+    if (mq_ver_drop_seen[r]) { emit("[row-clear] FAIL: mq_ver_drop_seen kept the row\r\n"); bad++; }
+    if (mt_ver_drop_seen[r]) { emit("[row-clear] FAIL: mt_ver_drop_seen kept the row\r\n"); bad++; }
+    mhi_bad[r] = k0; mq_ver_drop_seen[r] = k1; mt_ver_drop_seen[r] = k2;
+    emit(bad ? "[row-clear] RED\r\n" : "[row-clear] PASS\r\n");
+    return bad;
+}
+#endif
 /* X3F step 2 `nodes mqq` [mqa]: the answer table. Three askers' wants (key */
 /* 7, a held key) arrive in ONE tick on a test topic; with a stagger of 2   */
 /* each, eight ticks of mq_drain + mq_step_rows must give each asker its    */

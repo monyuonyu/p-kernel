@@ -3934,6 +3934,22 @@ jobs:
           grep -aqF '[unbounded-dnode] D1 FAIL' dnode_nc1.log
           N3D_NC=2 bash tests/unbounded/dnode_coupling.sh > dnode_nc2.log 2>&1 || true
           grep -aqF '[unbounded-dnode] D2 FAIL' dnode_nc2.log
+      - name: "[n3-rowclear] N3 4b first slice: the row reuse hook clears r3's three per-row tables (BLOCKING)"
+        # research/n3-row-ring.md §2 and §7. One hosted node: `nodes rows` (the
+        # hook rules) and `nodes rowclr` (r3's hook, registered at boot, zeroes the
+        # row in mhi_bad / mq_ver_drop_seen / mt_ver_drop_seen). ~1 min a build.
+        # N3R_NC_NO_CLEAR turns both red, N3R_NC_R3_KEEP turns rowclr red only.
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          bash tests/unbounded/run_n3_rowclear.sh | tee rowclr.log
+          grep -aqF '[n3-rowclear] ALL PASS' rowclr.log
+          for nc in 'NO_CLEAR:rows FAIL' 'R3_KEEP:rowclr FAIL'; do
+            make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_NC_${nc%%:*} >/dev/null
+            cp boot/linux_x86_64/p-kernel /tmp/pk-n3rc-nc
+            N3RC_KERNEL=/tmp/pk-n3rc-nc bash tests/unbounded/run_n3_rowclear.sh | tee rowclr_nc.log || true
+            grep -aqF "[n3-rowclear] ${nc#*:}" rowclr_nc.log
+          done
+          grep -aqF '[n3-rowclear] rows PASS' rowclr_nc.log
       - name: "[unbounded-live] multi-process relay row is a NOT-YET-WIRED follow-up (placeholder SKIPs)"
         run: bash tests/unbounded/run_unbounded_live.sh
       - name: Both hosted targets still link clean (bare-metal .text is the crown-text-identity job — re-blessed this wave)
