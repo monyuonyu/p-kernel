@@ -18,9 +18,10 @@
 #   S3  lineage   the last "linked self/lin seq=n" equals the head seq of
 #                 `pfs log self/lin`, and `show` prints "link ok"
 #   S4a survive   life 2 `show` prints T7's id
-#   S4b retake    life 2 T8: code dtr engrams floor stop human = T7's; r3 = T7's
-#                 when life 2 printed the weights-restored line; facts is
-#                 REPORTED only (RAM knowledge, see the memo §3)
+#   S4b retake    life 2 T8: code dtr engrams floor stop human facts = T7's;
+#                 r3 = T7's when life 2 printed the weights-restored line.
+#                 facts joined the check when mind.fq made the record survive
+#                 kill -9 (research/mind-fq-persist.md; before it, RAM only)
 #   S6  tamper    life 3 `show` prints "show: unreadable" and not T7's id
 #
 # Negative controls (memo §3; build with the flag, run this script, the named
@@ -130,7 +131,7 @@ printf 'mind snapshot show\nmind snapshot\nexit\n' \
 if [ -n "$ID7" ] && grep -aqE "^\[snap\] show seq=[0-9]+ id=$ID7" "$L2"; then res s4-survive PASS; else res s4-survive FAIL "T7=[$ID7]"; fi
 # T8 is the first take block in life 2; compare with T7 of life 1 across logs
 why=""
-for s in code dtr engrams floor stop human; do
+for s in code dtr engrams floor stop human facts; do
     a="$(slot "$L1" 7 "$s")"; b="$(slot "$L2" 1 "$s")"
     { [ -n "$a" ] && [ "$a" = "$b" ]; } || why="$why $s"
 done
@@ -139,7 +140,7 @@ if grep -aqF '[mind] restored learned weights from durable store' "$L2"; then
     { [ -n "$a" ] && [ "$a" = "$b" ]; } || why="$why r3"
 fi
 if [ -z "$why" ]; then res s4-retake PASS; else res s4-retake FAIL "changed:$why"; fi
-echo "[mind-snap] s4-facts REPORT T7=[$(slot "$L1" 7 facts)] T8=[$(slot "$L2" 1 facts)]"
+echo "[mind-snap] s4-facts T7=[$(slot "$L1" 7 facts)] T8=[$(slot "$L2" 1 facts)]"
 
 L3="$LOGDIR/life3.log"
 if [ -n "$ID7" ] && [ -f "$LOGDIR/d3/$ID7" ]; then
