@@ -8,7 +8,11 @@
 # One node, no relay. Its PKERNEL_PFS_DIR/moments is written by hand (the
 # MU_FILE layout of r3_incontext.c: U4 magic "MOM1", U4 n, then R3_FQ_MAX=4
 # records of { U4 seq; U4 t; U1 key; U1 rsv[3] }, little endian, 56 bytes)
-# with n = 2: one good record (key 0, at 1700000000) and one bad (key 200).
+# with n = 3: a bad record FIRST (key 16 = R3_VOCAB_KEYS, the first key out
+# of the vocabulary, at 1700000001), the good one (key 0, at 1700000000), and
+# another bad (key 200, at 1700000002). Bad-first and the boundary key are
+# from audit-246: with only "good, then key 200" a check `key <= KEYS` and a
+# drop that only lowers n (no compaction) both passed.
 # Two lives on the same dir, so each reader is tried on its own:
 #   life 1 (the shell's reader)
 #   K1 list    `mind moments` lists the good entry once and nothing for the bad
@@ -60,8 +64,8 @@ start_node() {  # <log> <fifo>: one node on $WORK/e, ready when galaxy listens
 mkdir -p "$WORK/e"
 python3 -c '
 import struct, sys
-recs = [(5, 1700000000, 0), (6, 1700000001, 200), (0, 0, 0), (0, 0, 0)]
-b = struct.pack("<II", 0x4D4F4D31, 2) + b"".join(struct.pack("<IIB3x", s, t, k) for s, t, k in recs)
+recs = [(6, 1700000001, 16), (5, 1700000000, 0), (7, 1700000002, 200), (0, 0, 0)]
+b = struct.pack("<II", 0x4D4F4D31, 3) + b"".join(struct.pack("<IIB3x", s, t, k) for s, t, k in recs)
 assert len(b) == 56
 open(sys.argv[1], "wb").write(b)
 ' "$WORK/e/moments" || { echo "[mukey] FATAL: could not write the file"; exit 1; }
@@ -76,7 +80,7 @@ if alive; then
     sleep 2
 fi
 NG=$(grep -acE '\[moment\]   "[a-z]+" at unix 1700000000' "$L1")
-NB=$(grep -acE 'at unix 1700000001' "$L1")
+NB=$(grep -acE 'at unix 170000000[12]' "$L1")
 if [ "$NG" = 1 ] && [ "$NB" = 0 ]; then res k1-list PASS
 else res k1-list FAIL "good lines $NG (want 1), bad lines $NB (want 0), alive=$(alive && echo yes || echo no): $(grep -a '\[moment\]' "$L1" | tr '\r\n' '  ' | head -c 200)"; fi
 if alive; then printf 'mind moments\n' >&3; sleep 3; fi
