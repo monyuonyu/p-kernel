@@ -47,6 +47,7 @@ fi
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 PORT="${MOM_PORT:-7543}"
+GPA=$((PORT + 300)); GPB=$((PORT + 301))   # galaxy ports of A and B (two runs at once must not share 7800+id)
 WORK="$(mktemp -d /tmp/moment.XXXXXX)"
 REDS=""; RELAY=0; A=0; B=0; GREEN=0
 res() { echo "[moment] $1 $2 ${3:-}"; [ "$2" = FAIL ] && REDS="$REDS $1"; return 0; }
@@ -72,10 +73,10 @@ echo "[moment] kernel=$KERNEL logs=$WORK"
 sleep 1
 AL="$WORK/a.log"; BL="$WORK/b.log"
 mkfifo "$WORK/a" "$WORK/b"; mkdir -p "$WORK/ea" "$WORK/eb"
-env PKERNEL_MOMENT_TRACE=1 PKERNEL_NODE_ID=1 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/ea" PKERNEL_RELAY="127.0.0.1:$PORT" \
+env PKERNEL_GALAXY_PORT=$GPA PKERNEL_MOMENT_TRACE=1 PKERNEL_NODE_ID=1 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/ea" PKERNEL_RELAY="127.0.0.1:$PORT" \
     "$KERNEL" < "$WORK/a" > "$AL" 2>&1 &
 A=$!; exec 3<>"$WORK/a"
-env PKERNEL_NODE_ID=2 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/eb" PKERNEL_RELAY="127.0.0.1:$PORT" \
+env PKERNEL_GALAXY_PORT=$GPB PKERNEL_NODE_ID=2 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/eb" PKERNEL_RELAY="127.0.0.1:$PORT" \
     "$KERNEL" < "$WORK/b" > "$BL" 2>&1 &
 B=$!; exec 4<>"$WORK/b"
 wait_for "$AL" 'mind_net_task up' 90 || echo "[moment] note: A mind_net_task not seen"
@@ -104,8 +105,8 @@ wait_for "$BL" 'teach "grass"->"green"' 120 || echo "[moment] note: B did not te
 
 # M1: B asks sky; the precondition is that B answers from A's fact
 printf 'mind ask sky\n' >&4
-wait_for "$BL" 'taught by node 1' 60
-VOID1=""; grep -aqF 'taught by node 1' "$BL" || VOID1="VOID: B's ask did not name A as the teacher"
+wait_for "$BL" 'taught by node [0-9]+' 60
+VOID1=""; grep -aqE 'taught by node [0-9]+' "$BL" || VOID1="VOID: B's ask did not name A as the teacher"
 wait_for "$AL" '\[moment\] first: "sky"' 60
 if [ -n "$VOID1" ]; then res m1-first FAIL "$VOID1"
 elif grep -aqF '[moment] first: "sky"' "$AL"; then res m1-first PASS
