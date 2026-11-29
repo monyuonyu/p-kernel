@@ -24,6 +24,7 @@
 #include "pk_node_row.h"
 #ifdef _TK_HOSTED_LIBC_
 #include "swim.h"
+#include "pk_nosw.h"     /* N3 4b: the rowclr self-test, no switch while the test unit is live */
 #endif
 #include "kernel.h"
 
@@ -416,8 +417,68 @@ static INT protect_sync_exclude(const U1 id[PFS_ID_LEN])
     return (o && !o->driven) ? 1 : 0;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b second slice (research/n3-row-ring.md §2, §8): before row r goes to
+ * another id, a unit whose holders had the row loses that holder and one
+ * from its count (the next owner of the row has not announced it holds the
+ * unit). Registered in protect_init. -DN3R_NC_PROTECT_KEEP clears the holder
+ * but keeps the count (falsifier: `nodes rowclr` protect red). */
+static void protect_row_clear(int row)
+{
+    if (row < 0 || row >= DNODE_ROWS) return;
+    for (INT i = 0; i < PROTECT_MAX_OBJS; i++) {
+        if (!objs[i].active || !objs[i].holders[row]) continue;
+        objs[i].holders[row] = 0;
+#ifndef N3R_NC_PROTECT_KEEP
+        if (objs[i].holder_count > 0) objs[i].holder_count--;
+#endif
+    }
+}
+
+/* `nodes rowclr` (after r3's part): a test unit in a free slot holds rows r
+ * and r-1 (count 2); the hooks run for r; it must hold r-1 only (count 1).
+ * Every live unit's row r is set aside and put back; no switch in between,
+ * so no task sees the test unit. */
+INT protect_row_clear_self_test(void (*emit)(const char *))
+{
+    const int r = DNODE_ROWS - 1;
+    INT bad = 0, slot = -1;
+    U1 keep[PROTECT_MAX_OBJS]; pk_node_t keepc[PROTECT_MAX_OBJS];
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < PROTECT_MAX_OBJS; i++) {
+        keep[i] = objs[i].holders[r]; keepc[i] = objs[i].holder_count;
+        if (!objs[i].active && slot < 0) slot = i;
+    }
+    if (slot < 0) {
+        PK_NOSW_LEAVE();
+        emit("[row-clear-protect] FAIL: no free unit slot for the test\r\n");
+        emit("[row-clear-protect] RED\r\n");
+        return 1;
+    }
+    PROTECT_OBJ *o = &objs[slot];
+    for (INT n = 0; n < DNODE_ROWS; n++) o->holders[n] = 0;
+    for (INT k = 0; k < PFS_ID_LEN; k++) o->id[k] = (U1)(0x5A ^ k);
+    o->holders[r] = 1; o->holders[r - 1] = 1; o->holder_count = 2; o->active = 1;
+    INT n = pk_node_row_reuse_clear(r);
+    INT g_row = o->holders[r], g_other = o->holders[r - 1], g_cnt = (INT)o->holder_count;
+    o->active = 0; o->holders[r] = 0; o->holders[r - 1] = 0; o->holder_count = 0;
+    for (INT i = 0; i < PROTECT_MAX_OBJS; i++)
+        if (i != slot) { objs[i].holders[r] = keep[i]; objs[i].holder_count = keepc[i]; }
+    PK_NOSW_LEAVE();
+    if (n < 1)        { emit("[row-clear-protect] FAIL: no reuse hook ran\r\n"); bad++; }
+    if (g_row)        { emit("[row-clear-protect] FAIL: the unit kept the row as a holder\r\n"); bad++; }
+    if (!g_other)     { emit("[row-clear-protect] FAIL: another row's holder was cleared\r\n"); bad++; }
+    if (g_cnt != 1)   { emit("[row-clear-protect] FAIL: the holder count is not one less\r\n"); bad++; }
+    emit(bad ? "[row-clear-protect] RED\r\n" : "[row-clear-protect] PASS\r\n");
+    return bad;
+}
+#endif
+
 void protect_init(void)
 {
+#ifdef _TK_HOSTED_LIBC_
+    (void)pk_node_row_on_reuse(protect_row_clear);   /* before any row can be handed over */
+#endif
     for (INT i = 0; i < PROTECT_MAX_OBJS; i++) objs[i].active = 0;
     actuator_enabled = 1;
     drive_rotor = 0;

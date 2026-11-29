@@ -65,6 +65,10 @@ UB   region_size(void);
  * beacon keeps that. On bare metal there are no wide ids: the same call. */
 #ifdef _TK_HOSTED_LIBC_
 UB   region_size_narrow(void);
+/* N3 4b fourth slice: register region's "clear row r" (boot, before any row
+ * can be handed over) and its `nodes rowclr` self-test. */
+void region_rows_init(void);
+INT  region_row_clear_self_test(void (*emit)(const char *));
 #else
 #define region_size_narrow() region_size()
 #endif

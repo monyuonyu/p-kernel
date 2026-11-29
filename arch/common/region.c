@@ -10,6 +10,9 @@
 #include "swim.h"     /* swim_rtt_ms() */
 #include "pk_node_row.h"  /* N2b: tables by row */
 #include "kernel.h"
+#ifdef _TK_HOSTED_LIBC_
+#include "pk_nosw.h"      /* N3 4b: the rowclr self-test, no switch while the marks are set */
+#endif
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 
@@ -80,6 +83,52 @@ static BOOL super_init_done = FALSE;
 /* table is the SELECTION input only; teacher truth originates in       */
 /* swim.c::teacher_self() (gated on a real GGUF, never a bare env). */
 static UB teacher_capable[DNODE_ROWS]; /* 1 = node self-declares teacher-capable */
+
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b fourth slice (research/n3-row-ring.md §2, §11): before row r goes to
+ * another id, member / super_capable / teacher_capable of the row start from
+ * zero, so the next owner does not inherit the old id's "supernode-capable"
+ * or "teacher-capable" (SWIM gossip sets them again for the new id). A member
+ * row also leaves member_cnt; coord and the rest are rebuilt by the next
+ * region_recompute. -DN3R_NC_REGION_KEEP leaves teacher_capable (falsifier:
+ * `nodes rowclr` region red). */
+static void region_row_clear(int row)
+{
+    if (row < 0 || row >= DNODE_ROWS) return;
+    if (member[row] && member_cnt > 1) member_cnt--;
+    member[row] = 0;
+    super_capable[row] = 0;
+#ifndef N3R_NC_REGION_KEEP
+    teacher_capable[row] = 0;
+#endif
+}
+void region_rows_init(void) { (void)pk_node_row_on_reuse(region_row_clear); }
+
+/* `nodes rowclr` (after pfs_repl's part): mark the last row in all three
+ * (a member, member_cnt 2), run the hooks, see all three at zero and
+ * member_cnt 1, put the marks back. No switch in between (swim writes the
+ * tables). */
+INT region_row_clear_self_test(void (*emit)(const char *))
+{
+    const int r = DNODE_ROWS - 1;
+    INT bad = 0;
+    PK_NOSW_ENTER();
+    UB k0 = member[r], k1 = super_capable[r], k2 = teacher_capable[r], kc = member_cnt;
+    member[r] = 1; super_capable[r] = 1; teacher_capable[r] = 1;
+    member_cnt = 2;                          /* a member row: one less after */
+    int n = pk_node_row_reuse_clear(r);
+    UB g0 = member[r], g1 = super_capable[r], g2 = teacher_capable[r], gc = member_cnt;
+    member[r] = k0; super_capable[r] = k1; teacher_capable[r] = k2; member_cnt = kc;
+    PK_NOSW_LEAVE();
+    if (n < 1)   { emit("[row-clear-region] FAIL: no reuse hook ran (region_rows_init not called?)\r\n"); bad++; }
+    if (g0)      { emit("[row-clear-region] FAIL: member kept the row\r\n"); bad++; }
+    if (gc != 1) { emit("[row-clear-region] FAIL: member_cnt is not one less\r\n"); bad++; }
+    if (g1)      { emit("[row-clear-region] FAIL: super_capable kept the row\r\n"); bad++; }
+    if (g2)      { emit("[row-clear-region] FAIL: teacher_capable kept the row\r\n"); bad++; }
+    emit(bad ? "[row-clear-region] RED\r\n" : "[row-clear-region] PASS\r\n");
+    return bad;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* 再計算                                                              */

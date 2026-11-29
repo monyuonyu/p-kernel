@@ -56,3 +56,21 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 持ち主が「行 r を空ける関数」を登録する口（pk_node_row_on_reuse、最大 8、同じ関数は 1 つ）と、全員を呼ぶ pk_node_row_reuse_clear（drpc.c、hosted）。r3 は mind_net_open で登録し、mhi_bad・mq_ver_drop_seen・mt_ver_drop_seen のその行を 0 に（§7 の注）。**行はまだ渡さない**（§3 の渡し方は次の切れ）＝今は自己試験だけが呼ぶ
 - 試験 tests/unbounded/run_n3_rowclear.sh（`nodes rows` に口の決まり 3 つ、`nodes rowclr`）: master で rowclr 赤、実装 ALL PASS 2/2、陰性 N3R_NC_NO_CLEAR で両方赤・N3R_NC_R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ、R1 は 4/5 赤のまま（変わらず）
 - 限界: rowclr は最後の行 1 つだけを見る。protect・region・pfs_repl の表はまだ登録していない（行を渡す切れで一緒に）
+
+## 9. 4b の 2 切れ目（11-29 20:05 の回、枝 feat/n3-row-4b2、監査待ち）
+
+- protect が口に登録（protect_init、hosted）: 行 r を渡す前に、全部の保護単位の holders[r] を 0 にし holder_count を 1 減らす（次の持ち主はまだ持っていると告げていない）。`nodes rowclr` は r3 の後に protect の自己試験＝空きの枠に試験の単位（行 r と r-1 を持つ、数 2）→ r の口 → r-1 だけ・数 1。生きた単位の行 r は戻す、間に切替えなし
+- 試験 run_n3_rowclear.sh に protect: master（4b1）で protect だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PROTECT_KEEP（数を減らさない）で protect だけ赤、NO_CLEAR で 3 つとも赤、R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5（変わらず）・R2 PASS
+- 限界: 行はまだ渡さない。`nodes rowclr` は r3 の自己試験の口の呼び出しで、protect の本物の単位の最後の行も本当に消す（試験の命令だけ、その行を使うのは広い番号 32 個目）。残る表は region・pfs_repl
+
+## 10. 4b の 3 切れ目（同じ回、同じ枝、監査待ち）
+
+- pfs_repl が口に登録（pfs_repl_init、hosted）: 行 r の last_ann_seq・last_want_seq・last_sync_seq を 0 に（次の持ち主の最初の ANNOUNCE・WANT・SYNC を受ける。前の持ち主の遅れた再送を 1 回受けうるのは §3 のとおり）。`nodes rowclr` は protect の後に pfs の自己試験
+- 2 切れ目の木で pfs だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_PFS_KEEP（last_sync_seq を残す）で pfs だけ赤、NO_CLEAR で 4 つとも赤、R3_KEEP・PROTECT_KEEP はそれぞれ自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS（変わらず）
+- 限界: 自己試験どうしが口を全部呼ぶので、r3・protect の試験も pfs の本物の最後の行の印を消す（§9 と同じ形）。残る表は region
+
+## 11. 4b の 4 切れ目（同じ回、同じ枝、監査待ち）
+
+- region が口に登録（region_rows_init、linux の usermain 2 つが pfs_repl_init の後に呼ぶ、hosted）: 行 r の member・super_capable・teacher_capable を 0 に（member なら member_cnt を 1 減らす。coord は次の region_recompute が作り直す）＝次の持ち主が前の番号の「supernode になれる」「先生になれる」を受け継がない。`nodes rowclr` の最後に region の自己試験（切替えなし）
+- 3 切れ目の木で region だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_REGION_KEEP（teacher_capable を残す）で region だけ赤、NO_CLEAR で 5 つとも赤、ほかの 3 つは自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS
+- これで §1 の持ち主（r3・protect・pfs_repl・region）の表が全部口に乗った。次は §3 の渡し方（行ごとの最後に触った時刻、PK_ROW_IDLE_MS、SWIM の枠を持つ番号は渡さない）＝R4・R6。限界: Windows の usermain は region_rows_init を呼ばない（行を渡す切れで一緒に）
