@@ -39,3 +39,7 @@ int  pmesh_send(unsigned char node, unsigned short port,
 /* T-Kernel cooperative yield — the windowed-want fetch never reaches it in
  * SOLO (every block is already resident), but the symbol must resolve. */
 int tk_dly_tsk(long dlytim) { (void)dlytim; return 0; }
+
+/* N3 4b (pk_node_row.h): pfs_repl_init registers its row-clear hook; drpc.c
+ * (the row table) is not linked here and no row is ever handed over. */
+int pk_node_row_on_reuse(void (*fn)(int)) { (void)fn; return 0; }
