@@ -227,10 +227,10 @@ else res m9-again FAIL "restarted A: first lines $NF9, again lines $NA9 (want 0 
 # the page must still say sky -> blue (an A that shows the value it holds now
 # says "" for the old seq, or green).
 printf 'mind teach sky green\n' >&3
-wait_for "$A3L" 'teach "sky"->"green"' 60 || echo "[moment] note: A (3rd) did not teach sky green"
+wait_for "$A3L" 'REVISE key [0-9]+ "sky": "blue"->"green"' 60 || echo "[moment] note: A (3rd) did not revise sky to green"
 ATOK3="$(cat "$WORK/ea/galaxy.token" 2>/dev/null)"
 APORT3=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$A3L" | grep -aoE '[0-9]+$' | head -1)
-if ! grep -aqF 'teach "sky"->"green"' "$A3L"; then res m10-value FAIL "VOID: A did not teach sky green"
+if ! grep -aqE 'REVISE key [0-9]+ "sky": "blue"->"green"' "$A3L"; then res m10-value FAIL "VOID: A did not revise sky to green"
 elif [ -z "$APORT3" ] || [ -z "$ATOK3" ]; then res m10-value FAIL "VOID: A (3rd) galaxy port or pass not found"
 else
     M10OUT=$(python3 "$HERE/moment_page.py" "$APORT3" "$ATOK3" sky blue 2>&1)
