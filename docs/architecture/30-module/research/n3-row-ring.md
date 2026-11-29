@@ -50,3 +50,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - §6 ① スタック（-fstack-usage、hosted -O1）: 64/256/1024 で region_supernode_test 320/1,088/4,160 B・region_size_narrow 240/624/2,160 B（master は 256 以上でループが潰れ 16 B と出る）＝4b で行へ
 - 限界: supernode_select・teacher_select は UB で返し 0xFF が「無し」＝番号 255 以上の当選は切れる（今は 64 台、4b で）
 - 監査-239（限界つき PASS、master へ）: R2 master 20→0・NC2 1・私の壊し（mw_publish_weights を U1 に戻す）で R2 赤 1（r3_incontext.c:6478）、crown 同じ。限界: 「送り手ごとに 1 回」の表示はどの試験も読まない（前から）。**4b への注**: 今は行を渡さないので表は正しいが、4b で行を渡すときは持ち主の「空ける関数」で r3 の 3 本の表のその行も 0 に戻す（でないと次の持ち主の最初の不一致が出ない）
+
+## 8. 4b の最初の切れ（11-29 17:10 の回、枝 feat/n3-row-4b1、監査待ち）
+
+- 持ち主が「行 r を空ける関数」を登録する口（pk_node_row_on_reuse、最大 8、同じ関数は 1 つ）と、全員を呼ぶ pk_node_row_reuse_clear（drpc.c、hosted）。r3 は mind_net_open で登録し、mhi_bad・mq_ver_drop_seen・mt_ver_drop_seen のその行を 0 に（§7 の注）。**行はまだ渡さない**（§3 の渡し方は次の切れ）＝今は自己試験だけが呼ぶ
+- 試験 tests/unbounded/run_n3_rowclear.sh（`nodes rows` に口の決まり 3 つ、`nodes rowclr`）: master で rowclr 赤、実装 ALL PASS 2/2、陰性 N3R_NC_NO_CLEAR で両方赤・N3R_NC_R3_KEEP で rowclr だけ赤。crown 2 つ全バイト同じ、R1 は 4/5 赤のまま（変わらず）
+- 限界: rowclr は最後の行 1 つだけを見る。protect・region・pfs_repl の表はまだ登録していない（行を渡す切れで一緒に）
