@@ -4213,6 +4213,9 @@ jobs:
         run: |
           timeout 900 tests/host/run_moment.sh | tee moment.log
           grep -aF '[moment] ALL PASS' moment.log
+          # MU-KEY: a moments file with a key out of the vocabulary (one node, ~15 s)
+          timeout 300 tests/host/run_moment_badfile.sh | tee moment_badfile.log
+          grep -aF '[mukey] ALL PASS' moment_badfile.log
           # red for its own reason, not a VOID precondition
           for nc in 'EVERY:m2-once FAIL B sent' 'LEAK:m3-no-leak FAIL in the payload' 'ANY:m5-forged FAIL first lines' 'COUNT:m7-page FAIL m7-shape FAIL'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMOMENT_NC_${nc%%:*} >/dev/null
