@@ -14,7 +14,7 @@
 
 ## 3. 入れる所
 
-- `st_replay`（student.h/.c、hosted）: 最大 ST_REPLAY_MAX 16 授業 × ST_REPLAY_BYTES 6 KB（約 96 KB）。`st_replay_init(r, seed)`・`st_replay_add(r, bytes, len, tag)`（写す。満ちたら貯水池）・`st_replay_drop(r, tag)`・`st_replay_window(r, seqlen)`（残した授業を一様に選び train の 3/4 の窓だけ）。試験は `n`・`buf`・`len`・`tag`・`seen` を読む
+- `st_replay`（student.h/.c、hosted）: 最大 ST_REPLAY_MAX 16 授業 × ST_REPLAY_BYTES 6 KB。`st_replay_init(r, seed)`・`st_replay_add(r, bytes, len, tag)`（写す。満ちたら貯水池）・`st_replay_drop(r, tag)`・`st_replay_window(r, seqlen)`（残した授業を一様に選び train の 3/4 の窓だけ）。試験は `n`・`buf`・`len`・`tag`・`seen` を読む
 - 呼び手（P を満たしたら第 2 段）: 輪に新しい授業が入る時に前の授業を蔵へ、DMN の窓を確率 f で蔵から。**`ark rec learn` を取り消したらその記録を蔵からも消す**（決まり 11）。授業の来ない端末では変わらない。p-fs は第 3 段
 - 陰性 `-DSTRP_NC_NONE`（蔵が窓を出さない＝今の製品）
 
