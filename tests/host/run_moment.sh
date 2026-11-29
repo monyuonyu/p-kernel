@@ -87,9 +87,9 @@ wait_for "$BL" 'galaxy\] listening on [0-9.]+:[0-9]+' 60 || echo "[moment] note:
 HSET=0
 GPORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$BL" | grep -aoE '[0-9]+$' | head -1)
 if [ -n "$GPORT" ] && command -v curl >/dev/null 2>&1; then
-    MID=$(curl -s "http://127.0.0.1:$GPORT/manifesto.json" 2>/dev/null | grep -aoE '"id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]+')
-    [ -n "$MID" ] && curl -sf -X POST "http://127.0.0.1:$GPORT/profile" \
-        -H "X-Galaxy-Token: $(cat "$WORK/eb/galaxy.token" 2>/dev/null)" \
+    TOK="$(cat "$WORK/eb/galaxy.token" 2>/dev/null)"   # manifesto.json wants the pass too
+    MID=$(curl -s -H "X-Galaxy-Token: $TOK" "http://127.0.0.1:$GPORT/manifesto.json" 2>/dev/null | grep -aoE '"id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]{16,}')
+    [ -n "$MID" ] && curl -sf -X POST "http://127.0.0.1:$GPORT/profile" -H "X-Galaxy-Token: $TOK" \
         -d "ack=1&mid=$MID&handle=$HANDLE" >/dev/null 2>&1 && HSET=1
 fi
 [ "$HSET" = 1 ] || echo "[moment] note: B's handle was not set (M3 is VOID)"
@@ -121,7 +121,9 @@ else res m2-once FAIL "B sent $NS for sky, A first lines $NF (want 1 and 1)"; fi
 # M4: B's own fact
 printf 'mind ask grass\n' >&4; sleep 15
 NT=$(cnt "$BL" '\[moment\] sent: "grass"')
-if ! grep -aqE 'ask "grass" -> "green"' "$BL"; then res m4-own FAIL "VOID: B did not answer grass"
+# (the precondition is that B holds grass as its own teach and answered; the
+# answer's value is the weights' and may still be wrong this early)
+if ! grep -aqF 'teach "grass"->"green"' "$BL" || ! grep -aqE 'ask "grass" -> ' "$BL"; then res m4-own FAIL "VOID: B did not teach or answer grass"
 elif [ "$NT" = 0 ]; then res m4-own PASS
 else res m4-own FAIL "B sent $NT notice(s) for its own fact"; fi
 
