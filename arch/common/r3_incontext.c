@@ -3576,6 +3576,41 @@ static UW mc_next, mc_dropped;
 #define MC_FILE_MAGIC 0x4D434831u                       /* "MCH1" */
 typedef struct { U4 magic; U4 rec_size; UW next, dropped; MC_REC h[MC_MAX]; } MC_FILE_IMG;
 static MC_FILE_IMG mc_img;
+static const MC_REC mc_zero;
+/* MIND-REC-BADFILE (audit-253): a durable record is read back as is, so a
+ * record whose key or value has no word (or whose teacher kind is none of
+ * MC_SRC_*) is dropped at restore, and every reader prints "?" for a word the
+ * vocabulary does not have (r3_vocab_*_word returns NULL out of range; r_puts
+ * of NULL crashed the node at `mind conflicts`, on every boot). Two layers on
+ * purpose: either alone keeps the node up (tests/host/run_survival4_badfile.sh
+ * and run_survival4_forget_badfile.sh). -DMREC_NC_NORANGE: no restore check;
+ * -DMREC_NC_NOQMARK: no "?"; both together: the old crash. */
+static INT mc_rec_ok(const MC_REC *r)
+{
+#ifdef MREC_NC_NORANGE
+    (void)r; return 1;
+#else
+    return r->key < R3_VOCAB_KEYS && r->v_lost < R3_VOCAB_VALS &&
+           r->v_now < R3_VOCAB_VALS &&
+           r->lost_src <= MC_SRC_REMOTE && r->now_src <= MC_SRC_REMOTE;
+#endif
+}
+static const char *mrec_kw(UB k)
+{
+    const char *w = r3_vocab_key_word((INT)k);
+#ifndef MREC_NC_NOQMARK
+    if (!w) w = "?";
+#endif
+    return w;
+}
+static const char *mrec_vw(UB v)
+{
+    const char *w = r3_vocab_val_word((INT)v);
+#ifndef MREC_NC_NOQMARK
+    if (!w) w = "?";
+#endif
+    return w;
+}
 static void mc_persist(void)
 {
 #ifndef MC_NC_NOPERSIST
@@ -3599,10 +3634,18 @@ static void mc_restore(void)
         r_puts("[mind] conflicts: mind.mc refused (size or magic), history starts empty\r\n");
         return;
     }
-    UW kept = 0;
-    for (INT i = 0; i < MC_MAX; i++) { mc_hist[i] = mc_img.h[i]; if (mc_hist[i].used) kept++; }
-    mc_next = mc_img.next; mc_dropped = mc_img.dropped;
+    UW kept = 0, bad = 0;
+    for (INT i = 0; i < MC_MAX; i++) {
+        mc_hist[i] = mc_img.h[i];
+        if (mc_hist[i].used && !mc_rec_ok(&mc_hist[i])) { mc_hist[i] = mc_zero; bad++; }
+        if (mc_hist[i].used) kept++;
+    }
+    mc_next = mc_img.next % MC_MAX; mc_dropped = mc_img.dropped;
     r_puts("[mind] conflicts: restored "); r_putdec(kept); r_puts(" record(s) from mind.mc\r\n");
+    if (bad) {
+        r_puts("[mind] conflicts: mind.mc dropped "); r_putdec(bad);
+        r_puts(" record(s) with a key, value or teacher kind out of range\r\n");
+    }
 }
 
 /* "from node N" (remote, 0-based like m_ask), "taught here" (+ this node's
@@ -3622,8 +3665,8 @@ static void mc_print(const MC_REC *r, const char *lead)
 {
     r_puts(lead);
     r_puts("key "); r_putdec((UW)r->key);
-    r_puts(" \""); r_puts(r3_vocab_key_word(r->key)); r_puts("\": \"");
-    r_puts(r3_vocab_val_word(r->v_lost)); r_puts("\" (");
+    r_puts(" \""); r_puts(mrec_kw(r->key)); r_puts("\": \"");
+    r_puts(mrec_vw(r->v_lost)); r_puts("\" (");
     mc_put_teacher(r->lost_src, r->lost_by);
     r_puts(", stamp "); r_putdec(r->lost_stamp); r_puts(", ");
     if (r->lost_state == MC_NEVER_HELD) r_puts("refused on arrival");
@@ -3633,7 +3676,7 @@ static void mc_print(const MC_REC *r, const char *lead)
         r_putdec((UW)r->lost_rounds); r_puts("/"); r_putdec(R3_SLEEPS_PER_FACT);
     }
     r_puts(r->has_prov ? ", prov kept" : ", no prov");
-    r_puts(") superseded by \""); r_puts(r3_vocab_val_word(r->v_now));
+    r_puts(") superseded by \""); r_puts(mrec_vw(r->v_now));
     r_puts("\" "); mc_put_teacher(r->now_src, r->now_by);
     r_puts(", stamp "); r_putdec(r->now_stamp);
     r_puts(" at "); r_putdec(r->at_ms); r_puts(" ms");
@@ -4378,6 +4421,7 @@ static UW mf_next, mf_dropped;
 #define MF_FILE_MAGIC 0x4D464731u                       /* "MFG1" */
 typedef struct { U4 magic; U4 rec_size; UW next, dropped; MF_REC h[MF_MAX]; } MF_FILE_IMG;
 static MF_FILE_IMG mf_img;
+static const MF_REC mf_zero;
 static void mf_persist(void)
 {
 #ifndef MF_NC_NOPERSIST
@@ -4401,10 +4445,24 @@ static void mf_restore(void)
         r_puts("[mind] forgotten: mind.mf refused (size or magic), the record starts empty\r\n");
         return;
     }
-    UW kept = 0;
-    for (INT i = 0; i < MF_MAX; i++) { mf_hist[i] = mf_img.h[i]; if (mf_hist[i].used) kept++; }
+    UW kept = 0, bad = 0;
+    for (INT i = 0; i < MF_MAX; i++) {
+        mf_hist[i] = mf_img.h[i];
+#ifndef MREC_NC_NORANGE                 /* MIND-REC-BADFILE: see mc_rec_ok */
+        if (mf_hist[i].used && (mf_hist[i].key >= R3_VOCAB_KEYS ||
+                                mf_hist[i].val >= R3_VOCAB_VALS ||
+                                mf_hist[i].src > MC_SRC_REMOTE)) {
+            mf_hist[i] = mf_zero; bad++;
+        }
+#endif
+        if (mf_hist[i].used) kept++;
+    }
     mf_next = mf_img.next; mf_dropped = mf_img.dropped;
     r_puts("[mind] forgotten: restored "); r_putdec(kept); r_puts(" record(s) from mind.mf\r\n");
+    if (bad) {
+        r_puts("[mind] forgotten: mind.mf dropped "); r_putdec(bad);
+        r_puts(" record(s) with a key, value or teacher kind out of range\r\n");
+    }
 }
 static void mf_note_evict(const R3_FACT *f)
 {
@@ -4535,8 +4593,8 @@ static void m_explain(const UB *p, const UB *end)
     for (UW j = 0; j < MF_MAX; j++) {   /* 1-7: what this node knew and forgot (mind.mf) */
         MF_REC *r = &mf_hist[(mf_next + j) % MF_MAX];
         if (!r->used || r->key != (UB)k) continue;
-        r_puts("[mind]   forgotten: \""); r_puts(r3_vocab_key_word(r->key));
-        r_puts("\" -> \""); r_puts(r3_vocab_val_word(r->val)); r_puts("\" (");
+        r_puts("[mind]   forgotten: \""); r_puts(mrec_kw(r->key));
+        r_puts("\" -> \""); r_puts(mrec_vw(r->val)); r_puts("\" (");
         mc_put_teacher(r->src, r->by);
         r_puts(", local seq "); r_putdec(r->seq);
         r_puts("; evicted, no longer rehearsed)\r\n");
@@ -5343,8 +5401,8 @@ static void mhi_send(void)
             if (!r->hist_told) {            /* say it once per record */
                 r->hist_told = 1;
                 r_puts("[mind] mind/hist: sending the record of key "); r_putdec((UW)r->key);
-                r_puts(" \""); r_puts(r3_vocab_val_word(r->v_lost));
-                r_puts("\" superseded by \""); r_puts(r3_vocab_val_word(r->v_now));
+                r_puts(" \""); r_puts(mrec_vw(r->v_lost));
+                r_puts("\" superseded by \""); r_puts(mrec_vw(r->v_now));
                 r_puts("\" to the region (every "); r_putdec(MHI_EVERY); r_puts(" ticks)\r\n");
             }
         }
