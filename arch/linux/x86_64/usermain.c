@@ -1054,6 +1054,8 @@ EXPORT INT usermain(void)
             else if (al >= 4 && a[0]=='w'&&a[1]=='i'&&a[2]=='d'&&a[3]=='e') swim_wide_self_test(print);
             /* N2b: `nodes rows` checks the id -> table-row map (drpc.c). */
             else if (al >= 4 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='s') pk_node_row_self_test(print);
+            /* N3 4b fifth slice: `nodes rowgive` (a full table hands its oldest idle row to a new id). */
+            else if (al >= 7 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='g'&&a[4]=='i'&&a[5]=='v'&&a[6]=='e') pk_node_row_give_self_test(print);
             /* N3 4b first slice: `nodes rowclr` (a handed-over row starts from zero in r3). */
             else if (al >= 6 && a[0]=='r'&&a[1]=='o'&&a[2]=='w'&&a[3]=='c'&&a[4]=='l'&&a[5]=='r') { r3_row_clear_self_test(print); protect_row_clear_self_test(print); pfs_repl_row_clear_self_test(print); region_row_clear_self_test(print); }
             /* X3F: `nodes mtq` / `nodes mqq` check that mind/teach / mind/want read every packet of a tick (r3). */
