@@ -15,6 +15,9 @@
 #   c2 badnow   v_now byte 200: as c1
 #   c3 badkey   key byte 200 (vocabulary 16): as c1
 #   c4 badsrc   lost_src 77 (no such teacher kind): as c1
+#   c5 c6 c7    the boundary: v_lost 64, v_now 64, key 16 (the first ids out of
+#               range): as c1 (audit-254: with -DMREC_NC_NOQMARK, the range
+#               check alone, an off-by-one check passed c1-c4 and crashed here)
 # A fix may refuse the file or drop the bad record; either passes.
 # On b28098d3 (master) c1 c2 c3 are red (rc 139 at mind conflicts, audit-253).
 # Output: "[surv4b] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED.
@@ -64,6 +67,9 @@ broken badlost 18 200; check c1-badlost badlost
 broken badnow  19 200; check c2-badnow  badnow
 broken badkey  17 200; check c3-badkey  badkey
 broken badsrc  20 77;  check c4-badsrc  badsrc
+broken bndlost 18 64;  check c5-bndlost bndlost
+broken bndnow  19 64;  check c6-bndnow  bndnow
+broken bndkey  17 16;  check c7-bndkey  bndkey
 
 if [ -z "$REDS" ]; then echo "[surv4b] ALL PASS"; exit 0; fi
 echo "[surv4b] RED:$REDS"; exit 1

@@ -12,6 +12,9 @@
 #              answers current: "night" -> "black") and prints no word for 200
 #   b2 badkey  key byte 200 (vocabulary 16): the node lives, as b1
 #   b3 badsrc  teacher kind 77: the node lives, as b1
+#   b4 bndval  the boundary, value 64 (the first id out of range): as b1
+#              (audit-254: with -DMREC_NC_NOQMARK an off-by-one range check
+#              passed b1-b3 and crashed here)
 # A fix may refuse the file or drop the bad record; either passes.
 # On 2b25ed43 b1 is red (core dump at the forgotten line). b2 b3 green there.
 # Output: "[surv4fb] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED.
@@ -59,6 +62,7 @@ check() {  # <check> <name>
 broken badval 18 200; check b1-badval badval
 broken badkey 17 200; check b2-badkey badkey
 broken badsrc 19 77;  check b3-badsrc badsrc
+broken bndval 18 64;  check b4-bndval bndval
 
 if [ -z "$REDS" ]; then echo "[surv4fb] ALL PASS"; exit 0; fi
 echo "[surv4fb] RED:$REDS"; exit 1
