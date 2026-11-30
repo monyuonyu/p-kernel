@@ -1203,6 +1203,7 @@ static INT r3_wp_migrate_chain(U1 *buf, UW *len, UW cap)
 #ifdef _TK_HOSTED_LIBC_
 static INT r3_fq_restore(void);                  /* mind.fq, beside mq_lprov */
 static void mc_restore(void);                    /* mind.mc, beside mc_hist (1-7) */
+static void mf_restore(void);                    /* mind.mf, what was forgotten (1-7) */
 #endif
 INT r3_weights_restore_or_pretrain(void)
 {
@@ -1211,6 +1212,7 @@ INT r3_weights_restore_or_pretrain(void)
     /* the fact record first, and whether or not mind.rw exists: a node killed
      * before its first sleep persist still has what it was told */
     mc_restore();                                /* 1-7: and what it was told before */
+    mf_restore();                                /* 1-7: and what it forgot */
     (void)r3_fq_restore();
 
     /* read into a v2-sized buffer. A current (v2) blob fills it exactly; an
@@ -1988,6 +1990,9 @@ static void s_build(UB key[R_SEQ], UB val[R_SEQ], INT support,
  * byte-identical; a live VOCAB key (>= R_CERTKEYS) gets the full 256-pool
  * so any real word can be taught/asked with realistic distractors. */
 static INT s_kpool_for(INT k) { return (k < R_CERTKEYS) ? R_CERTKEYS : R_KEYV; }
+#ifdef _TK_HOSTED_LIBC_
+static void mf_note_evict(const R3_FACT *f);    /* 1-7 forgetting slice (below m_teacher_puts) */
+#endif
 
 /* ---- the LIVE arrival API (VI.3) ---------------------------------- */
 INT r3_fact_learn(const UB *keys, const UB *vals, INT n)
@@ -2041,6 +2046,9 @@ INT r3_fact_learn(const UB *keys, const UB *vals, INT n)
          * bare-metal (galaxy.h), exactly like EV_TEACH/EV_ASK/EV_REVISE. */
         galaxy_emit(EV_FORGET, drpc_my_node, GALAXY_NODE_NONE,
                     (UH)r3_fq[vi].seq, (UH)r3_fq[vi].salience);
+#ifdef _TK_HOSTED_LIBC_
+        mf_note_evict(&r3_fq[vi]);   /* 1-7: "known, then forgotten" is kept (mind.mf) */
+#endif
         s_evictions++;
         for (INT i = vi; i < (INT)r3_fq_n - 1; i++) r3_fq[i] = r3_fq[i+1];
         r3_fq_n--;
@@ -3568,6 +3576,41 @@ static UW mc_next, mc_dropped;
 #define MC_FILE_MAGIC 0x4D434831u                       /* "MCH1" */
 typedef struct { U4 magic; U4 rec_size; UW next, dropped; MC_REC h[MC_MAX]; } MC_FILE_IMG;
 static MC_FILE_IMG mc_img;
+static const MC_REC mc_zero;
+/* MIND-REC-BADFILE (audit-253): a durable record is read back as is, so a
+ * record whose key or value has no word (or whose teacher kind is none of
+ * MC_SRC_*) is dropped at restore, and every reader prints "?" for a word the
+ * vocabulary does not have (r3_vocab_*_word returns NULL out of range; r_puts
+ * of NULL crashed the node at `mind conflicts`, on every boot). Two layers on
+ * purpose: either alone keeps the node up (tests/host/run_survival4_badfile.sh
+ * and run_survival4_forget_badfile.sh). -DMREC_NC_NORANGE: no restore check;
+ * -DMREC_NC_NOQMARK: no "?"; both together: the old crash. */
+static INT mc_rec_ok(const MC_REC *r)
+{
+#ifdef MREC_NC_NORANGE
+    (void)r; return 1;
+#else
+    return r->key < R3_VOCAB_KEYS && r->v_lost < R3_VOCAB_VALS &&
+           r->v_now < R3_VOCAB_VALS &&
+           r->lost_src <= MC_SRC_REMOTE && r->now_src <= MC_SRC_REMOTE;
+#endif
+}
+static const char *mrec_kw(UB k)
+{
+    const char *w = r3_vocab_key_word((INT)k);
+#ifndef MREC_NC_NOQMARK
+    if (!w) w = "?";
+#endif
+    return w;
+}
+static const char *mrec_vw(UB v)
+{
+    const char *w = r3_vocab_val_word((INT)v);
+#ifndef MREC_NC_NOQMARK
+    if (!w) w = "?";
+#endif
+    return w;
+}
 static void mc_persist(void)
 {
 #ifndef MC_NC_NOPERSIST
@@ -3591,10 +3634,18 @@ static void mc_restore(void)
         r_puts("[mind] conflicts: mind.mc refused (size or magic), history starts empty\r\n");
         return;
     }
-    UW kept = 0;
-    for (INT i = 0; i < MC_MAX; i++) { mc_hist[i] = mc_img.h[i]; if (mc_hist[i].used) kept++; }
-    mc_next = mc_img.next; mc_dropped = mc_img.dropped;
+    UW kept = 0, bad = 0;
+    for (INT i = 0; i < MC_MAX; i++) {
+        mc_hist[i] = mc_img.h[i];
+        if (mc_hist[i].used && !mc_rec_ok(&mc_hist[i])) { mc_hist[i] = mc_zero; bad++; }
+        if (mc_hist[i].used) kept++;
+    }
+    mc_next = mc_img.next % MC_MAX; mc_dropped = mc_img.dropped;
     r_puts("[mind] conflicts: restored "); r_putdec(kept); r_puts(" record(s) from mind.mc\r\n");
+    if (bad) {
+        r_puts("[mind] conflicts: mind.mc dropped "); r_putdec(bad);
+        r_puts(" record(s) with a key, value or teacher kind out of range\r\n");
+    }
 }
 
 /* "from node N" (remote, 0-based like m_ask), "taught here" (+ this node's
@@ -3614,8 +3665,8 @@ static void mc_print(const MC_REC *r, const char *lead)
 {
     r_puts(lead);
     r_puts("key "); r_putdec((UW)r->key);
-    r_puts(" \""); r_puts(r3_vocab_key_word(r->key)); r_puts("\": \"");
-    r_puts(r3_vocab_val_word(r->v_lost)); r_puts("\" (");
+    r_puts(" \""); r_puts(mrec_kw(r->key)); r_puts("\": \"");
+    r_puts(mrec_vw(r->v_lost)); r_puts("\" (");
     mc_put_teacher(r->lost_src, r->lost_by);
     r_puts(", stamp "); r_putdec(r->lost_stamp); r_puts(", ");
     if (r->lost_state == MC_NEVER_HELD) r_puts("refused on arrival");
@@ -3625,7 +3676,7 @@ static void mc_print(const MC_REC *r, const char *lead)
         r_putdec((UW)r->lost_rounds); r_puts("/"); r_putdec(R3_SLEEPS_PER_FACT);
     }
     r_puts(r->has_prov ? ", prov kept" : ", no prov");
-    r_puts(") superseded by \""); r_puts(r3_vocab_val_word(r->v_now));
+    r_puts(") superseded by \""); r_puts(mrec_vw(r->v_now));
     r_puts("\" "); mc_put_teacher(r->now_src, r->now_by);
     r_puts(", stamp "); r_putdec(r->now_stamp);
     r_puts(" at "); r_putdec(r->at_ms); r_puts(" ms");
@@ -4347,6 +4398,95 @@ static INT m_teacher_puts(UW seq)
     return 2;
 }
 
+/* 1-7 the forgetting slice (research/survival-4.md §5): the LM-13 eviction is
+ * the product's forgetting, but it left only a console line and EV_FORGET;
+ * `mind explain` could say only "none held (never taught here, or evicted)"
+ * and a restart kept nothing. Rule 11 and 3-4: "known, then forgotten" stays
+ * in the life's record. On every eviction each binding of the fact (key, the
+ * value given, its teacher from the provenance tables, its local seq) goes
+ * into a small ring, written whole to the durable file mind.mf at once
+ * (evictions are rare), read at boot next to mind.mc. The record never puts
+ * the fact back. A full ring drops the oldest (counted). Hosted only.
+ * -DMF_NC_NORECORD: nothing is recorded; -DMF_NC_NOPERSIST: never written. */
+#define MF_MAX 8
+typedef struct {
+    UB used, key, val, src;       /* src: MC_SRC_*                        */
+    pk_node_t by;                 /* the teacher's node (src REMOTE/LOCAL) */
+    UW seq;                       /* the forgotten fact's local seq       */
+    UW at_ms;                     /* local time of the eviction           */
+} MF_REC;
+static MF_REC mf_hist[MF_MAX];
+static UW mf_next, mf_dropped;
+#define MF_FILE       "mind.mf"
+#define MF_FILE_MAGIC 0x4D464731u                       /* "MFG1" */
+typedef struct { U4 magic; U4 rec_size; UW next, dropped; MF_REC h[MF_MAX]; } MF_FILE_IMG;
+static MF_FILE_IMG mf_img;
+#ifndef MREC_NC_NORANGE
+static const MF_REC mf_zero;
+#endif
+static void mf_persist(void)
+{
+#ifndef MF_NC_NOPERSIST
+    if (!pfs_dur_active()) return;
+    PK_NOSW_ENTER();
+    mf_img.magic = MF_FILE_MAGIC; mf_img.rec_size = (U4)sizeof(MF_REC);
+    mf_img.next = mf_next; mf_img.dropped = mf_dropped;
+    for (INT i = 0; i < MF_MAX; i++) mf_img.h[i] = mf_hist[i];
+    if (pfs_dur_write(MF_FILE, &mf_img, (unsigned)sizeof mf_img) != 0)
+        r_puts("[mind] forgotten: mind.mf write FAILED (the record stays in RAM)\r\n");
+    PK_NOSW_LEAVE();
+#endif
+}
+static void mf_restore(void)
+{
+    if (!pfs_dur_active()) return;
+    int got = pfs_dur_read(MF_FILE, &mf_img, (unsigned)sizeof mf_img);
+    if (got <= 0) return;
+    if (got != (int)sizeof mf_img || mf_img.magic != MF_FILE_MAGIC ||
+        mf_img.rec_size != (U4)sizeof(MF_REC) || mf_img.next >= MF_MAX) {
+        r_puts("[mind] forgotten: mind.mf refused (size or magic), the record starts empty\r\n");
+        return;
+    }
+    UW kept = 0, bad = 0;
+    for (INT i = 0; i < MF_MAX; i++) {
+        mf_hist[i] = mf_img.h[i];
+#ifndef MREC_NC_NORANGE                 /* MIND-REC-BADFILE: see mc_rec_ok */
+        if (mf_hist[i].used && (mf_hist[i].key >= R3_VOCAB_KEYS ||
+                                mf_hist[i].val >= R3_VOCAB_VALS ||
+                                mf_hist[i].src > MC_SRC_REMOTE)) {
+            mf_hist[i] = mf_zero; bad++;
+        }
+#endif
+        if (mf_hist[i].used) kept++;
+    }
+    mf_next = mf_img.next; mf_dropped = mf_img.dropped;
+    r_puts("[mind] forgotten: restored "); r_putdec(kept); r_puts(" record(s) from mind.mf\r\n");
+    if (bad) {
+        r_puts("[mind] forgotten: mind.mf dropped "); r_putdec(bad);
+        r_puts(" record(s) with a key, value or teacher kind out of range\r\n");
+    }
+}
+static void mf_note_evict(const R3_FACT *f)
+{
+#ifndef MF_NC_NORECORD
+    MT_REMOTE_PROV *rp = mt_rprov_find(f->seq);
+    const U1 *lp = mq_lprov_find(f->seq);
+    UB src = rp ? MC_SRC_REMOTE : lp ? MC_SRC_LOCAL : MC_SRC_UNKNOWN;
+    pk_node_t by = rp ? (pk_node_t)rp->origin_node : lp ? (pk_node_t)drpc_my_node : (pk_node_t)0xFF;
+    SYSTIM t; tk_get_otm(&t);
+    for (INT b = 0; b < (INT)f->n && b < R_NPAIR; b++) {
+        MF_REC *r = &mf_hist[mf_next];
+        if (r->used) mf_dropped++;
+        r->used = 1; r->key = f->key[b]; r->val = f->val[b]; r->src = src;
+        r->by = by; r->seq = f->seq; r->at_ms = (UW)t.lo;
+        mf_next = (mf_next + 1) % MF_MAX;
+    }
+    mf_persist();
+#else
+    (void)f;
+#endif
+}
+
 /* ROADMAP 1-4: `mind provenance` — every fact this node holds, one line per
  * bound key, with its teacher (the explain "learned:" text), local seq and
  * consolidation state, then a count by teacher kind. Read-only like explain:
@@ -4451,6 +4591,15 @@ static void m_explain(const UB *p, const UB *end)
         r_putdec((UW)f->rounds_done); r_puts("/"); r_putdec(R3_SLEEPS_PER_FACT);
         r_puts(" sleep rounds, salience "); r_putdec((UW)f->salience);
         r_puts("/"); r_putdec(R3_SAL_CAP); r_puts("\r\n");
+    }
+    for (UW j = 0; j < MF_MAX; j++) {   /* 1-7: what this node knew and forgot (mind.mf) */
+        MF_REC *r = &mf_hist[(mf_next + j) % MF_MAX];
+        if (!r->used || r->key != (UB)k) continue;
+        r_puts("[mind]   forgotten: \""); r_puts(mrec_kw(r->key));
+        r_puts("\" -> \""); r_puts(mrec_vw(r->val)); r_puts("\" (");
+        mc_put_teacher(r->src, r->by);
+        r_puts(", local seq "); r_putdec(r->seq);
+        r_puts("; evicted, no longer rehearsed)\r\n");
     }
     UW nrev = 0;
     for (UW j = 0; j < MC_MAX; j++) {
@@ -5254,8 +5403,8 @@ static void mhi_send(void)
             if (!r->hist_told) {            /* say it once per record */
                 r->hist_told = 1;
                 r_puts("[mind] mind/hist: sending the record of key "); r_putdec((UW)r->key);
-                r_puts(" \""); r_puts(r3_vocab_val_word(r->v_lost));
-                r_puts("\" superseded by \""); r_puts(r3_vocab_val_word(r->v_now));
+                r_puts(" \""); r_puts(mrec_vw(r->v_lost));
+                r_puts("\" superseded by \""); r_puts(mrec_vw(r->v_now));
                 r_puts("\" to the region (every "); r_putdec(MHI_EVERY); r_puts(" ticks)\r\n");
             }
         }
