@@ -4163,6 +4163,19 @@ jobs:
         run: |
           timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
           grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+      # CLR-MID: a withdrawn ark consent that clears the lesson ring under a
+      # frozen DMN batch ends that batch (one node, seconds). Then
+      # -DCLR_NC_KEEP_BATCH must turn it red. Leaves the plain kernel.
+      - name: a cleared lesson ends a frozen batch (CLR-MID) and its negative
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid.log
+          grep -aF '[clrmid] PASS' clrmid.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DCLR_NC_KEEP_BATCH >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-clr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          CLRMID_KERNEL=/tmp/pk-clr-nc timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc.log || true
+          grep -aF '[clr-mid] FAIL: a clear while a batch has the ring frozen' clrmid_nc.log
       # ROADMAP 1-7 first slice (research/survival-4.md): the record of a
       # revision (blue superseded by green, `mind conflicts`) survives kill -9
       # (mind.mc). Then -DMC_NC_NOPERSIST must turn v2 red for its reason.

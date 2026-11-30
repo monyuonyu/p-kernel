@@ -1741,6 +1741,12 @@ int student_shell_cmd(const char *args, emit_fn emit)
         frontier_self_test(emit);
         return 0;
     }
+    /* `student clrtest` [clr-mid] (run_cradle_clrmid.sh): no resident baby needed */
+    if (strncmp(p, "clrtest", 7) == 0) {
+        extern int cradle_clrmid_self_test(void (*emit)(const char *));
+        (void)cradle_clrmid_self_test(emit);
+        return 0;
+    }
 
     if (student_ensure(emit) != 0) return -1;
 
