@@ -241,7 +241,9 @@ void cradle_lesson_freeze(int on)
     g_lesson_frozen  = on ? 1 : 0;
     g_frozen_fixture = on ? (cradle_window_src(0) == 0) : 0;
     g_lesson_preempt = 0;   /* a new batch / an unfreeze starts with no request */
+#ifndef CLR_NC_NOFREEZERESET  /* negative control: a stale CLR-MID mark survives */
     g_lesson_clrmid  = 0;   /* (CLR-MID: the same) */
+#endif
     PK_NOSW_LEAVE();
 }
 
@@ -279,6 +281,16 @@ int cradle_clrmid_self_test(void (*emit)(const char *))
     g_lesson_frozen = 0;
     cradle_lesson_clear();
     if (cradle_lesson_preempt_take()) { emit("[clr-mid] FAIL: a clear with nothing frozen asked a batch to end\r\n"); bad++; }
+    /* audit-253's limit (nofreezereset was green): a batch that ends without
+     * taking the request (its writer aborted, then unfroze) must not leave it
+     * for the next batch — freeze() starts every batch with no request. */
+    int k_fix = g_frozen_fixture;
+    cradle_lesson_freeze(1);
+    cradle_lesson_clear();
+    cradle_lesson_freeze(0);
+    cradle_lesson_freeze(1);
+    if (cradle_lesson_preempt_take()) { emit("[clr-mid] FAIL: a clear in an earlier batch ends the next batch\r\n"); bad++; }
+    g_frozen_fixture = k_fix;
     g_lesson_len = k_len; g_lesson_frozen = k_fr; g_lesson_preempt = k_pre; g_lesson_clrmid = k_clr;
     g_preempt_count = k_cnt; g_lesson_tag = k_tag;
     PK_NOSW_LEAVE();

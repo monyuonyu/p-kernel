@@ -11,7 +11,10 @@
 # frozen for a batch, a clear asks the batch to end (cradle_lesson_preempt_take
 # says 1) and the pre-empt count is unchanged; with nothing frozen a clear asks
 # nothing. Written before the fix: on master `student clrtest` is not a command.
-# Negative control: -DCLR_NC_KEEP_BATCH (the clear does not ask) -> red.
+# Since 2026-12-01 (audit-253's limit): a clear in a batch that ends without
+# taking the request (unfreeze, then a new batch) must not end the next batch.
+# Negative controls: -DCLR_NC_KEEP_BATCH (the clear does not ask) -> red;
+# -DCLR_NC_NOFREEZERESET (freeze keeps a stale mark) -> red.
 # Output: "[clrmid] PASS|FAIL <why>"; exit 0 on PASS.
 # Env: CLRMID_KERNEL (binary to test).
 set -u
