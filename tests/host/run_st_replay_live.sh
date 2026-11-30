@@ -12,10 +12,12 @@
 #   C3 `student replaytest` prints [st-replay-live] PASS: an empty store gives
 #      the DMN window() byte for byte; one stored lesson gives 35..65% of a
 #      batch's passes, all inside its train part; 8 passes a call and one call
-#      give the same windows; a drop during a batch ends the batch
+#      give the same windows; a drop during a batch ends the batch; (since
+#      2026-12-01, audit-253's limits) the next batch draws at other passes, and
+#      a withdrawn ark consent leaves a net lesson in the store
 # Falsifiers (each must turn its check red; the plain build must be ALL PASS):
 #   -DSTRP_NC_NONE -> C3   -DSTRP_NC_NO_ADD -> C1   -DSTRP_NC_NO_DROP -> C2
-#   -DSTRP_NC_KEEP_BATCH -> C3
+#   -DSTRP_NC_KEEP_BATCH -> C3   -DSTRP_NC_DROPALL -> C3   -DSTRP_NC_NOBATCH -> C3
 # Output: "[st-replay-live] <build> <check> PASS|FAIL", then ALL PASS (exit 0) or RED.
 # Rebuilds boot/linux* with EXTRA_CFLAGS and cleans it afterwards.
 # Env: STRL_ONLY=plain runs the plain build alone (no falsifiers).
@@ -66,7 +68,8 @@ FAIL=0
 suite plain ""
 [ -z "$SUITE_REDS" ] || { echo "[st-replay-live] plain red:$SUITE_REDS"; FAIL=1; }
 if [ "${STRL_ONLY:-}" != plain ]; then
-for nc in "STRP_NC_NONE C3" "STRP_NC_NO_ADD C1" "STRP_NC_NO_DROP C2" "STRP_NC_KEEP_BATCH C3"; do
+for nc in "STRP_NC_NONE C3" "STRP_NC_NO_ADD C1" "STRP_NC_NO_DROP C2" "STRP_NC_KEEP_BATCH C3" \
+          "STRP_NC_DROPALL C3" "STRP_NC_NOBATCH C3"; do
     set -- $nc
     suite "$1" "-D$1"
     case " $SUITE_REDS " in
