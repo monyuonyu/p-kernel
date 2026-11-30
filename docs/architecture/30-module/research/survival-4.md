@@ -32,4 +32,16 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - 1 台・自分で書き換えた場合だけ。網から来た書き換え（remote REVISE）と mind/hist は次の切れ
 - （11-29 二つ目の切れ、穴の試験）run_survival4_net.sh: 2 台＋中継で A の remote REVISE（green from node 1）と B の失った値の出どころ（blue from node 0）が両方の kill -9 を越える。master で緑（記録は全部 mc_add→mc_persist を通る）、NOPERSIST で n2・n3 赤。mind/hist で届いた記録の道（5297 行あたり）はまだ見ていない
 - 忘れ（forget は試験用の命令しかない）・巻き戻し（命令が無い）・分断は、まだ道が無い＝試験も無い
+- （2026-12-01、穴の試験 test/1-7-part）分断: run_mind_conflicts.sh の rule の腕の形（中継 3 つ、B を殺して A と C が RH で会う）で、C の「blue を拒んだ」記録と A の「blue→green」記録が両方の kill -9 を越える。master で緑 2/2、MC_NC_NOPERSIST で p2・p3 だけ赤。限界: 分断の最中に kill -9 する形・分断の両側で同じ鍵を書き換える形はまだ見ていない
 - （11-29 三つ目の切れ、穴の試験）run_survival4_hist.sh: A・B が sky の書き換えの記録を作り、後から来た C が green を持って mind/hist で記録を「heard as history from node X」として受け、C の kill -9 を越える。master で緑 2/2（103・121 秒）、NOPERSIST で h2 だけ赤、MH_HIST_IGNORE で h1 赤。これで記録の 3 つの道（自分・網の REVISE・mind/hist）が全部 kill -9 を越えると試験で固定した。残る 1-7: 忘れ・巻き戻し・分断（道がまだ無い）
+
+## 5. 忘れの切れ（2026-11-30 22:00 の回、枝 feat/1-7-forget、試験先）
+
+§4 の「忘れは道が無い」は言い過ぎだった。事実の列（R3_FQ_MAX 4）が満ちると、一番目立たない（同じなら一番古い）RETAINED の事実が押し出される（LM-13、[r3-fq] EVICT）。これが製品の忘れ。ただし残るのは画面の 1 行と galaxy の EV_FORGET だけで、`mind explain` は「none held（教わっていないか押し出された）」としか言えず、kill -9 の後は何も残らない。決まり 11 と 3-4（忘れても「覚えて、あとで忘れた」は経歴に残す）に反する。
+
+- 作るもの: 押し出すときに、その事実の束ごとに鍵・値・教え手（`mind explain` の learned: と同じ）・その事実の seq を、忘れの記録（小さな輪）に足し、足すたびに永続（mind.mc と同じ型の別のファイル）。`mind explain <key>` は current の後に「forgotten: "<key>" -> "<val>" (<教え手>, local seq N)」を出す。記録は事実を戻さない（重みが答えるのは `mind ask` の票だけ）
+- 合否（tests/host/run_survival4_forget.sh、1 台・同じ店で 2 つの命）: F0 押し出し（VOID の見張り）、F1 命 1 で forgotten の行、F2 命 2（kill -9 の後）でも同じ行、F3 night の current（対照）、F4 命 2 でも sky は none held。master で F1・F2 赤
+- 陰性（実装が作る）: -DMF_NC_NORECORD で F1 赤、-DMF_NC_NOPERSIST で F2 だけ赤
+- 限界（先に書く）: 輪が満ちたら古い忘れから落ちる（数を言う）。網の仲間はこの記録を受け取らない。巻き戻し・分断はまだ道が無い
+- （監査-253、2026-12-01）FAIL: mind.mf は magic・大きさ・next だけを確かめ、記録の中身を見ない。記録 0 の値を 200（語彙 64）にした mind.mf で `mind explain sky` が SIGSEGV（毎回の起動で落ちる、ファイルは残る）。鍵 200・教え手の種類 77 は落ちない（鍵は k と比べるだけ、種類は teacher unknown）。穴の試験 run_survival4_forget_badfile.sh（b1〜b3、2b25ed43 で b1 だけ赤）。直しは実装の回: 読むときに鍵・値・種類の範囲を見て、外れた記録を捨てるかファイルを断る
+- （2026-12-01 03:10 の回、fix/mind-rec-badfile、監査待ち）直し: mind.mc と mind.mf の両方で、読むときに鍵・値・教え手の種類が範囲外の記録を捨てて数を言う。加えて記録を表示する所（mc_print・explain の forgotten・mind/hist の送りの行）は語彙に無い語を "?" と出す。2 層はどちらか 1 つで落ちない（陰性 MREC_NC_NORANGE・MREC_NC_NOQMARK、両方で元の落ち）。mind.mc の穴の試験 run_survival4_badfile.sh（c1〜c4）。台帳 MIND-REC-BADFILE

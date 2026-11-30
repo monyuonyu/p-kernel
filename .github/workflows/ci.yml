@@ -4179,6 +4179,12 @@ jobs:
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           CLRMID_KERNEL=/tmp/pk-clr-nc timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc.log || true
           grep -aF '[clr-mid] FAIL: a clear while a batch has the ring frozen' clrmid_nc.log
+          # audit-253's limit: freeze must start every batch with no request
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DCLR_NC_NOFREEZERESET >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-clr-nc2
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          CLRMID_KERNEL=/tmp/pk-clr-nc2 timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc2.log || true
+          grep -aF '[clr-mid] FAIL: a clear in an earlier batch ends the next batch' clrmid_nc2.log
       # ROADMAP 1-7 first slice (research/survival-4.md): the record of a
       # revision (blue superseded by green, `mind conflicts`) survives kill -9
       # (mind.mc). Then -DMC_NC_NOPERSIST must turn v2 red for its reason.
@@ -4210,6 +4216,44 @@ jobs:
           SV4H_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_hist.sh | tee surv4h_nc.log || true
           grep -aF '[surv4h] h2-survives FAIL C life 2:' surv4h_nc.log
           grep -aF '[surv4h] h1-heard PASS' surv4h_nc.log
+          # partition slice: the records a healed partition leaves (C refused
+          # blue, A moved to green; three relays, ~2 min) survive kill -9 of A
+          # and C (run_survival4_part.sh). The same NOPERSIST kernel reddens p2, p3.
+          timeout 600 tests/host/run_survival4_part.sh | tee surv4p.log
+          grep -aF '[surv4p] ALL PASS' surv4p.log
+          SV4P_KERNEL=/tmp/pk-mc-nc timeout 600 tests/host/run_survival4_part.sh | tee surv4p_nc.log || true
+          grep -aF '[surv4p] p2-C FAIL life 2:' surv4p_nc.log
+          grep -aF '[surv4p] p3-A FAIL life 2:' surv4p_nc.log
+          grep -aF '[surv4p] p1-before PASS' surv4p_nc.log
+          # fourth slice (survival-4.md section 5): a fact the queue evicted is
+          # kept as "forgotten" (mind.mf) and survives kill -9 (one node, ~2 min).
+          # MF_NC_NOPERSIST reddens f2 only, MF_NC_NORECORD f1.
+          timeout 600 tests/host/run_survival4_forget.sh | tee surv4f.log
+          grep -aF '[surv4f] ALL PASS' surv4f.log
+          for nc in 'NOPERSIST:f2-survives FAIL' 'NORECORD:f1-record FAIL'; do
+            make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMF_NC_${nc%%:*} >/dev/null
+            cp boot/linux_x86_64/p-kernel /tmp/pk-mf-nc
+            SV4F_KERNEL=/tmp/pk-mf-nc timeout 600 tests/host/run_survival4_forget.sh | tee surv4f_nc.log || true
+            grep -aF "[surv4f] ${nc#*:}" surv4f_nc.log
+            grep -aF '[surv4f] f0-evict PASS' surv4f_nc.log
+          done
+          grep -aF '[surv4f] f1-record FAIL' surv4f_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          # MIND-REC-BADFILE: a mind.mc / mind.mf record with a key, value or
+          # teacher kind out of range must not crash the node (each test makes a
+          # real file, breaks record 0 and boots it; ~3 min each). With both
+          # layers off (-DMREC_NC_NORANGE -DMREC_NC_NOQMARK) the crash is back.
+          timeout 600 tests/host/run_survival4_badfile.sh | tee surv4b.log
+          grep -aF '[surv4b] ALL PASS' surv4b.log
+          timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb.log
+          grep -aF '[surv4fb] ALL PASS' surv4fb.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS='-DMREC_NC_NORANGE -DMREC_NC_NOQMARK' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mrec-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SV4_KERNEL=/tmp/pk-mrec-nc timeout 600 tests/host/run_survival4_badfile.sh | tee surv4b_nc.log || true
+          grep -aF '[surv4b] c1-badlost FAIL' surv4b_nc.log
+          SV4F_KERNEL=/tmp/pk-mrec-nc timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb_nc.log || true
+          grep -aF '[surv4fb] b1-badval FAIL' surv4fb_nc.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
