@@ -74,3 +74,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - region が口に登録（region_rows_init、linux の usermain 2 つが pfs_repl_init の後に呼ぶ、hosted）: 行 r の member・super_capable・teacher_capable を 0 に（member なら member_cnt を 1 減らす。coord は次の region_recompute が作り直す）＝次の持ち主が前の番号の「supernode になれる」「先生になれる」を受け継がない。`nodes rowclr` の最後に region の自己試験（切替えなし）
 - 3 切れ目の木で region だけ赤、実装 ALL PASS 2/2。陰性 N3R_NC_REGION_KEEP（teacher_capable を残す）で region だけ赤、NO_CLEAR で 5 つとも赤、ほかの 3 つは自分だけ赤。crown 2 つ全バイト同じ・警告 48/76/57。R1 FAIL 4/5・R2 PASS
 - これで §1 の持ち主（r3・protect・pfs_repl・region）の表が全部口に乗った。次は §3 の渡し方（行ごとの最後に触った時刻、PK_ROW_IDLE_MS、SWIM の枠を持つ番号は渡さない）＝R4・R6。限界: Windows の usermain は region_rows_init を呼ばない（行を渡す切れで一緒に）
+
+## 12. 4b の 5 切れ目＝§3 の渡し方（11-30 19:05 の回、枝 feat/n3-row-give、監査待ち）
+
+- 広い番号の 32 行（DNODE_WIDE_ROWS）が満ちたら、最後に触って（pk_node_row・_find）から PK_ROW_IDLE_MS（300 s）以上の行のうち一番古いものを新しい番号へ。口の関数を先に全部呼ぶ。SWIM の枠（狭い枠か wide の表）を持つ番号と自分の番号の行は渡さない。無ければ今までどおり断って数える。渡した数は pk_node_row_given
+- 試験 run_n3_rowclear.sh の give（`nodes rowgive`、時計を row_skew で進め、枠は row_pin で代える）: 前の木で give だけ赤。陰性 -DN3R_NC_NO_IDLE（新しくても渡す）で give 赤。`nodes rows` は試験の間 row_freeze で渡さない（生きた行を試験の番号へ渡さないため）
+- 限界: 狭い番号はまだ番号＝行（§2 の「狭い番号も行を取る」は次の切れ）。swim_holds_slot の本物の答えは試験で動かしていない（row_pin）。生きた腕 R6 は未。Windows の usermain は前のまま

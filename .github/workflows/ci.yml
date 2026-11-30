@@ -3942,11 +3942,13 @@ jobs:
         # turns rows red, N3R_NC_R3_KEEP rowclr, N3R_NC_PROTECT_KEEP protect only;
         # third slice: pfs_repl's dedup marks, N3R_NC_PFS_KEEP turns pfs red only;
         # fourth: region's three tables, N3R_NC_REGION_KEEP turns region red only.
+        # fifth (§3): `nodes rowgive`, a full table hands its oldest idle row to a
+        # new id; N3R_NC_NO_IDLE (hands it however fresh) turns give red.
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           bash tests/unbounded/run_n3_rowclear.sh | tee rowclr.log
           grep -aqF '[n3-rowclear] ALL PASS' rowclr.log
-          for nc in 'NO_CLEAR:rows FAIL' 'R3_KEEP:rowclr FAIL' 'PROTECT_KEEP:protect FAIL' 'PFS_KEEP:pfs FAIL' 'REGION_KEEP:region FAIL'; do
+          for nc in 'NO_CLEAR:rows FAIL' 'R3_KEEP:rowclr FAIL' 'PROTECT_KEEP:protect FAIL' 'PFS_KEEP:pfs FAIL' 'NO_IDLE:give FAIL' 'REGION_KEEP:region FAIL'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_NC_${nc%%:*} >/dev/null
             cp boot/linux_x86_64/p-kernel /tmp/pk-n3rc-nc
             N3RC_KERNEL=/tmp/pk-n3rc-nc bash tests/unbounded/run_n3_rowclear.sh | tee rowclr_nc.log || true
