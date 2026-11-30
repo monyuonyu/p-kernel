@@ -337,6 +337,12 @@ int main(void)
     extern const uint8_t *g_yield_pending;
     extern int g_yield_pending_len, g_yield_last_ingest;
 
+    /* [st-replay] (since the callers, 2026-11-30): the lesson Cert C's deferred
+     * ingest replaced went to the replay store, and the DMN pass draws from a
+     * non-empty store, while refD below is window() only. This cert pins the
+     * pre-empt seam byte for byte, not the store: start it with the store
+     * empty, as a fresh node is. (CI 46479227888, b28098d3, was red here.) */
+    st_replay_init(&g_replay, 0x5EEDu); g_replay_ready = 1;
     int cnF = cradle_corpus_len();                  /* ring empty -> fixture */
     int twF = (cnF / ST_DMN_SEQLEN) * 3 / 4; if (twF < 2) twF = 2;
     int cnL = (int)sizeof L1;
