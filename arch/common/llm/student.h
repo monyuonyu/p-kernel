@@ -1141,4 +1141,41 @@ void st_dmoe_install(st_dmoe_score_fn score, st_dmoe_fire_fn fire,
 int st_last_bank_fired(void);
 int st_last_bank_dropped(void);
 
+/* ---- [st-replay] a store of past lessons (research/b-replay.md) ------------
+ * The lesson ring holds ONE lesson and the next one overwrites it. The store
+ * keeps COPIES of up to ST_REPLAY_MAX past lessons, chosen by reservoir
+ * sampling (each lesson of the whole life is kept with the same chance
+ * ST_REPLAY_MAX/seen), and hands back a training window from one of them.
+ * Only the train part of a lesson (st_held_split's first 3/4 windows) is ever
+ * handed back, so a lesson's held windows stay unseen. Hosted only, no caller
+ * yet (the first stage is the tool and its judgement, tests/llm/run_st_replay.sh).
+ * drop(tag) forgets every copy of one lesson (consent withdrawn, rule 11).
+ * The struct is plain data the tests read: n kept, buf/len/tag per kept
+ * lesson (slots 0..n-1, order not meaningful), seen = lessons ever offered. */
+#define ST_REPLAY_MAX   16
+#define ST_REPLAY_BYTES 6144   /* = CRADLE_RING_BYTES, one lesson */
+typedef struct {
+    uint8_t  buf[ST_REPLAY_MAX][ST_REPLAY_BYTES];
+    int      len[ST_REPLAY_MAX];
+    uint32_t tag[ST_REPLAY_MAX];
+    int      n;
+    uint32_t seen;
+    uint64_t rng;              /* xorshift64*, from the seed */
+} st_replay;
+
+/* Empty store; the same seed and the same calls give the same windows. */
+void st_replay_init(st_replay *r, uint32_t seed);
+/* Offer one lesson (copied). len in 1..ST_REPLAY_BYTES, else ST_E_ARG and
+ * nothing changes. When full, the lesson replaces a random kept one with
+ * chance ST_REPLAY_MAX/seen, else it is not kept; both return ST_OK. */
+int st_replay_add(st_replay *r, const uint8_t *bytes, int len, uint32_t tag);
+/* Forget every kept lesson with this tag. Returns how many (0 if none), or
+ * ST_E_ARG for NULL. seen is not lowered (the reservoir's count of offers). */
+int st_replay_drop(st_replay *r, uint32_t tag);
+/* A train window of seqlen bytes: a kept lesson that has a train part (at
+ * least 2 windows) chosen uniformly, then one of its train windows uniformly.
+ * NULL when there is none (empty store, only short lessons, bad args). The
+ * pointer is into r->buf and is valid until the next add/drop/init. */
+const uint8_t *st_replay_window(st_replay *r, int seqlen);
+
 #endif /* PKERNEL_LLM_STUDENT_H */
