@@ -32,6 +32,7 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - 1 台・自分で書き換えた場合だけ。網から来た書き換え（remote REVISE）と mind/hist は次の切れ
 - （11-29 二つ目の切れ、穴の試験）run_survival4_net.sh: 2 台＋中継で A の remote REVISE（green from node 1）と B の失った値の出どころ（blue from node 0）が両方の kill -9 を越える。master で緑（記録は全部 mc_add→mc_persist を通る）、NOPERSIST で n2・n3 赤。mind/hist で届いた記録の道（5297 行あたり）はまだ見ていない
 - 忘れ（forget は試験用の命令しかない）・巻き戻し（命令が無い）・分断は、まだ道が無い＝試験も無い
+- （2026-12-01、穴の試験 test/1-7-part）分断: run_mind_conflicts.sh の rule の腕の形（中継 3 つ、B を殺して A と C が RH で会う）で、C の「blue を拒んだ」記録と A の「blue→green」記録が両方の kill -9 を越える。master で緑 2/2、MC_NC_NOPERSIST で p2・p3 だけ赤。限界: 分断の最中に kill -9 する形・分断の両側で同じ鍵を書き換える形はまだ見ていない
 - （11-29 三つ目の切れ、穴の試験）run_survival4_hist.sh: A・B が sky の書き換えの記録を作り、後から来た C が green を持って mind/hist で記録を「heard as history from node X」として受け、C の kill -9 を越える。master で緑 2/2（103・121 秒）、NOPERSIST で h2 だけ赤、MH_HIST_IGNORE で h1 赤。これで記録の 3 つの道（自分・網の REVISE・mind/hist）が全部 kill -9 を越えると試験で固定した。残る 1-7: 忘れ・巻き戻し・分断（道がまだ無い）
 
 ## 5. 忘れの切れ（2026-11-30 22:00 の回、枝 feat/1-7-forget、試験先）
