@@ -108,7 +108,7 @@ static UW row_now(void)
 
 static BOOL row_held(pk_node_t id)
 {
-    return id == row_pin || swim_holds_slot(id);
+    return id == row_pin || id == drpc_my_node || swim_holds_slot(id);
 }
 
 static int row_lookup(pk_node_t id, UW now)
@@ -311,6 +311,13 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
     GT(r1 == DNODE_MAX + 1 && pk_node_row_find(62001) == DNODE_MAX + 1, "a row touched after the clock moved is kept");
     GT(pk_node_row(63001) == DNODE_MAX + 4 && rh_test_row == DNODE_MAX + 4 && rh_test_calls == 2,
        "the next new id takes the next oldest idle row");
+    /* this node's own id keeps its row however idle (row 5 = 62005 stands in) */
+    pk_node_t keep_me = drpc_my_node;
+    drpc_my_node = 62005;
+    int g3 = pk_node_row(63002);
+    drpc_my_node = keep_me;
+    GT(g3 == DNODE_MAX + 6 && pk_node_row_find(62005) == DNODE_MAX + 5,
+       "this node's own id never loses its row");
 #undef GT
     row_pin = PK_NODE_NONE;
     for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) row_hook[i] = keep_hook[i];
