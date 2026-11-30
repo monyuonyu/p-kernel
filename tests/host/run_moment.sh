@@ -33,6 +33,11 @@
 #                 whose take path forgot the file would write first again)
 #   M10 value     (11-29, MO7 limit 2) the restarted A teaches sky green: the
 #                 page still lists sky -> blue (the value when it answered)
+#   M11 second    (audit-246 hole) the restarted B asks sun, A's second fact:
+#                 the page lists sun -> warm (the value of the fact that
+#                 answered, not of the head of A's queue)
+#   M12 echo      (MU-ECHO, 11-30) B never prints "[moment] dropped" for its
+#                 own notice coming back over its own subscription
 # Interface the implementation prints (fixed here, before the code):
 #   B: [moment] sent: "<key>"           once per fact that answered B's ask
 #   A: [moment] rx <n> B: <hex>         every mind/used payload (trace env only)
@@ -43,6 +48,7 @@
 #   -DMOMENT_NC_LEAK  (B's handle in the notice) -> M3 red
 #   -DMOMENT_NC_ANY   (A does not match)       -> M5 red
 #   -DMOMENT_NC_COUNT (a "views" field in moments.json) -> M7 red (added with M7)
+#   -DMOMENT_NC_ECHO  (B takes its own notice back) -> M12 red (added with M12)
 # Output: "[moment] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MOM_PORT (default 7543), MOM_KERNEL (binary).
 set -u
@@ -238,6 +244,33 @@ else
     if echo "$M10OUT" | grep -q '^ALL PASS'; then res m10-value PASS
     else res m10-value FAIL "$(echo "$M10OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
 fi
+
+# M11 (audit-246 hole): every moment so far is sky, the first fact A taught, so
+# an A that takes the value from the head of its queue (not from the fact that
+# answered) passed M10. The restarted B asks sun (A's second fact): the page
+# must list sun -> warm (the head of the queue is sky, now green).
+printf 'mind ask sun\n' >&4
+wait_for "$B3L" '\[moment\] sent: "sun"' 60
+wait_for "$A3L" '\[moment\] first: "sun"' 90
+if ! grep -aqF '[moment] sent: "sun"' "$B3L"; then res m11-second FAIL "VOID: the restarted B did not tell A about sun ($(grep -aE 'ask "sun"|taught by' "$B3L" | tail -2 | tr '\r\n' '  ' | head -c 160))"
+elif ! grep -aqF '[moment] first: "sun"' "$A3L"; then res m11-second FAIL "VOID: A (3rd) took no first moment for sun"
+else
+    M11OUT=$(python3 "$HERE/moment_page.py" "$APORT3" "$ATOK3" sun warm 2>&1)
+    echo "$M11OUT" | grep FAIL | sed 's/^/[moment]   m11 /'
+    if echo "$M11OUT" | grep -q '^ALL PASS'; then res m11-second PASS
+    else res m11-second FAIL "$(echo "$M11OUT" | grep FAIL | tr '\n' ' ' | head -c 300)"; fi
+fi
+
+# M12 (MU-ECHO, 11-30): kdds_pub also updates the sender's own subscription,
+# so B took every notice it sent (and its forged one) back as if from a peer
+# and printed "[moment] dropped: not taught here" 11-13 times a run. In this
+# run only A teaches and only B tells, so any "dropped" line on B is B's own
+# notice echoed. A still drops the forged notice (M5 watches A).
+NBS=$(( $(cnt "$BL" '\[moment\] sent: ') + $(cnt "$B3L" '\[moment\] sent: ') ))
+NBD=$(( $(cnt "$BL" '\[moment\] dropped') + $(cnt "$B3L" '\[moment\] dropped') ))
+if [ "$NBS" -lt 1 ]; then res m12-echo FAIL "VOID: B sent no notice"
+elif [ "$NBD" = 0 ]; then res m12-echo PASS "B sent $NBS, dropped lines 0"
+else res m12-echo FAIL "B dropped its own notice $NBD time(s): $(grep -ahE '\[moment\] dropped' "$BL" "$B3L" | sort | uniq -c | tr -s ' \r\n' ' ' | head -c 160)"; fi
 
 grep -aE '\[moment\]' "$AL" "$BL" | head -30
 grep -aE '\[moment\] (sent|first|again|dropped)' "$A3L" "$B3L" 2>/dev/null | head -10
