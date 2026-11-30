@@ -4421,7 +4421,9 @@ static UW mf_next, mf_dropped;
 #define MF_FILE_MAGIC 0x4D464731u                       /* "MFG1" */
 typedef struct { U4 magic; U4 rec_size; UW next, dropped; MF_REC h[MF_MAX]; } MF_FILE_IMG;
 static MF_FILE_IMG mf_img;
+#ifndef MREC_NC_NORANGE
 static const MF_REC mf_zero;
+#endif
 static void mf_persist(void)
 {
 #ifndef MF_NC_NOPERSIST

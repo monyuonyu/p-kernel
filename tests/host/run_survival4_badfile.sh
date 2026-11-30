@@ -6,11 +6,12 @@
 # vocabulary made `mind conflicts` crash the node (SIGSEGV, every boot: the
 # file stays). The same hole as mind.mf (run_survival4_forget_badfile.sh).
 #
-# Makes a real mind.mc with run_survival4.sh (sky: blue superseded by green,
-# record 0), then boots a copy of that store with record 0 broken and runs
+# Makes a real mind.mc with run_survival4.sh (record 0: sky blue superseded by
+# green; record 1: green superseded by blue in life 3, so sky's current value
+# is blue), then boots a copy of that store with record 0 broken and runs
 # `mind conflicts`, `mind explain sky`:
 #   c1 badlost  v_lost byte 200 (vocabulary 64): the node lives (explain sky
-#               answers current: "sky" -> "green")
+#               answers current: "sky" -> "blue")
 #   c2 badnow   v_now byte 200: as c1
 #   c3 badkey   key byte 200 (vocabulary 16): as c1
 #   c4 badsrc   lost_src 77 (no such teacher kind): as c1
@@ -56,7 +57,7 @@ b = bytearray(open(p, "rb").read()); b[o] = v; open(p, "wb").write(bytes(b))' "$
 }
 check() {  # <check> <name>
     local rc; rc="$(cat "$WORK/$2.rc")"
-    if grep -aqF 'current: "sky" -> "green"' "$WORK/$2.log" && [ "$rc" != 139 ] && [ "$rc" != 134 ]; then res "$1" PASS
+    if grep -aqF 'current: "sky" -> "blue"' "$WORK/$2.log" && [ "$rc" != 139 ] && [ "$rc" != 134 ]; then res "$1" PASS
     else res "$1" FAIL "rc=$rc $(grep -a 'conflicts\|mind.mc' "$WORK/$2.log" | head -3 | tr '\r\n' '  ' | cut -c1-200)"; fi
 }
 broken badlost 18 200; check c1-badlost badlost
