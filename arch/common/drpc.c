@@ -291,32 +291,47 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
     row_hooks = 0; (void)pk_node_row_on_reuse(rh_test_hook); rh_test_row = -1; rh_test_calls = 0;
     row_used = 0; row_pin = PK_NODE_NONE;
 #define GT(c, what) do { if (!(c)) { emit("[row-give] FAIL: " what "\r\n"); bad++; } } while (0)
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) (void)pk_node_row((pk_node_t)(62000 + i));
+    /* Each row is filled at its own time, one second apart (so the real clock
+     * moving during the fill cannot reorder them), and the order is not the
+     * index order: rows 0, 1, 2 oldest (held / touched again below), then
+     * row 9, row 4, row 5, row 12, then the rest by index. So the oldest idle
+     * free row (9) is neither the first free row (3) nor the newest (31): a
+     * pick that takes the first or the newest idle row is red (audit-251: with
+     * every row filled in the same millisecond the tie went to the first). */
+#define GIVE_T(i) ((i) == 0 ? 0u : (i) == 1 ? 1u : (i) == 2 ? 2u : (i) == 9 ? 3u : \
+                   (i) == 4 ? 4u : (i) == 5 ? 5u : (i) == 12 ? 6u : 10u + (UW)(i))
+    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) {
+        row_skew = keep_skew + 1000u * GIVE_T(i);
+        (void)pk_node_row((pk_node_t)(62000 + i));
+    }
+    row_skew = keep_skew + 1000u * (10u + DNODE_WIDE_ROWS);  /* no row in the future */
+#undef GIVE_T
     GT(row_used == DNODE_WIDE_ROWS, "the test fills every extra row");
     UW r0 = row_refused, g0 = row_given;
     GT(pk_node_row(63000) == -1 && row_refused == r0 + 1 && row_given == g0 && rh_test_calls == 0,
        "all rows fresh: a new id is refused and counted, no hook runs");
-    row_skew += (UW)PK_ROW_IDLE_MS + 1u;          /* every row is now idle enough */
+    row_skew += (UW)PK_ROW_IDLE_MS + 60000u;      /* every row is now idle enough */
     int r1 = pk_node_row_find(62001);              /* ...but 62001 is touched again */
     row_pin = 62000;                               /* and 62000 holds a SWIM slot   */
     int r2 = pk_node_row_find(62002);              /* (touched too: read before)    */
     (void)r2;
-    int want = DNODE_MAX + 3;                      /* 62003: oldest, not held       */
+    int want = DNODE_MAX + 9;                      /* 62009: oldest, not held       */
     int g = pk_node_row(63000);
     GT(g == want && rh_test_calls == 1 && rh_test_row == want,
        "the oldest idle row goes to the new id, the hooks run on that row first");
-    GT(pk_node_of_row(want) == 63000 && pk_node_row_find(62003) == -1 && row_given == g0 + 1,
+    GT(pk_node_of_row(want) == 63000 && pk_node_row_find(62009) == -1 && row_given == g0 + 1,
        "the old id has no row any more, the handover is counted");
     GT(pk_node_row_find(62000) == DNODE_MAX + 0, "a row whose id holds a SWIM slot is never handed");
     GT(r1 == DNODE_MAX + 1 && pk_node_row_find(62001) == DNODE_MAX + 1, "a row touched after the clock moved is kept");
     GT(pk_node_row(63001) == DNODE_MAX + 4 && rh_test_row == DNODE_MAX + 4 && rh_test_calls == 2,
        "the next new id takes the next oldest idle row");
-    /* this node's own id keeps its row however idle (row 5 = 62005 stands in) */
+    /* this node's own id keeps its row however idle (row 5 = 62005, the
+     * oldest left, stands in; the next oldest is row 12) */
     pk_node_t keep_me = drpc_my_node;
     drpc_my_node = 62005;
     int g3 = pk_node_row(63002);
     drpc_my_node = keep_me;
-    GT(g3 == DNODE_MAX + 6 && pk_node_row_find(62005) == DNODE_MAX + 5,
+    GT(g3 == DNODE_MAX + 12 && pk_node_row_find(62005) == DNODE_MAX + 5,
        "this node's own id never loses its row");
 #undef GT
     row_pin = PK_NODE_NONE;

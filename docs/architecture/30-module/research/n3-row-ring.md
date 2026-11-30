@@ -80,3 +80,4 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 広い番号の 32 行（DNODE_WIDE_ROWS）が満ちたら、最後に触って（pk_node_row・_find）から PK_ROW_IDLE_MS（300 s）以上の行のうち一番古いものを新しい番号へ。口の関数を先に全部呼ぶ。SWIM の枠（狭い枠か wide の表）を持つ番号と自分の番号の行は渡さない。無ければ今までどおり断って数える。渡した数は pk_node_row_given
 - 試験 run_n3_rowclear.sh の give（`nodes rowgive`、時計を row_skew で進め、枠は row_pin で代える）: 前の木で give だけ赤。陰性 -DN3R_NC_NO_IDLE（新しくても渡す）で give 赤。`nodes rows` は試験の間 row_freeze で渡さない（生きた行を試験の番号へ渡さないため）
 - 限界: 狭い番号はまだ番号＝行（§2 の「狭い番号も行を取る」は次の切れ）。swim_holds_slot の本物の答えは試験で動かしていない（row_pin）。生きた腕 R6 は未。Windows の usermain は前のまま
+- 監査-251 の FAIL の直し（11-30 22:00 の回）: ① r3 は行ごとの表をあと 7 本持っていた（mq_ask_state・mt_last_seq・mw_ann_epoch/man/have・mw_peer_epoch/folded）。渡すと新しい番号が前の番号の seq や合体の epoch を継ぎ、最初の教えを「繰り返し」、合体を「古い」として捨てる。r3_row_clear で 7 本とも 0 に、陰性 -DN3R_NC_R3_KEEP2 で rowclr 赤 ② give の試験は 32 行を同じミリ秒に埋めていた＝同点で最初の行が選ばれ、「一番新しい行を渡す」壊しが通った。行ごとに 1 秒ずつ違う時刻で、索引の順でない順（一番古い空きは行 9、最初の空き 3・一番新しい 31 とは違う）に埋める形に

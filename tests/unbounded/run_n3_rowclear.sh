@@ -36,6 +36,13 @@
 # Negative controls (make EXTRA_CFLAGS=...):
 #   -DN3R_NC_NO_CLEAR  (drpc.c calls no hook) -> rows and rowclr red
 #   -DN3R_NC_R3_KEEP   (r3 leaves mt_ver_drop_seen) -> rowclr red, rows green
+#   -DN3R_NC_R3_KEEP2  (r3 leaves the seven tables audit-251 found: mq_ask_state,
+#                      mt_last_seq, mw_ann_epoch/man/have, mw_peer_epoch/folded)
+#                      -> rowclr red only
+# The give check fills the rows at distinct times, the oldest free one (row 9)
+# neither the first free (3) nor the newest (31): a pick of the first or the
+# newest idle row is red (audit-251). Limit: swim_holds_slot itself is not
+# driven (row_pin stands in), so dropping it from row_held stays green.
 #   -DN3R_NC_PROTECT_KEEP (protect clears the holder but keeps the count)
 #                      -> protect red, rows and rowclr green
 #   -DN3R_NC_PFS_KEEP  (pfs_repl leaves last_sync_seq) -> pfs red only
