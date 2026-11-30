@@ -123,6 +123,29 @@ static int unit(void)
     st_replay_init(&g_r, 9);
     int r = st_replay_add(&g_r, L[5], 20, 5);
     check(r == ST_OK && win(&g_r, SEQ) == NULL, "Z9", "a lesson shorter than two windows is kept but gives no window (no train part)");
+    /* Z10 (audit-251): Z7 only asks for >= 4 early lessons, which a store that
+     * always replaces a random slot (recency, not a reservoir) or one that
+     * keeps every offer in slot 0 also passes on seed 7. Over 400 seeds each
+     * of 64 lessons must be kept about ST_REPLAY_MAX/64 = 1/4 of the time,
+     * and the first 16 as often as the last 16 (the whole life, not the end). */
+    static int kept[64];
+    memset(kept, 0, sizeof kept);
+    for (uint32_t s = 1; s <= 400; s++) {
+        st_replay_init(&g_r, s);
+        for (int l = 0; l < 64; l++) st_replay_add(&g_r, L[l], 64, (uint32_t)l);
+        for (int i = 0; i < g_r.n; i++) if (g_r.tag[i] < 64) kept[g_r.tag[i]]++;
+    }
+    int klo = 1 << 30, khi = 0, kfirst = 0, klast = 0;
+    for (int l = 0; l < 64; l++) {
+        if (kept[l] < klo) klo = kept[l];
+        if (kept[l] > khi) khi = kept[l];
+        if (l < 16) kfirst += kept[l];
+        if (l >= 48) klast += kept[l];
+    }
+    printf("  (Z10 reading: each lesson kept %d..%d of 400 seeds, expect 100; first 16 %d, last 16 %d, expect 1600)\n",
+           klo, khi, kfirst, klast);
+    check(klo >= 60 && khi <= 140 && abs(kfirst - klast) <= 160, "Z10",
+          "reservoir: over 400 seeds every one of 64 lessons is kept about 1/4 of the time (60..140) and the first 16 as often as the last 16 (within 10%)");
     printf("[st-replay] unit %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;
 }
