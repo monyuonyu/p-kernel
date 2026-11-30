@@ -530,7 +530,11 @@ static uint32_t replay_mix(uint32_t batch, uint32_t i)
 static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, int seqlen)
 {
     if (g_replay_ready && g_replay.n > 0 &&
+#ifndef STRP_NC_NOBATCH     /* negative control: every batch draws at the same passes */
         (replay_mix(g_consol_batch, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
+#else
+        (replay_mix(0u, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
+#endif
 #ifndef STRP_NC_NONE
         PK_NOSW_ENTER();   /* the draw and the copy against a drop (student_replay_drop_ark) */
         const uint8_t *p = st_replay_window(&g_replay, seqlen);
@@ -599,7 +603,8 @@ void student_consol_abort(void)
  * (whether it held that record or not: dropping too much is the safe side,
  * the next `ark rec teach` brings the consented ones back), and a batch that
  * may have drawn from them ends. -DSTRP_NC_NO_DROP keeps them;
- * -DSTRP_NC_KEEP_BATCH lets the batch go on. */
+ * -DSTRP_NC_KEEP_BATCH lets the batch go on; -DSTRP_NC_DROPALL drops the net
+ * lessons too (student replaytest red since 2026-12-01). */
 int student_replay_drop_ark(void)
 {
     int gone = 0;
@@ -608,7 +613,11 @@ int student_replay_drop_ark(void)
 #ifndef STRP_NC_NO_DROP
         for (;;) {
             int k = -1;
+#ifndef STRP_NC_DROPALL     /* negative control: the net lessons go too */
             for (int i = 0; i < g_replay.n; i++) if (g_replay.tag[i] & 0x80000000u) { k = i; break; }
+#else
+            if (g_replay.n > 0) k = 0;
+#endif
             if (k < 0) break;
             int g = st_replay_drop(&g_replay, g_replay.tag[k]);
             if (g <= 0) break;
@@ -630,7 +639,9 @@ int student_replay_drop_ark(void)
  *           a train window of it (never its held quarter)
  *   order   which passes draw depends on (batch, i) only: the passes run
  *           backwards draw at the same i (a sliced batch draws as a whole one)
- *   abort   dropping an ark lesson while a batch is draining ends the batch
+ *   batch   the next batch draws at other passes (STRP_NC_NOBATCH red)
+ *   abort   dropping an ark lesson while a batch is draining ends the batch,
+ *           and a net lesson beside it stays (STRP_NC_DROPALL red)
  * Limits: the live DMN loop is not run here (sleep_rounds_resume calls the
  * same dmn_pass_window); the lesson is a made-up one. */
 #define STRL_MAXPASS 4096
@@ -689,15 +700,29 @@ int student_replay_self_test(emit_fn emit)
     for (int i = total - 1; i >= 0; i--) strl_bwd[i] = dmn_pass_window(a, i, tw, sl) != NULL;
     RT(memcmp(strl_fwd, strl_bwd, (size_t)total) == 0,
        "which passes draw depends on (batch, i) only (backwards draws at the same passes)");
+    /* batch (audit-253's limit, nobatch was green): the next batch draws at
+     * other passes, or the same fixture windows would give way every batch */
+    g_consol_batch = batch0 + 1u;
+    for (int i = 0; i < total; i++) strl_bwd[i] = dmn_pass_window(a, i, tw, sl) != NULL;
+    g_consol_batch = batch0;
+    RT(memcmp(strl_fwd, strl_bwd, (size_t)total) != 0,
+       "the next batch draws at other passes (the draw depends on the batch)");
     /* abort */
     {
         int k_idx = g_consol_idx, k_total = g_consol_total, k_ema_have = g_ema_have, k_rest = g_dmn_rest;
         unsigned k_ema_gen = g_ema_gen;
+        /* a net lesson (no ark bit) beside the ark one: a withdrawn ark
+         * consent is not about it, it stays (audit-253's limit, dropall) */
+        static uint8_t N[ST_REPLAY_BYTES];
+        for (int i = 0; i < ST_REPLAY_BYTES; i++) N[i] = (uint8_t)(i * 5 + 1);
+        (void)st_replay_add(&g_replay, N, ST_REPLAY_BYTES, 0x00000055u);
         g_consol_active = 1;
         cradle_lesson_freeze(1);
         int g = student_replay_drop_ark();
-        RT(g == 1 && g_replay.n == 0 && !g_consol_active,
+        RT(g == 1 && !g_consol_active,
            "dropping an ark lesson while a batch is draining ends the batch");
+        RT(g_replay.n == 1 && g_replay.tag[0] == 0x00000055u,
+           "a withdrawn ark consent drops the ark lesson only (the net lesson stays)");
         if (g_consol_active) { cradle_lesson_freeze(0); g_consol_active = 0; }
         g_consol_idx = k_idx; g_consol_total = k_total; g_ema_have = k_ema_have; g_dmn_rest = k_rest;
         g_ema_gen = k_ema_gen;
