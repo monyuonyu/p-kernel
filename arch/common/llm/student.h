@@ -964,6 +964,13 @@ int  cradle_lesson_len(void);
 void cradle_set_enabled(int on);    /* 0 = teaching OFF (Arm A): fixture only  */
 int  cradle_get_enabled(void);
 void cradle_lesson_clear(void);
+/* [st-replay] second step (research/b-replay.md §5): `ark rec teach` marks its
+ * lesson; the ring hands a leaving lesson to the replay store (weak no-op in
+ * cradle.c, the store in student_shell.c); a withdrawn ark consent drops every
+ * ark lesson from the store (returns how many) and ends a batch it was in. */
+void cradle_lesson_mark_ark(void);
+void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag);
+int  student_replay_drop_ark(void);
 
 /* The [cradle-teach] cert (thread-t-impl-plan.md §1): an in-process 2-node demo
  * where A teaches a lesson, B pulls + trains, and B then KNOWS a held-out probe

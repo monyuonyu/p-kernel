@@ -30,3 +30,17 @@
 - **P**: R1・R2・R4 PASS。満たさなければ道具のまま
 
 判定（11-30、種 431〜438）: R1・R2・R4 とも 8/8、NC で R1 0/8＝P。ただし rp−foreign は 8 種とも 0 以上（効くのは量のまま）。言えるのは 1 台・S・B3 の文の上だけ。
+
+## 5. 第 2 段＝呼び手（11-30 22:00 の回、枝 feat/st-replay-callers。試験先、実装は次）
+
+効くのは量であって忘れ止めとは言えない（§2）。だから第 2 段で言うのは「蔵が製品の道に載り、同意を守る」ことだけで、賢さの主張はしない。
+- 蔵は student_shell.c が 1 つ持つ（hosted と Android だけ。ベアメタルは cradle も student_shell も無い＝crown は動かない）。cradle_lesson_ingest が輪を書き換える直前に、前の授業（live の長さ以上）を弱い口 student_replay_offer で蔵へ。凍結中は今までどおり延ばす＝バッチの途中で蔵は変わらない
+- DMN の歩 i は (バッチの番号, i) の hash で f=0.5 を決め、当たれば st_replay_window から。蔵が空なら乱数を引かない＝今の製品とバイト単位で同じ。切れ目で分けても同じ列（蔵の乱数はバッチの中で他に使わない）。人の `student` の道は変えない
+- 同意: `ark rec teach` の授業は tag の上の bit で ark 由来と印す。`ark rec learn <no> no` は、輪の照合より前に、ark 由来の授業を蔵から全部消す（その記録が入っていたかは見ない＝消しすぎる側、次の teach で戻る）。バッチの途中で 1 つでも消えたらバッチを捨てる（消した授業の窓をもう 1 歩も学ばない）
+- 限界: 蔵は RAM だけ（再起動で空＝p-fs は第 3 段）。網からの授業は ark の取り消しで消えない（その人の記録ではない）。休み（g_dmn_rest）は蔵では起きない
+
+合否（試験 tests/host/run_st_replay_live.sh、master で赤）:
+- **C1**: teach A → `cradle probe` の `[cradle-replay] n=0`、teach B → n=1 seen=1 ark=1
+- **C2**: `learn 1 no` → n=0 と「[ark-rec] learn: the replay store dropped 1」
+- **C3**: `student replaytest`（自己検査）: 蔵が空なら DMN の窓は window() と全バイト同じ／蔵に 1 つで 1 バッチの 35〜65% が蔵から、全部その授業の train の部分／8 歩ずつと一度とで窓の列が同じ／バッチ中の drop でバッチが止まる
+- 陰性: -DSTRP_NC_NONE→C3 だけ赤、-DSTRP_NC_NO_ADD→C1、-DSTRP_NC_NO_DROP→C2、-DSTRP_NC_KEEP_BATCH→C3 だけ赤。既存の run_ark_e5 は ALL PASS のまま
