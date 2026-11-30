@@ -4957,3 +4957,76 @@ float st_grad_check(st_model *m, const uint8_t *bytes, int n, int stride, float 
     free(logits);
     return worst;
 }
+
+/* ==================================================================
+ * [st-replay] the store of past lessons (student.h, research/b-replay.md).
+ * Touches no model and no shared buffer = no no-switch region needed.
+ * ================================================================== */
+#include <string.h>
+#include "held_indep.h"
+
+void st_replay_init(st_replay *r, uint32_t seed)
+{
+    if (!r) return;
+    memset(r, 0, sizeof *r);
+    r->rng = ((uint64_t)seed << 32 | seed) ^ 0x9E3779B97F4A7C15ULL;
+    if (!r->rng) r->rng = 0x9E3779B97F4A7C15ULL;
+}
+
+/* uniform in [0, k) for k >= 1 (the bias of the modulo is < k / 2^64). */
+static uint32_t st_replay_below(st_replay *r, uint32_t k)
+{
+    return (uint32_t)(st_rng_next(&r->rng) % k);
+}
+
+int st_replay_add(st_replay *r, const uint8_t *bytes, int len, uint32_t tag)
+{
+    if (!r || !bytes || len < 1 || len > ST_REPLAY_BYTES) return ST_E_ARG;
+    r->seen++;
+    int slot;
+    if (r->n < ST_REPLAY_MAX) {
+        slot = r->n++;
+    } else {
+        uint32_t j = st_replay_below(r, r->seen);   /* Algorithm R */
+        if (j >= ST_REPLAY_MAX) return ST_OK;       /* offered, not kept */
+        slot = (int)j;
+    }
+    memcpy(r->buf[slot], bytes, (size_t)len);
+    r->len[slot] = len;
+    r->tag[slot] = tag;
+    return ST_OK;
+}
+
+int st_replay_drop(st_replay *r, uint32_t tag)
+{
+    if (!r) return ST_E_ARG;
+    int gone = 0, i = 0;
+    while (i < r->n) {
+        if (r->tag[i] != tag) { i++; continue; }
+        int last = --r->n;                 /* move the last kept one into i */
+        if (i != last) {
+            memcpy(r->buf[i], r->buf[last], (size_t)r->len[last]);
+            r->len[i] = r->len[last];
+            r->tag[i] = r->tag[last];
+        }
+        memset(r->buf[last], 0, sizeof r->buf[last]);
+        r->len[last] = 0;
+        r->tag[last] = 0;
+        gone++;
+    }
+    return gone;
+}
+
+const uint8_t *st_replay_window(st_replay *r, int seqlen)
+{
+    if (!r || seqlen < 1 || seqlen > ST_REPLAY_BYTES) return NULL;
+    int ok[ST_REPLAY_MAX], m = 0;
+    for (int i = 0; i < r->n; i++) {
+        st_split s = st_held_split(r->len[i], seqlen);
+        if (s.total >= 2 && s.train_end <= r->len[i]) ok[m++] = i;
+    }
+    if (m == 0) return NULL;
+    int i = ok[st_replay_below(r, (uint32_t)m)];
+    st_split s = st_held_split(r->len[i], seqlen);
+    return r->buf[i] + (size_t)st_replay_below(r, (uint32_t)s.trainw) * (size_t)seqlen;
+}
