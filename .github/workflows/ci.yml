@@ -4179,6 +4179,12 @@ jobs:
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           CLRMID_KERNEL=/tmp/pk-clr-nc timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc.log || true
           grep -aF '[clr-mid] FAIL: a clear while a batch has the ring frozen' clrmid_nc.log
+          # audit-253's limit: freeze must start every batch with no request
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DCLR_NC_NOFREEZERESET >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-clr-nc2
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          CLRMID_KERNEL=/tmp/pk-clr-nc2 timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc2.log || true
+          grep -aF '[clr-mid] FAIL: a clear in an earlier batch ends the next batch' clrmid_nc2.log
       # ROADMAP 1-7 first slice (research/survival-4.md): the record of a
       # revision (blue superseded by green, `mind conflicts`) survives kill -9
       # (mind.mc). Then -DMC_NC_NOPERSIST must turn v2 red for its reason.
