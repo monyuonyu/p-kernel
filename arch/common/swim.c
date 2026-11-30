@@ -1941,6 +1941,17 @@ INT swim_wide_alive(pk_node_t *out, INT max)
     return n;
 }
 
+/* N3 4b fifth slice (pk_node_row.h): 1 if SWIM holds a slot for id (the
+ * narrow slots, or the wide table), whatever its state; drpc.c never hands
+ * such an id's row to another id. */
+int swim_holds_slot(pk_node_t id)
+{
+    PK_NOSW_ENTER();
+    INT s = (id < DNODE_MAX) ? nodemap_find(&sw_map, id) : nodemap_find(&wide_map, id);
+    PK_NOSW_LEAVE();
+    return s != NODEMAP_NOSLOT;
+}
+
 #if defined(DNODE_ROWS_IN_SLOTS)
 /* N3 step 3 (research/n3-gl-region.md §2 3): the narrow ids that have a row
  * (a slot whose row is not UNKNOWN), up to max, into out; returns the count.

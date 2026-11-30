@@ -46,6 +46,17 @@ int       pk_node_row_self_test(void (*emit)(const char *));
 typedef void (*pk_node_row_clear_fn)(int row);
 int       pk_node_row_on_reuse(pk_node_row_clear_fn fn);  /* 0, or -1 when full */
 int       pk_node_row_reuse_clear(int row);               /* the hooks called   */
+/* N3 4b fifth slice (research/n3-row-ring.md §3): when the extra rows are
+ * full, pk_node_row hands a new id the row idle longest, if it has been idle
+ * (not found nor taken) for PK_ROW_IDLE_MS and its id holds no SWIM slot; the
+ * hooks above run on it first. A row number held across a longer wait must
+ * be looked up again with pk_node_row_find. */
+#ifndef PK_ROW_IDLE_MS
+#define PK_ROW_IDLE_MS 300000u
+#endif
+unsigned  pk_node_row_given(void);          /* rows handed to a new id           */
+int       pk_node_row_give_self_test(void (*emit)(const char *));
+int       swim_holds_slot(pk_node_t id);    /* swim.c: 1 if id has a SWIM slot   */
 #else
 #define DNODE_ROWS DNODE_MAX
 #define pk_node_row(id)      ((id) < DNODE_MAX ? (int)(id) : -1)

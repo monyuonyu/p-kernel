@@ -10337,6 +10337,20 @@ static void r3_row_clear(int row)
 #ifndef N3R_NC_R3_KEEP
     mt_ver_drop_seen[row] = 0;
 #endif
+#ifndef N3R_NC_R3_KEEP2
+    /* N3 4b fifth slice hands rows over (audit-251): seven more tables by a
+     * peer's row. The answer-once memory, the last teach seq (a new id's
+     * first teach with the same seq would be dropped as a repeat), the
+     * mind/w announce, and the folded epoch (mw_should_fold would drop the
+     * new id's merges as stale). -DN3R_NC_R3_KEEP2 keeps all seven. */
+    __builtin_memset(&mq_ask_state[row], 0, sizeof mq_ask_state[row]);
+    mt_last_seq[row] = 0;
+    mw_ann_epoch[row] = 0;
+    __builtin_memset(mw_ann_man[row], 0, PFS_ID_LEN);
+    mw_ann_have[row] = 0;
+    mw_peer_epoch[row] = 0;
+    mw_peer_folded[row] = 0;
+#endif
 }
 /* `nodes rowclr`: mark the last row in all three, hand it over through
  * drpc.c's hooks (the live owners, r3's among them), see all three at zero,
@@ -10353,6 +10367,33 @@ INT r3_row_clear_self_test(void (*emit)(const char *))
     if (mq_ver_drop_seen[r]) { emit("[row-clear] FAIL: mq_ver_drop_seen kept the row\r\n"); bad++; }
     if (mt_ver_drop_seen[r]) { emit("[row-clear] FAIL: mt_ver_drop_seen kept the row\r\n"); bad++; }
     mhi_bad[r] = k0; mq_ver_drop_seen[r] = k1; mt_ver_drop_seen[r] = k2;
+    /* audit-251 (N3 4b fifth slice hands rows over): r3 keeps seven more
+     * tables by a peer's row. A new id on a handed row must not inherit the
+     * old id's last teach seq (its first teach with the same seq is taken as
+     * a repeat), its answer-once memory, its mind/w announce, or its folded
+     * epoch (mw_should_fold drops every merge of the new id as "stale"
+     * until its epoch passes the old one's). Marked, hooks run, all zero. */
+    {
+        MQ_ASK_STATE q0 = mq_ask_state[r];
+        UW s0 = mt_last_seq[r], e0 = mw_ann_epoch[r], p0 = mw_peer_epoch[r];
+        U1 m0[PFS_ID_LEN];
+        __builtin_memcpy(m0, mw_ann_man[r], PFS_ID_LEN);
+        UB h0 = mw_ann_have[r], f0 = mw_peer_folded[r];
+        __builtin_memset(&mq_ask_state[r], 0x5A, sizeof mq_ask_state[r]);
+        mt_last_seq[r] = 7; mw_ann_epoch[r] = 9; mw_peer_epoch[r] = 50;
+        __builtin_memset(mw_ann_man[r], 0x5A, PFS_ID_LEN);
+        mw_ann_have[r] = 1; mw_peer_folded[r] = 1;
+        (void)pk_node_row_reuse_clear(r);
+        static const MQ_ASK_STATE zq;
+        static const U1 zm[PFS_ID_LEN];
+        if (__builtin_memcmp(&mq_ask_state[r], &zq, sizeof zq)) { emit("[row-clear] FAIL: mq_ask_state kept the row (answer-once memory)\r\n"); bad++; }
+        if (mt_last_seq[r])    { emit("[row-clear] FAIL: mt_last_seq kept the row (a new id's teach seq taken as a repeat)\r\n"); bad++; }
+        if (mw_ann_epoch[r] || mw_ann_have[r] || __builtin_memcmp(mw_ann_man[r], zm, PFS_ID_LEN)) { emit("[row-clear] FAIL: the mind/w announce of the row kept (mw_ann_epoch/man/have)\r\n"); bad++; }
+        if (mw_peer_epoch[r] || mw_peer_folded[r]) { emit("[row-clear] FAIL: mw_peer_epoch/folded kept the row (the new id's merges stale)\r\n"); bad++; }
+        mq_ask_state[r] = q0; mt_last_seq[r] = s0; mw_ann_epoch[r] = e0; mw_peer_epoch[r] = p0;
+        __builtin_memcpy(mw_ann_man[r], m0, PFS_ID_LEN);
+        mw_ann_have[r] = h0; mw_peer_folded[r] = f0;
+    }
     emit(bad ? "[row-clear] RED\r\n" : "[row-clear] PASS\r\n");
     return bad;
 }
