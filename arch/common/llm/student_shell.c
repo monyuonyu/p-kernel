@@ -532,8 +532,11 @@ static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, in
     if (g_replay_ready && g_replay.n > 0 &&
         (replay_mix(g_consol_batch, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
 #ifndef STRP_NC_NONE
+        PK_NOSW_ENTER();   /* the draw and the copy against a drop (student_replay_drop_ark) */
         const uint8_t *p = st_replay_window(&g_replay, seqlen);
-        if (p) { memcpy(buf, p, (size_t)seqlen); g_replay_drawn++; return p; }
+        if (p) { memcpy(buf, p, (size_t)seqlen); g_replay_drawn++; }
+        PK_NOSW_LEAVE();
+        if (p) return p;
 #endif
     }
     window(buf, (i % train_windows) * seqlen, seqlen);
