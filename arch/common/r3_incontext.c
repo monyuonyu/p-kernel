@@ -10248,6 +10248,20 @@ static void r3_row_clear(int row)
 #ifndef N3R_NC_R3_KEEP
     mt_ver_drop_seen[row] = 0;
 #endif
+#ifndef N3R_NC_R3_KEEP2
+    /* N3 4b fifth slice hands rows over (audit-251): seven more tables by a
+     * peer's row. The answer-once memory, the last teach seq (a new id's
+     * first teach with the same seq would be dropped as a repeat), the
+     * mind/w announce, and the folded epoch (mw_should_fold would drop the
+     * new id's merges as stale). -DN3R_NC_R3_KEEP2 keeps all seven. */
+    __builtin_memset(&mq_ask_state[row], 0, sizeof mq_ask_state[row]);
+    mt_last_seq[row] = 0;
+    mw_ann_epoch[row] = 0;
+    __builtin_memset(mw_ann_man[row], 0, PFS_ID_LEN);
+    mw_ann_have[row] = 0;
+    mw_peer_epoch[row] = 0;
+    mw_peer_folded[row] = 0;
+#endif
 }
 /* `nodes rowclr`: mark the last row in all three, hand it over through
  * drpc.c's hooks (the live owners, r3's among them), see all three at zero,
