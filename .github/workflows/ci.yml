@@ -3942,11 +3942,14 @@ jobs:
         # turns rows red, N3R_NC_R3_KEEP rowclr, N3R_NC_PROTECT_KEEP protect only;
         # third slice: pfs_repl's dedup marks, N3R_NC_PFS_KEEP turns pfs red only;
         # fourth: region's three tables, N3R_NC_REGION_KEEP turns region red only.
+        # fifth (§3): `nodes rowgive`, a full table hands its oldest idle row to a
+        # new id; N3R_NC_NO_IDLE (hands it however fresh) turns give red.
+        # audit-251: r3's seven more row tables; N3R_NC_R3_KEEP2 turns rowclr red.
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           bash tests/unbounded/run_n3_rowclear.sh | tee rowclr.log
           grep -aqF '[n3-rowclear] ALL PASS' rowclr.log
-          for nc in 'NO_CLEAR:rows FAIL' 'R3_KEEP:rowclr FAIL' 'PROTECT_KEEP:protect FAIL' 'PFS_KEEP:pfs FAIL' 'REGION_KEEP:region FAIL'; do
+          for nc in 'NO_CLEAR:rows FAIL' 'R3_KEEP:rowclr FAIL' 'R3_KEEP2:rowclr FAIL' 'PROTECT_KEEP:protect FAIL' 'PFS_KEEP:pfs FAIL' 'NO_IDLE:give FAIL' 'REGION_KEEP:region FAIL'; do
             make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_NC_${nc%%:*} >/dev/null
             cp boot/linux_x86_64/p-kernel /tmp/pk-n3rc-nc
             N3RC_KERNEL=/tmp/pk-n3rc-nc bash tests/unbounded/run_n3_rowclear.sh | tee rowclr_nc.log || true
@@ -4137,7 +4140,7 @@ jobs:
     # the evolution↔conscience floor invariant / gate 6, cross-audit #1) going RED.
     name: "世代交代 succession ([generation-survives] + F2/F5 falsifiers)"
     runs-on: ubuntu-latest
-    timeout-minutes: 110  # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq + 30 for the moment card + 10 for 1-7 mind/hist (2026-11-29) + 5 for the MU-ECHO two-way test (2026-11-30)
+    timeout-minutes: 120  # 35 + 15 for the two ROADMAP 1-5 steps + 15 for mind.fq + 30 for the moment card + 10 for 1-7 mind/hist (2026-11-29) + 5 for the MU-ECHO two-way test + 10 for the st-replay callers (2026-11-30)
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -4163,6 +4166,19 @@ jobs:
         run: |
           timeout 1500 tests/host/run_mind_snapshot_nc.sh | tee mind_snapshot_nc.log
           grep -aF '[mind-snap-nc] ALL PASS' mind_snapshot_nc.log
+      # CLR-MID: a withdrawn ark consent that clears the lesson ring under a
+      # frozen DMN batch ends that batch (one node, seconds). Then
+      # -DCLR_NC_KEEP_BATCH must turn it red. Leaves the plain kernel.
+      - name: a cleared lesson ends a frozen batch (CLR-MID) and its negative
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid.log
+          grep -aF '[clrmid] PASS' clrmid.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DCLR_NC_KEEP_BATCH >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-clr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          CLRMID_KERNEL=/tmp/pk-clr-nc timeout 300 tests/host/run_cradle_clrmid.sh | tee clrmid_nc.log || true
+          grep -aF '[clr-mid] FAIL: a clear while a batch has the ring frozen' clrmid_nc.log
       # ROADMAP 1-7 first slice (research/survival-4.md): the record of a
       # revision (blue superseded by green, `mind conflicts`) survives kill -9
       # (mind.mc). Then -DMC_NC_NOPERSIST must turn v2 red for its reason.
@@ -4246,6 +4262,15 @@ jobs:
             grep -aF "[moment] ${nc#*:}" moment_nc.log
           done
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+      # [st-replay] second step (research/b-replay.md section 5): the lesson leaving
+      # the ring goes to the replay store, a withdrawn ark consent empties it of ark
+      # lessons and ends a batch, `student replaytest` checks the DMN pass. Four
+      # negative builds run inside the script (NONE C3, NO_ADD C1, NO_DROP C2,
+      # KEEP_BATCH C3). It rebuilds and cleans. ~7 min in the audit container.
+      - name: the replay store on the DMN path (st-replay callers) and its negatives
+        run: |
+          timeout 1500 tests/host/run_st_replay_live.sh | tee st_replay_live.log
+          grep -aF '[st-replay-live] ALL PASS' st_replay_live.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null

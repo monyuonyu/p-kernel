@@ -838,11 +838,20 @@ extern void cradle_lesson_clear(void);
 /* E5e: a consent withdrawn while the ring still holds the lesson teach made (same
  * sha256: not replaced by a mesh lesson since) clears the ring. What the weights
  * already learned from it stays (like S1's merged weights). */
+/* [st-replay] (research/b-replay.md §5): every ark lesson leaves the replay
+ * store first, whatever the ring holds now (a lesson that moved to the store
+ * is no longer in the ring). Weak: no store where the student shell is absent. */
+extern void cradle_lesson_mark_ark(void);
+extern int  student_replay_drop_ark(void) __attribute__((weak));
 static void teach_withdraw(UW no)
 {
     int rl = 0;
     const unsigned char *ring;
     U1 h[PFS_ID_LEN];
+    if (student_replay_drop_ark) {
+        int gone = student_replay_drop_ark();
+        if (gone > 0) { P("[ark-rec] learn: the replay store dropped "); pdec((UW)gone); P(" ark lesson(s)\r\n"); }
+    }
     if (!taught) return;
     if (!taught_over) {                       /* a record not in the lesson: nothing to clear */
         UW k = 0;
@@ -883,6 +892,7 @@ static void cmd_teach(void)
     int rc = cradle_lesson_ingest(tbuf, (int)tl);
     if (rc <= 0) { P(rc == 0 ? "[ark-rec] teach deferred (a consolidation batch owns the ring; try again)\r\n"
                              : "[ark-rec] teach refused by the lesson ring (the conscience floor or the size)\r\n"); return; }
+    cradle_lesson_mark_ark();                  /* [st-replay]: found again in the store on a withdrawal */
     int rl = 0;
     const unsigned char *ring = cradle_window_src(&rl);
     U1 h[PFS_ID_LEN];
