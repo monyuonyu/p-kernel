@@ -115,6 +115,7 @@ static int     g_lesson_frozen  = 0;    /* 1 = a sliced consol batch owns the ri
 static int     g_frozen_fixture = 0;    /* 1 = the frozen batch trains the FIXTURE */
 static int     g_lesson_preempt = 0;    /* 1 = a lesson waits on a fixture batch   */
 static unsigned g_preempt_count = 0;    /* lifetime pre-empts taken (observability) */
+static int      g_lesson_clrmid  = 0;   /* 1 = the ring was cleared under a frozen batch (CLR-MID) */
 
 /* The ring is "live" (drives training) only when it holds at least a few full
  * windows, so a tiny/garbage lesson cannot starve the fixture. Mirrors the
@@ -214,6 +215,7 @@ void cradle_lesson_freeze(int on)
     g_lesson_frozen  = on ? 1 : 0;
     g_frozen_fixture = on ? (cradle_window_src(0) == 0) : 0;
     g_lesson_preempt = 0;   /* a new batch / an unfreeze starts with no request */
+    g_lesson_clrmid  = 0;   /* (CLR-MID: the same) */
     PK_NOSW_LEAVE();
 }
 
@@ -223,11 +225,38 @@ void cradle_lesson_freeze(int on)
 int cradle_lesson_preempt_take(void)
 {
     PK_NOSW_ENTER();                 /* test-and-clear */
-    if (!g_lesson_preempt) { PK_NOSW_LEAVE(); return 0; }
+    if (!g_lesson_preempt && !g_lesson_clrmid) { PK_NOSW_LEAVE(); return 0; }
+    if (g_lesson_preempt) g_preempt_count++;   /* a CLR-MID end is not a pre-empt */
     g_lesson_preempt = 0;
-    g_preempt_count++;
+    g_lesson_clrmid = 0;
     PK_NOSW_LEAVE();
     return 1;
+}
+
+/* `student clrtest` [clr-mid]: with the ring frozen as for a batch, a clear
+ * must ask the batch to end (preempt_take 1) without counting a pre-empt;
+ * with nothing frozen a clear asks nothing. The ring, the freeze and the
+ * flags are put back. No switch in between. */
+int cradle_clrmid_self_test(void (*emit)(const char *))
+{
+    int bad = 0;
+    PK_NOSW_ENTER();
+    int k_len = g_lesson_len, k_fr = g_lesson_frozen, k_pre = g_lesson_preempt, k_clr = g_lesson_clrmid;
+    unsigned k_cnt = g_preempt_count;
+    g_lesson_preempt = 0; g_lesson_clrmid = 0;
+    g_lesson_frozen = 1;
+    cradle_lesson_clear();
+    int asked = cradle_lesson_preempt_take();
+    if (!asked) { emit("[clr-mid] FAIL: a clear while a batch has the ring frozen does not end the batch\r\n"); bad++; }
+    if (g_preempt_count != k_cnt) { emit("[clr-mid] FAIL: the clear was counted as a pre-empt\r\n"); bad++; }
+    g_lesson_frozen = 0;
+    cradle_lesson_clear();
+    if (cradle_lesson_preempt_take()) { emit("[clr-mid] FAIL: a clear with nothing frozen asked a batch to end\r\n"); bad++; }
+    g_lesson_len = k_len; g_lesson_frozen = k_fr; g_lesson_preempt = k_pre; g_lesson_clrmid = k_clr;
+    g_preempt_count = k_cnt;
+    PK_NOSW_LEAVE();
+    emit(bad ? "[clr-mid] RED\r\n" : "[clr-mid] PASS\r\n");
+    return bad;
 }
 unsigned cradle_lesson_preempt_count(void) { return g_preempt_count; }
 
@@ -235,7 +264,21 @@ unsigned cradle_lesson_preempt_count(void) { return g_preempt_count; }
 int  cradle_lesson_len(void)        { return g_lesson_len; }
 void cradle_set_enabled(int on)     { g_cradle_enabled = on ? 1 : 0; }
 int  cradle_get_enabled(void)       { return g_cradle_enabled; }
-void cradle_lesson_clear(void)      { g_lesson_len = 0; }
+/* CLR-MID (tests/host/run_cradle_clrmid.sh): a clear (a withdrawn ark
+ * consent) while a batch has the ring frozen also asks that batch to end at
+ * its next call boundary, through the pre-empt seam (student_dmn_consolidate
+ * aborts on cradle_lesson_preempt_take), so no pass of a frozen batch reads
+ * the fixture in place of the lesson it froze. Not counted as a pre-empt.
+ * -DCLR_NC_KEEP_BATCH: the clear does not ask (negative control). */
+void cradle_lesson_clear(void)
+{
+    PK_NOSW_ENTER();
+    g_lesson_len = 0;
+#ifndef CLR_NC_KEEP_BATCH
+    if (g_lesson_frozen) g_lesson_clrmid = 1;
+#endif
+    PK_NOSW_LEAVE();
+}
 
 /* ===========================================================================
  * THE [cradle-teach] CERT (thread-t-impl-plan.md §1) — in-process production
