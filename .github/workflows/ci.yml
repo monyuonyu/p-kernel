@@ -4194,6 +4194,20 @@ jobs:
           SV4H_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_hist.sh | tee surv4h_nc.log || true
           grep -aF '[surv4h] h2-survives FAIL C life 2:' surv4h_nc.log
           grep -aF '[surv4h] h1-heard PASS' surv4h_nc.log
+          # fourth slice (survival-4.md section 5): a fact the queue evicted is
+          # kept as "forgotten" (mind.mf) and survives kill -9 (one node, ~2 min).
+          # MF_NC_NOPERSIST reddens f2 only, MF_NC_NORECORD f1.
+          timeout 600 tests/host/run_survival4_forget.sh | tee surv4f.log
+          grep -aF '[surv4f] ALL PASS' surv4f.log
+          for nc in 'NOPERSIST:f2-survives FAIL' 'NORECORD:f1-record FAIL'; do
+            make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMF_NC_${nc%%:*} >/dev/null
+            cp boot/linux_x86_64/p-kernel /tmp/pk-mf-nc
+            SV4F_KERNEL=/tmp/pk-mf-nc timeout 600 tests/host/run_survival4_forget.sh | tee surv4f_nc.log || true
+            grep -aF "[surv4f] ${nc#*:}" surv4f_nc.log
+            grep -aF '[surv4f] f0-evict PASS' surv4f_nc.log
+          done
+          grep -aF '[surv4f] f1-record FAIL' surv4f_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
