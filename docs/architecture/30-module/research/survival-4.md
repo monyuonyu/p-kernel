@@ -43,3 +43,4 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - 陰性（実装が作る）: -DMF_NC_NORECORD で F1 赤、-DMF_NC_NOPERSIST で F2 だけ赤
 - 限界（先に書く）: 輪が満ちたら古い忘れから落ちる（数を言う）。網の仲間はこの記録を受け取らない。巻き戻し・分断はまだ道が無い
 - （監査-253、2026-12-01）FAIL: mind.mf は magic・大きさ・next だけを確かめ、記録の中身を見ない。記録 0 の値を 200（語彙 64）にした mind.mf で `mind explain sky` が SIGSEGV（毎回の起動で落ちる、ファイルは残る）。鍵 200・教え手の種類 77 は落ちない（鍵は k と比べるだけ、種類は teacher unknown）。穴の試験 run_survival4_forget_badfile.sh（b1〜b3、2b25ed43 で b1 だけ赤）。直しは実装の回: 読むときに鍵・値・種類の範囲を見て、外れた記録を捨てるかファイルを断る
+- （2026-12-01 03:10 の回、fix/mind-rec-badfile、監査待ち）直し: mind.mc と mind.mf の両方で、読むときに鍵・値・教え手の種類が範囲外の記録を捨てて数を言う。加えて記録を表示する所（mc_print・explain の forgotten・mind/hist の送りの行）は語彙に無い語を "?" と出す。2 層はどちらか 1 つで落ちない（陰性 MREC_NC_NORANGE・MREC_NC_NOQMARK、両方で元の落ち）。mind.mc の穴の試験 run_survival4_badfile.sh（c1〜c4）。台帳 MIND-REC-BADFILE

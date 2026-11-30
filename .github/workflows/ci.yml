@@ -4224,6 +4224,21 @@ jobs:
           done
           grep -aF '[surv4f] f1-record FAIL' surv4f_nc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          # MIND-REC-BADFILE: a mind.mc / mind.mf record with a key, value or
+          # teacher kind out of range must not crash the node (each test makes a
+          # real file, breaks record 0 and boots it; ~3 min each). With both
+          # layers off (-DMREC_NC_NORANGE -DMREC_NC_NOQMARK) the crash is back.
+          timeout 600 tests/host/run_survival4_badfile.sh | tee surv4b.log
+          grep -aF '[surv4b] ALL PASS' surv4b.log
+          timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb.log
+          grep -aF '[surv4fb] ALL PASS' surv4fb.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS='-DMREC_NC_NORANGE -DMREC_NC_NOQMARK' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mrec-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SV4_KERNEL=/tmp/pk-mrec-nc timeout 600 tests/host/run_survival4_badfile.sh | tee surv4b_nc.log || true
+          grep -aF '[surv4b] c1-badlost FAIL' surv4b_nc.log
+          SV4F_KERNEL=/tmp/pk-mrec-nc timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb_nc.log || true
+          grep -aF '[surv4fb] b1-badval FAIL' surv4fb_nc.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
