@@ -488,6 +488,58 @@ static void sleep_rounds(st_model *m, int seqlen, int train_windows,
     free(logits);
 }
 
+/* [st-replay] second step (research/b-replay.md §5): the replay store of past
+ * lessons on the DMN path. cradle_lesson_ingest offers the lesson leaving the
+ * ring (student_replay_offer); a DMN pass i takes its window from the store
+ * when hash(batch, i) falls under f = 0.5 (the judged arm), so the choice does
+ * not depend on how the batch is sliced; an empty store draws nothing and the
+ * pass is window()'s, byte for byte (today's product). The store is frozen
+ * with the ring for a batch (cradle defers ingests); a drop of an ark lesson
+ * (consent withdrawn) ends the batch it was in. RAM only (empty after a
+ * restart). The human `student` path (sleep_rounds) does not use it.
+ * -DSTRP_NC_NONE: the store never gives a window. */
+#define ST_DMN_REPLAY_F16 32768u
+static st_replay     g_replay;
+static int           g_replay_ready;
+static unsigned long g_replay_drawn;   /* DMN passes taken from the store      */
+static unsigned      g_consol_batch;   /* bumped at every batch start          */
+
+static void replay_ready(void)
+{
+    if (!g_replay_ready) { st_replay_init(&g_replay, 0x5EEDu); g_replay_ready = 1; }
+}
+
+void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
+{
+    PK_NOSW_ENTER();
+    replay_ready();
+    (void)st_replay_add(&g_replay, bytes, len, tag);
+    PK_NOSW_LEAVE();
+}
+
+static uint32_t replay_mix(uint32_t batch, uint32_t i)
+{
+    uint64_t z = ((uint64_t)batch << 32 | i) + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return (uint32_t)(z ^ (z >> 31));
+}
+
+/* One DMN pass's window into buf: from the store (returns the store's bytes)
+ * or window()'s train window i % train_windows (returns NULL). */
+static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, int seqlen)
+{
+    if (g_replay_ready && g_replay.n > 0 &&
+        (replay_mix(g_consol_batch, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
+#ifndef STRP_NC_NONE
+        const uint8_t *p = st_replay_window(&g_replay, seqlen);
+        if (p) { memcpy(buf, p, (size_t)seqlen); g_replay_drawn++; return p; }
+#endif
+    }
+    window(buf, (i % train_windows) * seqlen, seqlen);
+    return NULL;
+}
+
 /* Resumable form of sleep_rounds for the cooperative-yield DMN path: run the
  * passes at flat indices [start, min(start+budget, total)) and return the new
  * cursor. The flat index i maps to round r = i / train_windows, window
@@ -513,8 +565,7 @@ static int sleep_rounds_resume(st_model *m, int seqlen, int train_windows,
     float *logits = (float *)malloc((size_t)seqlen * ST_VOCAB * sizeof(float));
     if (!logits) return start;             /* OOM: no progress, retry next tick */
     for (int i = start; i < end; i++) {
-        int w = i % train_windows;
-        window(buf, w * seqlen, seqlen);
+        (void)dmn_pass_window(buf, i, train_windows, seqlen);   /* [st-replay] */
         ST_TRAIN_STEP(m, buf, seqlen, logits, lr);
     }
     free(logits);
@@ -539,6 +590,136 @@ void student_consol_abort(void)
 #ifndef ST_DMN_REST_ABORT_KEEP /* FALSIFIER for [restore-rest] writer: the rest outlives a writer */
     g_dmn_rest = 0;            /* live is no longer the restored best: the rest ends (audit-132) */
 #endif
+}
+
+/* [st-replay] a withdrawn ark consent: every ark lesson leaves the store
+ * (whether it held that record or not: dropping too much is the safe side,
+ * the next `ark rec teach` brings the consented ones back), and a batch that
+ * may have drawn from them ends. -DSTRP_NC_NO_DROP keeps them;
+ * -DSTRP_NC_KEEP_BATCH lets the batch go on. */
+int student_replay_drop_ark(void)
+{
+    int gone = 0;
+    PK_NOSW_ENTER();
+    if (g_replay_ready) {
+#ifndef STRP_NC_NO_DROP
+        for (;;) {
+            int k = -1;
+            for (int i = 0; i < g_replay.n; i++) if (g_replay.tag[i] & 0x80000000u) { k = i; break; }
+            if (k < 0) break;
+            int g = st_replay_drop(&g_replay, g_replay.tag[k]);
+            if (g <= 0) break;
+            gone += g;
+        }
+#endif
+#ifndef STRP_NC_KEEP_BATCH
+        if (gone > 0 && g_consol_active) student_consol_abort();
+#endif
+    }
+    PK_NOSW_LEAVE();
+    return gone;
+}
+
+/* `student replaytest` [st-replay-live] (research/b-replay.md §5 C3), on the
+ * live store and DMN pass with everything put back (no switch in between):
+ *   empty   an empty store: every DMN pass window is window()'s, no draw
+ *   mix     one stored lesson: 35..65% of a batch's passes come from it, each
+ *           a train window of it (never its held quarter)
+ *   order   which passes draw depends on (batch, i) only: the passes run
+ *           backwards draw at the same i (a sliced batch draws as a whole one)
+ *   abort   dropping an ark lesson while a batch is draining ends the batch
+ * Limits: the live DMN loop is not run here (sleep_rounds_resume calls the
+ * same dmn_pass_window); the lesson is a made-up one. */
+#define STRL_MAXPASS 4096
+static st_replay g_replay_keep;
+static unsigned char strl_fwd[STRL_MAXPASS], strl_bwd[STRL_MAXPASS];
+int student_replay_self_test(emit_fn emit)
+{
+    int bad = 0;
+    char line[200];
+#define RT(c, what) do { if (!(c)) { emit("[st-replay-live] FAIL: " what "\r\n"); bad++; } } while (0)
+    PK_NOSW_ENTER();
+    if (g_consol_active) {
+        PK_NOSW_LEAVE();
+        emit("[st-replay-live] FAIL: a DMN batch is draining (try again)\r\n");
+        return 1;
+    }
+    replay_ready();
+    memcpy(&g_replay_keep, &g_replay, sizeof g_replay);
+    unsigned long drawn0 = g_replay_drawn;
+    unsigned batch0 = g_consol_batch;
+    const int sl = ST_DMN_SEQLEN;
+    st_split sp = st_held_split(cradle_corpus_len(), sl);
+    int tw = sp.trainw, total = ST_DMN_ROUNDS * sp.trainw;
+    if (total > STRL_MAXPASS) total = STRL_MAXPASS;
+    uint8_t a[ST_MAXSEQ], b[ST_MAXSEQ];
+    int diff = 0, took = 0, inside = 0;
+    /* empty */
+    st_replay_init(&g_replay, 0x5EEDu);
+    for (int i = 0; i < total; i++) {
+        if (dmn_pass_window(a, i, tw, sl)) took++;
+        window(b, (i % tw) * sl, sl);
+        if (memcmp(a, b, (size_t)sl)) diff++;
+    }
+    RT(tw > 0 && diff == 0 && took == 0 && g_replay_drawn == drawn0,
+       "an empty store: every DMN pass is window()'s, byte for byte, and draws nothing");
+    /* mix */
+    static uint8_t L[ST_REPLAY_BYTES];
+    for (int i = 0; i < ST_REPLAY_BYTES; i++) L[i] = (uint8_t)(i * 7 + 3);
+    (void)st_replay_add(&g_replay, L, ST_REPLAY_BYTES, 0x80000077u);
+    st_split ls = st_held_split(ST_REPLAY_BYTES, sl);
+    took = 0;
+    for (int i = 0; i < total; i++) {
+        const uint8_t *p = dmn_pass_window(a, i, tw, sl);
+        strl_fwd[i] = p != NULL;
+        if (!p) continue;
+        took++;
+        long off = (long)(p - g_replay.buf[0]);
+        if (off >= 0 && off % sl == 0 && off + sl <= ls.train_end && memcmp(a, p, (size_t)sl) == 0) inside++;
+    }
+    snprintf(line, sizeof line, "[st-replay-live] reading: %d of %d passes from the store, %d inside its train part\r\n",
+             took, total, inside);
+    emit(line);
+    RT(total > 0 && took * 100 >= total * 35 && took * 100 <= total * 65 && inside == took,
+       "one stored lesson: 35..65% of a batch's passes come from it, each a train window of it");
+    /* order */
+    for (int i = total - 1; i >= 0; i--) strl_bwd[i] = dmn_pass_window(a, i, tw, sl) != NULL;
+    RT(memcmp(strl_fwd, strl_bwd, (size_t)total) == 0,
+       "which passes draw depends on (batch, i) only (backwards draws at the same passes)");
+    /* abort */
+    {
+        int k_idx = g_consol_idx, k_total = g_consol_total, k_ema_have = g_ema_have, k_rest = g_dmn_rest;
+        unsigned k_ema_gen = g_ema_gen;
+        g_consol_active = 1;
+        cradle_lesson_freeze(1);
+        int g = student_replay_drop_ark();
+        RT(g == 1 && g_replay.n == 0 && !g_consol_active,
+           "dropping an ark lesson while a batch is draining ends the batch");
+        if (g_consol_active) { cradle_lesson_freeze(0); g_consol_active = 0; }
+        g_consol_idx = k_idx; g_consol_total = k_total; g_ema_have = k_ema_have; g_dmn_rest = k_rest;
+        g_ema_gen = k_ema_gen;
+    }
+#undef RT
+    memcpy(&g_replay, &g_replay_keep, sizeof g_replay);
+    g_replay_drawn = drawn0;
+    g_consol_batch = batch0;
+    PK_NOSW_LEAVE();
+    emit(bad ? "[st-replay-live] RED\r\n" : "[st-replay-live] PASS\r\n");
+    return bad;
+}
+
+/* `cradle probe`'s store line: kept lessons, lessons ever offered, ark ones,
+ * DMN passes drawn from the store since boot. */
+static void replay_say(emit_fn emit)
+{
+    char line[120];
+    int ark = 0;
+    if (g_replay_ready)
+        for (int i = 0; i < g_replay.n; i++) if (g_replay.tag[i] & 0x80000000u) ark++;
+    snprintf(line, sizeof line, "[cradle-replay] n=%d seen=%u ark=%d drawn=%lu\r\n",
+             g_replay_ready ? g_replay.n : 0, g_replay_ready ? (unsigned)g_replay.seen : 0u,
+             ark, g_replay_drawn);
+    emit(line);
 }
 
 /* ---------------------------------------------------------------------------
@@ -882,6 +1063,7 @@ int student_dmn_consolidate(void)
         g_consol_total     = ST_DMN_ROUNDS * trainw;
         g_consol_idx       = 0;
         g_consol_active    = 1;
+        g_consol_batch++;                    /* [st-replay]: this batch's draws */
         /* FREEZE the corpus for the batch: the start-of-batch pull above already
          * staged the latest lesson; from here cradle_net_task's mid-batch ingests
          * are deferred so window() reads byte-stable bytes every pass (plan §3.3,
@@ -1118,6 +1300,7 @@ void cradle_live_probe(emit_fn emit)
              rlen, (double)probe, (double)chance);
     emit(line);
     refused_say(emit);
+    replay_say(emit);
 }
 
 /* [cradle-live] CANONICAL held probe (D5-j (d)). cradle_live_probe reads the
@@ -1739,6 +1922,11 @@ int student_shell_cmd(const char *args, emit_fn emit)
     if (p[0]=='f'&&p[1]=='r'&&p[2]=='o'&&p[3]=='n'&&p[4]=='t'&&
         p[5]=='i'&&p[6]=='e'&&p[7]=='r') {
         frontier_self_test(emit);
+        return 0;
+    }
+    /* `student replaytest` [st-replay-live]: no resident baby needed */
+    if (strncmp(p, "replaytest", 10) == 0) {
+        (void)student_replay_self_test(emit);
         return 0;
     }
 

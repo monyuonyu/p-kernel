@@ -115,6 +115,14 @@ static int     g_lesson_frozen  = 0;    /* 1 = a sliced consol batch owns the ri
 static int     g_frozen_fixture = 0;    /* 1 = the frozen batch trains the FIXTURE */
 static int     g_lesson_preempt = 0;    /* 1 = a lesson waits on a fixture batch   */
 static unsigned g_preempt_count = 0;    /* lifetime pre-empts taken (observability) */
+static uint32_t g_lesson_tag = 0;       /* the ring's lesson: fnv32 | 0x80000000 if ark's */
+
+/* [st-replay] the replay store's door (student_shell.c has the strong one);
+ * a weak no-op where the student shell is not linked (the cradle certs). */
+__attribute__((weak)) void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
+{
+    (void)bytes; (void)len; (void)tag;
+}
 
 /* The ring is "live" (drives training) only when it holds at least a few full
  * windows, so a tiny/garbage lesson cannot starve the fixture. Mirrors the
@@ -196,11 +204,29 @@ int cradle_lesson_ingest(const uint8_t *body, int len)
         return 0;
     }
 
+    /* [st-replay] second step (research/b-replay.md §5): the lesson leaving
+     * the ring goes to the replay store (student_shell.c) with its tag; the
+     * same bytes again are not a new lesson. Inside the region: the store and
+     * the ring change together. -DSTRP_NC_NO_ADD: nothing is offered. */
+#ifndef STRP_NC_NO_ADD
+    if (g_lesson_len >= CRADLE_MIN_LIVE &&
+        !(g_lesson_len == len && memcmp(g_lesson_ring, body, (size_t)len) == 0))
+        student_replay_offer(g_lesson_ring, g_lesson_len, g_lesson_tag);
+#endif
     memcpy(g_lesson_ring, body, (size_t)len);
     g_lesson_len = len;
+    {
+        uint32_t f = 2166136261u;
+        for (int i = 0; i < len; i++) { f ^= body[i]; f *= 16777619u; }
+        g_lesson_tag = f & 0x7FFFFFFFu;     /* the top bit: an ark lesson (below) */
+    }
     PK_NOSW_LEAVE();
     return len;
 }
+
+/* `ark rec teach` marks the lesson it just put in the ring: when it moves to
+ * the replay store, a withdrawn consent can find it (student_replay_drop_ark). */
+void cradle_lesson_mark_ark(void) { g_lesson_tag |= 0x80000000u; }
 
 /* Freeze / unfreeze the lesson ring for the duration of a sliced DMN
  * consolidation batch (cooperative-yield-plan.md §3.3). The student calls
@@ -235,7 +261,7 @@ unsigned cradle_lesson_preempt_count(void) { return g_preempt_count; }
 int  cradle_lesson_len(void)        { return g_lesson_len; }
 void cradle_set_enabled(int on)     { g_cradle_enabled = on ? 1 : 0; }
 int  cradle_get_enabled(void)       { return g_cradle_enabled; }
-void cradle_lesson_clear(void)      { g_lesson_len = 0; }
+void cradle_lesson_clear(void)      { g_lesson_len = 0; g_lesson_tag = 0; }   /* not offered to the store */
 
 /* ===========================================================================
  * THE [cradle-teach] CERT (thread-t-impl-plan.md §1) — in-process production
