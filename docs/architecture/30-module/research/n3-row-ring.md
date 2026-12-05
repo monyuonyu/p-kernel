@@ -89,3 +89,9 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 試験 tests/unbounded/run_n3_rowshift.sh（中継＋狭い 3 台、2・3 が PKERNEL_SUPERNODE=1）: 全員の members が node0 node1 node2・size=3・supernode=node1。陰性 -DN3R_NC_REGION_IDX（狭いループを番号で）
 - 結果（容器、同時に）: SHIFT=5 で直す前の region は M・P 全部赤 2/2（顔ぶれが node59〜61 に）、直し 4/4 ALL PASS、陰性 IDX（M）・SELIDX（P2）赤 2/2、既定ビルド 4/4、crown 同じ・警告 57。途中で P1 が master でも 2/4 赤＝別の不具合 SUPER-CAP-RACE（台帳、fix/super-cap-race）。P はそれが入るまで能力を持つ node 2 でだけ厳密。SCR が master に入った後（監査-256）、全員厳密に戻した（12-06 07:15 の回、枝 test/n3-rowshift-strict）
 - 次の持ち主の下読み: pfs_repl は hosted の製品の道は全部行で引く（番号で引くのはベアの #else と自己試験 kdds-ann・pfwide の保存の所）。protect は narrow の push のループ（protect.c の `holders[n]`）が番号で引く＝SHIFT では持っている台にも余分に push するだけで複製数は変わらない＝見分けるには push の数が要る。r3 は grep の下読みでは hosted は行で引く（MQ_ASK_AT・mt_org_takes・mw の o は pk_node_row）、番号で引く所はベアの #else（mq の want の受け・mt_last_seq[org]・mw の gc）だけ＝確かめは次の切れ。全員が通ったら写像をハッシュへ・DNODE_ROWS を PK_NODE_ROWS へ（R1）。`nodes rows` の自己試験は SHIFT では赤（行 0 が番号 0 を見る）＝写像の決まりなので SHIFT の腕では見ない
+
+## 14. 4b の 7 切れ目＝protect の狭い push（12-06 07:15 の回、枝 feat/n3-row-push、監査待ち）
+
+- protect の駆動の狭いループは「もう持っている台か」を `holders[n]`（番号）で見ていた。holders は行で書く（protect_note_holder）ので、SHIFT では持っている台にも push し続け、別の番号の行が立つと持っていない台を飛ばす。hosted だけ `protect_is_holder`（pk_node_row_find で行を引く）に。ベアは `holders[n]` のまま（crown）
+- 試験は push の数を数える代わりに、ループが聞く関数そのものを自己試験 `nodes rowpush` で見る（Y が持つ→飛ばす・Z は持たない→飛ばさない・別の番号 W の行が Z と同じ数→飛ばさない）。台本 tests/unbounded/run_n3_rowpush.sh（1 台）。陰性 -DN3R_NC_PROTECT_PUSHIDX
+- 限界: ループが本当にこの関数を通るかは読みでしか見ていない（生きた push の数は数えていない）
