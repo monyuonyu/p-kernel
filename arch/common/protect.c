@@ -204,6 +204,15 @@ INT protect_declare(const U1 id[PFS_ID_LEN], UW len, INT target_r)
     return PFS_E_FULL;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b seventh slice (research/n3-row-ring.md §14): is narrow id n already a
+ * holder of the unit? The drive's narrow push loop asks this. */
+static BOOL protect_is_holder(const PROTECT_OBJ *o, pk_node_t n)
+{
+    return o->holders[n] ? TRUE : FALSE;
+}
+#endif
+
 /* ------------------------------------------------------------------ */
 /* holder accounting (gossip-fed; lowers the grounded threat)          */
 /* ------------------------------------------------------------------ */
@@ -348,7 +357,11 @@ void protect_tick(UW elapsed_ms)
          * lets all R replicas of every point land in parallel. */
         for (INT n = 0; n < DNODE_MAX; n++) {
             if (n == (INT)drpc_my_node) continue;
+#ifdef _TK_HOSTED_LIBC_
+            if (protect_is_holder(&objs[i], (pk_node_t)n)) continue;   /* already a holder */
+#else
             if (objs[i].holders[n]) continue;             /* already a holder  */
+#endif
             if (dnode_state(n) != DNODE_ALIVE) continue;
             if (!region_is_member((UB)n)) continue;       /* region-scoped (§7)*/
             pfs_repl_push(objs[i].id, (UB)n);
@@ -470,6 +483,45 @@ INT protect_row_clear_self_test(void (*emit)(const char *))
     if (!g_other)     { emit("[row-clear-protect] FAIL: another row's holder was cleared\r\n"); bad++; }
     if (g_cnt != 1)   { emit("[row-clear-protect] FAIL: the holder count is not one less\r\n"); bad++; }
     emit(bad ? "[row-clear-protect] RED\r\n" : "[row-clear-protect] PASS\r\n");
+    return bad;
+}
+
+/* `nodes rowpush` (N3 4b seventh slice, §14): a test unit in a free slot is
+ * held by narrow id Y (holders at Y's row). The narrow push loop must skip Y,
+ * must not skip Z (no holder), and, when another id W has the row numbered
+ * like Z (a -DN3R_ROW_SHIFT build), must still not skip Z. On the shipped
+ * build row == id, so a predicate that reads holders[id] passes; with
+ * -DN3R_ROW_SHIFT=5 it pushes to Y again and skips Z. */
+INT protect_row_push_self_test(void (*emit)(const char *))
+{
+    INT bad = 0, slot = -1;
+    pk_node_t me = drpc_my_node;
+    pk_node_t Y = (pk_node_t)((me + 1) % DNODE_MAX), Z = (pk_node_t)((me + 2) % DNODE_MAX);
+    INT yr = pk_node_row_find(Y), w = -1, wr = -1;
+    for (INT k = 0; k < DNODE_MAX; k++)            /* W: an id whose row is numbered Z */
+        if ((pk_node_t)k != Z && (pk_node_t)k != me && pk_node_row_find((pk_node_t)k) == (INT)Z) { w = k; break; }
+    if (w >= 0) wr = pk_node_row_find((pk_node_t)w);
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < PROTECT_MAX_OBJS; i++)
+        if (!objs[i].active) { slot = i; break; }
+    if (slot < 0 || yr < 0) {
+        PK_NOSW_LEAVE();
+        emit("[row-push-protect] FAIL: no free unit slot or no row for the holder\r\n");
+        emit("[row-push-protect] RED\r\n");
+        return 1;
+    }
+    PROTECT_OBJ *o = &objs[slot];
+    for (INT n = 0; n < DNODE_ROWS; n++) o->holders[n] = 0;
+    o->holders[yr] = 1; o->holder_count = 1;
+    BOOL skipY = protect_is_holder(o, Y), skipZ = protect_is_holder(o, Z), skipZw = FALSE;
+    if (wr >= 0) { o->holders[wr] = 1; skipZw = protect_is_holder(o, Z); o->holders[wr] = 0; }
+    o->holders[yr] = 0; o->holder_count = 0;       /* never active: no task saw it */
+    PK_NOSW_LEAVE();
+    if (!skipY)  { emit("[row-push-protect] FAIL: pushes again to a holder\r\n"); bad++; }
+    if (skipZ)   { emit("[row-push-protect] FAIL: skips a peer that holds nothing\r\n"); bad++; }
+    if (skipZw)  { emit("[row-push-protect] FAIL: skips a peer because another id's row has its number\r\n"); bad++; }
+    if (w < 0)   emit("[row-push-protect] note: row == id here, the third check has no W\r\n");
+    emit(bad ? "[row-push-protect] RED\r\n" : "[row-push-protect] PASS\r\n");
     return bad;
 }
 #endif
