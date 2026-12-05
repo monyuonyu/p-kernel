@@ -81,3 +81,11 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 試験 run_n3_rowclear.sh の give（`nodes rowgive`、時計を row_skew で進め、枠は row_pin で代える）: 前の木で give だけ赤。陰性 -DN3R_NC_NO_IDLE（新しくても渡す）で give 赤。`nodes rows` は試験の間 row_freeze で渡さない（生きた行を試験の番号へ渡さないため）
 - 限界: 狭い番号はまだ番号＝行（§2 の「狭い番号も行を取る」は次の切れ）。swim_holds_slot の本物の答えは試験で動かしていない（row_pin）。生きた腕 R6 は未。Windows の usermain は前のまま
 - 監査-251 の FAIL の直し（11-30 22:00 の回）: ① r3 は行ごとの表をあと 7 本持っていた（mq_ask_state・mt_last_seq・mw_ann_epoch/man/have・mw_peer_epoch/folded）。渡すと新しい番号が前の番号の seq や合体の epoch を継ぎ、最初の教えを「繰り返し」、合体を「古い」として捨てる。r3_row_clear で 7 本とも 0 に、陰性 -DN3R_NC_R3_KEEP2 で rowclr 赤 ② give の試験は 32 行を同じミリ秒に埋めていた＝同点で最初の行が選ばれ、「一番新しい行を渡す」壊しが通った。行ごとに 1 秒ずつ違う時刻で、索引の順でない順（一番古い空きは行 9、最初の空き 3・一番新しい 31 とは違う）に埋める形に
+
+## 13. 4b の 6 切れ目＝狭い番号も行で引く（12-06 04:00 の回、枝 feat/n3-row-shift、監査待ち）
+
+- §2 の「狭い番号も行を取る」は、持ち主が 1 か所でも `table[id]` と番号で引くと別の番号の行を読み書きする。先に全員を行で引く形にそろえ、最後に写像を替える。見つけ方: 試験用ビルド `-DN3R_ROW_SHIFT=k`（drpc.c の 3 関数だけ、狭い番号 n を行 (n+k) % DNODE_MAX へ。出荷のビルドは定義しない＝同じ）
+- 最初の持ち主は region.c: region_recompute の狭いループ（member[n]）、supernode_select・teacher_select（番号で走査）を行に。選びは行を走査して一番小さい**番号**、狭い番号だけ（前と同じ）。region test の合成の表も hosted は行で引く（ベアは同じ式）。region_print に `[region] supernode=`（hosted）
+- 試験 tests/unbounded/run_n3_rowshift.sh（中継＋狭い 3 台、2・3 が PKERNEL_SUPERNODE=1）: 全員の members が node0 node1 node2・size=3・supernode=node1。陰性 -DN3R_NC_REGION_IDX（狭いループを番号で）
+- 結果（容器、同時に）: SHIFT=5 で直す前の region は M・P 全部赤 2/2（顔ぶれが node59〜61 に）、直し 4/4 ALL PASS、陰性 IDX（M）・SELIDX（P2）赤 2/2、既定ビルド 4/4、crown 同じ・警告 57。途中で P1 が master でも 2/4 赤＝別の不具合 SUPER-CAP-RACE（台帳、fix/super-cap-race）。P はそれが入るまで能力を持つ node 2 でだけ厳密
+- 次の持ち主の下読み: pfs_repl は hosted の製品の道は全部行で引く（番号で引くのはベアの #else と自己試験 kdds-ann・pfwide の保存の所）。protect は narrow の push のループ（protect.c の `holders[n]`）が番号で引く＝SHIFT では持っている台にも余分に push するだけで複製数は変わらない＝見分けるには push の数が要る。r3 は grep の下読みでは hosted は行で引く（MQ_ASK_AT・mt_org_takes・mw の o は pk_node_row）、番号で引く所はベアの #else（mq の want の受け・mt_last_seq[org]・mw の gc）だけ＝確かめは次の切れ。全員が通ったら写像をハッシュへ・DNODE_ROWS を PK_NODE_ROWS へ（R1）。`nodes rows` の自己試験は SHIFT では赤（行 0 が番号 0 を見る）＝写像の決まりなので SHIFT の腕では見ない
