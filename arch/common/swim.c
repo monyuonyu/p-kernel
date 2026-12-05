@@ -935,6 +935,20 @@ static void gossip_apply(const SWIM_PKT *pkt)
                 inc_in == SW_INC(nid))
                 V2CAP_ADOPT(nid, pkt->gossip[i].capability);
 #endif
+#if defined(_TK_HOSTED_LIBC_) && !defined(SWIM_NC_CAP_SAMEINC)
+            /* SUPER-CAP-RACE (12-06): the same for bits 0 and 1. A peer first
+             * seen by a direct packet is ALIVE@k here with no capability, and
+             * its own ALIVE@k rumour (PKERNEL_SUPERNODE, a teacher GGUF) never
+             * supersedes that, so this node kept it non-capable for good and
+             * elected another supernode than its peers (2 of 4 live runs). The
+             * peer's own word at the incarnation we hold is its current word;
+             * third parties still cannot set it, a lower incarnation still loses. */
+            if (pkt->src_node == (pk_node8_t)nid && pkt->src_node != PK_NODE_NONE &&
+                inc_in == SW_INC(nid) && st == DROW(nid).state) {
+                region_set_super_capable(nid, cap_in ? TRUE : FALSE);
+                region_set_teacher_capable(nid, teacher_in ? TRUE : FALSE);
+            }
+#endif
             continue;   /* stale rumor refuted — capability does NOT regress */
         }
 
