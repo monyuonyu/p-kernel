@@ -1620,6 +1620,10 @@ jobs:
           # capability bit 2 = reads v2 (N2 (ii)(a)): sent, adopted under the LWW gate, relayed
           (printf 'nodes v2cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_v2cap.log || true
           grep -aF '[v2cap] PASS' nodes_v2cap.log
+          # SUPER-CAP-RACE: a peer first seen by a direct packet takes its own same-incarnation
+          # capability (bits 0 and 1), a third party cannot set it ([cap-gossip-rxfirst])
+          (printf 'nodes cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_cap.log || true
+          grep -aF '[cap-gossip] PASS' nodes_cap.log
           # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
           (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
           grep -aF '[pmv2] PASS' nodes_pmv2.log
@@ -1851,6 +1855,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_V2IGNORE >/dev/null
           (printf 'nodes v2cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_v2cap_nc.log || true
           grep -aF '[v2cap] FAIL converge' nodes_v2cap_nc.log
+          # [cap-gossip] rxfirst goes red with the old gate (-DSWIM_NC_CAP_SAMEINC)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DSWIM_NC_CAP_SAMEINC >/dev/null
+          (printf 'nodes cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_cap_nc.log || true
+          grep -aF '[cap-gossip] FAIL rxfirst' nodes_cap_nc.log
           # [mtwide] goes red when a wide origin's seq shares the row of its low byte (-DN2_NC_MT_SEQ_NARROW, N2 (c)(3))
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_MT_SEQ_NARROW >/dev/null

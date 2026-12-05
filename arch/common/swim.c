@@ -935,6 +935,20 @@ static void gossip_apply(const SWIM_PKT *pkt)
                 inc_in == SW_INC(nid))
                 V2CAP_ADOPT(nid, pkt->gossip[i].capability);
 #endif
+#if defined(_TK_HOSTED_LIBC_) && !defined(SWIM_NC_CAP_SAMEINC)
+            /* SUPER-CAP-RACE (12-06): the same for bits 0 and 1. A peer first
+             * seen by a direct packet is ALIVE@k here with no capability, and
+             * its own ALIVE@k rumour (PKERNEL_SUPERNODE, a teacher GGUF) never
+             * supersedes that, so this node kept it non-capable for good and
+             * elected another supernode than its peers (2 of 4 live runs). The
+             * peer's own word at the incarnation we hold is its current word;
+             * third parties still cannot set it, a lower incarnation still loses. */
+            if (pkt->src_node == (pk_node8_t)nid && pkt->src_node != PK_NODE_NONE &&
+                inc_in == SW_INC(nid) && st == DROW(nid).state) {
+                region_set_super_capable(nid, cap_in ? TRUE : FALSE);
+                region_set_teacher_capable(nid, teacher_in ? TRUE : FALSE);
+            }
+#endif
             continue;   /* stale rumor refuted — capability does NOT regress */
         }
 
@@ -3022,6 +3036,39 @@ INT swim_cap_gossip_self_test(void (*emit)(const char *))
             fails++;
         }
     }
+
+#if defined(_TK_HOSTED_LIBC_)
+    /* [cap-gossip-rxfirst] SUPER-CAP-RACE (12-06): Y was first seen by a
+     * direct packet (swim_rx marks it ALIVE @0 with no capability), and Y's
+     * own ALIVE@0 rumour, capability 1, loses the (incarnation,state) gate as
+     * "not newer" - so Y stayed non-capable here for good and nodes elected
+     * different supernodes. Y's own word about itself at the incarnation we
+     * hold must be taken (both axes); a third party's must not. */
+    DROWW(Y).state = DNODE_ALIVE; SWT_INC(Y) = 0;
+    region_set_super_capable(Y, FALSE);
+    region_set_teacher_capable(Y, FALSE);
+    {
+        SWIM_PKT p = { 0 };
+        p.src_node              = (pk_node8_t)X;   /* a third party speaks for Y */
+        p.gossip_cnt            = 1;
+        p.gossip[0].node_id     = Y;
+        p.gossip[0].state       = DNODE_ALIVE;
+        p.gossip[0].incarnation = 0;
+        p.gossip[0].capability  = 3;
+        gossip_apply(&p);
+        if (region_is_super_capable(Y) || region_is_teacher_capable(Y)) {
+            say("[cap-gossip] FAIL rxfirst: a third party's same-incarnation word set Y's capability\r\n");
+            fails++;
+        }
+        p.src_node = (pk_node8_t)Y;                /* Y speaks for itself */
+        gossip_apply(&p);
+        if (!region_is_super_capable(Y) || !region_is_teacher_capable(Y)) {
+            say("[cap-gossip] FAIL rxfirst: Y's own same-incarnation capability not taken\r\n");
+            fails++;
+        }
+    }
+    region_set_teacher_capable(Y, FALSE);
+#endif
 
     /* --- restore --- */
     drpc_my_node            = saved_my;
