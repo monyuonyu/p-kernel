@@ -134,9 +134,24 @@ static int row_pick_idle(UW now)
     return best;
 }
 
+/* N3 4b sixth slice (research/n3-row-ring.md §13), a test build only:
+ * -DN3R_ROW_SHIFT=k puts narrow id n in row (n + k) % DNODE_MAX, so a table
+ * owner that still indexes a row table by the id (row == id was true for a
+ * narrow id until now) reads and writes the wrong row and its live test goes
+ * red. §2's "narrow ids take rows too" needs every owner to pass this first.
+ * Unset (every shipped build), the narrow row is the id, as before. */
+#ifdef N3R_ROW_SHIFT
+#define ROW_NARROW(id) ((int)(((unsigned)(id) + (unsigned)(N3R_ROW_SHIFT)) % (unsigned)DNODE_MAX))
+#define ID_NARROW(r)   ((pk_node_t)(((unsigned)(r) + (unsigned)DNODE_MAX - \
+                        (unsigned)(N3R_ROW_SHIFT) % (unsigned)DNODE_MAX) % (unsigned)DNODE_MAX))
+#else
+#define ROW_NARROW(id) ((int)(id))
+#define ID_NARROW(r)   ((pk_node_t)(r))
+#endif
+
 int pk_node_row_find(pk_node_t id)
 {
-    if (id < DNODE_MAX) return (int)id;
+    if (id < DNODE_MAX) return ROW_NARROW(id);
     if (id == PK_NODE_NONE || id == 0xFFFF) return -1;
     UW now = row_now();
     PK_NOSW_ENTER();
@@ -147,7 +162,7 @@ int pk_node_row_find(pk_node_t id)
 
 int pk_node_row(pk_node_t id)
 {
-    if (id < DNODE_MAX) return (int)id;
+    if (id < DNODE_MAX) return ROW_NARROW(id);
     if (id == PK_NODE_NONE || id == 0xFFFF) return -1;
     UW now = row_now();
     PK_NOSW_ENTER();
@@ -174,7 +189,7 @@ int pk_node_row(pk_node_t id)
 
 pk_node_t pk_node_of_row(int r)
 {
-    if (r >= 0 && r < DNODE_MAX) return (pk_node_t)r;
+    if (r >= 0 && r < DNODE_MAX) return ID_NARROW(r);
     if (r >= DNODE_MAX && r < DNODE_MAX + (int)row_used)
         return row_id[r - DNODE_MAX];
     return PK_NODE_NONE;
