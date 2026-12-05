@@ -87,4 +87,5 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - §2 の「狭い番号も行を取る」は、持ち主が 1 か所でも `table[id]` と番号で引くと別の番号の行を読み書きする。先に全員を行で引く形にそろえ、最後に写像を替える。見つけ方: 試験用ビルド `-DN3R_ROW_SHIFT=k`（drpc.c の 3 関数だけ、狭い番号 n を行 (n+k) % DNODE_MAX へ。出荷のビルドは定義しない＝同じ）
 - 最初の持ち主は region.c: region_recompute の狭いループ（member[n]）、supernode_select・teacher_select（番号で走査）を行に。選びは行を走査して一番小さい**番号**、狭い番号だけ（前と同じ）。region test の合成の表も hosted は行で引く（ベアは同じ式）。region_print に `[region] supernode=`（hosted）
 - 試験 tests/unbounded/run_n3_rowshift.sh（中継＋狭い 3 台、2・3 が PKERNEL_SUPERNODE=1）: 全員の members が node0 node1 node2・size=3・supernode=node1。陰性 -DN3R_NC_REGION_IDX（狭いループを番号で）
-- 次の持ち主: pfs_repl・protect・r3（SHIFT で同じ形の生きた試験か自己試験）。全員が通ったら写像をハッシュへ・DNODE_ROWS を PK_NODE_ROWS へ（R1）。`nodes rows` の自己試験は SHIFT では赤（行 0 が番号 0 を見る）＝写像の決まりなので SHIFT の腕では見ない
+- 結果（容器、同時に）: SHIFT=5 で直す前の region は M・P 全部赤 2/2（顔ぶれが node59〜61 に）、直し 4/4 ALL PASS、陰性 IDX（M）・SELIDX（P2）赤 2/2、既定ビルド 4/4、crown 同じ・警告 57。途中で P1 が master でも 2/4 赤＝別の不具合 SUPER-CAP-RACE（台帳、fix/super-cap-race）。P はそれが入るまで能力を持つ node 2 でだけ厳密
+- 次の持ち主の下読み: pfs_repl は hosted の製品の道は全部行で引く（番号で引くのはベアの #else と自己試験 kdds-ann・pfwide の保存の所）。protect は narrow の push のループ（protect.c の `holders[n]`）が番号で引く＝SHIFT では持っている台にも余分に push するだけで複製数は変わらない＝見分けるには push の数が要る。r3 は未読。全員が通ったら写像をハッシュへ・DNODE_ROWS を PK_NODE_ROWS へ（R1）。`nodes rows` の自己試験は SHIFT では赤（行 0 が番号 0 を見る）＝写像の決まりなので SHIFT の腕では見ない
