@@ -473,6 +473,16 @@ void region_print(void)
         }
     }
     rg_puts("\r\n");
+#ifdef _TK_HOSTED_LIBC_
+    /* N3 4b sixth slice: the selection over the same tables, so a live test
+     * (run_n3_rowshift.sh) sees it; 0xFF = none (degrade to the relay) */
+    {
+        UB sn = region_supernode();
+        rg_puts("[region] supernode=");
+        if (sn == 0xFF) rg_puts("none"); else { rg_puts("node"); rg_putdec(sn); }
+        rg_puts("\r\n");
+    }
+#endif
 }
 
 /* ------------------------------------------------------------------ */
