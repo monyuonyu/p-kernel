@@ -160,7 +160,15 @@ void region_recompute(void)
         UW rtt = swim_rtt_ms(n);
         if (rtt == 0xFFFFFFFFUL) continue;   /* 未実測は判定保留 */
         if (rtt <= REGION_TAU) {
+#if defined(_TK_HOSTED_LIBC_) && !defined(N3R_NC_REGION_IDX)
+            /* N3 4b sixth slice: a narrow id by its row too (row == id is
+             * not promised, §2; -DN3R_NC_REGION_IDX is the negative control) */
+            INT r = pk_node_row(n);
+            if (r < 0) continue;
+            member[r] = 1;
+#else
             member[n] = 1;
+#endif
             member_cnt++;
             if (n < coord) coord = n;
         }
@@ -248,12 +256,33 @@ void region_super_init(void)
 /* Pure core: lowest id that is BOTH a member (mbr[id]) AND capable
  * (cap[id]); 0xFF if none. Deterministic, allocation-free, O(N),
  * integer-only (reads no float). Same result on every arch / node. */
+#ifdef _TK_HOSTED_LIBC_
+/* N3 4b sixth slice: hosted tables are by row (pk_node_row.h), so the scan is
+ * over the rows and the lowest ID wins, not the lowest row. As before, only a
+ * narrow id (< DNODE_MAX) is elected; a wide member never was. */
+static UB rows_select(const UB *mbr, const UB *cap)
+{
+    BOOL found = FALSE; pk_node_t best = 0;
+    for (INT r = 0; r < DNODE_ROWS; r++) {
+        if (!mbr[r] || !cap[r]) continue;
+        pk_node_t id = pk_node_of_row(r);
+        if (id >= DNODE_MAX) continue;    /* PK_NODE_NONE (0xFF) or a wide id */
+        if (!found || id < best) { best = id; found = TRUE; }
+    }
+    return found ? pk_node_v1(best) : 0xFF;
+}
+#endif
+
 static UB supernode_select(const UB *mbr, const UB *cap)
 {
+#ifdef _TK_HOSTED_LIBC_
+    return rows_select(mbr, cap);
+#else
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
         if (mbr[n] && cap[n]) return pk_node_v1(n); /* lowest id wins; a wide id is 0xFF, not an alias */
     }
     return 0xFF;                          /* no capable member → relay */
+#endif
 }
 
 /* The per-region supernode for the self's current local view. Recomputes
@@ -304,10 +333,14 @@ BOOL region_is_teacher_capable(pk_node_t node)
  * twin of supernode_select(). */
 static UB teacher_select(const UB *mbr, const UB *tch)
 {
+#ifdef _TK_HOSTED_LIBC_
+    return rows_select(mbr, tch);   /* the same row scan as supernode_select */
+#else
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
         if (mbr[n] && tch[n]) return pk_node_v1(n); /* lowest id wins; a wide id is 0xFF, not an alias */
     }
     return 0xFF;                          /* no teacher member → degrade */
+#endif
 }
 
 /* The per-region teacher for the self's current local view. Recomputes
@@ -512,6 +545,16 @@ static void super_check(BOOL cond, const char *name)
     rg_puts(name); rg_puts("\r\n");
 }
 
+/* N3 4b sixth slice: the synthetic views are tables like member[] - by row on
+ * hosted (pk_node_row.h), by id on bare metal (the same code as before, crown) */
+#ifdef _TK_HOSTED_LIBC_
+#define RG_T_N       DNODE_ROWS
+#define RG_T_IX(id)  pk_node_row(id)
+#else
+#define RG_T_N       DNODE_MAX
+#define RG_T_IX(id)  (id)
+#endif
+
 void region_supernode_test(void)
 {
     super_fail = 0;
@@ -521,10 +564,10 @@ void region_supernode_test(void)
      *   members  = {1,2,5,7}        (node 1 present)
      *   capable  = {2,5,7}          (node 1 present but NOT capable)
      * Expected supernode = 2 (lowest CAPABLE member, not lowest member). */
-    UB mbr[DNODE_MAX]; UB cap[DNODE_MAX];
-    for (pk_node_t i = 0; i < DNODE_MAX; i++) { mbr[i] = 0; cap[i] = 0; }
-    mbr[1] = 1; mbr[2] = 1; mbr[5] = 1; mbr[7] = 1;
-    cap[2] = 1; cap[5] = 1; cap[7] = 1;
+    UB mbr[RG_T_N]; UB cap[RG_T_N];
+    for (pk_node_t i = 0; i < RG_T_N; i++) { mbr[i] = 0; cap[i] = 0; }
+    mbr[RG_T_IX(1)] = 1; mbr[RG_T_IX(2)] = 1; mbr[RG_T_IX(5)] = 1; mbr[RG_T_IX(7)] = 1;
+    cap[RG_T_IX(2)] = 1; cap[RG_T_IX(5)] = 1; cap[RG_T_IX(7)] = 1;
 
     /* (1) lowest-CAPABLE wins — node 1 is a member but incapable → 2. */
     UB sn = supernode_select(mbr, cap);
@@ -544,26 +587,26 @@ void region_supernode_test(void)
     /* (3) survives death: mark the current supernode (node 2) DEAD in the
      * membership view, recompute → next-lowest CAPABLE member (5) is
      * selected, with NO election call. */
-    mbr[2] = 0;   /* node 2 left/died — drops out of membership */
+    mbr[RG_T_IX(2)] = 0;   /* node 2 left/died — drops out of membership */
     UB sn2 = supernode_select(mbr, cap);
     super_check(sn2 == 5, "survives death: supernode 2 dead -> 5 by recompute");
-    mbr[2] = 1;   /* restore */
+    mbr[RG_T_IX(2)] = 1;   /* restore */
 
     /* (4) survives a chain of deaths: kill 2 and 5 → 7. */
-    mbr[2] = 0; mbr[5] = 0;
+    mbr[RG_T_IX(2)] = 0; mbr[RG_T_IX(5)] = 0;
     super_check(supernode_select(mbr, cap) == 7,
                 "survives chained death: 2,5 dead -> 7");
-    mbr[2] = 1; mbr[5] = 1;
+    mbr[RG_T_IX(2)] = 1; mbr[RG_T_IX(5)] = 1;
 
     /* (5) relay fallback: ZERO capable members → 0xFF (degrade to relay). */
-    for (pk_node_t i = 0; i < DNODE_MAX; i++) cap[i] = 0;   /* nobody volunteered */
+    for (pk_node_t i = 0; i < RG_T_N; i++) cap[i] = 0;   /* nobody volunteered */
     super_check(supernode_select(mbr, cap) == 0xFF,
                 "relay fallback: no capable member -> 0xFF");
 
     /* (6) capable-but-not-member is ignored: capable {3}, member {5,7}.
      * Supernode must be a MEMBER of the region, so 5 (not 3). */
-    for (pk_node_t i = 0; i < DNODE_MAX; i++) { mbr[i] = 0; cap[i] = 0; }
-    mbr[5] = 1; mbr[7] = 1; cap[3] = 1; cap[5] = 1; cap[7] = 1;
+    for (pk_node_t i = 0; i < RG_T_N; i++) { mbr[i] = 0; cap[i] = 0; }
+    mbr[RG_T_IX(5)] = 1; mbr[RG_T_IX(7)] = 1; cap[RG_T_IX(3)] = 1; cap[RG_T_IX(5)] = 1; cap[RG_T_IX(7)] = 1;
     super_check(supernode_select(mbr, cap) == 5,
                 "non-member capable ignored: capable 3 not in region -> 5");
 
@@ -591,12 +634,12 @@ void region_supernode_test(void)
      * ---------------------------------------------------------------- */
     {
         INT tch_fail = 0;
-        UB  m2[DNODE_MAX], t2[DNODE_MAX];
-        for (pk_node_t i = 0; i < DNODE_MAX; i++) { m2[i] = 0; t2[i] = 0; }
+        UB  m2[RG_T_N], t2[RG_T_N];
+        for (pk_node_t i = 0; i < RG_T_N; i++) { m2[i] = 0; t2[i] = 0; }
         /* members {1,2,5,7}; teacher-capable {2,5,7} (1 is a member but not a
          * teacher). Expected teacher = 2 (lowest CAPABLE member, not member 1). */
-        m2[1] = 1; m2[2] = 1; m2[5] = 1; m2[7] = 1;
-        t2[2] = 1; t2[5] = 1; t2[7] = 1;
+        m2[RG_T_IX(1)] = 1; m2[RG_T_IX(2)] = 1; m2[RG_T_IX(5)] = 1; m2[RG_T_IX(7)] = 1;
+        t2[RG_T_IX(2)] = 1; t2[RG_T_IX(5)] = 1; t2[RG_T_IX(7)] = 1;
 
         UB tn = teacher_select(m2, t2);
         if (tn != 2) tch_fail++;
@@ -612,15 +655,15 @@ void region_supernode_test(void)
         rg_puts("determinism: every node computes the same teacher, no vote\r\n");
 
         /* survives death: teacher (2) leaves membership -> next teacher (5). */
-        m2[2] = 0;
+        m2[RG_T_IX(2)] = 0;
         UB tn2 = teacher_select(m2, t2);
         if (tn2 != 5) tch_fail++;
         rg_puts(tn2 == 5 ? "[region-teacher]   PASS " : "[region-teacher]   FAIL ");
         rg_puts("survives death: teacher 2 dead -> 5 by recompute\r\n");
-        m2[2] = 1;
+        m2[RG_T_IX(2)] = 1;
 
         /* degrade: ZERO teacher-capable members -> 0xFF (no teacher region). */
-        for (pk_node_t i = 0; i < DNODE_MAX; i++) t2[i] = 0;
+        for (pk_node_t i = 0; i < RG_T_N; i++) t2[i] = 0;
         UB tnf = teacher_select(m2, t2);
         if (tnf != 0xFF) tch_fail++;
         rg_puts(tnf == 0xFF ? "[region-teacher]   PASS " : "[region-teacher]   FAIL ");
