@@ -4254,6 +4254,15 @@ jobs:
           grep -aF '[surv4b] c1-badlost FAIL' surv4b_nc.log
           SV4F_KERNEL=/tmp/pk-mrec-nc timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb_nc.log || true
           grep -aF '[surv4fb] b1-badval FAIL' surv4fb_nc.log
+          # the range check alone (no "?") must hold at the boundary too
+          # (c5-c7, b4: key 16 / value 64; audit-254, an off-by-one crashed there)
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMREC_NC_NOQMARK >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mrec-rng
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SV4_KERNEL=/tmp/pk-mrec-rng timeout 600 tests/host/run_survival4_badfile.sh | tee surv4b_rng.log
+          grep -aF '[surv4b] ALL PASS' surv4b_rng.log
+          SV4F_KERNEL=/tmp/pk-mrec-rng timeout 600 tests/host/run_survival4_forget_badfile.sh | tee surv4fb_rng.log
+          grep -aF '[surv4fb] ALL PASS' surv4fb_rng.log
       # The record of what was taught survives kill -9 (mind.fq,
       # research/mind-fq-persist.md): explain / provenance after a restart, a
       # kill before the first sleep persist keeps the record and it still
