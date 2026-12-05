@@ -9,13 +9,19 @@
 #   PKERNEL_SUPERNODE=1 (capability travels by SWIM gossip). On every node:
 #   M  the last `[region] members:` line lists exactly node0 node1 node2
 #   S  the last `[region] id=` line has size=3
-#   P  the last `[region] supernode=` line is node1 (the lowest CAPABLE member,
-#      not the lowest member 0)
+#   P  the last `[region] supernode=` line: on NODE_ID 2 (id 1, capable itself,
+#      so it does not wait for gossip) exactly node1 (the lowest CAPABLE member,
+#      not the lowest member 0); on NODE_ID 1 and 3 a capable member, node1 or
+#      node2. Why not node1 everywhere: on master too (12-06, 2 of 4 runs) node 0
+#      can keep supernode=node2 for the whole 90 s - it never takes node 1's
+#      capability bit (a gossip race, swim.c, work-queue SUPER-CAP-RACE), so a
+#      strict P on every node would be red for a reason that is not the rows.
 # On the plain build (no shift) master and the branch are both green.
 # With -DN3R_ROW_SHIFT=5, master's region.c (narrow members written as
 # member[id], supernode_select scanning by id) is red; the sixth slice is green.
 # Negative control: -DN3R_ROW_SHIFT=5 -DN3R_NC_REGION_IDX (the narrow loop of
-# region_recompute writes member[id] again) -> red.
+# region_recompute writes member[id] again) -> red (M); -DN3R_ROW_SHIFT=5
+# -DN3R_NC_REGION_SELIDX (supernode_select scans by id again) -> red (P2).
 # Env: N3RS_KERNEL (binary; default the tree's hosted build), N3RS_PORT,
 #      N3RS_WAIT (seconds for the region to fill, default 90).
 # Output: "[n3-rowshift] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
@@ -63,6 +69,9 @@ members() {  # the ids in node $1's last members line, sorted, one line
 field() {  # <NODE_ID> <line head> <regex of the value>
     tr -d '\r' < "$d/l$1.log" | sed 's/^\(p-kernel> \)*//' | grep -a "^\[region\] $2" | tail -1 | grep -oE "$3" | head -1
 }
+pok() {  # <NODE_ID> <supernode=...>: node 2 exactly node1, the others a capable member
+    if [ "$1" = 2 ]; then [ "$2" = "supernode=node1" ]; else [ "$2" = "supernode=node1" ] || [ "$2" = "supernode=node2" ]; fi
+}
 # ask until every node sees all three and the supernode, or WAIT runs out
 t=0
 while [ "$t" -lt "$WAIT" ]; do
@@ -71,7 +80,7 @@ while [ "$t" -lt "$WAIT" ]; do
     ok=1
     for i in 1 2 3; do
         [ "$(members $i)" = "node0 node1 node2" ] || ok=0
-        [ "$(field $i supernode= 'supernode=[a-z0-9]+')" = "supernode=node1" ] || ok=0
+        pok "$i" "$(field $i supernode= 'supernode=[a-z0-9]+')" || ok=0
     done
     [ "$ok" = 1 ] && break
 done
@@ -82,7 +91,7 @@ for i in 1 2 3; do
     s="$(field $i id= 'size=[0-9]+')"
     [ "$s" = "size=3" ] && res "S$i" PASS "$s" || res "S$i" FAIL "${s:-no size}, want size=3"
     p="$(field $i supernode= 'supernode=[a-z0-9]+')"
-    [ "$p" = "supernode=node1" ] && res "P$i" PASS "$p" || res "P$i" FAIL "${p:-no supernode line}, want supernode=node1"
+    pok "$i" "$p" && res "P$i" PASS "$p" || res "P$i" FAIL "${p:-no supernode line}, want supernode=node1$([ "$i" = 2 ] || echo ' or node2')"
 done
 echo "[n3-rowshift] asked for ${t}s"
 exec 7>&- 8>&- 9>&-

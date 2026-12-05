@@ -275,7 +275,8 @@ static UB rows_select(const UB *mbr, const UB *cap)
 
 static UB supernode_select(const UB *mbr, const UB *cap)
 {
-#ifdef _TK_HOSTED_LIBC_
+#if defined(_TK_HOSTED_LIBC_) && !defined(N3R_NC_REGION_SELIDX)
+    /* -DN3R_NC_REGION_SELIDX: the old scan by id (negative control) */
     return rows_select(mbr, cap);
 #else
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
