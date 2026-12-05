@@ -206,10 +206,18 @@ INT protect_declare(const U1 id[PFS_ID_LEN], UW len, INT target_r)
 
 #ifdef _TK_HOSTED_LIBC_
 /* N3 4b seventh slice (research/n3-row-ring.md §14): is narrow id n already a
- * holder of the unit? The drive's narrow push loop asks this. */
+ * holder of the unit? The drive's narrow push loop asks this. holders[] is
+ * by row (protect_note_holder), so look the id's row up; row == id held only
+ * while narrow rows were the ids. -DN3R_NC_PROTECT_PUSHIDX reads holders[id]
+ * again (falsifier: `nodes rowpush` red with -DN3R_ROW_SHIFT=5). */
 static BOOL protect_is_holder(const PROTECT_OBJ *o, pk_node_t n)
 {
+#if defined(N3R_NC_PROTECT_PUSHIDX)
     return o->holders[n] ? TRUE : FALSE;
+#else
+    INT r = pk_node_row_find(n);
+    return (r >= 0 && r < DNODE_ROWS && o->holders[r]) ? TRUE : FALSE;
+#endif
 }
 #endif
 
