@@ -3957,6 +3957,25 @@ jobs:
           done
           grep -aqF '[n3-rowclear] rows PASS' rowclr_nc.log
           grep -aqF '[n3-rowclear] rowclr PASS' rowclr_nc.log
+      - name: "[n3-rowshift] N3 4b sixth slice: region indexes narrow ids by row (BLOCKING)"
+        # research/n3-row-ring.md §13. Relay + 3 narrow nodes: every node's region
+        # lists node0..2, size=3, supernode=node1. The shipped build and the test
+        # build -DN3R_ROW_SHIFT=5 (narrow id n in row n+5) both green; with
+        # N3R_NC_REGION_IDX (the narrow loop by id again) the shifted build is red.
+        run: |
+          make -C relay >/dev/null
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          bash tests/unbounded/run_n3_rowshift.sh | tee rowshift.log
+          grep -aqF '[n3-rowshift] ALL PASS' rowshift.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs
+          N3RS_KERNEL=/tmp/pk-n3rs bash tests/unbounded/run_n3_rowshift.sh | tee rowshift5.log
+          grep -aqF '[n3-rowshift] ALL PASS' rowshift5.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 -DN3R_NC_REGION_IDX' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs-nc
+          N3RS_KERNEL=/tmp/pk-n3rs-nc bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc.log || true
+          grep -aqF '[n3-rowshift] RED' rowshift_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[unbounded-live] multi-process relay row is a NOT-YET-WIRED follow-up (placeholder SKIPs)"
         run: bash tests/unbounded/run_unbounded_live.sh
       - name: Both hosted targets still link clean (bare-metal .text is the crown-text-identity job — re-blessed this wave)
