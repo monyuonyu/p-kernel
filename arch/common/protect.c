@@ -607,7 +607,7 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     if (!skipY)  { emit("[row-push-protect] FAIL: pushes again to a holder\r\n"); bad++; }
     if (skipZ)   { emit("[row-push-protect] FAIL: skips a peer that holds nothing\r\n"); bad++; }
     if (skipZw)  { emit("[row-push-protect] FAIL: skips a peer because another id's row has its number\r\n"); bad++; }
-    if (w < 0)   emit("[row-push-protect] note: row == id here, the third check has no W\r\n");
+    if (w < 0)   emit("[row-push-protect] note: no other id has a row numbered Z here, the third check has no W\r\n");
     emit(bad ? "[row-push-protect] RED\r\n" : "[row-push-protect] PASS\r\n");
     return bad;
 }
