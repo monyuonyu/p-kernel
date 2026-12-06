@@ -122,8 +122,9 @@ R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の 
 - 合わせた木＝RNR の先端 86dd35e0（master e08be40f＋RPL＋RNR、容器 /build/au259/a.txt・lv.txt・mx.txt・lv2.txt・lv3.txt）: build_all ALL OK 114、row_coupling ALL PASS（NC1・NC2・NARROW_FIXED 赤）、rowpush 素 2/2・SHIFT=5・62 PASS と PUSHIDX 赤、rowshift 素 2/2・SHIFT=5 2/2・62 PASS と IDX・SELIDX 赤、n2c-wide・swim cap・n2-mix・samples/27 PASS、crown 同じ。監査者の壊し loopidx（素・SHIFT=5）・findfixed（find だけ番号＝行）・ofrow（of_row だけ番号＝行）は赤
 - 限界（害は見えていない＝新しい枝にしない）: ① 狭い番号も輪が満ちれば行を断られる（既定は 96＝64＋32 でちょうど、`nodes rowpush` は試験の番号 4 つに行を取る）。輪 6 行・12 台（-DPK_NODE_ROWS=6）でも rowshift・swim cap は ALL PASS＝断られたことを見る試験が無い ② 受け取りの道は線の上の送り手の番号で行を取る（狭い番号の偽りでも輪を埋められる、前は広い番号だけ）③ SHIFT のビルドでは rowpush の W の検査が無い（note）、loopidx は持ち主への push で赤 ④ §15 の「loopidx は素では緑」は輪では古い（素でも赤）
 
-## 18. 限界①を試験に＋害の直し（12-07 04:25 の回、枝 test/n3-rowfull → fix/region-rowless、監査待ち）
+## 18. 限界①を試験に＋害の直し（12-07 04:25 の回、枝 test/n3-rowfull → fix/region-rowless、監査-261 限界つき PASS）
 
 - 試験 `tests/unbounded/run_n3_rowfull.sh`（中継＋6 台、id 0 は他の準備の 20 s 後に起動）。`nodes` の新しい行 `[rows] used U/C refused F given G`（swim_nodes_print、hosted だけ）を見る: F1 行がある・F2 C≥N なら U=N・F=0、C<N なら U=C・F>0・F3 region は行のある番号だけ・F4 生きている・F5 coordinator が 1 つ
 - **害（輪 4・6 台）: 行の無い生きた仲間は region に入らず、coordinator も割れた**（id 0 を後に起動: 直す前 2/2 赤、6 台で 2 つ・3 つに割れる。同時起動では 4 回中 2 回）。直し＝region_recompute で行の無い仲間も coordinator（最小の番号）の候補にする。size と表は行のまま（protect の cap_target_r が行で届く数を使う）。直した木 2/2 ALL PASS、陰性 NC_REGION_ROWLESS で F5 だけ赤、NC_NO_REFUSE_COUNT で F2 だけ赤、輪 96 ALL PASS、rowshift 素・SHIFT=5 2/2、crown 同じ
 - 限界: ① 輪が満ちると region の size は台ごとに違う（4 of 6）、supernode も行で選ぶ（行の無い仲間は選ばれない）② refused は呼びの回数（行の無い番号は毎 tick 数える＝数千）③ SHIFT のビルドでは used に飛ばした k 行も入る（KS5 で used 11）④ 既定の輪 96 で満ちるのは 96 番号を超えたとき（300 s で渡る）、実際の群れでは未測定
+- 監査-261（12-07 06:00、efcb977b、容器 /build/au261/a.txt）: 輪 96 2/2・輪 4 2/2 ALL PASS、NO_REFUSE_COUNT→F2 だけ赤、REGION_ROWLESS→F5 だけ赤。監査者の壊し: 狭いループの coordinator を外す→F5 赤、行の無い仲間を size に数える→F3 赤、**広いループの coordinator を外す→緑（広い番号の腕が無い＝限界）**、id 0 を同時に起動する版では ROWLESS が 2 回中 1 回緑（遅らせる起動が試験の歯）。crown 同じ。限界: coordinator が自分の表に無い番号になりうる（dkva は番号で送る、害は未測定）
