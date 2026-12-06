@@ -5342,7 +5342,9 @@ static void mh_take(W r)
 static MHI_HIST_PKT mhi_tx, mhi_rx;
 static UB mhi_tick_n;
 static UW mhi_seq, mhi_rr;
-static UB mhi_seen[DNODE_MAX];
+#if defined(MH_HIST_IGNORE)
+static UB mhi_seen[DNODE_MAX];       /* the negative control only (R1: no [DNODE_MAX] in the shipped build) */
+#endif
 static UB mhi_bad[DNODE_ROWS];       /* "out of range" printed once per sender (r3_once) */
 
 /* the sender's per-node view of a teaching node -> the receiver's MC_SRC_* */
@@ -5446,7 +5448,6 @@ static void mhi_recv(void)
         r_puts(": IGNORED (MH_HIST_IGNORE)\r\n");
     }
 #else
-    (void)mhi_seen;
     m_gate_acquire();
     if (mhi_holds(mhi_rx.key, mhi_rx.v_now))
         mc_add(mhi_rx.key, mhi_rx.v_lost, mhi_src_here(mhi_rx.lost_src, mhi_rx.lost_by),

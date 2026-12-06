@@ -27,9 +27,24 @@
 
 #ifdef _TK_HOSTED_LIBC_
 #ifndef DNODE_WIDE_ROWS
-#define DNODE_WIDE_ROWS 32
+#define DNODE_WIDE_ROWS 32               /* the wide alive list (swim_wide_alive) */
 #endif
-#define DNODE_ROWS (DNODE_MAX + DNODE_WIDE_ROWS)
+/* N3 4b (research/n3-row-ring.md §16 step 2): every id, narrow ones too,
+ * takes a row from one ring of PK_NODE_ROWS rows (DNODE_MAX does not size
+ * it). Rows PK_ROW_BASE.. are the ring. -DN3R_NARROW_FIXED is the old form
+ * (a narrow id is its own row, the ring is the DNODE_WIDE_ROWS rows after
+ * DNODE_MAX): the negative control of row_coupling R1. */
+#ifndef PK_NODE_ROWS
+#define PK_NODE_ROWS 96
+#endif
+#if defined(N3R_NARROW_FIXED)
+#define PK_ROW_BASE   DNODE_MAX
+#define PK_RING_ROWS  DNODE_WIDE_ROWS
+#else
+#define PK_ROW_BASE   0
+#define PK_RING_ROWS  PK_NODE_ROWS
+#endif
+#define DNODE_ROWS (PK_ROW_BASE + PK_RING_ROWS)
 int       pk_node_row(pk_node_t id);        /* the row, taken if new; -1 if none */
 int       pk_node_row_find(pk_node_t id);   /* the row if it has one, else -1    */
 pk_node_t pk_node_of_row(int r);            /* the id in row r, or PK_NODE_NONE  */
