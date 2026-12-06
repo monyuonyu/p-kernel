@@ -45,10 +45,13 @@ for line in open(sys.argv[1], encoding="utf-8"):
         continue
     # an optional -j / -jN between the dir and EXTRA_CFLAGS (audit-122: the
     # TRUNC and WIDEPUB lines have -j4); other words there are not read
-    m = re.search(r'make -C (\S+)(?: -j\d*)* EXTRA_CFLAGS=("([^"]*)"|\'([^\']*)\'|(\S+))', line)
+    # 2026-12-06: also 'EXTRA_CFLAGS=-DA -DB' (the quote before the name, the
+    # [n3-rowshift] step) - the shell reads it the same; missing it sent
+    # promote blocked (CI 47574223385, test_build_all_list 2 missing)
+    m = re.search(r'make -C (\S+)(?: -j\d*)* (?:\'EXTRA_CFLAGS=([^\']*)\'|"EXTRA_CFLAGS=([^"]*)"|EXTRA_CFLAGS=(?:"([^"]*)"|\'([^\']*)\'|(\S+)))', line)
     if not m:
         continue
-    flags = m.group(3) or m.group(4) or m.group(5) or ""
+    flags = next((g for g in m.groups()[1:] if g), "")
     if not flags.startswith("-D"):
         continue
     if (m.group(1), flags) not in seen:
