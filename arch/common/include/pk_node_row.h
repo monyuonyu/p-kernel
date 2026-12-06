@@ -70,6 +70,7 @@ int       pk_node_row_reuse_clear(int row);               /* the hooks called   
 #define PK_ROW_IDLE_MS 300000u
 #endif
 unsigned  pk_node_row_given(void);          /* rows handed to a new id           */
+unsigned  pk_node_row_used(void);           /* ring rows taken (of PK_RING_ROWS) */
 int       pk_node_row_give_self_test(void (*emit)(const char *));
 int       swim_holds_slot(pk_node_t id);    /* swim.c: 1 if id has a SWIM slot   */
 #else

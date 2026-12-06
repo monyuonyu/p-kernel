@@ -189,7 +189,9 @@ int pk_node_row(pk_node_t id)
             (void)pk_node_row_reuse_clear((int)(PK_ROW_BASE + i));
             row_given++;
         } else {
+#ifndef N3R_NC_NO_REFUSE_COUNT   /* falsifier: [n3-rowfull] F2 red on a full ring */
             row_refused++;
+#endif
         }
         if (i >= 0) {
             row_id[i] = id;
@@ -213,6 +215,7 @@ pk_node_t pk_node_of_row(int r)
 
 unsigned pk_node_row_refused(void) { return (unsigned)row_refused; }
 unsigned pk_node_row_given(void)   { return (unsigned)row_given; }
+unsigned pk_node_row_used(void)    { return (unsigned)row_used; }
 
 /* N3 4b first slice (pk_node_row.h): the owners' "clear row r". Registered
  * once per owner (the same function twice is one hook). -DN3R_NC_NO_CLEAR
