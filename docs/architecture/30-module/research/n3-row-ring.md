@@ -114,3 +114,8 @@ R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の 
 - 限界: 自己試験が試験用の番号（swim の X・Y・11 など）に取った行を返さない所がある（輪では 300 s 古くなれば渡される）。引きは線形 96（狭い番号も PK_NOSW の中で探す＝protect のループは 64×96 の比べ、未測定）。見たことの無い狭い番号の find は −1（前は番号そのもの）＝呼び手は「持っていない」と読む形で全部書かれていると読んだ（region 3・r3 3・protect 2）
 
 3. **引きを nodemap.h のハッシュへ**（速さだけ）: 答えは 2 と同じ。自己試験で線形とハッシュの答えを乱数の番号列で突き合わせる。測る所: protect の狭いループ（64 番号×行の引き）と region_recompute の 1 回の時間を、線形とハッシュの同時の腕で
+
+## 17. 監査-259（12-06 22:00 の回）: RPL・RNR 限界つき PASS → master 60f62847
+
+- 合わせた木＝RNR の先端 86dd35e0（master e08be40f＋RPL＋RNR、容器 /build/au259/a.txt・lv.txt・mx.txt・lv2.txt・lv3.txt）: build_all ALL OK 114、row_coupling ALL PASS（NC1・NC2・NARROW_FIXED 赤）、rowpush 素 2/2・SHIFT=5・62 PASS と PUSHIDX 赤、rowshift 素 2/2・SHIFT=5 2/2・62 PASS と IDX・SELIDX 赤、n2c-wide・swim cap・n2-mix・samples/27 PASS、crown 同じ。監査者の壊し loopidx（素・SHIFT=5）・findfixed（find だけ番号＝行）・ofrow（of_row だけ番号＝行）は赤
+- 限界（害は見えていない＝新しい枝にしない）: ① 狭い番号も輪が満ちれば行を断られる（既定は 96＝64＋32 でちょうど、`nodes rowpush` は試験の番号 4 つに行を取る）。輪 6 行・12 台（-DPK_NODE_ROWS=6）でも rowshift・swim cap は ALL PASS＝断られたことを見る試験が無い ② 受け取りの道は線の上の送り手の番号で行を取る（狭い番号の偽りでも輪を埋められる、前は広い番号だけ）③ SHIFT のビルドでは rowpush の W の検査が無い（note）、loopidx は持ち主への push で赤 ④ §15 の「loopidx は素では緑」は輪では古い（素でも赤）
