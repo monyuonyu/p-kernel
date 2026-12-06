@@ -14,6 +14,7 @@
 #   P1  process 2 has n=2 ark=0 (the net lessons came back)
 #   P2  no file under the PFS dir holds "ARKSECRET", one holds "NETLESSON-0"
 #   P3  process 3 as above
+#   P0  (2026-12-07) a build without -DSTRP_TEST_HOOK has no replayseed (below)
 # Falsifiers (each must turn its check red; the plain build must be ALL PASS):
 #   -DSTRP_NC_NOPERSIST -> P1   -DSTRP_NC_PERSIST_ARK -> P2   -DSTRP_NC_NOCHECK -> P3
 # Output: "[st-replay-persist] <build> <check> PASS|FAIL", then ALL PASS (exit 0) or RED.
@@ -71,12 +72,32 @@ b[i+3]^=0x20; open(p,"wb").write(bytes(b))' "$f"
 }
 
 FAIL=0
-suite plain ""
+# P0 (2026-12-07, b-replay §7 limit 3; written before the fix): `student
+# replayseed` writes made-up lessons through the product offer, so to the disk:
+# in a shipped build a person who types it keeps fake lessons across restarts.
+# The hook is in test builds only (-DSTRP_TEST_HOOK, which every suite below
+# adds). A build without it: the command prints no "[st-replay-seed]", no file
+# under the PFS dir holds NETLESSON-0, and `cradle probe` is n=0.
+rm -rf "$WORK/p0.dir"; mkdir -p "$WORK/p0.dir"
+if build ""; then
+    run p0 "$WORK/p0-1.log" "student replayseed" "cradle probe"
+    p0=$(rep "$WORK/p0-1.log" 1)
+    if ! grep -aqF '[st-replay-seed]' "$WORK/p0-1.log" && ! grep -rlaq 'NETLESSON-0' "$WORK/p0.dir" \
+       && case "$p0" in *"n=0 "*) true ;; *) false ;; esac; then
+        echo "[st-replay-persist] shipped P0 PASS"
+    else
+        echo "[st-replay-persist] shipped P0 FAIL [$p0] seed=$(grep -ac '\[st-replay-seed\]' "$WORK/p0-1.log") files=$(grep -rla 'NETLESSON-0' "$WORK/p0.dir" | wc -l)"
+        FAIL=1
+    fi
+else
+    echo "[st-replay-persist] shipped build FAIL"; tail -20 "$WORK/build.log"; FAIL=1
+fi
+suite plain "-DSTRP_TEST_HOOK"
 [ -z "$SUITE_REDS" ] || { echo "[st-replay-persist] plain red:$SUITE_REDS"; FAIL=1; }
 if [ "${STRP2_ONLY:-}" != plain ]; then
 for nc in "STRP_NC_NOPERSIST P1" "STRP_NC_PERSIST_ARK P2" "STRP_NC_NOCHECK P3"; do
     set -- $nc
-    suite "$1" "-D$1"
+    suite "$1" "-DSTRP_TEST_HOOK -D$1"
     case " $SUITE_REDS " in
         *" $2 "*) echo "[st-replay-persist] $1 turns $2 red (as it must)" ;;
         *) echo "[st-replay-persist] $1 does NOT turn $2 red"; FAIL=1 ;;
