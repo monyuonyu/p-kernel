@@ -100,7 +100,7 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 ## 15. 限界①の穴＝ループそのものを試験で回す（12-06 20:00 の回、枝 test/n3-rowpush-loop、監査待ち）
 
 - 生きた 2 台では、持っている台に届けば数が R に届いて駆動そのものが止まる＝余分な push は 1 tick ほどしか出ず、決まって赤にするには R を仲間より大きく保つ仕掛けが要る。代わりに hosted の狭いループを `protect_push_narrow`（自分・行で聞く持ち主・ok＝生死と地域・push を引数に）へ切り出し、`nodes rowpush` が「全員 ok・数える push」でその関数を回す: 持ち主と自分へ 0、Z と他の全員へ 1、合計は全員−2、別の番号 W も持つときも Z へ 1・W へ 0
-- 結果（容器 /build/rpl/go2.txt、b6cfe8ee、各 2 回）: 素・SHIFT=5・SHIFT=62 PASS、陰性 PUSHIDX 赤、**壊し loopidx（切り出した関数の中を holders[n]）は SHIFT=5 で赤**（持ち主へ push・W の行で Z を飛ばす・W へ push）、壊し noskip・noself（自分を飛ばさない）は素でも赤、run_n3_rowclear PASS。生きた samples/27 は素・SHIFT=5 とも PASS（d8f5506d、駆動の道は同じ）。crown aarch64 edf54505・x86 902d7460 同じ、hosted 警告 57
+- 結果（容器 /build/rpl/go2.txt・go3.txt、b6cfe8ee と a4c56bcf、各 2 回。a4c56bcf は試験の数えを [DNODE_MAX] の表なしに＝row_coupling の protect は 64/256/1024 で master＋32 B ずつ、新しく伸びる記号なし）: 素・SHIFT=5・SHIFT=62 PASS、陰性 PUSHIDX 赤、**壊し loopidx（切り出した関数の中を holders[n]）は SHIFT=5 で赤**（持ち主へ push・W の行で Z を飛ばす・W へ push）、壊し noskip・noself（自分を飛ばさない）は素でも赤、run_n3_rowclear PASS。生きた samples/27 は素・SHIFT=5 とも PASS（d8f5506d、駆動の道は同じ）。crown aarch64 edf54505・x86 902d7460 同じ、hosted 警告 57
 - 残る限界: protect_tick がこの関数を呼ばずに番号のループを書き直すと試験は見ない（壊し nocall は SHIFT=5 で緑 2/2）。loopidx は素のビルドでは緑（行＝番号、CI の SHIFT=5 の腕が見る）。ベアは前のままの番号のループ
 
 ## 16. 写像をハッシュへ＝R1 を緑にする道筋（設計、12-06 20:00 の回）
