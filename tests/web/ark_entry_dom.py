@@ -403,18 +403,28 @@ def wrap_faults(r):
     bad = []
     if len(lines) < 2:
         bad.append("lines=%d" % len(lines))
-    if re.sub(r"\s", "", "".join(lines)) != re.sub(r"\s", "", r.get("want", "")):
-        bad.append("lost: %r vs %r" % ("".join(lines), r.get("want")))
+    want = r.get("want", "")
+    if re.sub(r"\s", "", "".join(lines)) != re.sub(r"\s", "", want):
+        bad.append("lost: %r vs %r" % ("".join(lines), want))
+    # where each line sits in the sentence: a line break is a cut only where the
+    # sentence has no whitespace between the two lines (first form of this check
+    # looked at the trimmed lines and called "on|another" a cut)
+    at = 0
     for i, l in enumerate(lines):
         s = l.strip()
+        while at < len(want) and want[at].isspace():
+            at += 1
+        if not want.startswith(s, at):
+            bad.append("line %d not at %d" % (i, at))
+            break
+        at += len(s)
         if i > 0 and s and s[0] in NOSTART:
             bad.append("line %d begins %r" % (i, s[:6]))
         if i < len(lines) - 1 and s and s[-1] in NOEND:
             bad.append("line %d ends %r" % (i, s[-6:]))
-        if i < len(lines) - 1:
-            nx = lines[i + 1].strip()
-            if s and nx and re.match(r"[A-Za-z0-9]", s[-1]) and re.match(r"[A-Za-z0-9]", nx[0]):
-                bad.append("cut %r|%r" % (s[-6:], nx[:6]))
+        if i < len(lines) - 1 and at < len(want) and not want[at].isspace():
+            if s and re.match(r"[A-Za-z0-9]", s[-1]) and re.match(r"[A-Za-z0-9]", want[at]):
+                bad.append("cut %r|%r" % (s[-6:], want[at:at + 6]))
     for t, wd, cw in body:
         if wd > cw - 160 + 0.5:
             bad.append("wide %d %r" % (wd, t[:8]))

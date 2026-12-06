@@ -28,6 +28,8 @@
 #                  only y+=80): A11-card FAIL, A11-row PASS
 #   nc-mo-none     the page drops the moments it fetched (shows "none yet"):
 #                  A11-row FAIL, A10-list PASS
+#   nc-wrap-char   (CARD-WRAP, 2026-12-07) the card cuts its sentence by char again
+#                  (the first form): A11-wrap FAIL, A11-card A11-row PASS
 # The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
 # anchor must not turn into a silent green).
@@ -43,7 +45,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${ARK_DOM_PORT:-17841}"
-ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none}"
+ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/arkdom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -141,6 +143,11 @@ case " $ARMS " in *" nc-mo-none "*)
         if arm nc-mo-none "$WORK/monone.html"; then want nc-mo-none FAIL A11-row; want nc-mo-none PASS A10-list; fi
     else REDS="$REDS nc-mo-none-anchor"; fi ;;
 *) REDS="$REDS nc-mo-none-skipped" ;; esac
+case " $ARMS " in *" nc-wrap-char "*)
+    if mutate "$WORK/wchar.html" '/*MO-WRAP*/moPieces(t)' 'Array.from(t)'; then
+        if arm nc-wrap-char "$WORK/wchar.html"; then want nc-wrap-char FAIL A11-wrap; want nc-wrap-char PASS A11-card A11-row; fi
+    else REDS="$REDS nc-wrap-char-anchor"; fi ;;
+*) REDS="$REDS nc-wrap-char-skipped" ;; esac
 make -C "$BOOT" clean >/dev/null 2>&1
 echo "[ark-dom] logs: /tmp/ark_dom_<arm>_<node>.log"
 if [ -z "$REDS" ]; then echo "[ark-dom] ALL PASS"; exit 0; fi
