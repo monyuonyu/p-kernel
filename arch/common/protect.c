@@ -527,9 +527,20 @@ INT protect_row_clear_self_test(void (*emit)(const char *))
  * like Z (a -DN3R_ROW_SHIFT build), must still not skip Z. On the shipped
  * build row == id, so a predicate that reads holders[id] passes; with
  * -DN3R_ROW_SHIFT=5 it pushes to Y again and skips Z. */
-static U1 rp_cnt[DNODE_MAX];                       /* pushes per narrow id, the loop run */
+/* the loop run's counts: no [DNODE_MAX] table (R1) - the pushes to the ids
+ * the test names, and "not in rising order" (a peer twice, or out of order) */
+static pk_node_t rp_watch[4];                      /* Y, Z, W, me */
+static UB rp_hit[4];
+static INT rp_total, rp_order_bad, rp_last;
+static void rp_reset(void) { for (INT k = 0; k < 4; k++) rp_hit[k] = 0; rp_total = 0; rp_order_bad = 0; rp_last = -1; }
 static BOOL rp_ok_all(pk_node_t n) { (void)n; return TRUE; }
-static void rp_count(const U1 *id, pk_node_t n) { (void)id; if (n < DNODE_MAX && rp_cnt[n] < 255) rp_cnt[n]++; }
+static void rp_count(const U1 *id, pk_node_t n)
+{
+    (void)id;
+    for (INT k = 0; k < 4; k++) if (n == rp_watch[k] && rp_hit[k] < 255) rp_hit[k]++;
+    if ((INT)n <= rp_last) rp_order_bad++;
+    rp_last = (INT)n; rp_total++;
+}
 
 INT protect_row_push_self_test(void (*emit)(const char *))
 {
@@ -560,16 +571,17 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     if (wr >= 0) { o->holders[wr] = 1; skipZw = protect_is_holder(o, Z); o->holders[wr] = 0; }
     /* the loop itself (RPU limit 1): every peer ok, count the pushes per id.
      * Holder Y only: Y 0, Z 1, all others but me 1. Then W holds too: Z still 1. */
-    for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
+    rp_watch[0] = Y; rp_watch[1] = Z; rp_watch[2] = (w >= 0) ? (pk_node_t)w : PK_NODE_NONE; rp_watch[3] = lm;
+    rp_reset();
     INT np1 = protect_push_narrow(o, lm, rp_ok_all, rp_count);
-    INT lY = rp_cnt[Y], lZ = rp_cnt[Z], lme = rp_cnt[lm], lmax = 0;
-    for (INT k = 0; k < DNODE_MAX; k++) if (rp_cnt[k] > lmax) lmax = rp_cnt[k];
+    INT lY = rp_hit[0], lZ = rp_hit[1], lme = rp_hit[3], lmax = rp_order_bad ? 2 : 0;
+    if (rp_total != np1) lmax = 2;
     INT lZw = 1, lW = 0;
     if (wr >= 0) {
         o->holders[wr] = 1;
-        for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
+        rp_reset();
         (void)protect_push_narrow(o, lm, rp_ok_all, rp_count);
-        lZw = rp_cnt[Z]; lW = rp_cnt[w];
+        lZw = rp_hit[1]; lW = rp_hit[2];
         o->holders[wr] = 0;
     }
     o->holders[yr] = 0; o->holder_count = 0;       /* never active: no task saw it */
