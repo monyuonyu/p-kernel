@@ -84,7 +84,7 @@ DNODE dnode_table[DNODE_MAX];
 #ifdef _TK_HOSTED_LIBC_
 /* N2b (pk_node_row.h): the extra rows of the per-node tables. A row once
  * taken is kept, so a row number never changes meaning under a table. */
-static pk_node_t row_id[DNODE_WIDE_ROWS];
+static pk_node_t row_id[PK_RING_ROWS];
 static UH        row_used;              /* rows 0..row_used-1 are taken    */
 static UW        row_refused;
 /* N3 4b fifth slice (research/n3-row-ring.md §3): when the rows are full a
@@ -94,7 +94,7 @@ static UW        row_refused;
  * row_touch is the rows' clock when the row was last found or taken. A task
  * that holds a row number across a wait longer than PK_ROW_IDLE_MS must
  * _find it again (the row may belong to another id by then). */
-static UW        row_touch[DNODE_WIDE_ROWS];
+static UW        row_touch[PK_RING_ROWS];
 static UW        row_given;             /* rows handed to a new id         */
 static UW        row_skew;              /* `nodes rowgive` moves the clock */
 static pk_node_t row_pin = PK_NODE_NONE;  /* `nodes rowgive`: "holds a slot" */
@@ -114,7 +114,7 @@ static BOOL row_held(pk_node_t id)
 static int row_lookup(pk_node_t id, UW now)
 {
     for (UH i = 0; i < row_used; i++)
-        if (row_id[i] == id) { row_touch[i] = now; return (int)(DNODE_MAX + i); }
+        if (row_id[i] == id) { row_touch[i] = now; return (int)(PK_ROW_BASE + i); }
     return -1;
 }
 
@@ -151,7 +151,9 @@ static int row_pick_idle(UW now)
 
 int pk_node_row_find(pk_node_t id)
 {
+#if defined(N3R_NARROW_FIXED)
     if (id < DNODE_MAX) return ROW_NARROW(id);
+#endif
     if (id == PK_NODE_NONE || id == 0xFFFF) return -1;
     UW now = row_now();
     PK_NOSW_ENTER();
@@ -162,17 +164,19 @@ int pk_node_row_find(pk_node_t id)
 
 int pk_node_row(pk_node_t id)
 {
+#if defined(N3R_NARROW_FIXED)
     if (id < DNODE_MAX) return ROW_NARROW(id);
+#endif
     if (id == PK_NODE_NONE || id == 0xFFFF) return -1;
     UW now = row_now();
     PK_NOSW_ENTER();
     int r = row_lookup(id, now);
     if (r < 0) {
         int i = -1;
-        if (row_used < DNODE_WIDE_ROWS) {
+        if (row_used < PK_RING_ROWS) {
             i = (int)row_used++;
         } else if ((i = row_pick_idle(now)) >= 0) {
-            (void)pk_node_row_reuse_clear((int)(DNODE_MAX + i));
+            (void)pk_node_row_reuse_clear((int)(PK_ROW_BASE + i));
             row_given++;
         } else {
             row_refused++;
@@ -180,7 +184,7 @@ int pk_node_row(pk_node_t id)
         if (i >= 0) {
             row_id[i] = id;
             row_touch[i] = now;
-            r = (int)(DNODE_MAX + i);
+            r = (int)(PK_ROW_BASE + i);
         }
     }
     PK_NOSW_LEAVE();
@@ -189,9 +193,11 @@ int pk_node_row(pk_node_t id)
 
 pk_node_t pk_node_of_row(int r)
 {
+#if defined(N3R_NARROW_FIXED)
     if (r >= 0 && r < DNODE_MAX) return ID_NARROW(r);
-    if (r >= DNODE_MAX && r < DNODE_MAX + (int)row_used)
-        return row_id[r - DNODE_MAX];
+#endif
+    if (r >= PK_ROW_BASE && r < PK_ROW_BASE + (int)row_used)
+        return row_id[r - PK_ROW_BASE];
     return PK_NODE_NONE;
 }
 
@@ -239,13 +245,24 @@ int pk_node_row_self_test(void (*emit)(const char *))
 {
     int bad = 0;
     PK_NOSW_ENTER();
-    pk_node_t keep_id[DNODE_WIDE_ROWS]; UW keep_touch[DNODE_WIDE_ROWS];
+    pk_node_t keep_id[PK_RING_ROWS]; UW keep_touch[PK_RING_ROWS];
     UH keep_used = row_used; UW keep_refused = row_refused;
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) { keep_id[i] = row_id[i]; keep_touch[i] = row_touch[i]; }
+    for (UH i = 0; i < PK_RING_ROWS; i++) { keep_id[i] = row_id[i]; keep_touch[i] = row_touch[i]; }
     row_freeze = TRUE;   /* a live row idle long enough must not go to a test id */
 #define RT(c, what) do { if (!(c)) { emit("[node-row] FAIL: " what "\r\n"); bad++; } } while (0)
+#if defined(N3R_NARROW_FIXED)
     RT(pk_node_row(0) == 0 && pk_node_row(DNODE_MAX - 1) == DNODE_MAX - 1,
        "a narrow id below DNODE_MAX is its own row");
+#else
+    /* §16 step 2: a narrow id takes a row from the ring like any other
+     * (the live table is set aside: use row_used 0 so the rows are known) */
+    row_used = 0;
+    int n0 = pk_node_row(5), n1 = pk_node_row((pk_node_t)(DNODE_MAX - 1));
+    RT(n0 == 0 && n1 == 1 && pk_node_row(5) == 0 && pk_node_row_find((pk_node_t)(DNODE_MAX - 1)) == 1,
+       "a narrow id takes the next free row of the ring and keeps it");
+    RT(pk_node_row_find(6) == -1, "a narrow id never seen has no row (find does not take one)");
+    RT(pk_node_of_row(0) == 5 && pk_node_of_row(1) == DNODE_MAX - 1, "the ring row gives the narrow id back");
+#endif
     RT(pk_node_row(PK_NODE_NONE) == -1 && pk_node_row(0xFFFF) == -1,
        "\"not a node\" has no row");
     RT(pk_node_row_find(60001) == -1, "find does not take a row");
@@ -253,17 +270,19 @@ int pk_node_row_self_test(void (*emit)(const char *))
     if (a < 0 || b < 0) {
         RT(pk_node_row_refused() > 0, "a refused row is counted");
     } else {
-        RT(a >= DNODE_MAX && a < DNODE_ROWS && b >= DNODE_MAX && b < DNODE_ROWS && a != b,
+        RT(a >= PK_ROW_BASE && a < DNODE_ROWS && b >= PK_ROW_BASE && b < DNODE_ROWS && a != b,
            "two wide ids take two extra rows");
         RT(pk_node_row(60001) == a && pk_node_row_find(60001) == a, "a row is kept");
         RT(pk_node_of_row(a) == 60001 && pk_node_of_row(b) == 60002, "the row gives the id back");
     }
+#if defined(N3R_NARROW_FIXED)
     RT(pk_node_of_row(7) == 7, "a narrow row gives its id");
+#endif
     RT(pk_node_of_row(DNODE_ROWS) == PK_NODE_NONE && pk_node_of_row(-1) == PK_NODE_NONE,
        "outside the rows is not a node");
     /* fill the rest: the next new id is refused and counted, nothing moves */
     unsigned r0 = pk_node_row_refused();
-    for (pk_node_t i = 60003; i < 60003 + DNODE_WIDE_ROWS; i++) (void)pk_node_row(i);
+    for (pk_node_t i = 60003; i < 60003 + PK_RING_ROWS; i++) (void)pk_node_row(i);
     RT(pk_node_row(61000) == -1, "full rows refuse a new id");
     RT(pk_node_row_refused() > r0, "and count it");
     RT(a < 0 || pk_node_row(60001) == a, "a kept row survives the rows filling up");
@@ -282,7 +301,7 @@ int pk_node_row_self_test(void (*emit)(const char *))
     for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) row_hook[i] = keep_hook[i];
     row_hooks = keep_hooks;
 #undef RT
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) { row_id[i] = keep_id[i]; row_touch[i] = keep_touch[i]; }
+    for (UH i = 0; i < PK_RING_ROWS; i++) { row_id[i] = keep_id[i]; row_touch[i] = keep_touch[i]; }
     row_used = keep_used; row_refused = keep_refused; row_freeze = FALSE;
     PK_NOSW_LEAVE();
     emit(bad ? "[node-row] RED\r\n" : "[node-row] PASS\r\n");
@@ -298,9 +317,9 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
 {
     int bad = 0;
     PK_NOSW_ENTER();
-    pk_node_t keep_id[DNODE_WIDE_ROWS]; UW keep_touch[DNODE_WIDE_ROWS];
+    pk_node_t keep_id[PK_RING_ROWS]; UW keep_touch[PK_RING_ROWS];
     UH keep_used = row_used; UW keep_refused = row_refused, keep_given = row_given, keep_skew = row_skew;
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) { keep_id[i] = row_id[i]; keep_touch[i] = row_touch[i]; }
+    for (UH i = 0; i < PK_RING_ROWS; i++) { keep_id[i] = row_id[i]; keep_touch[i] = row_touch[i]; }
     pk_node_row_clear_fn keep_hook[PK_NODE_ROW_HOOKS]; UB keep_hooks = row_hooks;
     for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) keep_hook[i] = row_hook[i];
     row_hooks = 0; (void)pk_node_row_on_reuse(rh_test_hook); rh_test_row = -1; rh_test_calls = 0;
@@ -315,13 +334,13 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
      * every row filled in the same millisecond the tie went to the first). */
 #define GIVE_T(i) ((i) == 0 ? 0u : (i) == 1 ? 1u : (i) == 2 ? 2u : (i) == 9 ? 3u : \
                    (i) == 4 ? 4u : (i) == 5 ? 5u : (i) == 12 ? 6u : 10u + (UW)(i))
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) {
+    for (UH i = 0; i < PK_RING_ROWS; i++) {
         row_skew = keep_skew + 1000u * GIVE_T(i);
         (void)pk_node_row((pk_node_t)(62000 + i));
     }
-    row_skew = keep_skew + 1000u * (10u + DNODE_WIDE_ROWS);  /* no row in the future */
+    row_skew = keep_skew + 1000u * (10u + PK_RING_ROWS);  /* no row in the future */
 #undef GIVE_T
-    GT(row_used == DNODE_WIDE_ROWS, "the test fills every extra row");
+    GT(row_used == PK_RING_ROWS, "the test fills every extra row");
     UW r0 = row_refused, g0 = row_given;
     GT(pk_node_row(63000) == -1 && row_refused == r0 + 1 && row_given == g0 && rh_test_calls == 0,
        "all rows fresh: a new id is refused and counted, no hook runs");
@@ -330,15 +349,15 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
     row_pin = 62000;                               /* and 62000 holds a SWIM slot   */
     int r2 = pk_node_row_find(62002);              /* (touched too: read before)    */
     (void)r2;
-    int want = DNODE_MAX + 9;                      /* 62009: oldest, not held       */
+    int want = PK_ROW_BASE + 9;                      /* 62009: oldest, not held       */
     int g = pk_node_row(63000);
     GT(g == want && rh_test_calls == 1 && rh_test_row == want,
        "the oldest idle row goes to the new id, the hooks run on that row first");
     GT(pk_node_of_row(want) == 63000 && pk_node_row_find(62009) == -1 && row_given == g0 + 1,
        "the old id has no row any more, the handover is counted");
-    GT(pk_node_row_find(62000) == DNODE_MAX + 0, "a row whose id holds a SWIM slot is never handed");
-    GT(r1 == DNODE_MAX + 1 && pk_node_row_find(62001) == DNODE_MAX + 1, "a row touched after the clock moved is kept");
-    GT(pk_node_row(63001) == DNODE_MAX + 4 && rh_test_row == DNODE_MAX + 4 && rh_test_calls == 2,
+    GT(pk_node_row_find(62000) == PK_ROW_BASE + 0, "a row whose id holds a SWIM slot is never handed");
+    GT(r1 == PK_ROW_BASE + 1 && pk_node_row_find(62001) == PK_ROW_BASE + 1, "a row touched after the clock moved is kept");
+    GT(pk_node_row(63001) == PK_ROW_BASE + 4 && rh_test_row == PK_ROW_BASE + 4 && rh_test_calls == 2,
        "the next new id takes the next oldest idle row");
     /* this node's own id keeps its row however idle (row 5 = 62005, the
      * oldest left, stands in; the next oldest is row 12) */
@@ -346,13 +365,13 @@ int pk_node_row_give_self_test(void (*emit)(const char *))
     drpc_my_node = 62005;
     int g3 = pk_node_row(63002);
     drpc_my_node = keep_me;
-    GT(g3 == DNODE_MAX + 12 && pk_node_row_find(62005) == DNODE_MAX + 5,
+    GT(g3 == PK_ROW_BASE + 12 && pk_node_row_find(62005) == PK_ROW_BASE + 5,
        "this node's own id never loses its row");
 #undef GT
     row_pin = PK_NODE_NONE;
     for (UB i = 0; i < PK_NODE_ROW_HOOKS; i++) row_hook[i] = keep_hook[i];
     row_hooks = keep_hooks;
-    for (UH i = 0; i < DNODE_WIDE_ROWS; i++) { row_id[i] = keep_id[i]; row_touch[i] = keep_touch[i]; }
+    for (UH i = 0; i < PK_RING_ROWS; i++) { row_id[i] = keep_id[i]; row_touch[i] = keep_touch[i]; }
     row_used = keep_used; row_refused = keep_refused; row_given = keep_given; row_skew = keep_skew;
     PK_NOSW_LEAVE();
     emit(bad ? "[row-give] RED\r\n" : "[row-give] PASS\r\n");

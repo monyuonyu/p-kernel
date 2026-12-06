@@ -550,7 +550,11 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     /* the loop's "me": a narrow id even without drpc (me 0xFF), so a loop
      * that pushes to itself is seen; Y and Z are me+1, me+2, never it */
     pk_node_t lm = (me < DNODE_MAX) ? me : (pk_node_t)(DNODE_MAX - 1);
-    INT yr = pk_node_row_find(Y), w = -1, wr = -1;
+    /* rows for Z then Y (they take them if new): on the ring (§16 step 2) a
+     * fresh table gives Y a row that is not its id, so a loop reading
+     * holders[id] is seen without -DN3R_ROW_SHIFT */
+    (void)pk_node_row(Z);
+    INT yr = pk_node_row(Y), w = -1, wr = -1;
     for (INT k = 0; k < DNODE_MAX; k++)            /* W: an id whose row is numbered Z */
         if ((pk_node_t)k != Z && (pk_node_t)k != me && (pk_node_t)k != lm &&
             pk_node_row_find((pk_node_t)k) == (INT)Z) { w = k; break; }
