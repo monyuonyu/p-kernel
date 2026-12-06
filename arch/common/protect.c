@@ -219,6 +219,33 @@ static BOOL protect_is_holder(const PROTECT_OBJ *o, pk_node_t n)
     return (r >= 0 && r < DNODE_ROWS && o->holders[r]) ? TRUE : FALSE;
 #endif
 }
+
+/* The drive's narrow push loop (§14, the RPU limit 1): every narrow peer that
+ * is not me, not a holder (asked by row), and ok (alive and a region member)
+ * gets one push. A function so `nodes rowpush` runs this same loop with its
+ * own ok/push and counts the pushes per id: a loop that reads holders[n]
+ * again is red there with -DN3R_ROW_SHIFT=5. Returns the number of pushes. */
+static INT protect_push_narrow(const PROTECT_OBJ *o, pk_node_t me,
+                               BOOL (*ok)(pk_node_t), void (*push)(const U1 *, pk_node_t))
+{
+    INT pushed = 0;
+    for (INT n = 0; n < DNODE_MAX; n++) {
+        if (n == (INT)me) continue;
+        if (protect_is_holder(o, (pk_node_t)n)) continue;   /* already a holder */
+        if (!ok((pk_node_t)n)) continue;
+        push(o->id, (pk_node_t)n);
+        pushed++;
+    }
+    return pushed;
+}
+
+static BOOL protect_peer_ok(pk_node_t n)
+{
+    if (dnode_state(n) != DNODE_ALIVE) return FALSE;
+    return region_is_member(n);                        /* region-scoped (§7) */
+}
+
+static void protect_push_real(const U1 *id, pk_node_t n) { pfs_repl_push(id, n); }
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -363,17 +390,17 @@ void protect_tick(UW elapsed_ms)
          * holders[n]=1 and we stop pushing to it. This is §2 "pour the
          * network's force on the point" made concrete and reliable; it is what
          * lets all R replicas of every point land in parallel. */
+#ifdef _TK_HOSTED_LIBC_
+        (void)protect_push_narrow(&objs[i], drpc_my_node, protect_peer_ok, protect_push_real);
+#else
         for (INT n = 0; n < DNODE_MAX; n++) {
             if (n == (INT)drpc_my_node) continue;
-#ifdef _TK_HOSTED_LIBC_
-            if (protect_is_holder(&objs[i], (pk_node_t)n)) continue;   /* already a holder */
-#else
             if (objs[i].holders[n]) continue;             /* already a holder  */
-#endif
             if (dnode_state(n) != DNODE_ALIVE) continue;
             if (!region_is_member((UB)n)) continue;       /* region-scoped (§7)*/
             pfs_repl_push(objs[i].id, (UB)n);
         }
+#endif
 #ifdef _TK_HOSTED_LIBC_
         {   /* N2 7c: the wide region members too (SWIM's alive list; dnode_table
              * is narrow). Bare metal has no wide ids. */
@@ -500,6 +527,10 @@ INT protect_row_clear_self_test(void (*emit)(const char *))
  * like Z (a -DN3R_ROW_SHIFT build), must still not skip Z. On the shipped
  * build row == id, so a predicate that reads holders[id] passes; with
  * -DN3R_ROW_SHIFT=5 it pushes to Y again and skips Z. */
+static U1 rp_cnt[DNODE_MAX];                       /* pushes per narrow id, the loop run */
+static BOOL rp_ok_all(pk_node_t n) { (void)n; return TRUE; }
+static void rp_count(const U1 *id, pk_node_t n) { (void)id; if (n < DNODE_MAX && rp_cnt[n] < 255) rp_cnt[n]++; }
+
 INT protect_row_push_self_test(void (*emit)(const char *))
 {
     INT bad = 0, slot = -1;
@@ -523,8 +554,28 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     o->holders[yr] = 1; o->holder_count = 1;
     BOOL skipY = protect_is_holder(o, Y), skipZ = protect_is_holder(o, Z), skipZw = FALSE;
     if (wr >= 0) { o->holders[wr] = 1; skipZw = protect_is_holder(o, Z); o->holders[wr] = 0; }
+    /* the loop itself (RPU limit 1): every peer ok, count the pushes per id.
+     * Holder Y only: Y 0, Z 1, all others but me 1. Then W holds too: Z still 1. */
+    for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
+    INT np1 = protect_push_narrow(o, me, rp_ok_all, rp_count);
+    INT lY = rp_cnt[Y], lZ = rp_cnt[Z], lme = (me < DNODE_MAX) ? rp_cnt[me] : 0, lmax = 0;
+    for (INT k = 0; k < DNODE_MAX; k++) if (rp_cnt[k] > lmax) lmax = rp_cnt[k];
+    INT lZw = 1, lW = 0;
+    if (wr >= 0) {
+        o->holders[wr] = 1;
+        for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
+        (void)protect_push_narrow(o, me, rp_ok_all, rp_count);
+        lZw = rp_cnt[Z]; lW = rp_cnt[w];
+        o->holders[wr] = 0;
+    }
     o->holders[yr] = 0; o->holder_count = 0;       /* never active: no task saw it */
     PK_NOSW_LEAVE();
+    if (lY)              { emit("[row-push-protect] FAIL: the loop pushes to the holder\r\n"); bad++; }
+    if (lZ != 1)         { emit("[row-push-protect] FAIL: the loop does not push once to a peer that holds nothing\r\n"); bad++; }
+    if (lme || lmax > 1) { emit("[row-push-protect] FAIL: the loop pushes to me or twice to one peer\r\n"); bad++; }
+    if (np1 != DNODE_MAX - 2) { emit("[row-push-protect] FAIL: the loop's push count is not every peer but me and the holder\r\n"); bad++; }
+    if (lZw != 1)        { emit("[row-push-protect] FAIL: the loop skips a peer because another id's row has its number\r\n"); bad++; }
+    if (lW)              { emit("[row-push-protect] FAIL: the loop pushes to the second holder\r\n"); bad++; }
     if (!skipY)  { emit("[row-push-protect] FAIL: pushes again to a holder\r\n"); bad++; }
     if (skipZ)   { emit("[row-push-protect] FAIL: skips a peer that holds nothing\r\n"); bad++; }
     if (skipZw)  { emit("[row-push-protect] FAIL: skips a peer because another id's row has its number\r\n"); bad++; }
