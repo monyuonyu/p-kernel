@@ -9,13 +9,13 @@
 #   PKERNEL_SUPERNODE=1 (capability travels by SWIM gossip). On every node:
 #   M  the last `[region] members:` line lists exactly node0 node1 node2
 #   S  the last `[region] id=` line has size=3
-#   P  the last `[region] supernode=` line: on NODE_ID 2 (id 1, capable itself,
-#      so it does not wait for gossip) exactly node1 (the lowest CAPABLE member,
-#      not the lowest member 0); on NODE_ID 1 and 3 a capable member, node1 or
-#      node2. Why not node1 everywhere: on master too (12-06, 2 of 4 runs) node 0
-#      can keep supernode=node2 for the whole 90 s - it never takes node 1's
-#      capability bit (a gossip race, swim.c, work-queue SUPER-CAP-RACE), so a
-#      strict P on every node would be red for a reason that is not the rows.
+#   P  the last `[region] supernode=` line is exactly node1 (the lowest CAPABLE
+#      member, not the lowest member 0) on every node. Until the SUPER-CAP-RACE
+#      fix (swim.c gossip_apply takes the subject's own same-incarnation
+#      capability bits, fix/super-cap-race) node 0 could keep supernode=node2
+#      for the whole 90 s (2 of 4 runs, 12-06) and P was lenient on NODE_ID 1
+#      and 3; with the fix on master it is strict again (audit-256: 10/10 runs,
+#      every node node1, plain / SHIFT=5 / SHIFT=62).
 # On the plain build (no shift) master and the branch are both green.
 # With -DN3R_ROW_SHIFT=5, master's region.c (narrow members written as
 # member[id], supernode_select scanning by id) is red; the sixth slice is green.
@@ -69,8 +69,8 @@ members() {  # the ids in node $1's last members line, sorted, one line
 field() {  # <NODE_ID> <line head> <regex of the value>
     tr -d '\r' < "$d/l$1.log" | sed 's/^\(p-kernel> \)*//' | grep -a "^\[region\] $2" | tail -1 | grep -oE "$3" | head -1
 }
-pok() {  # <NODE_ID> <supernode=...>: node 2 exactly node1, the others a capable member
-    if [ "$1" = 2 ]; then [ "$2" = "supernode=node1" ]; else [ "$2" = "supernode=node1" ] || [ "$2" = "supernode=node2" ]; fi
+pok() {  # <NODE_ID> <supernode=...>: every node exactly node1
+    [ "$2" = "supernode=node1" ]
 }
 # ask until every node sees all three and the supernode, or WAIT runs out
 t=0
@@ -91,7 +91,7 @@ for i in 1 2 3; do
     s="$(field $i id= 'size=[0-9]+')"
     [ "$s" = "size=3" ] && res "S$i" PASS "$s" || res "S$i" FAIL "${s:-no size}, want size=3"
     p="$(field $i supernode= 'supernode=[a-z0-9]+')"
-    pok "$i" "$p" && res "P$i" PASS "$p" || res "P$i" FAIL "${p:-no supernode line}, want supernode=node1$([ "$i" = 2 ] || echo ' or node2')"
+    pok "$i" "$p" && res "P$i" PASS "$p" || res "P$i" FAIL "${p:-no supernode line}, want supernode=node1"
 done
 echo "[n3-rowshift] asked for ${t}s"
 exec 7>&- 8>&- 9>&-

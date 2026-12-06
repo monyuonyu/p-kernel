@@ -3968,7 +3968,8 @@ jobs:
           grep -aqF '[n3-rowclear] rowclr PASS' rowclr_nc.log
       - name: "[n3-rowshift] N3 4b sixth slice: region indexes narrow ids by row (BLOCKING)"
         # research/n3-row-ring.md §13. Relay + 3 narrow nodes: every node's region
-        # lists node0..2, size=3, supernode=node1. The shipped build and the test
+        # lists node0..2, size=3, supernode=node1 (strict on all three nodes since
+        # the SUPER-CAP-RACE fix in swim.c). The shipped build and the test
         # build -DN3R_ROW_SHIFT=5 (narrow id n in row n+5) both green; with
         # N3R_NC_REGION_IDX (the narrow loop by id again) the shifted build is red,
         # with N3R_NC_REGION_SELIDX (supernode_select by id) P2 is red.
