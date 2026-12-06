@@ -44,3 +44,15 @@
 - **C2**: `learn 1 no` → n=0 と「[ark-rec] learn: the replay store dropped 1」
 - **C3**: `student replaytest`（自己検査）: 蔵が空なら DMN の窓は window() と全バイト同じ／蔵に 1 つで 1 バッチの 35〜65% が蔵から、全部その授業の train の部分／8 歩ずつと一度とで窓の列が同じ／バッチ中の drop でバッチが止まる
 - 陰性: -DSTRP_NC_NONE→C3 だけ赤、-DSTRP_NC_NO_ADD→C1、-DSTRP_NC_NO_DROP→C2、-DSTRP_NC_KEEP_BATCH→C3 だけ赤。既存の run_ark_e5 は ALL PASS のまま
+
+## 6. 話題が変わる授業での判定（12-06、枝 test/b-replay-shift。線は走らせる前に固定）
+
+問い: 蔵は「忘れ止め」か、ただ「見る文が増える」だけか。CLEAR（Rolnick ほか 2019、本文 §4）は 50:50・貯水池で、比べたのは「蔵なし」と「別々に学ぶ／同時に学ぶ」だけ＝**同じ量の別の文の対照は無い**。ここをこちらで足す。
+- 授業 0〜3 は B3 の文（前半から）、4〜7 は C のソース（前半から）。腕 ring・rp（前の授業を蔵へ、f 0.5）・foreign（同じ回数・同じ量を C の後半から蔵へ＝新しい話題の別の文）。蔵は製品の st_replay そのもの。製品のコードは変えない（だから「master で赤」の試験先は無く、陰性 -DSTRP_NC_NONE が赤の役）
+- 試験: tests/llm/run_st_replay_shift.sh（student_replay_shift.c、判定 st_replay_shift_check.py）。文 A sha256 cd547442…、文 B f58055ab…（pk-scratch/b5r/textb.txt）
+- 判定の種 461〜468（見た種 403〜406 の probe5 とは別、probe5 は foreign の切り出しが授業と重なりうる所があったので切り出しを分け直した）。各 6/8 以上:
+  - **S1** rp.oldA ≤ ring.oldA − 1.00（見た差 −2.02〜−3.14）
+  - **S2** rp.oldA ≤ foreign.oldA − 0.50（見た差 −1.26〜−1.76）＝量ではなく過去の授業だから
+  - **S3** rp.cur ≤ ring.cur + 0.10、**S4** rp.gen ≤ ring.gen + 0.02
+  - **NC** 陰性のビルドの rp で S1・S2 とも赤。読むだけ: rp.cur − foreign.cur（probe5 の 403 は +1.34）
+- PASS なら蔵を p-fs に置く第 3 段の設計へ。FAIL なら墓の表に書いて締める（線は動かさない）
