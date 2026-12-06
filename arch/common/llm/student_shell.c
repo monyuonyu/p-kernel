@@ -495,8 +495,8 @@ static void sleep_rounds(st_model *m, int seqlen, int train_windows,
  * not depend on how the batch is sliced; an empty store draws nothing and the
  * pass is window()'s, byte for byte (today's product). The store is frozen
  * with the ring for a batch (cradle defers ingests); a drop of an ark lesson
- * (consent withdrawn) ends the batch it was in. RAM only (empty after a
- * restart). The human `student` path (sleep_rounds) does not use it.
+ * (consent withdrawn) ends the batch it was in. Net lessons survive a
+ * restart since §7 (STRP_DUR_FILE below); ark lessons stay RAM only. The human `student` path (sleep_rounds) does not use it.
  * -DSTRP_NC_NONE: the store never gives a window. */
 #define ST_DMN_REPLAY_F16 32768u
 static st_replay     g_replay;
@@ -504,9 +504,109 @@ static int           g_replay_ready;
 static unsigned long g_replay_drawn;   /* DMN passes taken from the store      */
 static unsigned      g_consol_batch;   /* bumped at every batch start          */
 
+/* [st-replay-persist] third step (research/b-replay.md §7): the store lives in
+ * STRP_DUR_FILE through pfs_dur_* (no-op when persistence is off). Written
+ * after a product change of the store (an offer, an ark drop), read when the
+ * store is first touched. Only net lessons go to disk: an ark lesson (tag top
+ * bit) is a person's record in clear, and a disk copy would outlive a
+ * withdrawn consent. Layout (little-endian as the host): "PKRP", version 1,
+ * n, seen, rng (u64), then n x (len, tag, len bytes), then FNV-1a 64 of all
+ * before. Any mismatch -> an empty store and "persisted store rejected".
+ * -DSTRP_NC_NOPERSIST never writes, -DSTRP_NC_PERSIST_ARK writes ark lessons
+ * too, -DSTRP_NC_NOCHECK skips the checksum (falsifiers, run_st_replay_persist.sh). */
+#define STRP_DUR_FILE "ns1_replay.bin"
+#define STRP_MAGIC    0x50524B50u   /* "PKRP" */
+#define STRP_HEAD     24
+#define STRP_BLOB_MAX (STRP_HEAD + ST_REPLAY_MAX * (8 + ST_REPLAY_BYTES) + 8)
+static unsigned char g_replay_blob[STRP_BLOB_MAX];
+static int           g_replay_rejected;
+
+static uint64_t strp_fnv(const unsigned char *p, size_t n)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001b3ULL; }
+    return h;
+}
+static void strp_load(void)
+{
+    if (!pfs_dur_active()) return;
+    int n = pfs_dur_read(STRP_DUR_FILE, g_replay_blob, (unsigned)sizeof g_replay_blob);
+    if (n < 0) return;                                   /* absent: nothing kept yet */
+    const unsigned char *b = g_replay_blob;
+    uint32_t h[4]; uint64_t rng, sum;
+    int ok = n >= STRP_HEAD + 8;
+    if (ok) { memcpy(h, b, 16); memcpy(&rng, b + 16, 8); }
+    ok = ok && h[0] == STRP_MAGIC && h[1] == 1u && h[2] <= ST_REPLAY_MAX;
+    long off = STRP_HEAD;
+    for (uint32_t i = 0; ok && i < h[2]; i++) {
+        uint32_t lt[2];
+        if (off + 8 > n - 8) { ok = 0; break; }
+        memcpy(lt, b + off, 8);
+        if (lt[0] < 1u || lt[0] > ST_REPLAY_BYTES || off + 8 + (long)lt[0] > n - 8) { ok = 0; break; }
+        off += 8 + (long)lt[0];
+    }
+    ok = ok && off == n - 8;
+    if (ok) {
+        memcpy(&sum, b + off, 8);
+#ifndef STRP_NC_NOCHECK
+        ok = sum == strp_fnv(b, (size_t)off);
+#endif
+    }
+    if (!ok) { g_replay_rejected = 1; return; }
+    off = STRP_HEAD;
+    for (uint32_t i = 0; i < h[2]; i++) {
+        uint32_t lt[2];
+        memcpy(lt, b + off, 8);
+        memcpy(g_replay.buf[i], b + off + 8, lt[0]);
+        g_replay.len[i] = (int)lt[0];
+        g_replay.tag[i] = lt[1];
+        off += 8 + (long)lt[0];
+    }
+    g_replay.n = (int)h[2];
+    g_replay.seen = h[3];
+    g_replay.rng = rng;
+}
+/* builds the file image of the store (caller holds PK_NOSW); returns its size */
+static long strp_image(void)
+{
+    unsigned char *b = g_replay_blob;
+    uint32_t h[4] = { STRP_MAGIC, 1u, 0u, g_replay.seen };
+    long off = STRP_HEAD;
+    for (int i = 0; i < g_replay.n; i++) {
+#ifndef STRP_NC_PERSIST_ARK
+        if (g_replay.tag[i] & 0x80000000u) continue;     /* a person's record stays off disk */
+#endif
+        uint32_t lt[2] = { (uint32_t)g_replay.len[i], g_replay.tag[i] };
+        memcpy(b + off, lt, 8);
+        memcpy(b + off + 8, g_replay.buf[i], (size_t)g_replay.len[i]);
+        off += 8 + g_replay.len[i];
+        h[2]++;
+    }
+    memcpy(b, h, 16);
+    memcpy(b + 16, &g_replay.rng, 8);
+    uint64_t sum = strp_fnv(b, (size_t)off);
+    memcpy(b + off, &sum, 8);
+    return off + 8;
+}
+/* after a product change of the store; outside PK_NOSW (file I/O) */
+static void strp_save(void)
+{
+#ifndef STRP_NC_NOPERSIST
+    if (!pfs_dur_active()) return;
+    PK_NOSW_ENTER();
+    long n = strp_image();
+    PK_NOSW_LEAVE();
+    (void)pfs_dur_write(STRP_DUR_FILE, g_replay_blob, (unsigned)n);
+#endif
+}
+
 static void replay_ready(void)
 {
-    if (!g_replay_ready) { st_replay_init(&g_replay, 0x5EEDu); g_replay_ready = 1; }
+    if (!g_replay_ready) {
+        st_replay_init(&g_replay, 0x5EEDu);
+        strp_load();
+        g_replay_ready = 1;
+    }
 }
 
 void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
@@ -515,6 +615,7 @@ void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
     replay_ready();
     (void)st_replay_add(&g_replay, bytes, len, tag);
     PK_NOSW_LEAVE();
+    strp_save();
 }
 
 static uint32_t replay_mix(uint32_t batch, uint32_t i)
@@ -605,7 +706,15 @@ void student_consol_abort(void)
  * may have drawn from them ends. -DSTRP_NC_NO_DROP keeps them;
  * -DSTRP_NC_KEEP_BATCH lets the batch go on; -DSTRP_NC_DROPALL drops the net
  * lessons too (student replaytest red since 2026-12-01). */
+static int replay_drop_ark_mem(void);
 int student_replay_drop_ark(void)
+{
+    int gone = replay_drop_ark_mem();
+    if (gone > 0) strp_save();   /* the disk follows RAM (no ark lesson there unless PERSIST_ARK) */
+    return gone;
+}
+/* the RAM half (the self-test uses it on its fixture, which never goes to disk) */
+static int replay_drop_ark_mem(void)
 {
     int gone = 0;
     PK_NOSW_ENTER();
@@ -718,7 +827,7 @@ int student_replay_self_test(emit_fn emit)
         (void)st_replay_add(&g_replay, N, ST_REPLAY_BYTES, 0x00000055u);
         g_consol_active = 1;
         cradle_lesson_freeze(1);
-        int g = student_replay_drop_ark();
+        int g = replay_drop_ark_mem();
         RT(g == 1 && !g_consol_active,
            "dropping an ark lesson while a batch is draining ends the batch");
         RT(g_replay.n == 1 && g_replay.tag[0] == 0x00000055u,
@@ -742,6 +851,10 @@ static void replay_say(emit_fn emit)
 {
     char line[120];
     int ark = 0;
+    PK_NOSW_ENTER();
+    replay_ready();              /* a restart shows the store it read back (§7) */
+    PK_NOSW_LEAVE();
+    if (g_replay_rejected) emit("[cradle-replay] persisted store rejected (bad file) -> empty store\r\n");
     if (g_replay_ready)
         for (int i = 0; i < g_replay.n; i++) if (g_replay.tag[i] & 0x80000000u) ark++;
     snprintf(line, sizeof line, "[cradle-replay] n=%d seen=%u ark=%d drawn=%lu\r\n",
@@ -1950,6 +2063,21 @@ int student_shell_cmd(const char *args, emit_fn emit)
     if (p[0]=='f'&&p[1]=='r'&&p[2]=='o'&&p[3]=='n'&&p[4]=='t'&&
         p[5]=='i'&&p[6]=='e'&&p[7]=='r') {
         frontier_self_test(emit);
+        return 0;
+    }
+    /* `student replayseed` [st-replay-persist] (run_st_replay_persist.sh): a
+     * test hook, two made-up net lessons and one ark-tagged one through the
+     * product offer (so through the disk write). No resident baby needed. */
+    if (strncmp(p, "replayseed", 10) == 0) {
+        static uint8_t ls[400];
+        static const char *const w[3] = { "NETLESSON-0 ", "NETLESSON-1 ", "ARKSECRET-2 " };
+        static const uint32_t tg[3] = { 1u, 2u, 0x80000003u };
+        for (int k = 0; k < 3; k++) {
+            size_t wl = strlen(w[k]);
+            for (size_t i = 0; i < sizeof ls; i++) ls[i] = (uint8_t)w[k][i % wl];
+            student_replay_offer(ls, (int)sizeof ls, tg[k]);
+        }
+        emit("[st-replay-seed] offered 2 net lessons and 1 ark lesson\r\n");
         return 0;
     }
     /* `student clrtest` [clr-mid] (run_cradle_clrmid.sh): no resident baby needed */
