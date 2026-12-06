@@ -23,7 +23,7 @@
 # printed as "[n3-rowfull] note"; not a check (the design of §3: refuse and
 # count). Negative control: -DN3R_NC_NO_REFUSE_COUNT (a refusal not counted)
 # on a ring C < N => F2 RED only.
-# Env: N3RF_KERNEL (binary; default the tree's hosted build), N3RF_ROWS (96),
+# Env: N3RF_KERNEL (binary; default the tree's hosted build), N3RF_ROWS (96), N3RF_LATE (20 s),
 #      N3RF_N (6), N3RF_PORT (7771), N3RF_WAIT (90 s), N3RF_LOGDIR (keep logs).
 # Output: "[n3-rowfull] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 set -u
@@ -50,14 +50,22 @@ wait_for() { local n=0; while [ "$n" -lt "$(( $3 * 2 ))" ]; do grep -aqE "$2" "$
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & PIDS="$!"
 sleep 1
 NPID=()
-for i in $(seq 1 "$N"); do
+start() {
+    i=$1
     mkfifo "$d/f$i"
     env PKERNEL_NODE_ID="$i" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" \
-        timeout $((WAIT + 90)) "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
+        timeout $((WAIT + 120)) "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
     NPID[$i]=$!; PIDS="$PIDS $!"
     eval "exec $((i + 10))<>\"\$d/f\$i\""
-done
-for i in $(seq 1 "$N"); do wait_for "$d/l$i.log" 'P1 replication ready' 60 || echo "[n3-rowfull] node $i: no 'P1 replication ready'"; done
+}
+# NODE_ID 1 (id 0, the lowest) starts last, N3RF_LATE (20) s after the others
+# are ready: on a ring C < N the others' rings are full by then, so id 0 finds
+# no row there (F5 was red 2 of 4 runs when all started together, 12-07)
+for i in $(seq 2 "$N"); do start "$i"; done
+for i in $(seq 2 "$N"); do wait_for "$d/l$i.log" 'P1 replication ready' 60 || echo "[n3-rowfull] node $i: no 'P1 replication ready'"; done
+sleep "${N3RF_LATE:-20}"
+start 1
+wait_for "$d/l1.log" 'P1 replication ready' 60 || echo "[n3-rowfull] node 1: no 'P1 replication ready'"
 
 clean() { tr -d '\r' < "$d/l$1.log" | sed 's/^\(p-kernel> \)*//'; }
 rowsline() { clean "$1" | grep -a '^\[rows\] used ' | tail -1; }
@@ -98,7 +106,7 @@ for i in $(seq 1 "$N"); do
     if kill -0 "${NPID[$i]}" 2>/dev/null && [ -n "$L" ]; then res "F4.$i" PASS "alive"
     else res "F4.$i" FAIL "dead or silent"; fi
 done
-# F5 (added 12-07 04:40, before fix/region-rowless): one coordinator. Every
+# F5 (added 12-07 ~04:35, before fix/region-rowless): one coordinator. Every
 # node's last "[region] id=" is the same. On a full ring master d5d19d10 splits
 # (the node whose own row others lack calls itself coordinator, the rest pick
 # the lowest id they have a row for).
