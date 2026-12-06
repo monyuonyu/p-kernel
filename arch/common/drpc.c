@@ -84,8 +84,18 @@ DNODE dnode_table[DNODE_MAX];
 #ifdef _TK_HOSTED_LIBC_
 /* N2b (pk_node_row.h): the extra rows of the per-node tables. A row once
  * taken is kept, so a row number never changes meaning under a table. */
+/* §16 step 2, a test build only: on the ring -DN3R_ROW_SHIFT=k leaves the
+ * first k rows unused (PK_NODE_NONE, never handed over: row_pin is NONE),
+ * so the first ids take rows k.. and no narrow id below k is its own row
+ * (the CI's SHIFT arms and negatives keep their teeth). Shipped: 0. */
+#if !defined(N3R_NARROW_FIXED) && defined(N3R_ROW_SHIFT) && (N3R_ROW_SHIFT % PK_RING_ROWS) > 0
+#define ROW_SKIP (N3R_ROW_SHIFT % PK_RING_ROWS)
+static pk_node_t row_id[PK_RING_ROWS] = { [0 ... ROW_SKIP - 1] = PK_NODE_NONE };
+static UH        row_used = ROW_SKIP;   /* rows 0..row_used-1 are taken    */
+#else
 static pk_node_t row_id[PK_RING_ROWS];
 static UH        row_used;              /* rows 0..row_used-1 are taken    */
+#endif
 static UW        row_refused;
 /* N3 4b fifth slice (research/n3-row-ring.md §3): when the rows are full a
  * new id takes the row idle longest, if it has been idle PK_ROW_IDLE_MS and

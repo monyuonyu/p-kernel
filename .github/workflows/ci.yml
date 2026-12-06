@@ -4014,6 +4014,17 @@ jobs:
           N3RP_KERNEL=/tmp/pk-n3rp-nc bash tests/unbounded/run_n3_rowpush.sh | tee rowpush_nc.log || true
           grep -aqF '[n3-rowpush] RED' rowpush_nc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+      - name: "[n3-rowring] N3 4b: every id takes a row from one ring, the row tables do not grow with DNODE_MAX (BLOCKING)"
+        # research/n3-row-ring.md §16 step 2, gates R1/R2 (§4). Five row users' data+bss the
+        # same at DNODE_MAX 64/256/1024. Negatives: N3R_NC=1 (a [DNODE_MAX] array in region.o)
+        # and -DN3R_NARROW_FIXED (the old form, narrow id = its row) red on R1.
+        run: |
+          bash tests/unbounded/row_coupling.sh | tee rowring.log
+          grep -aqF '[unbounded-rows] ALL PASS' rowring.log
+          N3R_NC=1 bash tests/unbounded/row_coupling.sh | tee rowring_nc1.log || true
+          grep -aqF '[unbounded-rows] R1 FAIL' rowring_nc1.log
+          CC="gcc -DN3R_NARROW_FIXED" bash tests/unbounded/row_coupling.sh | tee rowring_nc2.log || true
+          grep -aqF '[unbounded-rows] R1 FAIL' rowring_nc2.log
       - name: "[unbounded-live] multi-process relay row is a NOT-YET-WIRED follow-up (placeholder SKIPs)"
         run: bash tests/unbounded/run_unbounded_live.sh
       - name: Both hosted targets still link clean (bare-metal .text is the crown-text-identity job — re-blessed this wave)
