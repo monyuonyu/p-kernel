@@ -3968,7 +3968,8 @@ jobs:
           grep -aqF '[n3-rowclear] rowclr PASS' rowclr_nc.log
       - name: "[n3-rowshift] N3 4b sixth slice: region indexes narrow ids by row (BLOCKING)"
         # research/n3-row-ring.md §13. Relay + 3 narrow nodes: every node's region
-        # lists node0..2, size=3, supernode=node1. The shipped build and the test
+        # lists node0..2, size=3, supernode=node1 (strict on all three nodes since
+        # the SUPER-CAP-RACE fix in swim.c). The shipped build and the test
         # build -DN3R_ROW_SHIFT=5 (narrow id n in row n+5) both green; with
         # N3R_NC_REGION_IDX (the narrow loop by id again) the shifted build is red,
         # with N3R_NC_REGION_SELIDX (supernode_select by id) P2 is red.
@@ -3981,6 +3982,13 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs
           N3RS_KERNEL=/tmp/pk-n3rs bash tests/unbounded/run_n3_rowshift.sh | tee rowshift5.log
           grep -aqF '[n3-rowshift] ALL PASS' rowshift5.log
+          # audit-256: SHIFT=62 wraps (ids 0,1,2 in rows 62,63,0), so the lowest row is not the
+          # lowest id; a select that takes the first capable row (not the lowest id) is red here
+          # (P2, 2/2 in the audit) and green with SHIFT=5
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_ROW_SHIFT=62 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs62
+          N3RS_KERNEL=/tmp/pk-n3rs62 bash tests/unbounded/run_n3_rowshift.sh | tee rowshift62.log
+          grep -aqF '[n3-rowshift] ALL PASS' rowshift62.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 -DN3R_NC_REGION_IDX' >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs-nc
           N3RS_KERNEL=/tmp/pk-n3rs-nc bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc.log || true
@@ -3989,6 +3997,22 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs-nc2
           N3RS_KERNEL=/tmp/pk-n3rs-nc2 bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc2.log || true
           grep -aqF '[n3-rowshift] P2 FAIL' rowshift_nc2.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+      - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
+        # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow
+        # push loop's holder check skips a holder and no one else. Shipped build and
+        # -DN3R_ROW_SHIFT=5 green; N3R_NC_PROTECT_PUSHIDX (holders[id] again) red.
+        run: |
+          bash tests/unbounded/run_n3_rowpush.sh | tee rowpush.log
+          grep -aqF '[n3-rowpush] ALL PASS' rowpush.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rp
+          N3RP_KERNEL=/tmp/pk-n3rp bash tests/unbounded/run_n3_rowpush.sh | tee rowpush5.log
+          grep -aqF '[n3-rowpush] ALL PASS' rowpush5.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 -DN3R_NC_PROTECT_PUSHIDX' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rp-nc
+          N3RP_KERNEL=/tmp/pk-n3rp-nc bash tests/unbounded/run_n3_rowpush.sh | tee rowpush_nc.log || true
+          grep -aqF '[n3-rowpush] RED' rowpush_nc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[unbounded-live] multi-process relay row is a NOT-YET-WIRED follow-up (placeholder SKIPs)"
         run: bash tests/unbounded/run_unbounded_live.sh
