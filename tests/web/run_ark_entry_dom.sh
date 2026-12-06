@@ -78,7 +78,7 @@ want() {  # <arm> <PASS|FAIL> <check>...
 }
 
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
-     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card"
+     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap"
 # shellcheck disable=SC2086
 if arm plain "$SRC"; then want plain PASS $ALL; fi
 case " $ARMS " in *" nc-no-header "*)

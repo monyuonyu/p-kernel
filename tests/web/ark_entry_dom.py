@@ -310,7 +310,7 @@ def a10(pg, tok):
 MO_KEY, MO_VAL, MO_AT = 2, 5, 1764500000
 MO_FILE = (struct.pack("<II", 0x4D4F4D31, 1) + struct.pack("<IIBBBx", 1, MO_AT, MO_KEY, MO_VAL, 1)
            + b"\0" * 36)
-A11 = ["A11-row", "A11-card"]
+A11 = ["A11-row", "A11-card", "A11-wrap"]
 CARD_PIX = """async (b64) => {
   const im = new Image();
   await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = "data:image/png;base64," + b64; });
@@ -352,6 +352,7 @@ def a11(pg, tok, browser):
     res("A11-row", row_ok, "json=%s %r rows=%r want=%r" % (st, ms, rows, want))
     if not (len(rows) == 1 and rows[0][1]):
         res("A11-card", False, "no card button")
+        res("A11-wrap", False, "no card button")
         return
     with pg.expect_download(timeout=15000) as dl:
         pg.click("#molist .morow button")
@@ -373,6 +374,65 @@ def a11(pg, tok, browser):
           and pix.get("body", 0) >= 1500 and pix.get("lines", 0) >= 2 and pix.get("foot", 0) >= 200)
     print("[ark-dom] note card: %d bytes %dx%d pix=%s" % (len(data), w, h, pix), flush=True)
     res("A11-card", ok, "png=%s %dx%d pix=%s" % (sig, w, h, pix))
+    a11_wrap(pg, m)
+
+
+# A11-wrap (CARD-WRAP, 2026-12-07; written before the fix: the first cards, looked at
+# with Read, wrapped one char at a time, "、" and "," began lines, "2025" and "device"
+# were cut across lines). The card is drawn again for ja and for en (curLang set for
+# the call, then put back) with fillText recorded. The sentence's lines (every fillText
+# but the foot) must: lose no character (whitespace aside), not begin with a closing
+# mark, not end with an opening mark, not cut a run of Latin letters or digits across
+# two lines, and each fit 920 px (the card's 1080 less 2 x 80). At least 2 lines.
+WRAP_JS = """([m, lang]) => {
+  const saved = curLang; curLang = lang;
+  const rec = [], P = CanvasRenderingContext2D.prototype, orig = P.fillText;
+  P.fillText = function (t, x, y) { rec.push([String(t), this.measureText(String(t)).width, this.canvas.width]); return orig.apply(this, arguments); };
+  let want = "", foot = "";
+  try { want = moText(m); foot = S("mo_card_foot"); moCard(m); }
+  finally { P.fillText = orig; curLang = saved; }
+  return { want: want, foot: foot, rec: rec };
+}"""
+NOSTART = set("、。，．,.)）」』”’!?！？:;：；")
+NOEND = set("(（「『“‘")
+
+
+def wrap_faults(r):
+    body = [x for x in r.get("rec", []) if x[0] != r.get("foot")]
+    lines = [x[0] for x in body]
+    bad = []
+    if len(lines) < 2:
+        bad.append("lines=%d" % len(lines))
+    if re.sub(r"\s", "", "".join(lines)) != re.sub(r"\s", "", r.get("want", "")):
+        bad.append("lost: %r vs %r" % ("".join(lines), r.get("want")))
+    for i, l in enumerate(lines):
+        s = l.strip()
+        if i > 0 and s and s[0] in NOSTART:
+            bad.append("line %d begins %r" % (i, s[:6]))
+        if i < len(lines) - 1 and s and s[-1] in NOEND:
+            bad.append("line %d ends %r" % (i, s[-6:]))
+        if i < len(lines) - 1:
+            nx = lines[i + 1].strip()
+            if s and nx and re.match(r"[A-Za-z0-9]", s[-1]) and re.match(r"[A-Za-z0-9]", nx[0]):
+                bad.append("cut %r|%r" % (s[-6:], nx[:6]))
+    for t, wd, cw in body:
+        if wd > cw - 160 + 0.5:
+            bad.append("wide %d %r" % (wd, t[:8]))
+    return lines, bad
+
+
+def a11_wrap(pg, m):
+    if not m:
+        res("A11-wrap", False, "no moment")
+        return
+    why = []
+    for lang in ("ja", "en"):
+        r = pg.evaluate(WRAP_JS, [m, lang])
+        lines, bad = wrap_faults(r)
+        print("[ark-dom] note wrap %s: %r" % (lang, lines), flush=True)
+        if bad:
+            why.append("%s: %s" % (lang, "; ".join(bad)))
+    res("A11-wrap", not why, " / ".join(why))
 
 
 GUARDED_PREFIX =("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
