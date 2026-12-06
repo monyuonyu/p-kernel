@@ -164,7 +164,17 @@ void region_recompute(void)
             /* N3 4b sixth slice: a narrow id by its row too (row == id is
              * not promised, §2; -DN3R_NC_REGION_IDX is the negative control) */
             INT r = pk_node_row(n);
-            if (r < 0) continue;
+            if (r < 0) {
+                /* the ring is full (pk_node_row.h, research/n3-row-ring.md §18):
+                 * no row, so not in the tables nor region_size (protect's
+                 * cap_target_r reaches members by row), but the coordinator is
+                 * the lowest live id within tau, row or not, so a full ring does
+                 * not split it ([n3-rowfull] F5). -DN3R_NC_REGION_ROWLESS: drop */
+#ifndef N3R_NC_REGION_ROWLESS
+                if (n < coord) coord = n;
+#endif
+                continue;
+            }
             member[r] = 1;
 #else
             member[n] = 1;
@@ -187,6 +197,9 @@ void region_recompute(void)
             UW rtt = swim_rtt_ms(w[i]);
             if (rtt == 0xFFFFFFFFUL || rtt > REGION_TAU) continue;
             INT r = pk_node_row(w[i]);
+#ifndef N3R_NC_REGION_ROWLESS
+            if (r < 0 && w[i] < coord) coord = w[i];   /* as the narrow loop */
+#endif
             if (r < 0 || member[r]) continue;
             member[r] = 1;
             member_cnt++;
