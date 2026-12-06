@@ -21,6 +21,9 @@
 7. （11-29 二つ目の切れ＝M7・M9）`GET /ark/moments.json` は合言葉の後ろだけ（同意・鍵の控えの門は通さない＝瞬間は記録ではない）。中身は key・value（事実がいま持つ値、列から出たら ""）・at だけ。画面は「わたしの記録」の中に 1 行ずつと「カードにする」（1080×1080 の PNG、文は mo_line と同じ、handle は入れない＝本人が選ぶ形は次）。陰性 `-DMOMENT_NC_COUNT`（views の欄→M7 赤）。M9＝A と B の両方を再起動して B がもう一度知らせる→A は again（監査-244 の穴）。canvas の絵そのものは DOM の試験（tests/web、Playwright）で見ていない＝限界
 8. （11-29 三つ目の切れ＝M10・MU-KEY）value は「答えた時の値」に変えた（文が「あなたが教えた『K → V』が答えました」なので、その時の V。書き換えた後も・列から出た後も残る）。MU_REC の空きの 2 バイト（val・has_val）に持つ＝大きさ 12 B は同じ、M10 より前のファイルは has_val 0 で今の値を出す。陰性 `-DMOMENT_NC_VALUE_NOW`（M10 赤）。MU-KEY: mu_load は語彙の外の key の行を捨てる（壊れたファイルで落ちない、tests/host/run_moment_badfile.sh）
 
+9. （12-06、#50 の 3＝枝 test/ark-card-png。試験だけ、ページは変えない）入口の通し試験 tests/web/ark_entry_dom.py の A8・A10 の後に A11: 瞬間のファイルを試験が書いて（形は run_moment_badfile.sh と同じ）、「わたしの記録」の 1 行（A11-row）と「カードにする」の PNG（A11-card＝1080×1080・本文の明るい画素・2 行以上・足の行）を見る。陰性 nc-card-blank（本文を描かない→A11-card 赤）・nc-mo-none（取った瞬間を捨てる→A11-row 赤）。素の腕の PNG は /tmp/ark_dom_card_plain.png に残る。**人の目で見た所見（12-06）**: 行頭に「、」が来る、日付「2025」が行をまたいで割れる（1 文字ずつの折り返しのため。英語（ARK_DOM_LOCALE=en-US）も見た: 「device」が de/vice に割れ、行頭に「,」）＝画素の検査では見えない、直しは別の項目
+10. （12-07、CARD-WRAP＝枝 fix/card-wrap）折り返しを「切れない塊」で: 漢字かなは 1 字、それ以外は空白までの塊（単語・「2025/11/30」）、閉じ句読点は前へ・開き括弧は後ろへ付ける（moPieces・moWrap）。1 行より長い塊だけ字で切る。試験 A11-wrap（ja・en の両方を fillText を記録して: 字が落ちない・行頭に閉じ・行末に開き・英数の塊を切らない・幅 920）は直す前に赤、陰性 nc-wrap-char で赤。限界: 「sun →｜white」のように矢印が行末に残る、全角の「（」が行頭で字下げに見える、右から書く言葉は見ていない
+
 ## 3. 合否（作る前に固定。`tests/host/run_moment.sh`、2 台＋中継、ページは tests/web）
 
 - **M1** A が K→V を教え、B が K を問い A の事実で答える→ A に `[moment] first: K` が 60 秒以内

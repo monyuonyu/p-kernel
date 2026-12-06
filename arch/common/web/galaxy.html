@@ -2187,17 +2187,55 @@ function moText(m){
   let d; try{ d=new Date(m.at*1000).toLocaleDateString(curLang); }catch(_){ d=""; }
   return S("mo_line").split("{k}").join(m.key).split("{v}").join(m.value).split("{d}").join(d);
 }
+// CARD-WRAP (2026-12-07): the card's sentence is cut into pieces that may not be
+// split: a run of non-CJK letters, digits and marks (a word, "2025/11/30"), or one
+// CJK char. A closing mark joins the piece before it, an opening mark the piece
+// after it (no line begins with "、" or ends with "『"). Spaces are their own
+// pieces and are dropped at a line's end. A piece wider than the line alone is
+// cut by char (/*MO-WRAP*/: tests/web A11-wrap; nc-wrap-char puts back the cut
+// by char).
+const MO_NOSTART="、。，．,.)）」』”’!?！？:;：；", MO_NOEND="(（「『“‘";
+function moPieces(t){
+  const cjk=ch=>/[　-ヿ㐀-鿿豈-﫿＀-￯]/.test(ch);
+  const ps=[]; let w="";
+  for(const ch of Array.from(t)){
+    if(/\s/.test(ch)){ if(w){ ps.push(w); w=""; } ps.push(" "); }
+    else if(cjk(ch)){ if(w){ ps.push(w); w=""; } ps.push(ch); }
+    else w+=ch;
+  }
+  if(w) ps.push(w);
+  const out=[];
+  for(const p of ps){
+    const prev=out.length?out[out.length-1]:"";
+    if(MO_NOSTART.includes(p[0]) && prev && prev!==" ") out[out.length-1]=prev+p;
+    else if(prev && prev!==" " && MO_NOEND.includes(prev[prev.length-1])) out[out.length-1]=prev+p;
+    else out.push(p);
+  }
+  return out;
+}
+function moWrap(g,t,maxw){
+  const lines=[]; let cur="";
+  for(const p of /*MO-WRAP*/moPieces(t)){
+    if(p===" "){ if(cur) cur+=p; continue; }
+    if(cur && g.measureText(cur+p).width>maxw){ lines.push(cur.trimEnd()); cur=""; }
+    if(!cur && g.measureText(p).width>maxw){             // one piece wider than a line
+      for(const ch of Array.from(p)){
+        if(cur && g.measureText(cur+ch).width>maxw){ lines.push(cur); cur=""; }
+        cur+=ch;
+      }
+      continue;
+    }
+    cur+=p;
+  }
+  if(cur.trim()) lines.push(cur.trimEnd());
+  return lines;
+}
 function moCard(m){
   const c=document.createElement("canvas"); c.width=1080; c.height=1080;
   const g=c.getContext("2d");
   g.fillStyle="#0b0d14"; g.fillRect(0,0,c.width,c.height);
   g.fillStyle="#cdd6f4"; g.font="56px sans-serif"; g.textBaseline="top";
-  const words=Array.from(moText(m)), lines=[]; let cur="";        // wrap by width (CJK has no spaces)
-  for(const ch of words){
-    if(g.measureText(cur+ch).width>c.width-160){ lines.push(cur); cur=ch.trim()?ch:""; }
-    else cur+=ch;
-  }
-  if(cur) lines.push(cur);
+  const lines=moWrap(g,moText(m),c.width-160);
   let y=Math.max(120,(c.height-lines.length*80)/2-40);
   for(const l of lines){ g.fillText(l,80,y); y+=80; }
   g.fillStyle="#6c7086"; g.font="32px sans-serif"; g.fillText(S("mo_card_foot"),80,c.height-110);
