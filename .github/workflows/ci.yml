@@ -3982,6 +3982,13 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs
           N3RS_KERNEL=/tmp/pk-n3rs bash tests/unbounded/run_n3_rowshift.sh | tee rowshift5.log
           grep -aqF '[n3-rowshift] ALL PASS' rowshift5.log
+          # audit-256: SHIFT=62 wraps (ids 0,1,2 in rows 62,63,0), so the lowest row is not the
+          # lowest id; a select that takes the first capable row (not the lowest id) is red here
+          # (P2, 2/2 in the audit) and green with SHIFT=5
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_ROW_SHIFT=62 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs62
+          N3RS_KERNEL=/tmp/pk-n3rs62 bash tests/unbounded/run_n3_rowshift.sh | tee rowshift62.log
+          grep -aqF '[n3-rowshift] ALL PASS' rowshift62.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 -DN3R_NC_REGION_IDX' >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-n3rs-nc
           N3RS_KERNEL=/tmp/pk-n3rs-nc bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc.log || true

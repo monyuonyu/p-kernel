@@ -3066,6 +3066,22 @@ INT swim_cap_gossip_self_test(void (*emit)(const char *))
             say("[cap-gossip] FAIL rxfirst: Y's own same-incarnation capability not taken\r\n");
             fails++;
         }
+        /* [cap-gossip-lowinc] audit-256: Y's own word at an incarnation LOWER
+         * than the one we hold (a late packet from before Y's refute/restart)
+         * is old and must not set the capability - the fix's comment promises
+         * "a lower incarnation still loses"; with the incarnation check taken
+         * out of the fix this goes red. */
+        region_set_super_capable(Y, FALSE);
+        region_set_teacher_capable(Y, FALSE);
+        SWT_INC(Y) = 1;
+        p.src_node = (pk_node8_t)Y;
+        p.gossip[0].incarnation = 0;
+        gossip_apply(&p);
+        if (region_is_super_capable(Y) || region_is_teacher_capable(Y)) {
+            say("[cap-gossip] FAIL lowinc: Y's own word at a lower incarnation set Y's capability\r\n");
+            fails++;
+        }
+        SWT_INC(Y) = 0;
     }
     region_set_teacher_capable(Y, FALSE);
 #endif
