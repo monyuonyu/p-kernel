@@ -10,9 +10,12 @@ docs/architecture/30-module/research/b6-entry.md section 3:
   J4  M-freeze keeps learning after 1.5 MB (E1 would pass on it) -> red on NC1 only
   J5  NC2: the S logs handed in as the M logs (head says M) -> red on E1 and E2
   J6  one arm's log missing (M-freeze) -> red on ALL-ARMS, G1 and NC1
-  J7  M-freeze's head says mode=plain -> red on ALL-ARMS and G1
+  J7  M-freeze's head says mode=plain -> red on ALL-ARMS, G1 and NC1 (not a freeze arm,
+      so it cannot be the negative control)
   J8  a skipped held window on S-2 -> red on G1 only
   J9  M-rep4 missing a U point -> red on ALL-ARMS and G1 (rep4 is a reading, not a gate)
+  J10 the M-S gap opens by 0.02 only (seed 1) -> red on E2 only (the 0.03 margin)
+  J11 the gap closes on seed 2 only -> red on E2 only (E2 reads both seeds)
 
   b6_selftest.py           exit 0 = ALL PASS
 """
@@ -50,6 +53,10 @@ def write_logs(d, brk=None):
         vals["M-2"][2] = 3.32           # 3.41 -> 3.32 = -0.09; M-S at 6 MB -0.16 still <= -0.13
     if brk == "E2":
         vals["S-1"][2] = 3.33           # M-S at 6 MB 3.25-3.33 = -0.08 > -0.10-0.03
+    if brk == "E2M":
+        vals["S-1"][2] = 3.37           # the gap opens by 0.02 only (-0.10 -> -0.12): the 0.03 margin bites
+    if brk == "E2b":
+        vals["S-2"][2] = 3.34           # seed 2 only: M-S at 6 MB 3.26-3.34 = -0.08 (E2 reads both seeds)
     if brk == "NC1":
         vals["M-freeze"] = [3.40, 3.30, 3.25]
     if brk == "NC2":
@@ -78,7 +85,8 @@ def write_logs(d, brk=None):
 def main():
     cases = [("J1", None, None), ("J2", "E1", ["E1"]), ("J3", "E2", ["E2"]), ("J4", "NC1", ["NC1"]),
              ("J5", "NC2", ["E1", "E2"]), ("J6", "ARMS", ["ALL-ARMS", "G1", "NC1"]),
-             ("J7", "HEAD", ["ALL-ARMS", "G1"]), ("J8", "G1", ["G1"]), ("J9", "REP", ["ALL-ARMS", "G1"])]
+             ("J7", "HEAD", ["ALL-ARMS", "G1", "NC1"]), ("J8", "G1", ["G1"]), ("J9", "REP", ["ALL-ARMS", "G1"]),
+             ("J10", "E2M", ["E2"]), ("J11", "E2b", ["E2"])]
     for jid, brk, want in cases:
         with tempfile.TemporaryDirectory() as d:
             write_logs(d, brk)
