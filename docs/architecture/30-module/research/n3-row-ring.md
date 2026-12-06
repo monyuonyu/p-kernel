@@ -95,3 +95,4 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - protect の駆動の狭いループは「もう持っている台か」を `holders[n]`（番号）で見ていた。holders は行で書く（protect_note_holder）ので、SHIFT では持っている台にも push し続け、別の番号の行が立つと持っていない台を飛ばす。hosted だけ `protect_is_holder`（pk_node_row_find で行を引く）に。ベアは `holders[n]` のまま（crown）
 - 試験は push の数を数える代わりに、ループが聞く関数そのものを自己試験 `nodes rowpush` で見る（Y が持つ→飛ばす・Z は持たない→飛ばさない・別の番号 W の行が Z と同じ数→飛ばさない）。台本 tests/unbounded/run_n3_rowpush.sh（1 台）。陰性 -DN3R_NC_PROTECT_PUSHIDX
 - 限界: ループが本当にこの関数を通るかは読みでしか見ていない（生きた push の数は数えていない）
+- 監査-257（12-06）限界つき PASS: 素・SHIFT=5・SHIFT=62 各 2/2 緑、陰性と壊し noskip・rowisid（行を番号のまま）は赤 2/2。**壊し loopidx（ループの呼びを holders[n] に戻す）は SHIFT=5 で緑 2/2＝上の限界の実測**。次の切れ: 宛先ごとの push の数を数え、生きた 2 台（SHIFT=5）で持っている台への push が止まることを見る試験
