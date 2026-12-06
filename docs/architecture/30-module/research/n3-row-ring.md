@@ -107,6 +107,6 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 
 R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の DNODE_ROWS が DNODE_MAX＋32 だから（狭い番号の行が番号そのもの）。道筋は 3 切れ:
 
-1. **残りの持ち主を SHIFT で通す**（小さい）: r3 の [pull-answered-once] の `mq_ask_state[aorg]` は 12-06 13:00 の回が限界として閉じた（害が見えない）。残りは pfs_repl の自己試験が番号で保存・確かめる所（`last_ann_seq[1]`・`[2]`、`last_want_seq[43]`）と r3 の試験用 `mhi_seen[DNODE_MAX]`（2 で [DNODE_MAX] のまま残ると R1 が赤）。合否: SHIFT=5 で pfs・r3 の自己試験が素と同じ PASS、`mhi_seen` を行に
+1. **残りの持ち主を SHIFT で通す**（小さい）: r3 の [pull-answered-once] の `mq_ask_state[aorg]` は 12-06 13:00 の回が限界として閉じた（害が見えない）。残りは pfs_repl の自己試験が番号で保存・確かめる所（`last_ann_seq[1]`・`[2]`、`last_want_seq[43]`）と r3 の試験用 `mhi_seen[DNODE_MAX]`（2 で [DNODE_MAX] のまま残ると R1 が赤）。合否: SHIFT=5 で pfs・r3 の自己試験が素と同じ PASS、`mhi_seen` を行に。**下調べ（12-06 20:00、/build/rpl/probe.txt）: SHIFT=5 で kdds-ann・pfwide・mtwide・mqwide・mhwide・row-clear 4 つとも素と同じ PASS、違うのは `nodes rows` の node-row だけ（写像の約束、2 で書き直す）＝1 は `mhi_seen` だけが残り、2 に含めてよい**
 2. **狭い番号も輪から行を取る**（本体）: ROW_NARROW をやめ、全番号が row_lookup と割り当て（§3 の渡し方）を通る。DNODE_ROWS＝PK_NODE_ROWS（96）、row_id・row_touch も 96。引きはまず線形のまま（答えを変える切れと速さの切れを分ける）。`nodes rows` の「行 0 が番号 0」は新しい約束（狭い番号も行を取る・SWIM の枠を持つ番号は渡さない）に書き直す。合否: R1 5/5 緑・R4・SHIFT の腕の試験（rowshift・rowpush・rowclear）が素のビルドで同じ結果・crown 全バイト同じ（ベアはマクロのまま）・build_all。危ない所: ループで取る方の `pk_node_row` を死んだ番号に呼ぶと 64 行を埋める（region の 7 か所は ALIVE の後で呼ぶと読んだ、ほかは切れの中で全部読む）、行を握ったまま 300 s 待つタスク
 3. **引きを nodemap.h のハッシュへ**（速さだけ）: 答えは 2 と同じ。自己試験で線形とハッシュの答えを乱数の番号列で突き合わせる。測る所: protect の狭いループ（64 番号×行の引き）と region_recompute の 1 回の時間を、線形とハッシュの同時の腕で
