@@ -536,9 +536,13 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     INT bad = 0, slot = -1;
     pk_node_t me = drpc_my_node;
     pk_node_t Y = (pk_node_t)((me + 1) % DNODE_MAX), Z = (pk_node_t)((me + 2) % DNODE_MAX);
+    /* the loop's "me": a narrow id even without drpc (me 0xFF), so a loop
+     * that pushes to itself is seen; Y and Z are me+1, me+2, never it */
+    pk_node_t lm = (me < DNODE_MAX) ? me : (pk_node_t)(DNODE_MAX - 1);
     INT yr = pk_node_row_find(Y), w = -1, wr = -1;
     for (INT k = 0; k < DNODE_MAX; k++)            /* W: an id whose row is numbered Z */
-        if ((pk_node_t)k != Z && (pk_node_t)k != me && pk_node_row_find((pk_node_t)k) == (INT)Z) { w = k; break; }
+        if ((pk_node_t)k != Z && (pk_node_t)k != me && (pk_node_t)k != lm &&
+            pk_node_row_find((pk_node_t)k) == (INT)Z) { w = k; break; }
     if (w >= 0) wr = pk_node_row_find((pk_node_t)w);
     PK_NOSW_ENTER();
     for (INT i = 0; i < PROTECT_MAX_OBJS; i++)
@@ -557,14 +561,14 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     /* the loop itself (RPU limit 1): every peer ok, count the pushes per id.
      * Holder Y only: Y 0, Z 1, all others but me 1. Then W holds too: Z still 1. */
     for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
-    INT np1 = protect_push_narrow(o, me, rp_ok_all, rp_count);
-    INT lY = rp_cnt[Y], lZ = rp_cnt[Z], lme = (me < DNODE_MAX) ? rp_cnt[me] : 0, lmax = 0;
+    INT np1 = protect_push_narrow(o, lm, rp_ok_all, rp_count);
+    INT lY = rp_cnt[Y], lZ = rp_cnt[Z], lme = rp_cnt[lm], lmax = 0;
     for (INT k = 0; k < DNODE_MAX; k++) if (rp_cnt[k] > lmax) lmax = rp_cnt[k];
     INT lZw = 1, lW = 0;
     if (wr >= 0) {
         o->holders[wr] = 1;
         for (INT k = 0; k < DNODE_MAX; k++) rp_cnt[k] = 0;
-        (void)protect_push_narrow(o, me, rp_ok_all, rp_count);
+        (void)protect_push_narrow(o, lm, rp_ok_all, rp_count);
         lZw = rp_cnt[Z]; lW = rp_cnt[w];
         o->holders[wr] = 0;
     }
@@ -573,7 +577,11 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     if (lY)              { emit("[row-push-protect] FAIL: the loop pushes to the holder\r\n"); bad++; }
     if (lZ != 1)         { emit("[row-push-protect] FAIL: the loop does not push once to a peer that holds nothing\r\n"); bad++; }
     if (lme || lmax > 1) { emit("[row-push-protect] FAIL: the loop pushes to me or twice to one peer\r\n"); bad++; }
-    if (np1 != DNODE_MAX - 2) { emit("[row-push-protect] FAIL: the loop's push count is not every peer but me and the holder\r\n"); bad++; }
+    if (np1 != DNODE_MAX - 2) {
+        emit("[row-push-protect] FAIL: the loop's push count is not every peer but me and the holder\r\n"); bad++;
+        pt_puts("[row-push-protect] count "); pt_putdec((UW)np1); pt_puts(" me "); pt_putdec((UW)lm);
+        pt_puts(" Y "); pt_putdec((UW)Y); pt_puts(" yr "); pt_putdec((UW)yr); pt_puts("\r\n");
+    }
     if (lZw != 1)        { emit("[row-push-protect] FAIL: the loop skips a peer because another id's row has its number\r\n"); bad++; }
     if (lW)              { emit("[row-push-protect] FAIL: the loop pushes to the second holder\r\n"); bad++; }
     if (!skipY)  { emit("[row-push-protect] FAIL: pushes again to a holder\r\n"); bad++; }

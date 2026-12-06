@@ -5,6 +5,8 @@
 # One hosted node, `nodes rowpush` (protect_row_push_self_test):
 #   a test unit held by narrow id Y; the loop must skip Y, must not skip Z
 #   (holds nothing), and must not skip Z when another id's row is numbered Z.
+#   Then the loop itself (protect_push_narrow, every peer ok, pushes counted
+#   per id): none to the holder or me, one to Z and to each other peer.
 # Shipped build: row == id, green before and after the slice. With
 # -DN3R_ROW_SHIFT=5 the id-indexed form (master) is red; the slice is green.
 # Negative: -DN3R_ROW_SHIFT=5 -DN3R_NC_PROTECT_PUSHIDX (the id form again) red.

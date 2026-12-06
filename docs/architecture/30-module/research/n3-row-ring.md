@@ -96,3 +96,16 @@ hosted の `DNODE_ROWS`＝DNODE_MAX＋32。行 0..63 は番号そのもの、広
 - 試験は push の数を数える代わりに、ループが聞く関数そのものを自己試験 `nodes rowpush` で見る（Y が持つ→飛ばす・Z は持たない→飛ばさない・別の番号 W の行が Z と同じ数→飛ばさない）。台本 tests/unbounded/run_n3_rowpush.sh（1 台）。陰性 -DN3R_NC_PROTECT_PUSHIDX
 - 限界: ループが本当にこの関数を通るかは読みでしか見ていない（生きた push の数は数えていない）
 - 監査-257（12-06）限界つき PASS: 素・SHIFT=5・SHIFT=62 各 2/2 緑、陰性と壊し noskip・rowisid（行を番号のまま）は赤 2/2。**壊し loopidx（ループの呼びを holders[n] に戻す）は SHIFT=5 で緑 2/2＝上の限界の実測**。次の切れ: 宛先ごとの push の数を数え、生きた 2 台（SHIFT=5）で持っている台への push が止まることを見る試験
+
+## 15. 限界①の穴＝ループそのものを試験で回す（12-06 20:00 の回、枝 test/n3-rowpush-loop、監査待ち）
+
+- 生きた 2 台では、持っている台に届けば数が R に届いて駆動そのものが止まる＝余分な push は 1 tick ほどしか出ず、決まって赤にするには R を仲間より大きく保つ仕掛けが要る。代わりに hosted の狭いループを `protect_push_narrow`（自分・行で聞く持ち主・ok＝生死と地域・push を引数に）へ切り出し、`nodes rowpush` が「全員 ok・数える push」でその関数を回す: 持ち主と自分へ 0、Z と他の全員へ 1、合計は全員−2、別の番号 W も持つときも Z へ 1・W へ 0
+- 残る限界: protect_tick がこの関数を呼ばずに番号のループを書き直すと試験は見ない（壊し nocall）。ベアは前のままの番号のループ
+
+## 16. 写像をハッシュへ＝R1 を緑にする道筋（設計、12-06 20:00 の回）
+
+R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の DNODE_ROWS が DNODE_MAX＋32 だから（狭い番号の行が番号そのもの）。道筋は 3 切れ:
+
+1. **残りの持ち主を SHIFT で通す**（小さい）: r3 の [pull-answered-once] の `mq_ask_state[aorg]` は 12-06 13:00 の回が限界として閉じた（害が見えない）。残りは pfs_repl の自己試験が番号で保存・確かめる所（`last_ann_seq[1]`・`[2]`、`last_want_seq[43]`）と r3 の試験用 `mhi_seen[DNODE_MAX]`（2 で [DNODE_MAX] のまま残ると R1 が赤）。合否: SHIFT=5 で pfs・r3 の自己試験が素と同じ PASS、`mhi_seen` を行に
+2. **狭い番号も輪から行を取る**（本体）: ROW_NARROW をやめ、全番号が row_lookup と割り当て（§3 の渡し方）を通る。DNODE_ROWS＝PK_NODE_ROWS（96）、row_id・row_touch も 96。引きはまず線形のまま（答えを変える切れと速さの切れを分ける）。`nodes rows` の「行 0 が番号 0」は新しい約束（狭い番号も行を取る・SWIM の枠を持つ番号は渡さない）に書き直す。合否: R1 5/5 緑・R4・SHIFT の腕の試験（rowshift・rowpush・rowclear）が素のビルドで同じ結果・crown 全バイト同じ（ベアはマクロのまま）・build_all。危ない所: ループで取る方の `pk_node_row` を死んだ番号に呼ぶと 64 行を埋める（region の 7 か所は ALIVE の後で呼ぶと読んだ、ほかは切れの中で全部読む）、行を握ったまま 300 s 待つタスク
+3. **引きを nodemap.h のハッシュへ**（速さだけ）: 答えは 2 と同じ。自己試験で線形とハッシュの答えを乱数の番号列で突き合わせる。測る所: protect の狭いループ（64 番号×行の引き）と region_recompute の 1 回の時間を、線形とハッシュの同時の腕で
