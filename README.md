@@ -1,10 +1,10 @@
 **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
-> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `e4666a23`.
+> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `bfa0048b`.
 
 # p-kernel
 
-**An OS where AI never dies** — a research kernel written from scratch.
+A research kernel, written from scratch, for **yurikago** — an ark that keeps the lived records of people. The aim is "an OS where AI never dies", but **never dying does not mean it cannot be stopped**: it runs only on devices whose owners agreed, and people can always stop it.
 
 The idea: instead of living in one company's data center, an AI is spread across many ordinary devices — PCs, phones, small boards — so that as long as any one of them is still running, a failure does not kill it. p-kernel builds that "home for an AI that participants bring together, and participants can stop" starting from the kernel, the lowest layer of the OS.
 
@@ -17,7 +17,7 @@ This README keeps **what runs today, what is being designed, and what is only a 
 
 ## Goal
 
-The project's goal, as written in the Japanese README (with dated notes):
+The first goal note, kept in the words of the time (from the Japanese README, with dated notes). The current purpose is in "What p-kernel is" below.
 
 	Build a platform that satisfies an AI's self-preservation.
 	Do distributed computing at the kernel level.
@@ -272,4 +272,4 @@ help                     ← all commands
 
 ## License
 
-See `LICENSE`. Original code is **BSD-3-Clause**. The kernel core (`kernel/mtkernel3/`, derived from μT-Kernel 3.0) follows the **T-License 2.2**.
+See `LICENSE`. Original code is **BSD-3-Clause**. The kernel core (`kernel/mtkernel3/`, derived from μT-Kernel 3.0) follows the **T-License 2.2**. Files from other origins are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
