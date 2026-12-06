@@ -48,7 +48,9 @@
 int       pk_node_row(pk_node_t id);        /* the row, taken if new; -1 if none */
 int       pk_node_row_find(pk_node_t id);   /* the row if it has one, else -1    */
 pk_node_t pk_node_of_row(int r);            /* the id in row r, or PK_NODE_NONE  */
-unsigned  pk_node_row_refused(void);        /* new ids that found the rows full  */
+unsigned  pk_node_row_refused(void);        /* takes that found the rows full: each
+                                             * call, so a rowless id asked for every
+                                             * tick counts thousands ([n3-rowfull]) */
 int       pk_node_row_self_test(void (*emit)(const char *));
 /* N3 4b (research/n3-row-ring.md §2, first slice): a table's owner registers
  * "clear row r" once; before a row is handed to another id, every one is
@@ -70,6 +72,7 @@ int       pk_node_row_reuse_clear(int row);               /* the hooks called   
 #define PK_ROW_IDLE_MS 300000u
 #endif
 unsigned  pk_node_row_given(void);          /* rows handed to a new id           */
+unsigned  pk_node_row_used(void);           /* ring rows taken (of PK_RING_ROWS) */
 int       pk_node_row_give_self_test(void (*emit)(const char *));
 int       swim_holds_slot(pk_node_t id);    /* swim.c: 1 if id has a SWIM slot   */
 #else

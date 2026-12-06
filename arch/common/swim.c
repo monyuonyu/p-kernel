@@ -22,6 +22,7 @@
 #include "region.h"     /* N-2b: region_{set,is}_super_capable, region_supernode */
 #if defined(_TK_HOSTED_LIBC_)
 #include "nodemap.h"    /* N2b: wide ids */
+#include "pk_node_row.h"   /* [rows] in swim_nodes_print */
 #endif
 #include "kernel.h"
 
@@ -1592,6 +1593,13 @@ void swim_nodes_print(void)
     sw_puts(" ids");                     /* who holds a slot ([n3-swim-cap] C6) */
     for (INT i = 0; i < SW_STORE; i++)
         if (sw_map.used[i]) { sw_puts(" "); sw_putdec(sw_map.id[i]); }
+    sw_puts("\r\n");
+    /* N3 4b (research/n3-row-ring.md §18): the row ring, taken / size, the
+     * new ids that found it full and the rows handed over ([n3-rowfull]) */
+    sw_puts("[rows] used "); sw_putdec(pk_node_row_used());
+    sw_puts("/"); sw_putdec(PK_RING_ROWS);
+    sw_puts(" refused "); sw_putdec(pk_node_row_refused());
+    sw_puts(" given "); sw_putdec(pk_node_row_given());
     sw_puts("\r\n");
 #endif
 }

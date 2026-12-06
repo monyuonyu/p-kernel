@@ -3998,6 +3998,30 @@ jobs:
           N3RS_KERNEL=/tmp/pk-n3rs-nc2 bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc2.log || true
           grep -aqF '[n3-rowshift] P2 FAIL' rowshift_nc2.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+      - name: "[n3-rowfull] N3 4b: a full row ring is counted and does not split the coordinator (BLOCKING)"
+        # research/n3-row-ring.md §18. Relay + 6 narrow nodes. The shipped ring (96):
+        # `nodes` prints [rows] used 6/96 refused 0, every region lists all 6. A ring of 4
+        # (-DPK_NODE_ROWS=4): used 4/4 refused > 0, one coordinator on every node (F5).
+        # N3R_NC_NO_REFUSE_COUNT => F2 red; N3R_NC_REGION_ROWLESS (a rowless peer
+        # dropped from the coordinator too) => F5 red.
+        run: |
+          bash tests/unbounded/run_n3_rowfull.sh | tee rowfull.log
+          grep -aqF '[n3-rowfull] ALL PASS' rowfull.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPK_NODE_ROWS=4 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf4
+          N3RF_KERNEL=/tmp/pk-n3rf4 N3RF_ROWS=4 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull4.log
+          grep -aqF '[n3-rowfull] ALL PASS' rowfull4.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DPK_NODE_ROWS=4 -DN3R_NC_NO_REFUSE_COUNT' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf-nc
+          N3RF_KERNEL=/tmp/pk-n3rf-nc N3RF_ROWS=4 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc.log || true
+          grep -aqF '[n3-rowfull] F2.1 FAIL' rowfull_nc.log
+          grep -aqF '[n3-rowfull] F5 PASS' rowfull_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DPK_NODE_ROWS=4 -DN3R_NC_REGION_ROWLESS' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf-nc2
+          N3RF_KERNEL=/tmp/pk-n3rf-nc2 N3RF_ROWS=4 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc2.log || true
+          grep -aqF '[n3-rowfull] F5 FAIL' rowfull_nc2.log
+          grep -aqF '[n3-rowfull] F2.1 PASS' rowfull_nc2.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
         # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow
         # push loop's holder check skips a holder and no one else. Shipped build and
