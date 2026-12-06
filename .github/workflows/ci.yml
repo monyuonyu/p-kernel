@@ -4357,6 +4357,14 @@ jobs:
         run: |
           timeout 1500 tests/host/run_st_replay_live.sh | tee st_replay_live.log
           grep -aF '[st-replay-live] ALL PASS' st_replay_live.log
+      # [st-replay-persist] third step (research/b-replay.md section 7): net lessons
+      # survive a restart, an ark lesson never reaches the disk, a bad file gives an
+      # empty store. Three negative builds inside the script (NOPERSIST P1,
+      # PERSIST_ARK P2, NOCHECK P3). It rebuilds and cleans. ~4 min in the container.
+      - name: the replay store survives a restart (st-replay-persist) and its negatives
+        run: |
+          timeout 1200 tests/host/run_st_replay_persist.sh | tee st_replay_persist.log
+          grep -aF '[st-replay-persist] ALL PASS' st_replay_persist.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
