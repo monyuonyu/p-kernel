@@ -71,3 +71,5 @@
 - `student replayseed` は試験の口（作った授業を入れるだけ、網・ark の道は通らない）。限界: 本物の網の授業と取り消しの後の再起動は、この試験では通らない
 
 **監査-257・258（12-06 17:00・18:45 の回）: 限界つき PASS。** 枝の木と master bb9a0fab に合わせた木の両方で run_st_replay_persist.sh ALL PASS（陰性 3 つ赤。NOPERSIST は P1〜P3 とも赤＝ファイルが無いので当然）、run_st_replay_live.sh ALL PASS（陰性 6 つ赤）。監査者の壊し: 起動時に読まない→P1・P3 赤、ark の印を bit 30 で見る→P1・P2 赤。自己試験は本物の蔵を退避・復元し、ディスクに触れない（replay_drop_ark_mem）。限界: ① strp_save は g_replay_blob を PK_NOSW の外で書き出し、一時ファイルの名前も 1 つ＝offer（cradle）と取り消し（ark_rec）が重なると混ざりうる。像に ark の授業は入らない＝漏れない、混ざったファイルは FNV で弾かれ空の蔵＝失う側（未測定、まれ）② strp_load は PK_NOSW の中でファイルを読む ③ `student replayseed` は製品のシェルにある＝打つと作った授業 2 つがディスクに残る（試験の口、§5 の replaytest と違い本物の蔵に入る）
+
+**③ は閉じた（RSH2＝fix/replayseed-hook、監査-260 で PASS）**: `student replayseed` は -DSTRP_TEST_HOOK のビルドだけ。試験 P0（フックなしのビルドで印なし・ファイルに NETLESSON なし・n=0）は直す前に赤・直した後に緑。監査者の壊し（#ifdef の名を違える）で P0 緑・素の P1〜P3 赤＝試験は本当にフラグに頼る。限界: 出荷のビルドで打つと、知らない副コマンドと同じく後ろの道（赤ちゃんを作り蒸留して保存）へ落ちる＝前からの振る舞い
