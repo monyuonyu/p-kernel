@@ -23,6 +23,12 @@
 #   nc-new-trim    a new record from #arnew is .trim()ed: A10-new FAIL, A10-list PASS
 #   nc-vis-both    changing #arvis also posts learn=yes (two at once, 7.2 5):
 #                  A10-vis FAIL, A10-new PASS
+# The moment line and its card (A11, #50 3, 2026-12-06; fixed before first run):
+#   nc-card-blank  the card's sentence is not drawn (the loop of fillText keeps
+#                  only y+=80): A11-card FAIL, A11-row PASS
+#   nc-mo-none     the page drops the moments it fetched (shows "none yet"):
+#                  A11-row FAIL, A10-list PASS
+# The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
 # anchor must not turn into a silent green).
 # Needs python3 + playwright (+ a chromium: PK_CHROMIUM, or `playwright install
@@ -37,7 +43,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${ARK_DOM_PORT:-17841}"
-ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both}"
+ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/arkdom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -61,7 +67,7 @@ arm() {  # <name> <galaxy.html>
         tail -20 "$WORK/$1.build"; echo "[ark-dom] $1 build FAIL"; REDS="$REDS $1-build"; return 1
     fi
     mkdir -p "$WORK/$1"
-    timeout 600 python3 "$HERE/ark_entry_dom.py" "$BOOT/p-kernel" "$WORK/$1" "$PORT" > "$WORK/$1.out" 2>&1
+    ARK_DOM_CARD="/tmp/ark_dom_card_$1.png" timeout 600 python3 "$HERE/ark_entry_dom.py" "$BOOT/p-kernel" "$WORK/$1" "$PORT" > "$WORK/$1.out" 2>&1
     sed "s/^\[ark-dom\] /[ark-dom] $1 /" "$WORK/$1.out"
     for f in "$WORK/$1"/*/node.log; do [ -f "$f" ] && cp "$f" "/tmp/ark_dom_$1_$(basename "$(dirname "$f")").log"; done
 }
@@ -72,7 +78,7 @@ want() {  # <arm> <PASS|FAIL> <check>...
 }
 
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
-     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit"
+     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card"
 # shellcheck disable=SC2086
 if arm plain "$SRC"; then want plain PASS $ALL; fi
 case " $ARMS " in *" nc-no-header "*)
@@ -124,6 +130,17 @@ case " $ARMS " in *" nc-vis-both "*)
         if arm nc-vis-both "$WORK/both.html"; then want nc-vis-both FAIL A10-vis; want nc-vis-both PASS A10-new; fi
     else REDS="$REDS nc-vis-both-anchor"; fi ;;
 *) REDS="$REDS nc-vis-both-skipped" ;; esac
+case " $ARMS " in *" nc-card-blank "*)
+    if mutate "$WORK/blank.html" 'for(const l of lines){ g.fillText(l,80,y); y+=80; }' \
+              'for(const l of lines){ y+=80; }'; then
+        if arm nc-card-blank "$WORK/blank.html"; then want nc-card-blank FAIL A11-card; want nc-card-blank PASS A11-row; fi
+    else REDS="$REDS nc-card-blank-anchor"; fi ;;
+*) REDS="$REDS nc-card-blank-skipped" ;; esac
+case " $ARMS " in *" nc-mo-none "*)
+    if mutate "$WORK/monone.html" 'if(r.ok) rows=(await r.json()).moments||[];' 'if(r.ok) rows=[];'; then
+        if arm nc-mo-none "$WORK/monone.html"; then want nc-mo-none FAIL A11-row; want nc-mo-none PASS A10-list; fi
+    else REDS="$REDS nc-mo-none-anchor"; fi ;;
+*) REDS="$REDS nc-mo-none-skipped" ;; esac
 make -C "$BOOT" clean >/dev/null 2>&1
 echo "[ark-dom] logs: /tmp/ark_dom_<arm>_<node>.log"
 if [ -z "$REDS" ]; then echo "[ark-dom] ALL PASS"; exit 0; fi

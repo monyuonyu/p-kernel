@@ -31,11 +31,12 @@ Second node (a fresh store), the "come back" path:
              opens on the key step again, says it was shown once (#aekeygone, the
              route is 410) and does not show the key; "written down" goes on
   A8-skip    "skip" on the heir step: GET /ark/heir is null, the record still writes
+Node 1 after A8 and A10: A11-row, A11-card (the moment line and its card PNG; see a11)
 Prints "[ark-dom] <check> PASS|FAIL". Exit 0 only if every check ran and passed.
 The browser: PK_CHROMIUM = a chrome-headless-shell / chromium binary, else
 Playwright's own download (CI: `python3 -m playwright install chromium`).
 """
-import hashlib, json, os, re, socket, subprocess, sys, time
+import base64, hashlib, json, os, re, socket, struct, subprocess, sys, time
 
 from playwright.sync_api import sync_playwright
 
@@ -81,10 +82,13 @@ LIVE = []                                 # nodes to kill if the script dies
 
 
 class Node:
-    def __init__(self, tag):
+    def __init__(self, tag, moments=None):
         self.dir = os.path.join(work, tag)
         self.pfs = os.path.join(self.dir, "pfs")
         os.makedirs(self.pfs, exist_ok=True)
+        if moments is not None:               # A11: the moments file before the node reads it
+            with open(os.path.join(self.pfs, "moments"), "wb") as f:
+                f.write(moments)
         env = dict(os.environ, PKERNEL_NODE_ID="1", PKERNEL_PFS_DIR=self.pfs,
                    PKERNEL_GALAXY_PORT=str(port))
         self.log = open(os.path.join(self.dir, "node.log"), "ab")
@@ -166,7 +170,10 @@ def open_page(browser, tok, reqs, posts, sent=None):
     posts has them only once the answer is back: a check that counts posts right
     after a click races the answer (CI 45020275743: nc-key-on-open closed the entry
     before the key POST's answer, A8-later counted 0 and stayed green)"""
-    ctx = browser.new_context(viewport={"width": 411, "height": 800})
+    # ARK_DOM_LOCALE (A11): the browser's language, so a person can look at the card
+    # in another language (the page picks its words from navigator.languages)
+    ctx = browser.new_context(viewport={"width": 411, "height": 800},
+                              locale=os.environ.get("ARK_DOM_LOCALE") or None)
     pg = ctx.new_page()
     pg.on("console", lambda m: print("[ark-dom] note console: %s" % m.text[:200], flush=True)
           if m.type in ("error", "warning") else None)
@@ -284,7 +291,91 @@ def a10(pg, tok):
         "same=%s row0=%s seq0=%s" % (bool(ok), r, seq0))
 
 
-GUARDED_PREFIX = ("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
+# A11 (#50 3, 2026-12-06; fixed before the checks were first run): the records screen
+# with one moment, and the card the owner would post. The moment is made by the test:
+# node 1's PKERNEL_PFS_DIR/moments is written before the node starts, in the MU_FILE
+# layout of r3_incontext.c (U4 magic "MOM1", U4 n, then R3_FQ_MAX=4 records of
+# { U4 seq; U4 t; U1 key; U1 val; U1 has_val; U1 rsv }, little endian, 56 bytes) with
+# n = 1: key MO_KEY, the value MO_VAL kept at the moment (has_val 1, M10), at MO_AT.
+# The words come from the node (GET /ark/moments.json), not from this file.
+#   A11-row   moments.json has exactly that moment (a key and a value word, at MO_AT);
+#             #molist has exactly one .morow, its text is the page's sentence with
+#             that key, that value and a date, and it has the "make a card" button
+#   A11-card  the button gives a download that is a PNG of 1080 x 1080; decoded by
+#             the browser: the corner is the card's background (#0b0d14), the body
+#             band (y 100..940) has at least 1500 pixels of the text's light colour
+#             in at least 2 lines (runs of pixel rows with such pixels), the foot band
+#             (y 960..1010) has at least 200 pixels that are not background.
+#             The PNG is kept (ARK_DOM_CARD = a path) so a person can look at it.
+MO_KEY, MO_VAL, MO_AT = 2, 5, 1764500000
+MO_FILE = (struct.pack("<II", 0x4D4F4D31, 1) + struct.pack("<IIBBBx", 1, MO_AT, MO_KEY, MO_VAL, 1)
+           + b"\0" * 36)
+A11 = ["A11-row", "A11-card"]
+CARD_PIX = """async (b64) => {
+  const im = new Image();
+  await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = "data:image/png;base64," + b64; });
+  const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+  const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data, W = c.width;
+  const px = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  const bg = px(4, 4);
+  const isbg = p => Math.abs(p[0] - 11) + Math.abs(p[1] - 13) + Math.abs(p[2] - 20) <= 6;
+  let body = 0, foot = 0, lines = 0, prev = false;      // lines: runs of rows with text
+  for (let y = 100; y < 940; y++) {
+    let n = 0;
+    for (let x = 0; x < W; x++) { const p = px(x, y); if (p[0] > 150 && p[1] > 160 && p[2] > 180) n++; }
+    body += n; if (n && !prev) lines++; prev = n > 0;
+  }
+  for (let y = 960; y < 1010; y++) for (let x = 0; x < W; x++) if (!isbg(px(x, y))) foot++;
+  return { w: im.width, h: im.height, bg: bg, bgok: isbg(bg), body: body, lines: lines, foot: foot };
+}"""
+
+
+def a11(pg, tok, browser):
+    st, b = raw("GET", "/ark/moments.json", b"", tok)
+    try:
+        ms = json.loads(b.decode("utf-8")).get("moments", [])
+    except Exception:
+        ms = []
+    m = ms[0] if len(ms) == 1 else {}
+    k, v = m.get("key", ""), m.get("value", "")
+    js_ok = st == 200 and len(ms) == 1 and k != "" and v != "" and m.get("at") == MO_AT
+    # the records screen is open on the list after A10-edit's version: back to the list
+    if shown(pg, "#arback"):
+        pg.click("#arback")
+    rows = poll(pg, lambda: pg.eval_on_selector_all(
+        "#molist .morow", "es=>es.map(e=>[(e.querySelector('span')||{}).textContent||'', !!e.querySelector('button')])")
+        if shown(pg, "#molist") else None) or []
+    want = pg.evaluate("(m)=>moText(m)", m) if m else None
+    row_ok = (js_ok and len(rows) == 1 and rows[0][1] and rows[0][0] == want
+              and k in rows[0][0] and v in rows[0][0])
+    res("A11-row", row_ok, "json=%s %r rows=%r want=%r" % (st, ms, rows, want))
+    if not (len(rows) == 1 and rows[0][1]):
+        res("A11-card", False, "no card button")
+        return
+    with pg.expect_download(timeout=15000) as dl:
+        pg.click("#molist .morow button")
+    path = os.path.join(work, "card.png")
+    dl.value.save_as(path)
+    data = open(path, "rb").read()
+    out = os.environ.get("ARK_DOM_CARD")
+    if out:
+        open(out, "wb").write(data)
+    sig = data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR"
+    w, h = struct.unpack(">II", data[16:24]) if sig else (0, 0)
+    pix = {}
+    if sig:
+        ctx2 = browser.new_context()
+        p2 = ctx2.new_page()
+        pix = p2.evaluate(CARD_PIX, base64.b64encode(data).decode())
+        ctx2.close()
+    ok = (sig and (w, h) == (1080, 1080) and pix.get("w") == 1080 and pix.get("bgok")
+          and pix.get("body", 0) >= 1500 and pix.get("lines", 0) >= 2 and pix.get("foot", 0) >= 200)
+    print("[ark-dom] note card: %d bytes %dx%d pix=%s" % (len(data), w, h, pix), flush=True)
+    res("A11-card", ok, "png=%s %dx%d pix=%s" % (sig, w, h, pix))
+
+
+GUARDED_PREFIX =("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
 
 
 def main():
@@ -293,7 +384,7 @@ def main():
         browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
 
         # ---- node 1: the whole first run ----
-        n = Node("n1")
+        n = Node("n1", MO_FILE)
         if not n.up():
             res("A8-up", False, "galaxy did not answer")
             n.stop(); browser.close(); return
@@ -385,6 +476,7 @@ def main():
         res("A8-done", closed and not intro_open and not ent_open and n401 == 0,
             "closed=%s intro=%s entry=%s 401s=%d" % (closed, intro_open, ent_open, n401))
         a10(pg, tok)
+        a11(pg, tok, browser)
         ctx.close()
         n.stop()
 
@@ -471,7 +563,7 @@ finally:                                  # never leave a node on the port (the 
             p.kill()
             p.wait()
 ALLC = ["A8-url", "A8-ask", "A8-order", "A8-key", "A8-clear", "A8-header", "A8-heir", "A8-rec", "A8-done",
-        "A8-later", "A8-resume", "A8-skip"] + A10
+        "A8-later", "A8-resume", "A8-skip"] + A10 + A11
 for c in ALLC:                            # a check the run never reached is a red
     if c not in RESULTS:
         res(c, False, "not reached")
