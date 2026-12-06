@@ -3991,6 +3991,22 @@ jobs:
           N3RS_KERNEL=/tmp/pk-n3rs-nc2 bash tests/unbounded/run_n3_rowshift.sh | tee rowshift_nc2.log || true
           grep -aqF '[n3-rowshift] P2 FAIL' rowshift_nc2.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+      - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
+        # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow
+        # push loop's holder check skips a holder and no one else. Shipped build and
+        # -DN3R_ROW_SHIFT=5 green; N3R_NC_PROTECT_PUSHIDX (holders[id] again) red.
+        run: |
+          bash tests/unbounded/run_n3_rowpush.sh | tee rowpush.log
+          grep -aqF '[n3-rowpush] ALL PASS' rowpush.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rp
+          N3RP_KERNEL=/tmp/pk-n3rp bash tests/unbounded/run_n3_rowpush.sh | tee rowpush5.log
+          grep -aqF '[n3-rowpush] ALL PASS' rowpush5.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DN3R_ROW_SHIFT=5 -DN3R_NC_PROTECT_PUSHIDX' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rp-nc
+          N3RP_KERNEL=/tmp/pk-n3rp-nc bash tests/unbounded/run_n3_rowpush.sh | tee rowpush_nc.log || true
+          grep -aqF '[n3-rowpush] RED' rowpush_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[unbounded-live] multi-process relay row is a NOT-YET-WIRED follow-up (placeholder SKIPs)"
         run: bash tests/unbounded/run_unbounded_live.sh
       - name: Both hosted targets still link clean (bare-metal .text is the crown-text-identity job — re-blessed this wave)
