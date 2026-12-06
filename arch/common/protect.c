@@ -553,10 +553,14 @@ INT protect_row_push_self_test(void (*emit)(const char *))
     /* rows for Z then Y (they take them if new): on the ring (§16 step 2) a
      * fresh table gives Y a row that is not its id, so a loop reading
      * holders[id] is seen without -DN3R_ROW_SHIFT */
+    /* on a fresh ring: me+4 row 0, me+3 row 1 (= Z's number: the W), Z row 2,
+     * Y row 3 (rows already taken just shift these; the W may then be none) */
+    (void)pk_node_row((pk_node_t)((lm + 4) % DNODE_MAX));
+    (void)pk_node_row((pk_node_t)((lm + 3) % DNODE_MAX));
     (void)pk_node_row(Z);
     INT yr = pk_node_row(Y), w = -1, wr = -1;
     for (INT k = 0; k < DNODE_MAX; k++)            /* W: an id whose row is numbered Z */
-        if ((pk_node_t)k != Z && (pk_node_t)k != me && (pk_node_t)k != lm &&
+        if ((pk_node_t)k != Z && (pk_node_t)k != Y && (pk_node_t)k != me && (pk_node_t)k != lm &&
             pk_node_row_find((pk_node_t)k) == (INT)Z) { w = k; break; }
     if (w >= 0) wr = pk_node_row_find((pk_node_t)w);
     PK_NOSW_ENTER();

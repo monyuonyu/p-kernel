@@ -1192,11 +1192,11 @@ INT pfs_repl_wide_self_test(void (*emit)(const char *))
 
     pk_node_t saved_my = drpc_my_node;
     UW saved_rx = stat_want_rx;
-    INT r299 = pk_node_row(299);
-    if (r299 < DNODE_MAX) PFW_FAIL("W 299 has no row of its own");
+    INT r299 = pk_node_row(299), r43 = pk_node_row(43);   /* §16 step 2: narrow 43 by its row too */
+    if (r299 < PK_ROW_BASE || r43 < 0 || r43 == r299) PFW_FAIL("W 299 has no row of its own");
     else {
-        UW s43 = last_want_seq[43], s299 = last_want_seq[r299];
-        drpc_my_node = 5; last_want_seq[43] = 0; last_want_seq[r299] = 0;
+        UW s43 = last_want_seq[r43], s299 = last_want_seq[r299];
+        drpc_my_node = 5; last_want_seq[r43] = 0; last_want_seq[r299] = 0;
         pr_memset(&ww, 0, (UW)sizeof ww);
         ww.p.magic = PFSR_WANT_MAGIC; ww.p.seq = 7; ww.p.src_node = 0xFF;
         for (INT i = 0; i < PFS_ID_LEN; i++) ww.p.id[i] = (U1)(0x5A ^ i);   /* not held */
@@ -1204,14 +1204,14 @@ INT pfs_repl_wide_self_test(void (*emit)(const char *))
         pfsr_want_take(&ww.p, (W)sizeof ww);
         pfsr_want_take(&ww.p, (W)sizeof ww);                        /* same seq again */
         UW d1 = stat_want_rx - saved_rx;
-        if (d1 != 1 || last_want_seq[r299] != 7 || last_want_seq[43] != 0)
+        if (d1 != 1 || last_want_seq[r299] != 7 || last_want_seq[r43] != 0)
             PFW_FAIL("W a wide WANT was not taken once on 299's own row");
         ww.p.seq = 8; pfsr_want_take(&ww.p, (W)sizeof ww.p);        /* 0xFF, no tail */
         ww.p.seq = 9; ww.src_lo = 43; ww.src_hi = 0;
         pfsr_want_take(&ww.p, (W)sizeof ww);                        /* 0xFF + narrow tail */
-        if (stat_want_rx - saved_rx != d1 || last_want_seq[43] != 0)
+        if (stat_want_rx - saved_rx != d1 || last_want_seq[r43] != 0)
             PFW_FAIL("W 0xFF without a wide tail was taken");
-        last_want_seq[43] = s43; last_want_seq[r299] = s299;
+        last_want_seq[r43] = s43; last_want_seq[r299] = s299;
     }
     drpc_my_node = saved_my; stat_want_rx = saved_rx;
 #undef PFW_FAIL
