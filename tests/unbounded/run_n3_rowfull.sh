@@ -15,6 +15,9 @@
 #   F3  the region lists only ids with a row: members <= U, size == members;
 #       C >= N: size == N (every live node is a member)
 #   F4  every node is alive and answered (printed the [rows] line)
+#   F5  one coordinator: every node's last "[region] id=" is the same
+#       (fix/region-rowless: a live peer without a row still counts for the
+#       coordinator, the lowest id; -DN3R_NC_REGION_ROWLESS => F5 RED)
 # Measured on a full ring (C < N): a live peer without a row is not a member
 # of the region (region.c: `if (r < 0) continue`) — the limit, by number,
 # printed as "[n3-rowfull] note"; not a check (the design of §3: refuse and
@@ -95,6 +98,14 @@ for i in $(seq 1 "$N"); do
     if kill -0 "${NPID[$i]}" 2>/dev/null && [ -n "$L" ]; then res "F4.$i" PASS "alive"
     else res "F4.$i" FAIL "dead or silent"; fi
 done
+# F5 (added 12-07 04:40, before fix/region-rowless): one coordinator. Every
+# node's last "[region] id=" is the same. On a full ring master d5d19d10 splits
+# (the node whose own row others lack calls itself coordinator, the rest pick
+# the lowest id they have a row for).
+coords="$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] id=' | tail -1 | grep -oE 'id=[0-9]+'; done | sort | uniq -c | tr '\n' ' ')"
+if [ "$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] id=' | tail -1 | grep -oE 'id=[0-9]+'; done | sort -u | wc -l)" = 1 ]; then
+    res F5 PASS "one coordinator: $coords"
+else res F5 FAIL "coordinators: $coords"; fi
 for i in $(seq 1 "$N"); do eval "exec $((i + 10))>&-"; done
 if [ -n "${N3RF_LOGDIR:-}" ]; then mkdir -p "$N3RF_LOGDIR"; cp "$d"/*.log "$N3RF_LOGDIR"/; fi
 if [ -z "$REDS" ]; then echo "[n3-rowfull] ALL PASS"; exit 0; fi
