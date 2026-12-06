@@ -2067,7 +2067,10 @@ int student_shell_cmd(const char *args, emit_fn emit)
     }
     /* `student replayseed` [st-replay-persist] (run_st_replay_persist.sh): a
      * test hook, two made-up net lessons and one ark-tagged one through the
-     * product offer (so through the disk write). No resident baby needed. */
+     * product offer (so through the disk write). No resident baby needed.
+     * Test builds only (-DSTRP_TEST_HOOK, 2026-12-07): in a shipped build the
+     * made-up lessons would stay in the person's store across restarts (P0). */
+#ifdef STRP_TEST_HOOK
     if (strncmp(p, "replayseed", 10) == 0) {
         static uint8_t ls[400];
         static const char *const w[3] = { "NETLESSON-0 ", "NETLESSON-1 ", "ARKSECRET-2 " };
@@ -2080,6 +2083,7 @@ int student_shell_cmd(const char *args, emit_fn emit)
         emit("[st-replay-seed] offered 2 net lessons and 1 ark lesson\r\n");
         return 0;
     }
+#endif
     /* `student clrtest` [clr-mid] (run_cradle_clrmid.sh): no resident baby needed */
     if (strncmp(p, "clrtest", 7) == 0) {
         extern int cradle_clrmid_self_test(void (*emit)(const char *));
