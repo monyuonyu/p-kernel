@@ -5044,6 +5044,11 @@ jobs:
       # B3 run itself (run_b3_data.sh) needs the teacher's texts: not in CI.
       - name: "[b3-self] B3 filter q1..q5 and judge (each gate reddens on its own break)"
         run: python3 tests/llm/b3_selftest.py
+      # 2026-12-07 (ROADMAP B6 first step): the judge E1 E2 NC1 on logs made in
+      # the test (seconds). The run itself (run_b6_data.sh) needs 6 MB of the
+      # teacher's texts and about 12 h: not in CI.
+      - name: "[b6-self] B6 judge E1 E2 NC1 (each gate reddens on its own break; NC2 = S logs as M)"
+        run: python3 tests/llm/b6_selftest.py
       # 2026-11-03 (ROADMAP B5): the generation and finite gates of one round and
       # the judge's self-test (seconds). The cert on seeds 43..50 is not in CI.
       - name: "[b5] a round takes only its generation, nothing non-finite (2 falsifiers red; the judge's self-test)"
