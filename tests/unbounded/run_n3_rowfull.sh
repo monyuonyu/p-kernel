@@ -54,7 +54,16 @@ NPID=()
 start() {
     i=$1
     mkfifo "$d/f$i"
-    env PKERNEL_NODE_ID="$i" PKERNEL_SUPERNODE="${N3RF_SUPER:-0}" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" \
+    # N3RF_WIDE=1: every node a wide id 300+i (the test hook of run_n2c_wide.sh),
+    # its own PKERNEL_PFS_DIR for its key; the region's wide loop then holds the
+    # coordinator (audit-261 limit: that loop's rowless line had no test)
+    if [ "${N3RF_WIDE:-0}" = 1 ]; then
+        mkdir -p "$d/p$i"
+        set -- PKERNEL_NODE_WIDE=1 PKERNEL_N2C_TEST_WIDE0=$((300 + i)) PKERNEL_PFS_DIR="$d/p$i"
+    else
+        set -- PKERNEL_NODE_ID="$i"
+    fi
+    env "$@" PKERNEL_SUPERNODE="${N3RF_SUPER:-0}" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" \
         timeout $((WAIT + 120)) "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
     NPID[$i]=$!; PIDS="$PIDS $!"
     eval "exec $((i + 10))<>\"\$d/f\$i\""
