@@ -129,10 +129,11 @@ R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の 
 - 限界: ① 輪が満ちると region の size は台ごとに違う（4 of 6）、supernode も行で選ぶ（行の無い仲間は選ばれない→§19 で直した）② refused は呼びの回数（行の無い番号は毎 tick 数える＝数千）③ SHIFT のビルドでは used に飛ばした k 行も入る（KS5 で used 11）④ 既定の輪 96 で満ちるのは 96 番号を超えたとき（300 s で渡る）、実際の群れでは未測定
 - 監査-261（12-07 06:00、efcb977b、容器 /build/au261/a.txt）: 輪 96 2/2・輪 4 2/2 ALL PASS、NO_REFUSE_COUNT→F2 だけ赤、REGION_ROWLESS→F5 だけ赤。監査者の壊し: 狭いループの coordinator を外す→F5 赤、行の無い仲間を size に数える→F3 赤、**広いループの coordinator を外す→緑（広い番号の腕が無い＝限界）**、id 0 を同時に起動する版では ROWLESS が 2 回中 1 回緑（遅らせる起動が試験の歯）。crown 同じ。限界: coordinator が自分の表に無い番号になりうる（dkva は番号で送る、害は未測定）
 
-## 19. 輪が満ちても supernode・先生を 1 つに（12-07 22:15 の回、枝 test/n3-rowfull-sn → fix/region-supercap、監査待ち）
+## 19. 輪が満ちても supernode・先生を 1 つに（12-07 22:15 の回、枝 test/n3-rowfull-sn → fix/region-supercap、監査-263 限界つき PASS）
 
 - 害（F6、N3RF_SUPER=1＝全台が supernode 志願、輪 4・6 台）: rows_select は行のある番号しか見ないので、台ごとに「自分が行を持っている一番小さい番号」を選び、supernode が割れた（直す前 2/2 赤＝1:4:1・1:5）
 - 直し（hosted だけ）: 能力の bit0・bit1 を行に加えて SWIM の枠にも持つ（SWIM_PEER.cap01、region_set_*_capable が書く、枠を渡すと 0 に）。region_recompute の狭いループで、行の無い ALIVE・tau 内の番号のうち能力のある一番小さい番号を覚え、region_supernode・region_teacher は行の選びとの小さい方を返す。陰性 -DN3R_NC_SUPER_ROWLESS
 - 実測（容器 /build/rowfull/sc.txt）: 直し 2/2 ALL PASS（6 台とも node0）、陰性で F6 だけ赤、輪 4 SUPER なし・輪 96 SUPER ALL PASS。CI の [n3-rowfull] に輪 4 SUPER と陰性を足した
 - 広い番号の腕（監査-261 の限界）: N3RF_WIDE=1＝全台が広い番号 300+i（試験の口 PKERNEL_N2C_TEST_WIDE0）。輪 4 で直した木 3/3 ALL PASS、広いループの行の無い coordinator の行を消す壊しで F5 赤 2/2、陰性 REGION_ROWLESS で F5 だけ赤 2/2、輪 96 広い ALL PASS（容器 wt2.txt・wn.txt、build_all と並走）。**tau は広いとき 1000 ms**: 250 ms では直した木でも 2/5 赤＝広い仲間の RTT（v2 PING）が 25〜267 ms で、250 を超えた 1 台が id 300 を region から外した（行ではなく tau の割れ、wf1.txt）。CI に広い腕と陰性を足した
 - 限界: ① 枠（SWIM_PEERS）も満ちれば能力が読めず同じ割れ方（N4 の階層の仕事）② 先生（bit1）は生きた試験で動かしていない（同じ道を通るだけ）③ 選ばれた行の無い supernode は region の member 表に無い＝表で引く他の仕事との食い違いは未測定 ④ 広い仲間の RTT が狭いより大きい理由は調べていない（台帳に積む）
+- 監査-263（12-08 01:00、master a0bdee6c と合わせた木、容器 /build/au263 の a.txt・b.txt）: ci.yml の段そのまま rc 0（8 腕とも期待どおり）、crown 同じ。壊し: 広いループの行の無い coordinator を消す→F5 赤 2/2、swim_cap_note を書かない→F6 赤 2/2。**rl_pick の比べを逆にする壊しは 1 回は 6 台とも node1 で揃い F6 が緑**＝監査で F7（supernode＝coordinator＝最小の番号、N 台とも）を足した: 直し 3/3（輪 4 2・輪 96 1）PASS、逆の比べ 2/2・陰性 SUPER_ROWLESS で F7 赤。限界: 枠を渡しても cap01 を残す壊しは緑 2/2（試験の 6 台では枠が渡らない）、行の無い番号を他へ伝える cap_byte は行から読むので能力 0 を伝える（本人の言葉で直る、害は未測定）

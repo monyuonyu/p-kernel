@@ -19,6 +19,7 @@
 #       (fix/region-rowless: a live peer without a row still counts for the
 #       coordinator, the lowest id; -DN3R_NC_REGION_ROWLESS => F5 RED)
 #   F6  (only N3RF_SUPER=1, every node PKERNEL_SUPERNODE=1) one supernode on every node
+#   F7  (only N3RF_SUPER=1) that supernode is the coordinator (the lowest live id) on all N
 # Measured on a full ring (C < N): a live peer without a row is not a member
 # of the region (region.c: `if (r < 0) continue`) — the limit, by number,
 # printed as "[n3-rowfull] note"; not a check (the design of §3: refuse and
@@ -139,6 +140,16 @@ if [ "${N3RF_SUPER:-0}" = 1 ]; then
     if [ "$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] supernode=' | tail -1; done | sort -u | wc -l)" = 1 ]; then
         res F6 PASS "one supernode: $sns"
     else res F6 FAIL "supernodes: $sns"; fi
+    # F7 (audit-263): every node is a volunteer, so the supernode is the lowest
+    # live id = the coordinator, on all N nodes. F6 alone stayed green when
+    # rl_pick's compare was reversed and all six agreed on node1 (1 run of 2).
+    c0="$(clean 1 | grep -a '^\[region\] id=' | tail -1 | grep -oE 'id=[0-9]+' | cut -d= -f2)"
+    ok=0
+    for i in $(seq 1 "$N"); do
+        [ "$(clean "$i" | grep -a '^\[region\] supernode=' | tail -1)" = "[region] supernode=node${c0:-none}" ] && ok=$((ok + 1))
+    done
+    if [ -n "$c0" ] && [ "$ok" = "$N" ]; then res F7 PASS "supernode = coordinator node$c0 on $ok of $N"
+    else res F7 FAIL "supernode node${c0:-?} on $ok of $N, want $N ($sns)"; fi
 fi
 for i in $(seq 1 "$N"); do eval "exec $((i + 10))>&-"; done
 if [ -n "${N3RF_LOGDIR:-}" ]; then mkdir -p "$N3RF_LOGDIR"; cp "$d"/*.log "$N3RF_LOGDIR"/; fi
