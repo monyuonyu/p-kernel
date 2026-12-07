@@ -150,6 +150,9 @@ INT swim_wide_self_test(void (*emit)(const char *));
 BOOL swim_peer_reads_v2(pk_node_t id);
 /* `nodes v2cap`: bit 2 sent, read under the LWW gate, relayed. 0 = all pass. */
 INT swim_v2cap_self_test(void (*emit)(const char *));
+/* CAP-RELAY: `nodes caprelay` — an id with a slot and no row relays its
+ * slot's capability bits (cap_byte). 0 = all pass. */
+INT swim_cap_relay_self_test(void (*emit)(const char *));
 #endif
 
 /* ------------------------------------------------------------------ */
