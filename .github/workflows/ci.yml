@@ -4432,6 +4432,19 @@ jobs:
           MH_KERNEL=/tmp/pk-mh-nc timeout 600 tests/host/run_mind_history.sh | tee mind_history_nc.log || true
           grep -aF '[mhist] h1-life1 FAIL' mind_history_nc.log
           grep -aF '[mhist] h0-evict PASS' mind_history_nc.log
+      # The same revision twice (audit-264, survival-4.md section 6): blue green
+      # blue green keeps two records, history lists seq 3, undo takes back the
+      # held green, the undo is marked in history (one node, ~2 min).
+      # -DMC_NC_FOLD_REPEAT (the old fold) must turn r1 red. Leaves the plain kernel.
+      - name: mind repeat (ROADMAP 1-4, 1-7) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_repeat.sh | tee mind_repeat.log
+          grep -aF '[mrep] ALL PASS' mind_repeat.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMC_NC_FOLD_REPEAT >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MR_KERNEL=/tmp/pk-mr-nc timeout 600 tests/host/run_mind_repeat.sh | tee mind_repeat_nc.log || true
+          grep -aF '[mrep] r1-history FAIL' mind_repeat_nc.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice
