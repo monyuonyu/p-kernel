@@ -18,6 +18,9 @@
 #   r2 undo     life 1: `mind undo sky` takes the held green back to blue
 #               ("[mind] undo "sky": "green" -> "blue"") and explain then holds blue
 #   r3 life2    life 2 (after kill -9): the history still has the seq 3 line
+#   r4 undo-mark life 2: the value the undo took back (seq 4 green) is a history
+#               line "superseded by "blue" ..., by mind undo" (MHS's open point 3,
+#               decided "add" by audit-264: m_history shows the reason too)
 # Output: "[mrep] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MR_KERNEL (binary to test), MR_LOGDIR (default mktemp).
 set -u
@@ -87,6 +90,9 @@ L2="$LOGDIR/life2.log"
     | timeout 300 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$D" "$KERNEL" >"$L2" 2>&1
 if grep -aqE "$S3" "$L2"; then res r3-life2 PASS
 else res r3-life2 FAIL "life 2: no seq 3 line ($(grep -a 'history: [0-9]* value' "$L2" | head -1 | tr -d '\r' | cut -c1-60))"; fi
+S4U='seq 4 "sky" -> "green" .*superseded by "blue" .*, by mind undo'
+if grep -aqE "$S4U" "$L2"; then res r4-undo-mark PASS
+else res r4-undo-mark FAIL "life 2: $(grep -a 'seq 4 "sky"' "$L2" | head -1 | tr -d '\r' | cut -c1-120)"; fi
 
 echo "[mrep] logs: $LOGDIR"
 if [ -z "$REDS" ]; then echo "[mrep] ALL PASS"; exit 0; fi
