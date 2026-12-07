@@ -707,9 +707,15 @@ static UB   v2cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p 
 static UB cap_byte(pk_node_t node)
 {
 #if defined(_TK_HOSTED_LIBC_)
-    return (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
-              | (region_is_teacher_capable(node) ? 1 : 0) << 1
-              | (v2cap_get(node) ? 1 : 0) << 2);   /* N2 (ii)(a): relay bit 2 too */
+    UB c01 = (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
+                | (region_is_teacher_capable(node) ? 1 : 0) << 1);
+#if !defined(SWIM_NC_CAPRELAY_ROWONLY)
+    /* CAP-RELAY: an id with no row (a full ring) keeps its bits in its slot
+     * (swim_cap_note); relay those, not 0. -DSWIM_NC_CAPRELAY_ROWONLY: the old
+     * row-only read (negative control, `nodes caprelay` red) */
+    if (pk_node_row_find(node) < 0) c01 = (UB)(swim_cap_of(node) & 3u);
+#endif
+    return (UB)(c01 | (v2cap_get(node) ? 1 : 0) << 2);   /* N2 (ii)(a): relay bit 2 too */
 #else
     return (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
               | (region_is_teacher_capable(node) ? 1 : 0) << 1);
