@@ -53,5 +53,6 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - 作るもの: `mind undo <key>`。書き換えの記録（mc_hist）のうち、その鍵の一番新しい記録が「ここで見た・今の値を作った・それ自体が undo でない・届いて拒んだ値でない」なら、失った値を `mind teach` と同じ道で戻す（新しい seq と stamp・prov・region へ伝える）。網の仲間には普通の書き換えに見える。理由は記録の `why`（MC_REC の詰め物だった 1 バイト、mind.mc の大きさは同じ）にだけ持ち、mc_print が「, by mind undo」と出す（explain と conflicts の両方）。戻せないときは理由つきで「nothing to take back」
 - 合否（作る前に固定、tests/host/run_survival4_undo.sh、1 台・同じ店で 2 つの命）: u1 命 1 で undo の行・current blue・undo の印の付いた記録、u2 命 2（kill -9 の後）も同じ、u3 2 回目の undo は何も戻さない（redo にしない）、u4 教えていない鍵・書き換えていない鍵は理由つきで断る、u5（対照）teach の書き換えには印が付かない。master で u1〜u4 赤・u5 緑
 - 陰性: -DMC_NC_UNDO_NOWHY で u1 赤、-DMC_NC_NOPERSIST で u2 と u5 赤（u5 の命 2 の半分も記録を読む）・u1 u3 u4 は緑
+- （読みだけ、12-08）S3 の「出どころの名前が残るか」: 教え手の名前（mt_rprov の origin_node）は番号で持ち、教え手が死んで行が別の番号に渡っても r3_row_clear の消す表に入っていない＝行の再利用では消えない。生きた試験は無い（run_knowledge_survival.sh は CI の外で、名前は見ていない）
 - 網（穴の試験 run_survival4_undo_net.sh、2 台＋中継）: A の undo で B も blue に戻り（B の記録は green from node 0 → blue from node 0、undo の印なし）、B の kill -9 を越える。直し 2/2 ALL PASS、master で w1〜w3 赤、NOPERSIST で w2 だけ赤
 - 限界（先に書く）: 戻せるのは一番新しい 1 つだけ（もっと前まで戻すのは無い）。網の仲間は「undo だった」を知らない（why は網に載せない）。重みは戻さない（記録の値を戻し、眠りがまた学ぶ）。分断の最中の kill -9 は §4 のまま
