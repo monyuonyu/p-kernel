@@ -1628,6 +1628,10 @@ jobs:
           # with its slot's capability bits, not 0 ([cap-relay])
           (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay.log || true
           grep -aF '[cap-relay] PASS' nodes_caprelay.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DSWIM_NC_CAPRELAY_ROWONLY >/dev/null
+          (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay_nc.log || true
+          grep -aF '[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte' nodes_caprelay_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
           # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
           (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
           grep -aF '[pmv2] PASS' nodes_pmv2.log
