@@ -25,7 +25,8 @@
 # count). Negative control: -DN3R_NC_NO_REFUSE_COUNT (a refusal not counted)
 # on a ring C < N => F2 RED only.
 # Env: N3RF_KERNEL (binary; default the tree's hosted build), N3RF_ROWS (96), N3RF_LATE (20 s), N3RF_SUPER (0),
-#      N3RF_N (6), N3RF_PORT (7771), N3RF_WAIT (90 s), N3RF_LOGDIR (keep logs).
+#      N3RF_N (6), N3RF_PORT (7771), N3RF_WAIT (90 s), N3RF_LOGDIR (keep logs),
+#      N3RF_WIDE (0; 1 = every node a wide id 300+i), N3RF_TAU (250 ms, 1000 when wide).
 # Output: "[n3-rowfull] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +40,11 @@ C="${N3RF_ROWS:-96}"; N="${N3RF_N:-6}"
 PORT="${N3RF_PORT:-7771}"
 WAIT="${N3RF_WAIT:-90}"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-export PKERNEL_REGION_TAU_MS=250
+# tau: 250 ms; N3RF_WIDE=1 uses 1000 ms (N3RF_TAU): a wide peer's RTT (v2 PING)
+# ran 25-267 ms on one loaded host, and over 250 ms one node dropped id 300 from
+# its region and split the coordinator for that reason, not for rows (12-07)
+if [ "${N3RF_WIDE:-0}" = 1 ]; then export PKERNEL_REGION_TAU_MS="${N3RF_TAU:-1000}"
+else export PKERNEL_REGION_TAU_MS="${N3RF_TAU:-250}"; fi
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_PFS_DIR PKERNEL_PFS_BACKEND PKERNEL_SUPERNODE \
       PKERNEL_NODE_SEED PKERNEL_NODE_WIDE PKERNEL_N2C_TEST_WIDE0
 d=$(mktemp -d); PIDS=""
