@@ -4021,6 +4021,21 @@ jobs:
           N3RF_KERNEL=/tmp/pk-n3rf-nc2 N3RF_ROWS=4 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc2.log || true
           grep -aqF '[n3-rowfull] F5 FAIL' rowfull_nc2.log
           grep -aqF '[n3-rowfull] F2.1 PASS' rowfull_nc2.log
+          # §19: every node PKERNEL_SUPERNODE=1 on the ring of 4 => one supernode (F6);
+          # N3R_NC_SUPER_ROWLESS (a rowless capable peer not elected) => F6 red only.
+          N3RF_KERNEL=/tmp/pk-n3rf4 N3RF_ROWS=4 N3RF_SUPER=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull4s.log
+          grep -aqF '[n3-rowfull] ALL PASS' rowfull4s.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DPK_NODE_ROWS=4 -DN3R_NC_SUPER_ROWLESS' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf-nc3
+          N3RF_KERNEL=/tmp/pk-n3rf-nc3 N3RF_ROWS=4 N3RF_SUPER=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc3.log || true
+          grep -aqF '[n3-rowfull] F6 FAIL' rowfull_nc3.log
+          grep -aqF '[n3-rowfull] F5 PASS' rowfull_nc3.log
+          # every node a wide id (N3RF_WIDE=1, tau 1000 ms) on the ring of 4: the
+          # region's wide loop holds the coordinator => F5; N3R_NC_REGION_ROWLESS => F5 red
+          N3RF_KERNEL=/tmp/pk-n3rf4 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull4w.log
+          grep -aqF '[n3-rowfull] ALL PASS' rowfull4w.log
+          N3RF_KERNEL=/tmp/pk-n3rf-nc2 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc2w.log || true
+          grep -aqF '[n3-rowfull] F5 FAIL' rowfull_nc2w.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
         # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow
