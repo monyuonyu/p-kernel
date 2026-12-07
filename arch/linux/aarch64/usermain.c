@@ -1048,6 +1048,8 @@ EXPORT INT usermain(void)
             if (al >= 2 && a[0]=='v'&&a[1]=='2') swim_v2cap_self_test(print);
             /* N2 (ii)(b): `nodes pmv2` checks the one-node DATA frame v2 (pmesh.c). */
             else if (al >= 4 && a[0]=='p'&&a[1]=='m'&&a[2]=='v'&&a[3]=='2') pmesh_v2_self_test(print);
+            /* CAP-RELAY: `nodes caprelay` (cap_byte reads the slot of an id with no row) */
+            else if (al >= 4 && a[0]=='c'&&a[1]=='a'&&a[2]=='p'&&a[3]=='r') swim_cap_relay_self_test(print);
             else if (al >= 3 && a[0]=='c'&&a[1]=='a'&&a[2]=='p') swim_cap_gossip_self_test(print);
             else if (al >= 3 && a[0]=='t'&&a[1]=='e'&&a[2]=='a') swim_teacher_gossip_self_test(print);
             else if (al >= 4 && a[0]=='t'&&a[1]=='e'&&a[2]=='s'&&a[3]=='t') swim_incarn_self_test(print);

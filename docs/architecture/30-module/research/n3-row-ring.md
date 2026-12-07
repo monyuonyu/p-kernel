@@ -137,3 +137,8 @@ R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の 
 - 広い番号の腕（監査-261 の限界）: N3RF_WIDE=1＝全台が広い番号 300+i（試験の口 PKERNEL_N2C_TEST_WIDE0）。輪 4 で直した木 3/3 ALL PASS、広いループの行の無い coordinator の行を消す壊しで F5 赤 2/2、陰性 REGION_ROWLESS で F5 だけ赤 2/2、輪 96 広い ALL PASS（容器 wt2.txt・wn.txt、build_all と並走）。**tau は広いとき 1000 ms**: 250 ms では直した木でも 2/5 赤＝広い仲間の RTT（v2 PING）が 25〜267 ms で、250 を超えた 1 台が id 300 を region から外した（行ではなく tau の割れ、wf1.txt）。CI に広い腕と陰性を足した
 - 限界: ① 枠（SWIM_PEERS）も満ちれば能力が読めず同じ割れ方（N4 の階層の仕事）② 先生（bit1）は生きた試験で動かしていない（同じ道を通るだけ）③ 選ばれた行の無い supernode は region の member 表に無い＝表で引く他の仕事との食い違いは未測定 ④ 広い仲間の RTT が狭いより大きい理由は調べていない（台帳に積む）
 - 監査-263（12-08 01:00、master a0bdee6c と合わせた木、容器 /build/au263 の a.txt・b.txt）: ci.yml の段そのまま rc 0（8 腕とも期待どおり）、crown 同じ。壊し: 広いループの行の無い coordinator を消す→F5 赤 2/2、swim_cap_note を書かない→F6 赤 2/2。**rl_pick の比べを逆にする壊しは 1 回は 6 台とも node1 で揃い F6 が緑**＝監査で F7（supernode＝coordinator＝最小の番号、N 台とも）を足した: 直し 3/3（輪 4 2・輪 96 1）PASS、逆の比べ 2/2・陰性 SUPER_ROWLESS で F7 赤。限界: 枠を渡しても cap01 を残す壊しは緑 2/2（試験の 6 台では枠が渡らない）、行の無い番号を他へ伝える cap_byte は行から読むので能力 0 を伝える（本人の言葉で直る、害は未測定）
+
+## 20. CAP-RELAY（12-08 02:55 の回、枝 fix/cap-relay、監査-264 で限界つき PASS）
+
+§19 の限界「cap_byte は行から読むので、行の無い番号のうわさを能力 0 で伝える」の直し。cap_byte（中継の全部の場所が使う 1 関数）は、行の無い番号なら枠の cap01（swim_cap_of）の bit 0・1 を送る。試験 `nodes caprelay`（in-proc、狭い番号 61 に行を取らずに枠だけ持たせ、cap01 を 0〜3 にして cap_byte を読み戻す。枠は戻す）: master で bit 0・1 が赤 2/2 → 直しで PASS。陰性 -DSWIM_NC_CAPRELAY_ROWONLY。CI は [n2-mix] の段。限界: 生きた群れで「本人と直に話さない台がうわさだけで能力 0 を取る」形は作っていない（害は未測定のまま、直しは伝える値だけ）。広い番号は枠が無いので前のまま 0
+- 監査-264（12-08 03:55、UND・MHS と合わせた木 audit/a264、容器 /build/au264）: `nodes caprelay` PASS、crown aarch64 edf54505・x86 902d7460 同じ。私の壊し（枠の bit 0 だけ送る、`& 1u`）→ teacher と両方の行が赤 2/2。限界は上のまま（生きた群れの害は未測定）。UND・MHS は同じ書き換えの 2 回目で FAIL（1-4・1-7 の行）、CRL だけ合流
