@@ -126,4 +126,11 @@ R1（5 物の data+bss が 64/256/1024 で同じ）が赤なのは、hosted の 
 
 - 試験 `tests/unbounded/run_n3_rowfull.sh`（中継＋6 台、id 0 は他の準備の 20 s 後に起動）。`nodes` の新しい行 `[rows] used U/C refused F given G`（swim_nodes_print、hosted だけ）を見る: F1 行がある・F2 C≥N なら U=N・F=0、C<N なら U=C・F>0・F3 region は行のある番号だけ・F4 生きている・F5 coordinator が 1 つ
 - **害（輪 4・6 台）: 行の無い生きた仲間は region に入らず、coordinator も割れた**（id 0 を後に起動: 直す前 2/2 赤、6 台で 2 つ・3 つに割れる。同時起動では 4 回中 2 回）。直し＝region_recompute で行の無い仲間も coordinator（最小の番号）の候補にする。size と表は行のまま（protect の cap_target_r が行で届く数を使う）。直した木 2/2 ALL PASS、陰性 NC_REGION_ROWLESS で F5 だけ赤、NC_NO_REFUSE_COUNT で F2 だけ赤、輪 96 ALL PASS、rowshift 素・SHIFT=5 2/2、crown 同じ
-- 限界: ① 輪が満ちると region の size は台ごとに違う（4 of 6）、supernode も行で選ぶ（行の無い仲間は選ばれない）② refused は呼びの回数（行の無い番号は毎 tick 数える＝数千）③ SHIFT のビルドでは used に飛ばした k 行も入る（KS5 で used 11）④ 既定の輪 96 で満ちるのは 96 番号を超えたとき（300 s で渡る）、実際の群れでは未測定
+- 限界: ① 輪が満ちると region の size は台ごとに違う（4 of 6）、supernode も行で選ぶ（行の無い仲間は選ばれない→§19 で直した）② refused は呼びの回数（行の無い番号は毎 tick 数える＝数千）③ SHIFT のビルドでは used に飛ばした k 行も入る（KS5 で used 11）④ 既定の輪 96 で満ちるのは 96 番号を超えたとき（300 s で渡る）、実際の群れでは未測定
+
+## 19. 輪が満ちても supernode・先生を 1 つに（12-07 22:15 の回、枝 test/n3-rowfull-sn → fix/region-supercap、監査待ち）
+
+- 害（F6、N3RF_SUPER=1＝全台が supernode 志願、輪 4・6 台）: rows_select は行のある番号しか見ないので、台ごとに「自分が行を持っている一番小さい番号」を選び、supernode が割れた（直す前 2/2 赤＝1:4:1・1:5）
+- 直し（hosted だけ）: 能力の bit0・bit1 を行に加えて SWIM の枠にも持つ（SWIM_PEER.cap01、region_set_*_capable が書く、枠を渡すと 0 に）。region_recompute の狭いループで、行の無い ALIVE・tau 内の番号のうち能力のある一番小さい番号を覚え、region_supernode・region_teacher は行の選びとの小さい方を返す。陰性 -DN3R_NC_SUPER_ROWLESS
+- 実測（容器 /build/rowfull/sc.txt）: 直し 2/2 ALL PASS（6 台とも node0）、陰性で F6 だけ赤、輪 4 SUPER なし・輪 96 SUPER ALL PASS。CI の [n3-rowfull] に輪 4 SUPER と陰性を足した
+- 限界: ① 枠（SWIM_PEERS）も満ちれば能力が読めず同じ割れ方（N4 の階層の仕事）② 先生（bit1）は生きた試験で動かしていない（同じ道を通るだけ）③ 選ばれた行の無い supernode は region の member 表に無い＝表で引く他の仕事との食い違いは未測定
