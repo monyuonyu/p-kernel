@@ -16,7 +16,9 @@
 #               forgotten; seq 2 "sky" -> "blue" superseded by "green";
 #               seq 3 "sky" -> "green" held now; and "night" -> "black" held now
 #   h2 life2    the same four lines in the same order after kill -9
-#   h3 readonly the two histories of life 2 are the same bytes
+#   h3 readonly the two histories of life 2 are the same bytes (deterministic;
+#               not a proof of read-only: salience is not printed)
+# Negative control (built by the implementation): -DMIND_HISTORY_NOSORT -> h1, h2 red.
 # Output: "[mhist] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MH_KERNEL (binary to test), MH_LOGDIR (default mktemp).
 set -u
