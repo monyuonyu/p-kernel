@@ -4578,6 +4578,69 @@ void r3_snap_digest(U1 rw_id[PFS_ID_LEN], UW *epoch, U1 facts_id[PFS_ID_LEN], UW
     if (nfacts) *nfacts = n;
 }
 
+/* ROADMAP 1-4: `mind history` (mind-explain.md §history) — every value this
+ * node held, oldest first by the local seq it arrived with (mind.fq carries
+ * r3_fq_seq across lives, so the order holds after kill -9), each with its
+ * fate: held now (r3_fq), superseded by another value (mind.mc, a record seen
+ * here; lost_seq is the seq the superseded value had) or forgotten (mind.mf).
+ * Records with no seq on this node (a value refused on arrival, one heard as
+ * history from a peer) are counted, not placed. Read-only like explain: no
+ * salience, no want, no RNG, no DMN. */
+#define MHS_MAX (R3_FQ_MAX * R_NPAIR + MC_MAX + MF_MAX)
+typedef struct { UW seq; UB kind, i, b; } MHS_ENT;   /* kind 0 held 1 superseded 2 forgotten */
+static void m_history(void)
+{
+    static MHS_ENT e[MHS_MAX];
+    UW n = 0, off = 0;
+    m_quiesce();
+    for (UW i = 0; i < r3_fq_n; i++)
+        for (UW b = 0; b < r3_fq[i].n && b < R_NPAIR && n < MHS_MAX; b++)
+            e[n++] = (MHS_ENT){ r3_fq[i].seq, 0, (UB)i, (UB)b };
+    for (UW j = 0; j < MC_MAX; j++) {
+        UW i = (mc_next + j) % MC_MAX;
+        MC_REC *r = &mc_hist[i];
+        if (!r->used) continue;
+        if (r->heard_from != 0xFF || r->lost_state == MC_NEVER_HELD) { off++; continue; }
+        if (n < MHS_MAX) e[n++] = (MHS_ENT){ r->lost_seq, 1, (UB)i, 0 };
+    }
+    for (UW j = 0; j < MF_MAX; j++) {
+        UW i = (mf_next + j) % MF_MAX;
+        if (mf_hist[i].used && n < MHS_MAX) e[n++] = (MHS_ENT){ mf_hist[i].seq, 2, (UB)i, 0 };
+    }
+#ifndef MIND_HISTORY_NOSORT                  /* negative control: h1, h2 red */
+    for (UW i = 1; i < n; i++) {             /* stable insertion sort by seq */
+        MHS_ENT t = e[i]; UW j = i;
+        while (j > 0 && e[j - 1].seq > t.seq) { e[j] = e[j - 1]; j--; }
+        e[j] = t;
+    }
+#endif
+    r_puts("[mind] history of this mind (read-only, oldest first by local seq)\r\n");
+    for (UW i = 0; i < n; i++) {
+        r_puts("[mind]   seq "); r_putdec(e[i].seq); r_puts(" \"");
+        if (e[i].kind == 0) {
+            R3_FACT *f = &r3_fq[e[i].i];
+            r_puts(mrec_kw(f->key[e[i].b])); r_puts("\" -> \"");
+            r_puts(mrec_vw(f->val[e[i].b])); r_puts("\" (");
+            (void)m_teacher_puts(f->seq);
+            r_puts(") held now\r\n");
+        } else if (e[i].kind == 1) {
+            MC_REC *r = &mc_hist[e[i].i];
+            r_puts(mrec_kw(r->key)); r_puts("\" -> \""); r_puts(mrec_vw(r->v_lost));
+            r_puts("\" ("); mc_put_teacher(r->lost_src, r->lost_by);
+            r_puts(") superseded by \""); r_puts(mrec_vw(r->v_now)); r_puts("\" ");
+            mc_put_teacher(r->now_src, r->now_by);
+            r_puts("\r\n");
+        } else {
+            MF_REC *r = &mf_hist[e[i].i];
+            r_puts(mrec_kw(r->key)); r_puts("\" -> \""); r_puts(mrec_vw(r->val));
+            r_puts("\" ("); mc_put_teacher(r->src, r->by);
+            r_puts(") forgotten (evicted, no longer rehearsed)\r\n");
+        }
+    }
+    r_puts("[mind]   history: "); r_putdec(n); r_puts(" value(s) held at some time, ");
+    r_putdec(off); r_puts(" record(s) with no seq here (refused on arrival or heard as history: `mind conflicts`)\r\n");
+}
+
 /* ROADMAP 1-4: `mind explain <key>` — what this node believes about a key,
  * from whom, and what it replaced, WITHOUT touching the mind. `mind ask`
  * votes (RNG), accrues salience (LM-13) or a want (LM-14), triggers the DMN
@@ -4922,6 +4985,7 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "provenance")) m_provenance();      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "dq")) r3_dq_test();                /* ROADMAP 1-6  */
     else if (m_kw(&p, end, "snapshot")) mind_snap_cmd(p, end); /* ROADMAP 1-5  */
+    else if (m_kw(&p, end, "history")) m_history();            /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "used")) mu_cmd_used(p, end);       /* moment card */
     else if (m_kw(&p, end, "moments")) mu_cmd_moments(p, end); /* moment card */
 #endif

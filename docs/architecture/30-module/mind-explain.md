@@ -17,7 +17,14 @@
 
 ## `mind provenance`（2026-10-06）
 - 持っている事実を全部、鍵ごとに1行: 今の値、教えた者（explain の learned: と同じ文。共通の `m_teacher_puts`）、ローカルの seq、PENDING／RETAINED。最後に教えた者の種類ごとの数
-- 読むだけ（explain と同じ決まり）。`mind history`（学び・引き寄せ・改訂・忘却の時系列）は、出来事の記録そのものがまだ無いので作っていない（改訂だけなら `mind conflicts`）
+- 読むだけ（explain と同じ決まり）。`mind history`（学び・引き寄せ・改訂・忘却の時系列）は、出来事の記録そのものがまだ無いので作っていない（改訂だけなら `mind conflicts`）→ 下の §history（12-08）で作った
+
+## `mind history`（2026-12-08 02:55 の回、枝 feat/1-4-history）
+- 記録が揃った（mind.fq＝今の事実、mind.mc＝書き換え、mind.mf＝忘れ。1-7）ので作る。この心が一度でも持った値を、届いたときのローカルの seq の順に 1 行ずつ、行方つき: held now／superseded by "<値>" <教え手>／forgotten
+- 順の鍵は seq（時刻 at_ms は命ごとに 0 から＝命をまたいで比べられない。r3_fq_seq は mind.fq で続く）。書き換えの記録は失った値の seq（lost_seq）、忘れは忘れた事実の seq
+- ここに seq の無い記録（届いて拒んだ値・仲間から履歴として聞いた記録）は並べず数だけ言う（中身は `mind conflicts`）
+- 試験 tests/host/run_mind_history.sh（1 台・2 つの命）: h0 忘れが起きた（VOID の見張り）、h1 命 1 で sea（seq 1、忘れ）→ sky blue（seq 2、green に置き換え）→ sky green（seq 3、今）→ night black（今）の順、h2 kill -9 の後も同じ順、h3 2 回続けて出すと同じバイト（読むだけの証明ではない＝salience は出さない。限界）。master で h1〜h3 赤。陰性 -DMIND_HISTORY_NOSORT（並べない）で h1・h2 赤
+- 限界: 引き寄せ（pull）や重みの更新は出来事として残していないので出ない。網で来た値は「from node N」の教え手で分かるだけ
 - 試験 `tests/host/run_mind_provenance.sh`（5項目）。陰性コントロール `-DMIND_PROVENANCE_TOUCHES` で prov-readonly が赤。「別のノードから」の行は1台では出ない（試していない）
 
 ## どう測るか
