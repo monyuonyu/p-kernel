@@ -4387,6 +4387,20 @@ jobs:
           MFQ_KERNEL=/tmp/pk-fq-nc timeout 600 tests/host/run_mind_fq_survive.sh | tee mind_fq_nc.log
           grep -aF '[mind-fq] f1-explain FAIL' mind_fq_nc.log
           grep -aF '[mind-fq] f3-early FAIL' mind_fq_nc.log
+      # ROADMAP 1-4 `mind history` (mind-explain.md section history): every value
+      # held, oldest first by local seq, with its fate, before and after kill -9
+      # (one node, ~3 min). -DMIND_HISTORY_NOSORT must turn h1 red. Leaves the
+      # plain kernel.
+      - name: mind history (ROADMAP 1-4) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_history.sh | tee mind_history.log
+          grep -aF '[mhist] ALL PASS' mind_history.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMIND_HISTORY_NOSORT >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mh-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MH_KERNEL=/tmp/pk-mh-nc timeout 600 tests/host/run_mind_history.sh | tee mind_history_nc.log || true
+          grep -aF '[mhist] h1-life1 FAIL' mind_history_nc.log
+          grep -aF '[mhist] h0-evict PASS' mind_history_nc.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice

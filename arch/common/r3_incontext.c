@@ -4559,30 +4559,30 @@ void r3_snap_digest(U1 rw_id[PFS_ID_LEN], UW *epoch, U1 facts_id[PFS_ID_LEN], UW
  * Records with no seq on this node (a value refused on arrival, one heard as
  * history from a peer) are counted, not placed. Read-only like explain: no
  * salience, no want, no RNG, no DMN. */
-#define MH_MAX (R3_FQ_MAX * R_NPAIR + MC_MAX + MF_MAX)
-typedef struct { UW seq; UB kind, i, b; } MH_ENT;   /* kind 0 held 1 superseded 2 forgotten */
+#define MHS_MAX (R3_FQ_MAX * R_NPAIR + MC_MAX + MF_MAX)
+typedef struct { UW seq; UB kind, i, b; } MHS_ENT;   /* kind 0 held 1 superseded 2 forgotten */
 static void m_history(void)
 {
-    static MH_ENT e[MH_MAX];
+    static MHS_ENT e[MHS_MAX];
     UW n = 0, off = 0;
     m_quiesce();
     for (UW i = 0; i < r3_fq_n; i++)
-        for (UW b = 0; b < r3_fq[i].n && b < R_NPAIR && n < MH_MAX; b++)
-            e[n++] = (MH_ENT){ r3_fq[i].seq, 0, (UB)i, (UB)b };
+        for (UW b = 0; b < r3_fq[i].n && b < R_NPAIR && n < MHS_MAX; b++)
+            e[n++] = (MHS_ENT){ r3_fq[i].seq, 0, (UB)i, (UB)b };
     for (UW j = 0; j < MC_MAX; j++) {
         UW i = (mc_next + j) % MC_MAX;
         MC_REC *r = &mc_hist[i];
         if (!r->used) continue;
         if (r->heard_from != 0xFF || r->lost_state == MC_NEVER_HELD) { off++; continue; }
-        if (n < MH_MAX) e[n++] = (MH_ENT){ r->lost_seq, 1, (UB)i, 0 };
+        if (n < MHS_MAX) e[n++] = (MHS_ENT){ r->lost_seq, 1, (UB)i, 0 };
     }
     for (UW j = 0; j < MF_MAX; j++) {
         UW i = (mf_next + j) % MF_MAX;
-        if (mf_hist[i].used && n < MH_MAX) e[n++] = (MH_ENT){ mf_hist[i].seq, 2, (UB)i, 0 };
+        if (mf_hist[i].used && n < MHS_MAX) e[n++] = (MHS_ENT){ mf_hist[i].seq, 2, (UB)i, 0 };
     }
 #ifndef MIND_HISTORY_NOSORT                  /* negative control: h1, h2 red */
     for (UW i = 1; i < n; i++) {             /* stable insertion sort by seq */
-        MH_ENT t = e[i]; UW j = i;
+        MHS_ENT t = e[i]; UW j = i;
         while (j > 0 && e[j - 1].seq > t.seq) { e[j] = e[j - 1]; j--; }
         e[j] = t;
     }
