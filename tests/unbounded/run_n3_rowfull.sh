@@ -18,13 +18,15 @@
 #   F5  one coordinator: every node's last "[region] id=" is the same
 #       (fix/region-rowless: a live peer without a row still counts for the
 #       coordinator, the lowest id; -DN3R_NC_REGION_ROWLESS => F5 RED)
+#   F6  (only N3RF_SUPER=1, every node PKERNEL_SUPERNODE=1) one supernode on every node
 # Measured on a full ring (C < N): a live peer without a row is not a member
 # of the region (region.c: `if (r < 0) continue`) — the limit, by number,
 # printed as "[n3-rowfull] note"; not a check (the design of §3: refuse and
 # count). Negative control: -DN3R_NC_NO_REFUSE_COUNT (a refusal not counted)
 # on a ring C < N => F2 RED only.
-# Env: N3RF_KERNEL (binary; default the tree's hosted build), N3RF_ROWS (96), N3RF_LATE (20 s),
-#      N3RF_N (6), N3RF_PORT (7771), N3RF_WAIT (90 s), N3RF_LOGDIR (keep logs).
+# Env: N3RF_KERNEL (binary; default the tree's hosted build), N3RF_ROWS (96), N3RF_LATE (20 s), N3RF_SUPER (0),
+#      N3RF_N (6), N3RF_PORT (7771), N3RF_WAIT (90 s), N3RF_LOGDIR (keep logs),
+#      N3RF_WIDE (0; 1 = every node a wide id 300+i), N3RF_TAU (250 ms, 1000 when wide).
 # Output: "[n3-rowfull] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +40,11 @@ C="${N3RF_ROWS:-96}"; N="${N3RF_N:-6}"
 PORT="${N3RF_PORT:-7771}"
 WAIT="${N3RF_WAIT:-90}"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-export PKERNEL_REGION_TAU_MS=250
+# tau: 250 ms; N3RF_WIDE=1 uses 1000 ms (N3RF_TAU): a wide peer's RTT (v2 PING)
+# ran 25-267 ms on one loaded host, and over 250 ms one node dropped id 300 from
+# its region and split the coordinator for that reason, not for rows (12-07)
+if [ "${N3RF_WIDE:-0}" = 1 ]; then export PKERNEL_REGION_TAU_MS="${N3RF_TAU:-1000}"
+else export PKERNEL_REGION_TAU_MS="${N3RF_TAU:-250}"; fi
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_PFS_DIR PKERNEL_PFS_BACKEND PKERNEL_SUPERNODE \
       PKERNEL_NODE_SEED PKERNEL_NODE_WIDE PKERNEL_N2C_TEST_WIDE0
 d=$(mktemp -d); PIDS=""
@@ -53,7 +59,16 @@ NPID=()
 start() {
     i=$1
     mkfifo "$d/f$i"
-    env PKERNEL_NODE_ID="$i" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" \
+    # N3RF_WIDE=1: every node a wide id 300+i (the test hook of run_n2c_wide.sh),
+    # its own PKERNEL_PFS_DIR for its key; the region's wide loop then holds the
+    # coordinator (audit-261 limit: that loop's rowless line had no test)
+    if [ "${N3RF_WIDE:-0}" = 1 ]; then
+        mkdir -p "$d/p$i"
+        set -- PKERNEL_NODE_WIDE=1 PKERNEL_N2C_TEST_WIDE0=$((300 + i)) PKERNEL_PFS_DIR="$d/p$i"
+    else
+        set -- PKERNEL_NODE_ID="$i"
+    fi
+    env "$@" PKERNEL_SUPERNODE="${N3RF_SUPER:-0}" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" \
         timeout $((WAIT + 120)) "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
     NPID[$i]=$!; PIDS="$PIDS $!"
     eval "exec $((i + 10))<>\"\$d/f\$i\""
@@ -114,6 +129,17 @@ coords="$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] id=' | ta
 if [ "$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] id=' | tail -1 | grep -oE 'id=[0-9]+'; done | sort -u | wc -l)" = 1 ]; then
     res F5 PASS "one coordinator: $coords"
 else res F5 FAIL "coordinators: $coords"; fi
+# F6 (12-07 05:05, test first, only with N3RF_SUPER=1: every node
+# PKERNEL_SUPERNODE=1): one supernode. Every node's last "[region] supernode="
+# is the same. region.c rows_select reads super_capable by row, so on a full
+# ring a node picks the lowest capable id it has a row for: on fix/region-
+# rowless 9b3e346c (ring 4) node0 / node1 / node2 (a probe, 2 of 2); ring 96: node0.
+if [ "${N3RF_SUPER:-0}" = 1 ]; then
+    sns="$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] supernode=' | tail -1; done | sort | uniq -c | tr '\n' ' ')"
+    if [ "$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[region\] supernode=' | tail -1; done | sort -u | wc -l)" = 1 ]; then
+        res F6 PASS "one supernode: $sns"
+    else res F6 FAIL "supernodes: $sns"; fi
+fi
 for i in $(seq 1 "$N"); do eval "exec $((i + 10))>&-"; done
 if [ -n "${N3RF_LOGDIR:-}" ]; then mkdir -p "$N3RF_LOGDIR"; cp "$d"/*.log "$N3RF_LOGDIR"/; fi
 if [ -z "$REDS" ]; then echo "[n3-rowfull] ALL PASS"; exit 0; fi
