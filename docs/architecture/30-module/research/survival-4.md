@@ -45,3 +45,12 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - 限界（先に書く）: 輪が満ちたら古い忘れから落ちる（数を言う）。網の仲間はこの記録を受け取らない。巻き戻し・分断はまだ道が無い
 - （監査-253、2026-12-01）FAIL: mind.mf は magic・大きさ・next だけを確かめ、記録の中身を見ない。記録 0 の値を 200（語彙 64）にした mind.mf で `mind explain sky` が SIGSEGV（毎回の起動で落ちる、ファイルは残る）。鍵 200・教え手の種類 77 は落ちない（鍵は k と比べるだけ、種類は teacher unknown）。穴の試験 run_survival4_forget_badfile.sh（b1〜b3、2b25ed43 で b1 だけ赤）。直しは実装の回: 読むときに鍵・値・種類の範囲を見て、外れた記録を捨てるかファイルを断る
 - （2026-12-01 03:10 の回、fix/mind-rec-badfile、監査待ち）直し: mind.mc と mind.mf の両方で、読むときに鍵・値・教え手の種類が範囲外の記録を捨てて数を言う。加えて記録を表示する所（mc_print・explain の forgotten・mind/hist の送りの行）は語彙に無い語を "?" と出す。2 層はどちらか 1 つで落ちない（陰性 MREC_NC_NORANGE・MREC_NC_NOQMARK、両方で元の落ち）。mind.mc の穴の試験 run_survival4_badfile.sh（c1〜c4）。台帳 MIND-REC-BADFILE
+
+## 6. 巻き戻しの切れ（2026-12-08 02:55 の回、枝 feat/1-7-undo）
+
+§4 の「巻き戻しは命令が無い」は正しかった（`mind teach` で前の値を教え直すと普通の書き換えになり、戻したことは残らない）。pfs の read_at（selfc-ring3 の版の戻し）は心の道ではない。
+
+- 作るもの: `mind undo <key>`。書き換えの記録（mc_hist）のうち、その鍵の一番新しい記録が「ここで見た・今の値を作った・それ自体が undo でない・届いて拒んだ値でない」なら、失った値を `mind teach` と同じ道で戻す（新しい seq と stamp・prov・region へ伝える）。網の仲間には普通の書き換えに見える。理由は記録の `why`（MC_REC の詰め物だった 1 バイト、mind.mc の大きさは同じ）にだけ持ち、mc_print が「, by mind undo」と出す（explain と conflicts の両方）。戻せないときは理由つきで「nothing to take back」
+- 合否（作る前に固定、tests/host/run_survival4_undo.sh、1 台・同じ店で 2 つの命）: u1 命 1 で undo の行・current blue・undo の印の付いた記録、u2 命 2（kill -9 の後）も同じ、u3 2 回目の undo は何も戻さない（redo にしない）、u4 教えていない鍵・書き換えていない鍵は理由つきで断る、u5（対照）teach の書き換えには印が付かない。master で u1〜u4 赤・u5 緑
+- 陰性: -DMC_NC_UNDO_NOWHY で u1 赤、-DMC_NC_NOPERSIST で u2 と u5 赤（u5 の命 2 の半分も記録を読む）・u1 u3 u4 は緑
+- 限界（先に書く）: 戻せるのは一番新しい 1 つだけ（もっと前まで戻すのは無い）。網の仲間は「undo だった」を知らない（why は網に載せない）。重みは戻さない（記録の値を戻し、眠りがまた学ぶ）。分断の最中の kill -9 は §4 のまま

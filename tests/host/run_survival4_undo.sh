@@ -24,7 +24,8 @@
 #   u5 teach     control: the first revision blue -> green (a teach) is NOT
 #                marked as an undo, in both lives
 # Negative controls (built by the implementation): -DMC_NC_UNDO_NOWHY -> u1 red;
-# -DMC_NC_NOPERSIST -> u2 red only.
+# -DMC_NC_NOPERSIST -> u2 red (and u5, whose life-2 half reads the record),
+# u1, u3 and u4 green.
 #
 # Output: "[undo] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: UN_KERNEL (binary to test), UN_LOGDIR (default mktemp).

@@ -4672,15 +4672,19 @@ static void m_undo(const UB *p, const UB *end)
         r_puts(why_not); r_puts(")\r\n");
         return;
     }
-    const char *vw_now = r3_vocab_val_word(last->v_now);
-    const char *vw_old = r3_vocab_val_word(last->v_lost);
-    r_puts("[mind] undo \""); r_puts(kw); r_puts("\": \""); r_puts(vw_now);
-    r_puts("\" -> \""); r_puts(vw_old); r_puts("\" (takes back the revision at ");
+    /* the vocab words come from one shared buffer: use each before the next
+     * lookup (holding two pointers printed "blue" -> "blue") */
+    r_puts("[mind] undo \""); r_puts(kw); r_puts("\": \"");
+    r_puts(r3_vocab_val_word(last->v_now));
+    r_puts("\" -> \""); r_puts(r3_vocab_val_word(last->v_lost));
+    r_puts("\" (takes back the revision at ");
     r_putdec(last->at_ms); r_puts(" ms)\r\n");
     UB buf[48]; UW n = 0;                        /* "<key> <value>" for m_teach */
+    kw = r3_vocab_key_word(k);
     for (const char *s = kw; *s && n < sizeof buf - 1; s++) buf[n++] = (UB)*s;
     if (n < sizeof buf - 1) buf[n++] = ' ';
-    for (const char *s = vw_old; *s && n < sizeof buf; s++) buf[n++] = (UB)*s;
+    for (const char *s = r3_vocab_val_word(last->v_lost); *s && n < sizeof buf; s++)
+        buf[n++] = (UB)*s;
     m_teach_why(buf, buf + n, MC_WHY_UNDO);
 }
 #endif
