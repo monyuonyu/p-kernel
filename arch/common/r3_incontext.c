@@ -3756,9 +3756,19 @@ static void mc_add_why(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_
 #endif
     for (INT i = 0; i < MC_MAX; i++) {
         MC_REC *r = &mc_hist[i];
+        /* audit-264 (run_mind_repeat): a revision seen here folds into a kept
+         * one only if it lost the SAME holding (lost_seq): blue -> green taught
+         * twice is two holdings of blue, two records (history keeps both lines,
+         * undo takes back the newest). A refused arrival (lost_seq 0) and a
+         * record heard from a peer still fold. -DMC_NC_FOLD_REPEAT: the old
+         * match (negative control, run_mind_repeat r1 r2 r3 red). */
         if (r->used && r->key == k && r->v_lost == v_lost &&
             r->lost_src == lost_src && r->lost_by == lost_by &&
-            r->v_now == v_now && r->why == why) {
+            r->v_now == v_now && r->why == why
+#ifndef MC_NC_FOLD_REPEAT
+            && (heard_from != 0xFF || r->heard_from != 0xFF || r->lost_seq == lost_seq)
+#endif
+            ) {
             if (heard_from != 0xFF) return;   /* already kept: nothing new */
             if (r->heard_from != 0xFF) {      /* heard first, now seen here too */
                 r->heard_from = 0xFF;
@@ -4629,6 +4639,7 @@ static void m_history(void)
             r_puts("\" ("); mc_put_teacher(r->lost_src, r->lost_by);
             r_puts(") superseded by \""); r_puts(mrec_vw(r->v_now)); r_puts("\" ");
             mc_put_teacher(r->now_src, r->now_by);
+            if (r->why == MC_WHY_UNDO) r_puts(", by mind undo");   /* run_mind_repeat r4 */
             r_puts("\r\n");
         } else {
             MF_REC *r = &mf_hist[e[i].i];
