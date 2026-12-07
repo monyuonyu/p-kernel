@@ -16,6 +16,9 @@ docs/architecture/30-module/research/b6-entry.md section 3:
   J9  M-rep4 missing a U point -> red on ALL-ARMS and G1 (rep4 is a reading, not a gate)
   J10 the M-S gap opens by 0.02 only (seed 1) -> red on E2 only (the 0.03 margin)
   J11 the gap closes on seed 2 only -> red on E2 only (E2 reads both seeds)
+  J12 M-2 printed every point but not "done" -> red on ALL-ARMS and G1 (audit-262)
+  J13 every head says held_windows=330 and every point wins=330 -> red on G1 only
+      (a different held text; audit-262)
 
   b6_selftest.py           exit 0 = ALL PASS
 """
@@ -69,15 +72,17 @@ def write_logs(d, brk=None):
         if brk == "ARMS" and name == "M-freeze":
             continue
         t, s, m = head[name]
-        lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=331" % (t, s, m)]
+        hw = 330 if brk == "HW" else 331
+        lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=%d" % (t, s, m, hw)]
         for i, u in enumerate(US):
             if u not in us_of[name]:
                 continue
             b = vals[name][i]
             skip = 1 if brk == "G1" and name == "S-2" and i == 0 else 0
             lines.append("[b6] point U=%d k=%d bpb=%.4f held_a=%.4f held_b=%.4f gen=%.4f wins=%d skipped=%d"
-                         % (u, u // 32, b, b, b, b - 0.4, 331 - skip, skip))
-        lines.append("[b6] done")
+                         % (u, u // 32, b, b, b, b - 0.4, hw - skip, skip))
+        if not (brk == "DONE" and name == "M-2"):
+            lines.append("[b6] done")
         with open(os.path.join(d, name + ".log"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
 
@@ -86,7 +91,8 @@ def main():
     cases = [("J1", None, None), ("J2", "E1", ["E1"]), ("J3", "E2", ["E2"]), ("J4", "NC1", ["NC1"]),
              ("J5", "NC2", ["E1", "E2"]), ("J6", "ARMS", ["ALL-ARMS", "G1", "NC1"]),
              ("J7", "HEAD", ["ALL-ARMS", "G1", "NC1"]), ("J8", "G1", ["G1"]), ("J9", "REP", ["ALL-ARMS", "G1"]),
-             ("J10", "E2M", ["E2"]), ("J11", "E2b", ["E2"])]
+             ("J10", "E2M", ["E2"]), ("J11", "E2b", ["E2"]),
+             ("J12", "DONE", ["ALL-ARMS", "G1"]), ("J13", "HW", ["G1"])]
     for jid, brk, want in cases:
         with tempfile.TemporaryDirectory() as d:
             write_logs(d, brk)
