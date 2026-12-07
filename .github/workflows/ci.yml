@@ -4380,6 +4380,13 @@ jobs:
           grep -aF '[undo] u2-survives FAIL' surv4u_np.log
           grep -aF '[undo] u1-undo PASS' surv4u_np.log
           grep -aF '[undo] u3-again PASS' surv4u_np.log
+          # the undo over the network: the peer comes back to blue and its record
+          # survives its kill -9 (two nodes + relay, ~3 min); NOPERSIST reddens w2
+          timeout 900 tests/host/run_survival4_undo_net.sh | tee surv4un.log
+          grep -aF '[undo-net] ALL PASS' surv4un.log
+          UNN_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_undo_net.sh | tee surv4un_np.log || true
+          grep -aF '[undo-net] w2-survives FAIL' surv4un_np.log
+          grep -aF '[undo-net] w1-peer-back PASS' surv4un_np.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMC_NC_UNDO_NOWHY >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-undo-nc
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
