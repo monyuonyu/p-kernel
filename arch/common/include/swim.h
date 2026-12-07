@@ -175,6 +175,14 @@ void swim_nodes_print(void);
  *  locality-aware MoE ゲーティングが消費する。) */
 UW swim_rtt_ms(pk_node_t node);
 
+#ifdef _TK_HOSTED_LIBC_
+/* Capability bits 0 (supernode) and 1 (teacher) of a peer, kept in its SWIM
+ * slot too: region reads them for a live id the full ring gave no row
+ * ([n3-rowfull] F6). 0 = no slot or not capable. */
+void swim_cap_note(pk_node_t n, UB bit, BOOL yes);
+UB   swim_cap_of(pk_node_t n);
+#endif
+
 /* RTT シミュレーション注入 (テスト専用)。zone = node_id / zone_size とし、
  * 異 zone のピアへの観測 RTT に penalty_ms を上乗せする。zone_size==0 で
  * 無効。localhost で人工的に複数 region を作って region 形成を検証するため。

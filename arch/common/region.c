@@ -134,11 +134,30 @@ INT region_row_clear_self_test(void (*emit)(const char *))
 /* 再計算                                                              */
 /* ------------------------------------------------------------------ */
 
+#ifdef _TK_HOSTED_LIBC_
+/* the lowest live id within tau that has NO row (a full ring) and is capable,
+ * by the bits in its SWIM slot (swim_cap_of); 0xFF = none. rows_select only
+ * sees ids with a row, so without these each node elected the lowest capable
+ * id it happened to hold a row for ([n3-rowfull] F6: 3 supernodes on ring 4).
+ * -DN3R_NC_SUPER_ROWLESS: not looked at (the negative control of F6). */
+static pk_node_t rl_super = 0xFF, rl_teacher = 0xFF;
+
+static UB rl_pick(UB s, pk_node_t rl)
+{
+    if (rl == 0xFF) return s;
+    if (s == 0xFF || rl < (pk_node_t)s) return pk_node_v1(rl);
+    return s;
+}
+#endif
+
 void region_recompute(void)
 {
     for (pk_node_t n = 0; n < DNODE_ROWS; n++) member[n] = 0;
     member_cnt = 0;
     coord      = 0xFF;
+#ifdef _TK_HOSTED_LIBC_
+    rl_super = rl_teacher = 0xFF;
+#endif
 
     pk_node_t me = drpc_my_node;
     if (me == 0xFF) return;   /* 分散モード未確立 — region 無し */
@@ -172,6 +191,13 @@ void region_recompute(void)
                  * not split it ([n3-rowfull] F5). -DN3R_NC_REGION_ROWLESS: drop */
 #ifndef N3R_NC_REGION_ROWLESS
                 if (n < coord) coord = n;
+#endif
+#ifndef N3R_NC_SUPER_ROWLESS
+                {   /* a narrow id only: a wide one was never elected */
+                    UB c = swim_cap_of(n);
+                    if ((c & 1) && n < rl_super)   rl_super = n;
+                    if ((c & 2) && n < rl_teacher) rl_teacher = n;
+                }
 #endif
                 continue;
             }
@@ -230,6 +256,7 @@ void region_set_super_capable(pk_node_t node, BOOL yes)
 #ifdef _TK_HOSTED_LIBC_
     INT r = pk_node_row(node);
     if (r >= 0) super_capable[r] = yes ? 1 : 0;
+    swim_cap_note(node, 1, yes);   /* also for an id with no row (rl_super) */
 #else
     if (node < DNODE_MAX) super_capable[node] = yes ? 1 : 0;
 #endif
@@ -306,7 +333,11 @@ UB region_supernode(void)
 {
     region_super_init();
     region_recompute();
+#ifdef _TK_HOSTED_LIBC_
+    return rl_pick(supernode_select(member, super_capable), rl_super);
+#else
     return supernode_select(member, super_capable);
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -326,6 +357,7 @@ void region_set_teacher_capable(pk_node_t node, BOOL yes)
 #ifdef _TK_HOSTED_LIBC_
     INT r = pk_node_row(node);
     if (r >= 0) teacher_capable[r] = yes ? 1 : 0;
+    swim_cap_note(node, 2, yes);   /* also for an id with no row (rl_teacher) */
 #else
     if (node < DNODE_MAX) teacher_capable[node] = yes ? 1 : 0;
 #endif
@@ -363,7 +395,11 @@ static UB teacher_select(const UB *mbr, const UB *tch)
 UB region_teacher(void)
 {
     region_recompute();
+#ifdef _TK_HOSTED_LIBC_
+    return rl_pick(teacher_select(member, teacher_capable), rl_teacher);
+#else
     return teacher_select(member, teacher_capable);
+#endif
 }
 
 /* ------------------------------------------------------------------ */

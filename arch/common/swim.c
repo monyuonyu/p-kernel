@@ -179,6 +179,11 @@ typedef struct {
     UB suspect;       /* consecutive no-response rounds                   */
     UB v2cap;         /* capability bit 2: it reads v2                    */
     UB rtt_valid;     /* 1 = measured at least once                       */
+#if defined(_TK_HOSTED_LIBC_)
+    UB cap01;         /* bits 0 (supernode) and 1 (teacher) as last set by
+                       * region_set_*_capable: read for an id with no row
+                       * (a full ring, n3-row-ring §18, [n3-rowfull] F6) */
+#endif
 #if defined(DNODE_ROWS_IN_SLOTS)
     DNODE row;        /* N3 2b: drpc's row of this id (drpc.h DROW/DROWW) */
 #endif
@@ -247,6 +252,26 @@ static SWIM_PEER *sw_get(pk_node_t n)
     INT s = nodemap_find(&sw_map, n);
     return (s < 0 || s >= SW_STORE) ? NULL : &sw_peer[s];
 }
+
+#if defined(_TK_HOSTED_LIBC_)
+/* A peer's capability bits kept in its slot as well as its row, so region can
+ * still elect a peer the full ring gave no row ([n3-rowfull] F6). No slot =
+ * no capability (the slots full too: the limit in n3-row-ring §18). A slot
+ * handed over is zeroed, so the bits leave with it. */
+void swim_cap_note(pk_node_t n, UB bit, BOOL yes)
+{
+    SWIM_PEER *p = sw_get(n);
+    if (!p) return;
+    if (yes) p->cap01 = (UB)(p->cap01 | bit);
+    else     p->cap01 = (UB)(p->cap01 & (UB)~bit);
+}
+
+UB swim_cap_of(pk_node_t n)
+{
+    SWIM_PEER *p = sw_get(n);
+    return p ? p->cap01 : 0;
+}
+#endif
 
 /* How much THIS node wants peer n in a slot (limit 4 of step 1, 11-21): a
  * hash of (my id, n), so each node prefers its own set. First come kept the
