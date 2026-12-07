@@ -707,14 +707,72 @@ static UB   v2cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p 
 static UB cap_byte(pk_node_t node)
 {
 #if defined(_TK_HOSTED_LIBC_)
-    return (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
-              | (region_is_teacher_capable(node) ? 1 : 0) << 1
-              | (v2cap_get(node) ? 1 : 0) << 2);   /* N2 (ii)(a): relay bit 2 too */
+    UB c01 = (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
+                | (region_is_teacher_capable(node) ? 1 : 0) << 1);
+#if !defined(SWIM_NC_CAPRELAY_ROWONLY)
+    /* CAP-RELAY: an id with no row (a full ring) keeps its bits in its slot
+     * (swim_cap_note); relay those, not 0. -DSWIM_NC_CAPRELAY_ROWONLY: the old
+     * row-only read (negative control, `nodes caprelay` red) */
+    if (pk_node_row_find(node) < 0) c01 = (UB)(swim_cap_of(node) & 3u);
+#endif
+    return (UB)(c01 | (v2cap_get(node) ? 1 : 0) << 2);   /* N2 (ii)(a): relay bit 2 too */
 #else
     return (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
               | (region_is_teacher_capable(node) ? 1 : 0) << 1);
 #endif
 }
+
+#if defined(_TK_HOSTED_LIBC_)
+/* CAP-RELAY (audit-263 read it): every relay site sends cap_byte(nid), and
+ * cap_byte read bits 0 and 1 from the row only. On a full ring a live peer
+ * may have a slot (whose cap01 region_set_*_capable keeps) and no row, so its
+ * rumour went on with capability 0 and a node that first heard of it that way
+ * took it as not capable until the peer's own word came. `nodes caprelay`
+ * gives a narrow id never seen a slot (no row: find takes none), sets the
+ * slot's bits directly and reads cap_byte back; the slot is put back. */
+INT swim_cap_relay_self_test(void (*emit)(const char *))
+{
+    SW_SELFTEST_ENTER();
+    INT fails = 0;
+    void (*say)(const char *) = emit ? emit : sw_puts;
+    const pk_node_t X = (pk_node_t)(DNODE_MAX - 3);
+    static const char *const what[4] = {
+        "[cap-relay] FAIL: no bits in the slot, but the byte has some\r\n",
+        "[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte\r\n",
+        "[cap-relay] FAIL: slot bit 1 (teacher) not in the relayed byte\r\n",
+        "[cap-relay] FAIL: slot bits 0 and 1 not both in the relayed byte\r\n" };
+    if (pk_node_row_find(X) >= 0) {
+        say("[cap-relay] FAIL: the test id already has a row (run on a lone node)\r\n");
+        say("[cap-relay] RED\r\n");
+        SW_SELFTEST_LEAVE();
+        return 1;
+    }
+    BOOL had = sw_get(X) ? TRUE : FALSE;
+    SWIM_PEER *p = sw_take(X);
+    if (!p) {
+        say("[cap-relay] FAIL: no slot for the test id\r\n[cap-relay] RED\r\n");
+        SW_SELFTEST_LEAVE();
+        return 1;
+    }
+    UB keep = p->cap01;
+    for (UB k = 0; k < 4; k++) {
+        p->cap01 = k;
+        if ((UB)(cap_byte(X) & 3) != k) { say(what[k]); fails++; }
+    }
+    if (pk_node_row_find(X) >= 0) { say("[cap-relay] FAIL: reading the byte took a row\r\n"); fails++; }
+    p->cap01 = keep;
+    if (!had) {
+        PK_NOSW_ENTER();
+        INT s = nodemap_find(&sw_map, X);
+        if (s >= 0) nodemap_evict(&sw_map, s);
+        PK_NOSW_LEAVE();
+    }
+    say(fails ? "[cap-relay] RED\r\n"
+              : "[cap-relay] PASS (an id with a slot and no row relays its slot's capability bits)\r\n");
+    SW_SELFTEST_LEAVE();
+    return fails;
+}
+#endif
 
 static void gossip_add(pk_node_t node_id, UB state, UB incarnation, UB capability)
 {
