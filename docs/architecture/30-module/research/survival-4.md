@@ -56,4 +56,5 @@ master の kernel（容器）で V2 だけ赤（命 2 は「conflicts: 0 kept」
 - （読みだけ、12-08）S3 の「出どころの名前が残るか」: 教え手の名前（mt_rprov の origin_node）は番号で持ち、教え手が死んで行が別の番号に渡っても r3_row_clear の消す表に入っていない＝行の再利用では消えない。生きた試験は無い（run_knowledge_survival.sh は CI の外で、名前は見ていない）
 - 網（穴の試験 run_survival4_undo_net.sh、2 台＋中継）: A の undo で B も blue に戻り（B の記録は green from node 0 → blue from node 0、undo の印なし）、B の kill -9 を越える。直し 2/2 ALL PASS、master で w1〜w3 赤、NOPERSIST で w2 だけ赤
 - 同じ書き換えの 2 回目（監査-264 の穴、試験 run_mind_repeat.sh r1〜r4、12-08 06:25 の回の直し fix/mind-repeat）: blue→green を 2 回教えると、mc_add が 2 回目を 1 回目の記録に畳み（conflict again）、undo は輪の位置で古い記録を取って断っていた。ここで見た書き換えは、失った値の seq（lost_seq）が同じときだけ畳む（届いて拒んだ値・聞いた記録は前のまま畳む）。陰性 -DMC_NC_FOLD_REPEAT
+- 監査-266（合わせた木 audit/a266）: 限界つき PASS。監査者の r5（sea calm→rough→deep→rough、undo は deep に戻す）を足した＝r2 だけでは一番新しいものと一番古いものを見分けられなかった。m_undo が一番古い記録を取る壊しは r5 で赤 2/2。輪は 8 つで、1 つの鍵の書き換えが続くと他の鍵の記録が押し出され、その鍵は undo できなくなる（探りで確かめた）。仲間から聞いた記録の畳み（heard_from の節）を外す壊しは surv4-hist も gen0_b の H2 も緑＝この節を見る試験は無い
 - 限界（先に書く）: 戻せるのは一番新しい 1 つだけ（もっと前まで戻すのは無い）。網の仲間は「undo だった」を知らない（why は網に載せない）。重みは戻さない（記録の値を戻し、眠りがまた学ぶ）。分断の最中の kill -9 は §4 のまま
