@@ -3560,7 +3560,11 @@ typedef struct {
     pk_node_t heard_from;                /* 0xFF = seen here; else the node whose */
                                   /* mind/hist told us (1-3c (3))         */
     UB hist_told;                 /* mind/hist printed its first send     */
+    UB why;                       /* 1-7 undo: MC_WHY_* (was padding: the  */
+                                  /* record and mind.mc keep their size)  */
 } MC_REC;
+#define MC_WHY_TEACH 0            /* a teach or a peer's value replaced it */
+#define MC_WHY_UNDO  1            /* `mind undo` took a revision back      */
 static MC_REC mc_hist[MC_MAX];
 static UW mc_next, mc_dropped;
 
@@ -3592,7 +3596,8 @@ static INT mc_rec_ok(const MC_REC *r)
 #else
     return r->key < R3_VOCAB_KEYS && r->v_lost < R3_VOCAB_VALS &&
            r->v_now < R3_VOCAB_VALS &&
-           r->lost_src <= MC_SRC_REMOTE && r->now_src <= MC_SRC_REMOTE;
+           r->lost_src <= MC_SRC_REMOTE && r->now_src <= MC_SRC_REMOTE &&
+           r->why <= MC_WHY_UNDO;
 #endif
 }
 static const char *mrec_kw(UB k)
@@ -3685,6 +3690,7 @@ static void mc_print(const MC_REC *r, const char *lead)
         r_puts(", heard as history from node "); r_putdec((UW)r->heard_from);
         r_puts(" (not seen here)");
     }
+    if (r->why == MC_WHY_UNDO) r_puts(", by mind undo");   /* 1-7: the reason */
     r_puts("\r\n");
 }
 
@@ -3734,15 +3740,35 @@ static UW mc_stamp_of(UW local_seq, pk_node_t *origin_out)
 /* heard_from: 0xFF when this node saw the conflict itself; else the node
  * whose mind/hist record this is (1-3c (3)) — such a record is only added if
  * no record of the same conflict is kept, and never counts as "seen again". */
-static void mc_add(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_stamp,
+/* why: MC_WHY_* — only m_undo's own revise (via m_teach_why, mc_note_why)
+ * passes MC_WHY_UNDO; every other site goes through the mc_add / mc_note
+ * wrappers below with MC_WHY_TEACH (no shared flag a net task could see). */
+static void mc_add_why(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_stamp,
                    UB lost_state, UB lost_rounds, UW lost_seq, const U1 *prov,
-                   UB v_now, UB now_src, pk_node_t now_by, UW now_stamp, pk_node_t heard_from)
+                   UB v_now, UB now_src, pk_node_t now_by, UW now_stamp, pk_node_t heard_from,
+                   UB why)
 {
+    /* 1-7 undo: an undo is its own record (not "seen again" of a teach that
+     * made the same change). -DMC_NC_UNDO_NOWHY: the reason is never kept
+     * (negative control, run_survival4_undo.sh u1 red). */
+#ifdef MC_NC_UNDO_NOWHY
+    why = MC_WHY_TEACH;
+#endif
     for (INT i = 0; i < MC_MAX; i++) {
         MC_REC *r = &mc_hist[i];
+        /* audit-264 (run_mind_repeat): a revision seen here folds into a kept
+         * one only if it lost the SAME holding (lost_seq): blue -> green taught
+         * twice is two holdings of blue, two records (history keeps both lines,
+         * undo takes back the newest). A refused arrival (lost_seq 0) and a
+         * record heard from a peer still fold. -DMC_NC_FOLD_REPEAT: the old
+         * match (negative control, run_mind_repeat r1 r2 r3 red). */
         if (r->used && r->key == k && r->v_lost == v_lost &&
             r->lost_src == lost_src && r->lost_by == lost_by &&
-            r->v_now == v_now) {
+            r->v_now == v_now && r->why == why
+#ifndef MC_NC_FOLD_REPEAT
+            && (heard_from != 0xFF || r->heard_from != 0xFF || r->lost_seq == lost_seq)
+#endif
+            ) {
             if (heard_from != 0xFF) return;   /* already kept: nothing new */
             if (r->heard_from != 0xFF) {      /* heard first, now seen here too */
                 r->heard_from = 0xFF;
@@ -3766,15 +3792,17 @@ static void mc_add(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_stam
     r->lost_stamp = lost_stamp; r->now_stamp = now_stamp;
     r->lost_state = lost_state; r->lost_rounds = lost_rounds;
     r->has_prov = prov ? 1 : 0; r->n = 1; r->lost_seq = lost_seq; r->at_ms = (UW)t.lo;
-    r->heard_from = heard_from; r->hist_told = 0;
+    r->heard_from = heard_from; r->hist_told = 0; r->why = why;
     for (INT i = 0; i < PFS_ID_LEN; i++) r->lost_prov[i] = prov ? prov[i] : 0;
     mc_print(r, "[mind] conflict recorded: ");
     mc_persist();
 }
+#define mc_add(...) mc_add_why(__VA_ARGS__, MC_WHY_TEACH)
 
 /* fi/bind = the engram about to be revised; call BEFORE r3_fact_revise.
  * now_stamp = the stamp of the value that replaces it. */
-static void mc_note(INT fi, INT bind, UB v_now, UB now_src, pk_node_t now_by, UW now_stamp)
+static void mc_note_why(INT fi, INT bind, UB v_now, UB now_src, pk_node_t now_by,
+                        UW now_stamp, UB why)
 {
     UW seq = r3_fq[fi].seq;
     pk_node_t lost_by = 0xFF; UB lost_src = MC_SRC_UNKNOWN; const U1 *prov = 0;
@@ -3788,10 +3816,11 @@ static void mc_note(INT fi, INT bind, UB v_now, UB now_src, pk_node_t now_by, UW
 #else
     UB v_lost = r3_fq[fi].val[bind];     /* 1-8: the record */
 #endif
-    mc_add(r3_fq[fi].key[bind], v_lost, lost_src, lost_by, lost_stamp,
-           r3_fq[fi].state, r3_fq[fi].rounds_done, seq, prov,
-           v_now, now_src, now_by, now_stamp, 0xFF);
+    mc_add_why(r3_fq[fi].key[bind], v_lost, lost_src, lost_by, lost_stamp,
+               r3_fq[fi].state, r3_fq[fi].rounds_done, seq, prov,
+               v_now, now_src, now_by, now_stamp, 0xFF, why);
 }
+#define mc_note(...) mc_note_why(__VA_ARGS__, MC_WHY_TEACH)
 
 /* 1-3b, at the remote-revise site: does the incoming (stamp s_in, teacher
  * org) beat the held engram fi? Larger stamp wins; equal stamps -> the
@@ -4225,7 +4254,15 @@ static void m_wonder(void)
  * bootstrap, pre-sleep novelty read, re-teach refusal, enqueue via THE
  * live API, teacher_agree, tag. The verb does NOT consolidate anything:
  * r3_fact_learn already calls dmn_trigger(); the sleep is the DMN's. */
+#ifdef _TK_HOSTED_LIBC_
+/* 1-7 undo: hosted m_teach carries the reason of a revise to the history
+ * (m_undo passes MC_WHY_UNDO); bare metal keeps the old signature (crown). */
+static void m_teach_why(const UB *p, const UB *end, UB why);
+#define m_teach(p, e) m_teach_why((p), (e), MC_WHY_TEACH)
+static void m_teach_why(const UB *p, const UB *end, UB why)
+#else
 static void m_teach(const UB *p, const UB *end)
+#endif
 {
     /* ark-profile §5: capture which mouth is teaching (set by the caller
      * just before mind_cmd) and reset the one-shot global immediately, so
@@ -4272,7 +4309,7 @@ static void m_teach(const UB *p, const UB *end)
         m_round_snap = dmn_r3_rounds();            /* like teach (VII.5)     */
 #ifdef _TK_HOSTED_LIBC_
         /* 1-3a; the new stamp is the seq r3_fact_revise is about to take */
-        mc_note(fi, bind, (UB)v, MC_SRC_LOCAL, drpc_my_node, r3_fq_seq + 1);
+        mc_note_why(fi, bind, (UB)v, MC_SRC_LOCAL, drpc_my_node, r3_fq_seq + 1, why);
 #endif
         INT rrc = r3_fact_revise((UB)k, (UB)v);    /* supersede in place     */
         if (rrc != 0) {
@@ -4551,6 +4588,70 @@ void r3_snap_digest(U1 rw_id[PFS_ID_LEN], UW *epoch, U1 facts_id[PFS_ID_LEN], UW
     if (nfacts) *nfacts = n;
 }
 
+/* ROADMAP 1-4: `mind history` (mind-explain.md §history) — every value this
+ * node held, oldest first by the local seq it arrived with (mind.fq carries
+ * r3_fq_seq across lives, so the order holds after kill -9), each with its
+ * fate: held now (r3_fq), superseded by another value (mind.mc, a record seen
+ * here; lost_seq is the seq the superseded value had) or forgotten (mind.mf).
+ * Records with no seq on this node (a value refused on arrival, one heard as
+ * history from a peer) are counted, not placed. Read-only like explain: no
+ * salience, no want, no RNG, no DMN. */
+#define MHS_MAX (R3_FQ_MAX * R_NPAIR + MC_MAX + MF_MAX)
+typedef struct { UW seq; UB kind, i, b; } MHS_ENT;   /* kind 0 held 1 superseded 2 forgotten */
+static void m_history(void)
+{
+    static MHS_ENT e[MHS_MAX];
+    UW n = 0, off = 0;
+    m_quiesce();
+    for (UW i = 0; i < r3_fq_n; i++)
+        for (UW b = 0; b < r3_fq[i].n && b < R_NPAIR && n < MHS_MAX; b++)
+            e[n++] = (MHS_ENT){ r3_fq[i].seq, 0, (UB)i, (UB)b };
+    for (UW j = 0; j < MC_MAX; j++) {
+        UW i = (mc_next + j) % MC_MAX;
+        MC_REC *r = &mc_hist[i];
+        if (!r->used) continue;
+        if (r->heard_from != 0xFF || r->lost_state == MC_NEVER_HELD) { off++; continue; }
+        if (n < MHS_MAX) e[n++] = (MHS_ENT){ r->lost_seq, 1, (UB)i, 0 };
+    }
+    for (UW j = 0; j < MF_MAX; j++) {
+        UW i = (mf_next + j) % MF_MAX;
+        if (mf_hist[i].used && n < MHS_MAX) e[n++] = (MHS_ENT){ mf_hist[i].seq, 2, (UB)i, 0 };
+    }
+#ifndef MIND_HISTORY_NOSORT                  /* negative control: h1, h2 red */
+    for (UW i = 1; i < n; i++) {             /* stable insertion sort by seq */
+        MHS_ENT t = e[i]; UW j = i;
+        while (j > 0 && e[j - 1].seq > t.seq) { e[j] = e[j - 1]; j--; }
+        e[j] = t;
+    }
+#endif
+    r_puts("[mind] history of this mind (read-only, oldest first by local seq)\r\n");
+    for (UW i = 0; i < n; i++) {
+        r_puts("[mind]   seq "); r_putdec(e[i].seq); r_puts(" \"");
+        if (e[i].kind == 0) {
+            R3_FACT *f = &r3_fq[e[i].i];
+            r_puts(mrec_kw(f->key[e[i].b])); r_puts("\" -> \"");
+            r_puts(mrec_vw(f->val[e[i].b])); r_puts("\" (");
+            (void)m_teacher_puts(f->seq);
+            r_puts(") held now\r\n");
+        } else if (e[i].kind == 1) {
+            MC_REC *r = &mc_hist[e[i].i];
+            r_puts(mrec_kw(r->key)); r_puts("\" -> \""); r_puts(mrec_vw(r->v_lost));
+            r_puts("\" ("); mc_put_teacher(r->lost_src, r->lost_by);
+            r_puts(") superseded by \""); r_puts(mrec_vw(r->v_now)); r_puts("\" ");
+            mc_put_teacher(r->now_src, r->now_by);
+            if (r->why == MC_WHY_UNDO) r_puts(", by mind undo");   /* run_mind_repeat r4 */
+            r_puts("\r\n");
+        } else {
+            MF_REC *r = &mf_hist[e[i].i];
+            r_puts(mrec_kw(r->key)); r_puts("\" -> \""); r_puts(mrec_vw(r->val));
+            r_puts("\" ("); mc_put_teacher(r->src, r->by);
+            r_puts(") forgotten (evicted, no longer rehearsed)\r\n");
+        }
+    }
+    r_puts("[mind]   history: "); r_putdec(n); r_puts(" value(s) held at some time, ");
+    r_putdec(off); r_puts(" record(s) with no seq here (refused on arrival or heard as history: `mind conflicts`)\r\n");
+}
+
 /* ROADMAP 1-4: `mind explain <key>` — what this node believes about a key,
  * from whom, and what it replaced, WITHOUT touching the mind. `mind ask`
  * votes (RNG), accrues salience (LM-13) or a want (LM-14), triggers the DMN
@@ -4609,6 +4710,56 @@ static void m_explain(const UB *p, const UB *end)
     r_puts("[mind]   revisions kept: "); r_putdec(nrev);
     r_puts(" (ring of "); r_putdec(MC_MAX); r_puts(" across all keys, ");
     r_putdec(mc_dropped); r_puts(" older dropped)\r\n");
+}
+
+/* ROADMAP 1-7 (research/survival-4.md §6): `mind undo <key>` takes back the
+ * newest revision of <key> kept in the conflict history, if that revision
+ * made the value held now and was seen here. The old value comes back
+ * through the SAME path as `mind teach` (a new seq and stamp, the prov
+ * record, the region is told), so peers see an ordinary revision; only the
+ * history record carries the reason (MC_WHY_UNDO, kept in mind.mc, shown as
+ * ", by mind undo" by mc_print and so by `mind explain` and `mind conflicts`).
+ * An undo is not itself undone: a second `mind undo` takes nothing back. */
+static void m_undo(const UB *p, const UB *end)
+{
+    INT k;
+    INT rk = m_resolve_token(&p, end, 1, &k);
+    if (rk == 0) { r_puts("usage: mind undo <key-word|id>  (e.g. mind undo sky)\r\n"); return; }
+    if (rk < 0) return;
+    m_quiesce();
+    const char *kw = r3_vocab_key_word(k);
+    INT bind, fi = m_find_key(k, &bind);
+    MC_REC *last = 0;
+    for (UW j = 0; j < MC_MAX; j++) {             /* oldest first: keep the newest */
+        MC_REC *r = &mc_hist[(mc_next + j) % MC_MAX];
+        if (r->used && r->key == (UB)k) last = r;
+    }
+    const char *why_not = 0;
+    if (fi < 0)                                  why_not = "not held now";
+    else if (!last)                              why_not = "no revision of it is kept";
+    else if (last->why == MC_WHY_UNDO)           why_not = "its newest revision is already an undo";
+    else if (last->heard_from != 0xFF)           why_not = "its newest revision was only heard as history";
+    else if (last->lost_state == MC_NEVER_HELD)  why_not = "its newest record is a value refused on arrival";
+    else if (last->v_now != r3_fq[fi].val[bind]) why_not = "its newest revision did not make the value held now";
+    if (why_not) {
+        r_puts("[mind] undo \""); r_puts(kw); r_puts("\": nothing to take back (");
+        r_puts(why_not); r_puts(")\r\n");
+        return;
+    }
+    /* the vocab words come from one shared buffer: use each before the next
+     * lookup (holding two pointers printed "blue" -> "blue") */
+    r_puts("[mind] undo \""); r_puts(kw); r_puts("\": \"");
+    r_puts(r3_vocab_val_word(last->v_now));
+    r_puts("\" -> \""); r_puts(r3_vocab_val_word(last->v_lost));
+    r_puts("\" (takes back the revision at ");
+    r_putdec(last->at_ms); r_puts(" ms)\r\n");
+    UB buf[48]; UW n = 0;                        /* "<key> <value>" for m_teach */
+    kw = r3_vocab_key_word(k);
+    for (const char *s = kw; *s && n < sizeof buf - 1; s++) buf[n++] = (UB)*s;
+    if (n < sizeof buf - 1) buf[n++] = ' ';
+    for (const char *s = r3_vocab_val_word(last->v_lost); *s && n < sizeof buf; s++)
+        buf[n++] = (UB)*s;
+    m_teach_why(buf, buf + n, MC_WHY_UNDO);
 }
 #endif
 
@@ -4841,9 +4992,11 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "pause")) r3_mind_pause_test();     /* survival-L2 cert */
     else if (m_kw(&p, end, "conflicts")) m_conflicts();        /* ROADMAP 1-3a */
     else if (m_kw(&p, end, "explain")) m_explain(p, end);      /* ROADMAP 1-4  */
+    else if (m_kw(&p, end, "undo")) { m_undo(p, end); R3_FQ_SAVE(); } /* 1-7 */
     else if (m_kw(&p, end, "provenance")) m_provenance();      /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "dq")) r3_dq_test();                /* ROADMAP 1-6  */
     else if (m_kw(&p, end, "snapshot")) mind_snap_cmd(p, end); /* ROADMAP 1-5  */
+    else if (m_kw(&p, end, "history")) m_history();            /* ROADMAP 1-4  */
     else if (m_kw(&p, end, "used")) mu_cmd_used(p, end);       /* moment card */
     else if (m_kw(&p, end, "moments")) mu_cmd_moments(p, end); /* moment card */
 #endif
