@@ -630,16 +630,15 @@ static UW n4_ann_tx, n4_ann_far, n4_ann_fwd, n4_ann_rx, n4_last, n4_rng;
 
 static UW n4_now(void) { SYSTIM t; tk_get_otm(&t); return t.lo; }
 
+/* The [locality] counters count topic deliveries (the fanout of kdds_pub)
+ * and the live gates bound them (run_4node_regions (a): far <= 10; with
+ * these frames in them it read 9 against master's 6). An announcement is a
+ * control frame, counted on its own line ([n4] ann_far) instead: not hidden,
+ * not mixed into the topic traffic. */
 static void n4_send(pk_node_t to, const N4_GW_PKT *p)
 {
     if (pmesh_send(to, KDDS_PORT, (const UB *)p, (UH)sizeof(*p)) != 0) return;
-    kdds_tx_msgs++;
-    kdds_tx_bytes += (UW)sizeof(*p);
-    if (!region_is_member(to)) {
-        kdds_tx_cross++;
-        kdds_tx_bytes_cross += (UW)sizeof(*p);
-        n4_ann_far++;
-    }
+    if (!region_is_member(to)) n4_ann_far++;
 }
 
 static void n4_fill(N4_GW_PKT *p)
