@@ -183,6 +183,8 @@ typedef struct {
     UB cap01;         /* bits 0 (supernode) and 1 (teacher) as last set by
                        * region_set_*_capable: read for an id with no row
                        * (a full ring, n3-row-ring §18, [n3-rowfull] F6) */
+    UB n4cap;         /* capability bit 3: it speaks N4 (research/n4-hier.md
+                       * §6). Hosted-only, so the bare slot does not move */
 #endif
 #if defined(DNODE_ROWS_IN_SLOTS)
     DNODE row;        /* N3 2b: drpc's row of this id (drpc.h DROW/DROWW) */
@@ -704,6 +706,23 @@ static UB   v2cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p 
 #define V2CAP_ADOPT(nid, capbyte) do { } while (0)
 #endif
 
+#if defined(_TK_HOSTED_LIBC_)
+/* N4 (research/n4-hier.md §6, audit-265): capability bit 3 = "speaks N4"
+ * (the two-stage GLOBAL). Adopted under the same gate as bit 2 and relayed
+ * by cap_byte, so a node that heard of a peer by rumour knows it too (the
+ * hole audit-147 found for bit 2). No node SETS bit 3 for itself yet: the
+ * 0x02 frame does not exist; until then the bit only travels. Hosted-only. */
+static void n4cap_set(pk_node_t n, UB yes) { SWIM_PEER *p = sw_get(n); if (p) p->n4cap = yes ? 1 : 0; }
+static UB   n4cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p ? p->n4cap : 0; }
+#if defined(N4_NC_NOADOPT)
+#define N4CAP_ADOPT(nid, capbyte) do { (void)(capbyte); } while (0)   /* negative control */
+#else
+#define N4CAP_ADOPT(nid, capbyte) n4cap_set((nid), (UB)(((capbyte) >> 3) & 1))
+#endif
+#else
+#define N4CAP_ADOPT(nid, capbyte) do { } while (0)
+#endif
+
 static UB cap_byte(pk_node_t node)
 {
 #if defined(_TK_HOSTED_LIBC_)
@@ -715,7 +734,13 @@ static UB cap_byte(pk_node_t node)
      * row-only read (negative control, `nodes caprelay` red) */
     if (pk_node_row_find(node) < 0) c01 = (UB)(swim_cap_of(node) & 3u);
 #endif
-    return (UB)(c01 | (v2cap_get(node) ? 1 : 0) << 2);   /* N2 (ii)(a): relay bit 2 too */
+#if defined(N4_NC_NOBIT3RELAY)
+    /* negative control: bit 3 adopted but not relayed ([n4cap] relay red) */
+    return (UB)(c01 | (v2cap_get(node) ? 1 : 0) << 2);
+#else
+    return (UB)(c01 | (v2cap_get(node) ? 1 : 0) << 2     /* N2 (ii)(a): relay bit 2 too */
+                    | (n4cap_get(node) ? 1 : 0) << 3);   /* N4: and bit 3 */
+#endif
 #else
     return (UB)((region_is_super_capable(node)   ? 1 : 0) << 0
               | (region_is_teacher_capable(node) ? 1 : 0) << 1);
@@ -998,6 +1023,7 @@ static void gossip_apply(const SWIM_PKT *pkt)
             region_set_super_capable(nid, cap_in ? TRUE : FALSE);
             region_set_teacher_capable(nid, teacher_in ? TRUE : FALSE);
             V2CAP_ADOPT(nid, pkt->gossip[i].capability);   /* N2 (ii)(a): bit 2 */
+            N4CAP_ADOPT(nid, pkt->gossip[i].capability);   /* N4: bit 3 */
             sw_note(nid, DNODE_UNKNOWN, st);
             sw_puts("[swim] gossip: node "); sw_putdec(nid);
             sw_puts(st == DNODE_ALIVE ? " discovered (via gossip)\r\n"
@@ -1018,6 +1044,12 @@ static void gossip_apply(const SWIM_PKT *pkt)
             if (pkt->src_node == (pk_node8_t)nid && pkt->src_node != PK_NODE_NONE &&
                 inc_in == SW_INC(nid))
                 V2CAP_ADOPT(nid, pkt->gossip[i].capability);
+#endif
+#if defined(_TK_HOSTED_LIBC_)
+            /* N4: bit 3 the same way (an old relay drops it, as bit 2) */
+            if (pkt->src_node == (pk_node8_t)nid && pkt->src_node != PK_NODE_NONE &&
+                inc_in == SW_INC(nid))
+                N4CAP_ADOPT(nid, pkt->gossip[i].capability);
 #endif
 #if defined(_TK_HOSTED_LIBC_) && !defined(SWIM_NC_CAP_SAMEINC)
             /* SUPER-CAP-RACE (12-06): the same for bits 0 and 1. A peer first
@@ -1049,6 +1081,7 @@ static void gossip_apply(const SWIM_PKT *pkt)
         region_set_super_capable(nid, cap_in ? TRUE : FALSE);
         region_set_teacher_capable(nid, teacher_in ? TRUE : FALSE);
         V2CAP_ADOPT(nid, pkt->gossip[i].capability);       /* N2 (ii)(a): bit 2 */
+        N4CAP_ADOPT(nid, pkt->gossip[i].capability);       /* N4: bit 3 */
 
         if (DROW(nid).state == st) {
             /* incarnation bumped, state same: still relay the fresh entry so
@@ -3717,6 +3750,102 @@ INT swim_v2cap_self_test(void (*emit)(const char *))
     drpc_my_node = saved_my; my_incarnation = saved_inc; gq_cnt = saved_gq_cnt;
     if (fails == 0) say("[v2cap] PASS (bit 2 sent, read under the LWW gate, relayed; wide ids read v2)\r\n");
     else            say("[v2cap] RED\r\n");
+    SW_SELFTEST_LEAVE();
+    return fails;
+}
+
+/* ------------------------------------------------------------------ */
+/* N4 `nodes n4cap` (research/n4-hier.md §6, audit-265 condition 2):    */
+/* capability bit 3 = "speaks N4", through the REAL gossip_apply and    */
+/* cap_byte, as [v2cap] does for bit 2:                                 */
+/*   converge  a fresh self-rumor with bit 3 -> it speaks N4            */
+/*   noleak    bit 3 alone sets no supernode, teacher or v2 bit         */
+/*   absent    a rumor with bits 0..2 only -> not, bits 0..2 still land */
+/*   stale     a stale rumor without bit 3 does not clear it            */
+/*   relay     the queued re-propagation and cap_byte keep bit 3        */
+/*   oldrelay  an old relay drops bit 3; the peer's own word at the     */
+/*             same incarnation sets it, a third party's does not      */
+/*   self      no node sets bit 3 for itself yet (no 0x02 frame)        */
+/* Falsifiers: -DN4_NC_NOBIT3RELAY (relay red), -DN4_NC_NOADOPT         */
+/* (converge red: the master behaviour, bit 3 never read). Hosted-only. */
+/* ------------------------------------------------------------------ */
+INT swim_n4cap_self_test(void (*emit)(const char *))
+{
+    SW_SELFTEST_ENTER();
+    INT fails = 0;
+    void (*say)(const char *) = emit ? emit : sw_puts;
+    pk_node_t saved_my = drpc_my_node;
+    UB  saved_inc      = my_incarnation;
+    INT saved_gq_cnt   = gq_cnt;
+    const UB SELF = 0, X = 9, W = 10, Y = 13, OLD = 11, V = 12;
+    const UB ids[4] = { X, W, V, Y };
+    UB sst[4], sinc[4], ssup[4], stch[4], sv2[4], sn4[4];
+    static GOSSIP_QUEUED saved_gq[GOSSIP_Q_MAX];
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) saved_gq[i] = gq[i];
+    for (INT k = 0; k < 4; k++) {
+        sst[k] = DROW(ids[k]).state; sinc[k] = SWT_INC(ids[k]);
+        ssup[k] = region_is_super_capable(ids[k]) ? 1 : 0;
+        stch[k] = region_is_teacher_capable(ids[k]) ? 1 : 0;
+        sv2[k]  = v2cap_get(ids[k]);
+        sn4[k]  = n4cap_get(ids[k]);
+    }
+    drpc_my_node = SELF; my_incarnation = 0; gq_cnt = 0;
+    for (INT k = 0; k < 4; k++) {
+        DROWW(ids[k]).state = DNODE_UNKNOWN; SWT_INC(ids[k]) = 0;
+        region_set_super_capable(ids[k], FALSE);
+        region_set_teacher_capable(ids[k], FALSE);
+        v2cap_set(ids[k], 0);
+        n4cap_set(ids[k], 0);
+    }
+#define N4C_FAIL(m) do { say("[n4cap] FAIL " m "\r\n"); fails++; } while (0)
+#define N4C_PKT(src, id, inc, cap) do { SWIM_PKT p = { 0 }; p.src_node = (src);   \
+        p.gossip_cnt = 1; p.gossip[0].node_id = (id);                            \
+        p.gossip[0].state = DNODE_ALIVE; p.gossip[0].incarnation = (inc);        \
+        p.gossip[0].capability = (UB)(cap); gossip_apply(&p); } while (0)
+
+    if (cap_self_byte() & (UB)(1u << 3)) N4C_FAIL("self: own byte has bit 3 before any node speaks N4");
+
+    N4C_PKT(OLD, X, 1, 1u << 3);
+    if (!n4cap_get(X)) N4C_FAIL("converge: a fresh rumor with bit 3, X does not speak N4");
+    if (region_is_super_capable(X) || region_is_teacher_capable(X) || v2cap_get(X))
+        N4C_FAIL("noleak: bit 3 alone set bit 0, 1 or 2");
+
+    N4C_PKT(OLD, W, 1, (1u << 0) | (1u << 1) | (1u << 2));
+    if (n4cap_get(W)) N4C_FAIL("absent: a rumor without bit 3 made W speak N4");
+    if (!region_is_super_capable(W) || !region_is_teacher_capable(W) || !v2cap_get(W))
+        N4C_FAIL("absent: bits 0..2 of W's rumor did not land");
+
+    N4C_PKT(OLD, X, 0, 0);   /* stale: lower incarnation, no bit 3 */
+    if (!n4cap_get(X)) N4C_FAIL("stale: a stale rumor without bit 3 cleared X");
+
+    {
+        INT q = gq_find_cap(X, DNODE_ALIVE);
+        if (q < 0 || ((UB)q & (UB)(1u << 3)) == 0) N4C_FAIL("relay: the queued entry for X lost bit 3");
+        if ((cap_byte(X) & (UB)(1u << 3)) == 0)       N4C_FAIL("relay: cap_byte(X) lacks bit 3");
+        if (cap_byte(W) & (UB)(1u << 3))              N4C_FAIL("relay: cap_byte(W) has bit 3");
+    }
+
+    N4C_PKT(OLD, Y, 0, 0);                 /* an old relay: no bit 3 */
+    if (n4cap_get(Y)) N4C_FAIL("oldrelay: an old relay without bit 3 made Y speak N4");
+    N4C_PKT(Y, Y, 0, 1u << 3);             /* Y's own word, same incarnation */
+    if (!n4cap_get(Y)) N4C_FAIL("oldrelay: Y's own same-incarnation word with bit 3 did not land");
+    N4C_PKT(OLD, V, 1, 0);                 /* V ALIVE at 1 */
+    N4C_PKT(OLD, V, 1, 1u << 3);           /* a third party, same incarnation */
+    if (n4cap_get(V)) N4C_FAIL("oldrelay: a third party's same-incarnation bit 3 made V speak N4");
+#undef N4C_PKT
+#undef N4C_FAIL
+
+    for (INT k = 0; k < 4; k++) {
+        DROWW(ids[k]).state = sst[k]; SWT_INC(ids[k]) = sinc[k];
+        region_set_super_capable(ids[k], ssup[k] ? TRUE : FALSE);
+        region_set_teacher_capable(ids[k], stch[k] ? TRUE : FALSE);
+        v2cap_set(ids[k], sv2[k]);
+        n4cap_set(ids[k], sn4[k]);
+    }
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) gq[i] = saved_gq[i];
+    drpc_my_node = saved_my; my_incarnation = saved_inc; gq_cnt = saved_gq_cnt;
+    if (fails == 0) say("[n4cap] PASS (bit 3 read under the LWW gate and relayed; no node sets it yet)\r\n");
+    else            say("[n4cap] RED\r\n");
     SW_SELFTEST_LEAVE();
     return fails;
 }
