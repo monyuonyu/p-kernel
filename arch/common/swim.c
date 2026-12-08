@@ -638,7 +638,13 @@ static UB cap_self_byte(void)
 #if defined(_TK_HOSTED_LIBC_) && !defined(N2_NC_NOBIT2)
     /* N2 (ii)(a): bit 2 = this node reads v2 (every hosted build since N2b).
      * Old nodes read bits 0 and 1 only, so the extra bit changes nothing there. */
+#if !defined(N4_NC_NOBIT3SELF)
+    /* N4 (research/n4-gw.md): bit 3 = this node speaks N4 (the 0x03
+     * gateway announcement now, the 0x02 two-stage GLOBAL next) */
+    return (UB)((cap_self() << 0) | (teacher_self() << 1) | (1u << 2) | (1u << 3));
+#else
     return (UB)((cap_self() << 0) | (teacher_self() << 1) | (1u << 2));
+#endif
 #else
     return (UB)((cap_self() << 0) | (teacher_self() << 1));
 #endif
@@ -710,8 +716,8 @@ static UB   v2cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p 
 /* N4 (research/n4-hier.md §6, audit-265): capability bit 3 = "speaks N4"
  * (the two-stage GLOBAL). Adopted under the same gate as bit 2 and relayed
  * by cap_byte, so a node that heard of a peer by rumour knows it too (the
- * hole audit-147 found for bit 2). No node SETS bit 3 for itself yet: the
- * 0x02 frame does not exist; until then the bit only travels. Hosted-only. */
+ * hole audit-147 found for bit 2). A hosted node sets it for itself
+ * (cap_self_byte, n4-gw.md). Hosted-only. */
 static void n4cap_set(pk_node_t n, UB yes) { SWIM_PEER *p = sw_get(n); if (p) p->n4cap = yes ? 1 : 0; }
 static UB   n4cap_get(pk_node_t n)         { SWIM_PEER *p = sw_get(n); return p ? p->n4cap : 0; }
 #if defined(N4_NC_NOADOPT)
@@ -1758,6 +1764,14 @@ static pk_node_t swim_wide_me;      /* 0 = this node is not wide            */
 static INT       swim_wide_cursor;
 static INT       swim_wide_pcur;    /* whom the next v2 PING goes to         */
 static UH        swim_wide_seq;     /* v2 PING numbers, never 0 (0 = beacon) */
+
+/* N4 (research/n4-gw.md): a narrow peer SWIM holds ALIVE that said bit 3
+ * (speaks N4) about itself. Wide ids: not yet (N4 starts on narrow ids). */
+BOOL swim_peer_speaks_n4(pk_node_t id)
+{
+    if (id >= DNODE_MAX) return FALSE;
+    return (DROW(id).state == DNODE_ALIVE && n4cap_get(id)) ? TRUE : FALSE;
+}
 
 /* N2 (ii)(a): may a one-node v2 frame go to `id`? */
 BOOL swim_peer_reads_v2(pk_node_t id)
@@ -3765,7 +3779,7 @@ INT swim_v2cap_self_test(void (*emit)(const char *))
 /*   relay     the queued re-propagation and cap_byte keep bit 3        */
 /*   oldrelay  an old relay drops bit 3; the peer's own word at the     */
 /*             same incarnation sets it, a third party's does not      */
-/*   self      no node sets bit 3 for itself yet (no 0x02 frame)        */
+/*   self      a hosted node sets bit 3 for itself (n4-gw.md)           */
 /* Falsifiers: -DN4_NC_NOBIT3RELAY (relay red), -DN4_NC_NOADOPT         */
 /* (converge red: the master behaviour, bit 3 never read). Hosted-only. */
 /* ------------------------------------------------------------------ */
@@ -3803,7 +3817,7 @@ INT swim_n4cap_self_test(void (*emit)(const char *))
         p.gossip[0].state = DNODE_ALIVE; p.gossip[0].incarnation = (inc);        \
         p.gossip[0].capability = (UB)(cap); gossip_apply(&p); } while (0)
 
-    if (cap_self_byte() & (UB)(1u << 3)) N4C_FAIL("self: own byte has bit 3 before any node speaks N4");
+    if ((cap_self_byte() & (UB)(1u << 3)) == 0) N4C_FAIL("self: own capability byte lacks bit 3");
 
     N4C_PKT(OLD, X, 1, 1u << 3);
     if (!n4cap_get(X)) N4C_FAIL("converge: a fresh rumor with bit 3, X does not speak N4");
@@ -3844,7 +3858,7 @@ INT swim_n4cap_self_test(void (*emit)(const char *))
     }
     for (INT i = 0; i < GOSSIP_Q_MAX; i++) gq[i] = saved_gq[i];
     drpc_my_node = saved_my; my_incarnation = saved_inc; gq_cnt = saved_gq_cnt;
-    if (fails == 0) say("[n4cap] PASS (bit 3 read under the LWW gate and relayed; no node sets it yet)\r\n");
+    if (fails == 0) say("[n4cap] PASS (bit 3 sent, read under the LWW gate and relayed)\r\n");
     else            say("[n4cap] RED\r\n");
     SW_SELFTEST_LEAVE();
     return fails;

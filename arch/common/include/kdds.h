@@ -276,6 +276,10 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len);
 
 /* トピックテーブルを表示 (shell `topic list`) */
 void kdds_list(void);
+#if defined(_TK_HOSTED_LIBC_)
+/* N4 (research/n4-gw.md): the gateway announcement, once per mind_net_task tick. */
+void kdds_n4_tick(void);
+#endif
 
 /* トピックをクラスタ全体から削除する (tombstone gossip で全ノードへ伝播)。
  * ローカルスロットを解放し、分散モードでは replica_tombstone() を呼ぶ。 */

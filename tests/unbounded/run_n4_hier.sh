@@ -21,6 +21,7 @@
 #       duplicate): every node's `kdds` prints "[n4] ... fwd_max=F" with
 #       F <= 1 = no gateway sent the same (origin, seq) 0x02 frame onward
 #       more than once. Master has no [n4] line => red
+#   G1..G3 (gateways learn of each other, research/n4-gw.md): see below
 # Negative controls for the build round (n4-hier.md §3): -DN4_NC_FLAT => H1
 # red; -DN4_NC_NO_DEDUP => H2n red.
 # Builds boot/linux* with -DSWARM_STOP_TEST_SIGN plus N4H_CFLAGS (and cleans
@@ -103,6 +104,44 @@ done
 coords="$(for i in $(seq 1 "$N"); do lastid "$i"; done | sort -n | uniq -c | tr '\n' ' ' | tr -s ' ')"
 if [ "$ok" = "$N" ]; then res P1 PASS "3 regions after ${t}s: $coords"
 else res P1 FAIL "$ok of $N name their zone's lowest id after ${t}s: $coords (not measuring N4)"; fi
+
+# G1..G3 (research/n4-gw.md §4, added 12-09 with the 0x03 announcement):
+# after P1, `kdds` on all, 25 s (2.5 announcement periods), `kdds` again.
+#   G1 every coordinator's last "[n4] ... gw=" lists the other two
+#      coordinators, not stale (no "?")
+#   G2 no ordinary node sent an announcement to another region in the window
+#      (ann_far does not grow; before the regions form every node is its own
+#      gateway for a while, so the count is read as a difference)
+#   G3 ordinary nodes passed announcements on to their gateway (the sum of
+#      their ann_fwd > 0); -DN4_NC_GW_NOFWD => G3 red
+n4f() { clean "$1" | grep -a '^\[n4\] ' | tail -1 | grep -oE "$2=[0-9]+" | cut -d= -f2; }
+for i in $(seq 1 "$N"); do printf 'kdds\n' >&$((i + 10)); done; sleep 2
+declare -A AF0
+for i in $(seq 1 "$N"); do AF0[$i]="$(n4f "$i" ann_far)"; done
+sleep 25
+for i in $(seq 1 "$N"); do printf 'kdds\n' >&$((i + 10)); done; sleep 2
+g1bad=""; g2bad=""; fwd=0
+for i in $(seq 1 "$N"); do
+    me=$((i - 1)); co="$(want "$i")"
+    if [ "$me" = "$co" ]; then
+        gl="$(clean "$i" | grep -a '^\[n4\] ' | tail -1 | grep -oE 'gw=[^ ]*' | cut -d= -f2)"
+        for o in $(seq 0 "$ZS" $((N - 1))); do
+            [ "$o" = "$me" ] && continue
+            echo ",$gl," | grep -q ",$o," || g1bad="$g1bad id$me:no-$o(gw=${gl:-none})"
+        done
+    else
+        a0="${AF0[$i]:-}"; a1="$(n4f "$i" ann_far)"
+        if [ -z "$a0" ] || [ -z "$a1" ]; then g2bad="$g2bad id$me:no-[n4]"
+        elif [ "$a1" != "$a0" ]; then g2bad="$g2bad id$me:$a0->$a1"; fi
+        f="$(n4f "$i" ann_fwd)"; fwd=$((fwd + ${f:-0}))
+    fi
+done
+if [ -z "$g1bad" ]; then res G1 PASS "every coordinator knows the other two"
+else res G1 FAIL "$g1bad"; fi
+if [ -z "$g2bad" ]; then res G2 PASS "no ordinary node announced across regions in 25 s"
+else res G2 FAIL "$g2bad"; fi
+if [ "$fwd" -gt 0 ]; then res G3 PASS "ordinary nodes passed $fwd announcement(s) to their gateway"
+else res G3 FAIL "no ordinary node passed an announcement on (ann_fwd sum 0)"; fi
 
 # H1 and H2: paste the stop into id 2 (PKERNEL_NODE_ID 3)
 S=3; FD=$((S + 10))

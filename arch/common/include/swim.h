@@ -152,6 +152,8 @@ BOOL swim_peer_reads_v2(pk_node_t id);
 INT swim_v2cap_self_test(void (*emit)(const char *));
 /* N4 `nodes n4cap`: bit 3 (speaks N4) read under the LWW gate, relayed. 0 = all pass. */
 INT swim_n4cap_self_test(void (*emit)(const char *));
+/* N4: a narrow peer SWIM holds ALIVE that said bit 3 (speaks N4). */
+BOOL swim_peer_speaks_n4(pk_node_t id);
 /* CAP-RELAY: `nodes caprelay` — an id with a slot and no row relays its
  * slot's capability bits (cap_byte). 0 = all pass. */
 INT swim_cap_relay_self_test(void (*emit)(const char *));
