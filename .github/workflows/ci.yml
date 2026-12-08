@@ -1632,6 +1632,14 @@ jobs:
           (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay_nc.log || true
           grep -aF '[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte' nodes_caprelay_nc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
+          # N4 (research/n4-hier.md §6): capability bit 3 (speaks N4) is adopted under the
+          # LWW gate and relayed ([n4cap]); a build that does not relay it is red
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap.log || true
+          grep -aF '[n4cap] PASS' nodes_n4cap.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN4_NC_NOBIT3RELAY >/dev/null
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap_nc.log || true
+          grep -aF '[n4cap] FAIL relay: cap_byte(X) lacks bit 3' nodes_n4cap_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
           # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
           (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
           grep -aF '[pmv2] PASS' nodes_pmv2.log
