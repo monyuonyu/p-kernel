@@ -26,7 +26,7 @@
 - 試験 tests/host/run_mind_history.sh（1 台・2 つの命）: h0 忘れが起きた（VOID の見張り）、h1 命 1 で sea（seq 1、忘れ）→ sky blue（seq 2、green に置き換え）→ sky green（seq 3、今）→ night black（今）の順、h2 kill -9 の後も同じ順、h3 2 回続けて出すと同じバイト（読むだけの証明ではない＝salience は出さない。限界）。master で h1〜h3 赤。陰性 -DMIND_HISTORY_NOSORT（並べない）で h1・h2 赤
 - 同じ書き換えの 2 回目（blue→green→blue→green）は、前は 1 つの記録に畳まれて seq 3 の行が無かった（監査-264）。lost_seq が違えば別の記録にした（survival-4.md §6）。undo が戻した値の行には「, by mind undo」を付ける（試験 run_mind_repeat.sh r4）
 - 限界: 引き寄せ（pull）や重みの更新は出来事として残していないので出ない。網で来た値は「from node N」の教え手で分かるだけ
-- 限界（監査-266）: 書き換えの記録は全部の鍵で 8 つの輪（MC_MAX）。1 つの鍵を 8 回書き換えると他の鍵の記録が押し出され、その値の行は history から黙って消える（足の行は落ちた数を言わない。explain は「older dropped」を言う）。足の行に落ちた数を出すのが次の直し。仲間から聞いた記録を後でここでも見たとき、lost_seq は仲間の seq のまま（並びがずれうる、試験なし）
+- 限界（監査-266）: 書き換えの記録は全部の鍵で 8 つの輪（MC_MAX）。1 つの鍵を 8 回書き換えると他の鍵の記録が押し出され、その値の行は history から黙って消える（足の行は落ちた数を言わない。explain は「older dropped」を言う）。→ 12-09 足の行に落ちた数を出した（fix/mhs-ring、`history: D superseded and F forgotten record(s) dropped from the rings`、試験 run_mind_history_ring.sh g0〜g2・陰性 -DMIND_HISTORY_NODROP）。仲間から聞いた記録を後でここでも見たとき、lost_seq は仲間の seq のまま（並びがずれうる、試験なし）
 - 試験 `tests/host/run_mind_provenance.sh`（5項目）。陰性コントロール `-DMIND_PROVENANCE_TOUCHES` で prov-readonly が赤。「別のノードから」の行は1台では出ない（試していない）
 
 ## どう測るか
