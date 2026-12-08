@@ -21,6 +21,10 @@
 #   r4 undo-mark life 2: the value the undo took back (seq 4 green) is a history
 #               line "superseded by "blue" ..., by mind undo" (MHS's open point 3,
 #               decided "add" by audit-264: m_history shows the reason too)
+#   r5 newest   life 1 (audit-266): sea calm, rough, deep, rough; `mind undo sea`
+#               takes the held rough back to deep (the newest revision), not to
+#               calm (the oldest record whose new value is also rough). r2 alone
+#               cannot tell newest from oldest (both sky records end in green)
 # Output: "[mrep] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: MR_KERNEL (binary to test), MR_LOGDIR (default mktemp).
 set -u
@@ -78,11 +82,23 @@ send 'mind teach sky green';   wait_count "$L1" "$REV" 3 120
 send 'mind history';           wait_count "$L1" 'history: [0-9]+ value|usage: mind' 1 30
 send 'mind undo sky';          wait_count "$L1" '\[mind\] undo "sky"|usage: mind' 1 120
 send 'mind explain sky';       wait_count "$L1" 'revisions kept|usage: mind' 1 60
+# r5 (audit-266): three different values, so "the newest" is not "any record
+# whose new value is held": calm -> rough -> deep -> rough, undo takes back the
+# held rough to deep (the oldest record calm -> rough would give calm).
+c0=$(cnt "$L1" "$REV")
+send 'mind teach sea calm';    wait_count "$L1" 'teach "sea"->"calm"' 1 120
+send 'mind teach sea rough';   wait_count "$L1" "$REV" $((c0 + 1)) 120
+send 'mind teach sea deep';    wait_count "$L1" "$REV" $((c0 + 2)) 120
+send 'mind teach sea rough';   wait_count "$L1" "$REV" $((c0 + 3)) 120
+send 'mind undo sea';          wait_count "$L1" '\[mind\] undo "sea"|usage: mind' 1 120
+send 'mind explain sea';       wait_count "$L1" 'current: "sea"|usage: mind' 1 60
 sleep 2
 if grep -aqE "$S3" "$L1" && grep -aqE "$FOOT" "$L1"; then res r1-history PASS
 else res r1-history FAIL "life 1: seq 3 line $(cnt "$L1" "$S3"), footer: $(grep -a 'history: [0-9]* value' "$L1" | head -1 | tr -d '\r' | cut -c1-60)"; fi
 if grep -aqE "$UNDO" "$L1" && grep -aqF 'current: "sky" -> "blue"' "$L1"; then res r2-undo PASS
 else res r2-undo FAIL "life 1: $(grep -a '\[mind\] undo "sky"' "$L1" | head -1 | tr -d '\r' | cut -c1-120)"; fi
+if grep -aqE '\[mind\] undo "sea": "rough" -> "deep"' "$L1" && grep -aqF 'current: "sea" -> "deep"' "$L1"; then res r5-newest PASS
+else res r5-newest FAIL "life 1: $(grep -a '\[mind\] undo "sea"' "$L1" | head -1 | tr -d '\r' | cut -c1-120)"; fi
 stop_kernel
 
 L2="$LOGDIR/life2.log"
