@@ -12,6 +12,13 @@ run in docs/architecture/30-module/research/b6-entry.md section 3:
   E2        (the size gap opens) both seeds: (M-S)(6 MB) <= (M-S)(1.5 MB) - 0.03
   NC1       (negative control) M-freeze, which stops learning after 1.5 MB,
             fails the E1 line (its gain is > -0.10)
+  ST        (step 2, research/b6-step2.md: still learning) no plain arm gets
+            worse than its previous point by more than 0.02. When ST is red, E1
+            and E2 print their numbers but are not judged ("not measured")
+
+M-rep4 is optional since step 2 (a reading; run it with B6_ARMS). When its log
+is there it must be complete. Every head names the arm's lr (old heads without
+lr= read as 3e-3, the step 1 rate); all arms must share one lr.
 
 The baseline is each arm's own 1.5 MB point in the same run (not B3's numbers).
 Readings (not gates): M-rep4 (the first 1.5 MB four times) against unique 6 MB,
@@ -27,11 +34,16 @@ US = [1572864, 3145728, 6291456]
 E1_LINE = -0.10
 E2_MARGIN = 0.03
 HELD_WINDOWS = 331
+ST_LINE = 0.02
+OLD_LR = 3e-3
 
 PT = re.compile(r"^\[b6\] point U=(\d+) k=(\d+) bpb=([0-9.]+) held_a=([0-9.]+) held_b=([0-9.]+) "
                 r"gen=([0-9.]+) wins=(\d+) skipped=(\d+)$")
 HD = re.compile(r"^\[b6\] arm tier=([SM]) seed=(\d+) mode=(plain|rep4|freeze) held64=(-?\d+) "
-                r"held_windows=(\d+)$")
+                r"held_windows=(\d+)(?: lr=([0-9.eE+-]+))?$")
+
+OPTIONAL = ("M-rep4",)
+PLAIN = ("M-1", "M-2", "S-1", "S-2")
 
 # arm name -> (tier, seed, mode)
 ARMS = {
@@ -87,15 +99,25 @@ def main():
     arms = {n: read_arm(os.path.join(d, n + ".log")) for n in ARMS}
 
     complete = True
+    lrs = {}
     for n, (tier, seed, mode) in ARMS.items():
         a = arms[n]
+        if a is None and n in OPTIONAL:
+            print("[b6-data] arm %s not run (optional reading)" % n)
+            continue
+        if a is not None and a["head"] is not None:
+            lrs[n] = float(a["head"][5]) if a["head"][5] is not None else OLD_LR
         ok = (a is not None and a["done"] and a["head"] is not None and sorted(a["pts"]) == US
               and a["head"][:3] == (tier, seed, mode))
         if not ok:
             print("[b6-data] arm %s incomplete (%s)" % (n, "no log" if a is None else
                   "points %s, done %s, head %s" % (sorted(a["pts"]), a["done"], a["head"])))
             complete = False
-    item(complete, "ALL-ARMS", "every arm asked for printed every U and finished")
+    print("[b6-data] lr per arm: %s" % " ".join("%s=%g" % (n, v) for n, v in lrs.items()))
+    if len(set(lrs.values())) > 1:
+        print("[b6-data] arms were trained at different lr")
+        complete = False
+    item(complete, "ALL-ARMS", "every arm asked for printed every U and finished, at one lr")
 
     print("[b6-data] table: bpb on b1_held / gen_held")
     print("[b6-data] arm        " + " ".join("U=%-9d" % u for u in US))
@@ -120,10 +142,27 @@ def main():
                 g1 = False
     item(g1, "G1", "every point predicts every held window (%d, skipped 0)" % HELD_WINDOWS)
 
+    st = True
+    for n in PLAIN:
+        a = arms[n]
+        if a is None:
+            st = False
+            continue
+        for u0, u1 in zip(US, US[1:]):
+            if u0 in a["pts"] and u1 in a["pts"]:
+                d = a["pts"][u1]["bpb"] - a["pts"][u0]["bpb"]
+                if d > ST_LINE:
+                    st = False
+                    print("[b6-data] ST %s gets worse from U=%d to U=%d by %+.4f (line %.2f)" % (n, u0, u1, d, ST_LINE))
+            else:
+                st = False
+    item(st, "ST", "no plain arm gets worse than its previous point by more than %.2f" % ST_LINE)
+    judge = item if st else not_judged
+
     gs = [gain(arms, "M-" + s) for s in ("1", "2")]
     print("[b6-data] E1 M gain 1.5 MB -> 6 MB: seed 1 %s seed 2 %s (line <= %.2f)" % (
         fmt(gs[0]), fmt(gs[1]), E1_LINE))
-    item(None not in gs and all(g <= E1_LINE for g in gs), "E1", "both M seeds gain at least %.2f" % -E1_LINE)
+    judge(None not in gs and all(g <= E1_LINE for g in gs), "E1", "both M seeds gain at least %.2f" % -E1_LINE)
 
     e2 = True
     for s in ("1", "2"):
@@ -137,7 +176,7 @@ def main():
             s, m0 - s0, m1 - s1, m0 - s0 - E2_MARGIN))
         if not (m1 - s1 <= (m0 - s0) - E2_MARGIN):
             e2 = False
-    item(e2, "E2", "both seeds: the M-S gap opens by at least %.2f" % E2_MARGIN)
+    judge(e2, "E2", "both seeds: the M-S gap opens by at least %.2f" % E2_MARGIN)
 
     gf = gain(arms, "M-freeze")
     print("[b6-data] NC1 M-freeze gain %s (must fail the E1 line)" % fmt(gf))
@@ -147,6 +186,11 @@ def main():
     readings(arms)
     print("[b6-data] %s" % ("ALL PASS" if not fails else "RED (" + " ".join(fails) + ")"))
     return 1 if fails else 0
+
+
+def not_judged(ok, gid, what):
+    print("[b6-data] NOT-MEASURED %s %s (would be %s; ST is red, the curves do not settle)" % (
+        gid, what, "PASS" if ok else "FAIL"))
 
 
 def fmt(x):
