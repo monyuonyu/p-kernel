@@ -202,8 +202,12 @@ half-copy).
 >    (`close_range`) — the child must NOT hold the relay socket, the stdin the
 >    CI script is typing into, or p-fs persistence fds;
 > 3. applies `setrlimit`: `RLIMIT_CPU` (default 30 s), `RLIMIT_AS` (default
->    64 MiB), `RLIMIT_FSIZE=0`, `RLIMIT_NOFILE` minimal — the capability set has
->    a resource edge, not just an API edge;
+>    64 MiB), `RLIMIT_FSIZE=0`, `RLIMIT_CORE=0` — the capability set has
+>    a resource edge, not just an API edge. (`RLIMIT_NOFILE` is NOT set: step 2
+>    already closed every fd but the wire, and a low cap would break the fds
+>    kept — selfc_proc.c. Corrected 2026-12-10; this line used to say
+>    "NOFILE minimal". The edge is tested by `[selfc-rlimit]`,
+>    `20-architecture/resource-budget.md`.)
 > 4. sets the global `selfc_in_child` flag (the proxy stubs in §1.2 check it),
 >    calls `selfc_main()`, `_exit(0)`.
 >
