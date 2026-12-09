@@ -272,13 +272,20 @@ H4_FAR=$(( H4FA - H4FB ));  H4_NEAR=$(( H4NA - H4NB ))
 H3_FAR=$(( H3FA - H3FB ));  H3_NEAR=$(( H3NA - H3NB ))
 G4_FAR=$(( G4FA - G4FB ));  G3_FAR=$(( G3FA - G3FB ))
 # N4 0x02 (research/n4-hier.md §7): a GLOBAL publish of a non-gateway leaves
-# its region through its gateway (one 0x02 per publish, [n4] relay_tx), not
-# straight to the far nodes. node4's relay_tx delta is that path.
-n4_at() { sed -n "s/.*\[n4\].* relay_tx=\([0-9]*\).*/\1/p" "$1" | sed -n "${2}p"; }
+# its region through its gateway (one 0x02 per publish, [n4] relay_own = the
+# 0x02 a node sent for its own publishes, not the ones it carried), not
+# straight to the far nodes. A gateway (node3) sends its own GLOBAL as 0x02 to
+# the other gateways while its gateway table is fresh, flat otherwise, so a
+# run can take either path: R2 and R3 accept either.
+n4_at() { sed -n "s/.*\[n4\].* relay_own=\([0-9]*\).*/\1/p" "$1" | sed -n "${2}p"; }
 H4RB=$(n4_at /tmp/pk4_zoned_node4.log 1);      H4RA=$(n4_at /tmp/pk4_zoned_node4.log 2)
 G4RB=$(n4_at /tmp/pk4_respglobal_node4.log 1); G4RA=$(n4_at /tmp/pk4_respglobal_node4.log 2)
 : "${H4RB:=0}" "${H4RA:=0}" "${G4RB:=0}" "${G4RA:=0}"
 H4_REL=$(( H4RA - H4RB )); G4_REL=$(( G4RA - G4RB ))
+H3RB=$(n4_at /tmp/pk4_zoned_node3.log 1);      H3RA=$(n4_at /tmp/pk4_zoned_node3.log 2)
+G3RB=$(n4_at /tmp/pk4_respglobal_node3.log 1); G3RA=$(n4_at /tmp/pk4_respglobal_node3.log 2)
+: "${H3RB:=0}" "${H3RA:=0}" "${G3RB:=0}" "${G3RA:=0}"
+H3_REL=$(( H3RA - H3RB )); G3_REL=$(( G3RA - G3RB ))
 
 echo
 echo "===== [fed-2cluster][live][responder] RESPONDER-SIDE GATE (R0.1) ====="
@@ -321,6 +328,8 @@ fi
 R2_MARGIN=$(( H3_NEAR / 2 )); R2_JUMP=$(( G3_FAR - H3_FAR ))
 if [ "$R2_JUMP" -ge "$R2_MARGIN" ] && [ "$R2_MARGIN" -gt 0 ]; then
     echo "  [live][responder] (R2) coordB dense resp crosses under falsifier: node3 far $H3_FAR->$G3_FAR jump $R2_JUMP >= near/2 ($R2_MARGIN) : PASS"
+elif [ "$R2_MARGIN" -gt 0 ] && [ "$(( G3_REL - H3_REL ))" -ge "$R2_MARGIN" ]; then
+    echo "  [live][responder] (R2) coordB dense resp crosses under falsifier through 0x02 (N4): node3 relay_own $H3_REL->$G3_REL jump $(( G3_REL - H3_REL )) >= near/2 ($R2_MARGIN), far $H3_FAR->$G3_FAR : PASS"
 else
     echo "  [live][responder] (R2) node3 far healthy $H3_FAR -> falsifier $G3_FAR jump $R2_JUMP (near $H3_NEAR) : FAIL (dense resp not isolated from coordB cross-traffic?)"; PASS=0
 fi
@@ -333,14 +342,14 @@ fi
 #      whole dense partial set crossed. This is the mechanical distinguisher that
 #      gives the responder-side gate teeth (vs R0's requester-only blindness).
 #      With N4 0x02 the dense partials leave through node4's gateway instead:
-#      one 0x02 each, so the relay_tx jump must be at least half the near
+#      one 0x02 each, so the relay_own jump must be at least half the near
 #      fan-in (as R2's margin). Either path catches the degeneration.
 if [ "$G4_FAR" -gt "$H4_FAR" ] && [ "$(( G4_FAR - H4_FAR ))" -ge "$H4_NEAR" ]; then
     echo "  [live][responder] (R3) FALSIFIER bites: resp=GLOBAL node4 far $G4_FAR vs healthy $H4_FAR (jump >= near $H4_NEAR) : PASS (dense resp degeneration caught)"
 elif [ "$H4_NEAR" -gt 0 ] && [ "$(( G4_REL - H4_REL ))" -ge "$(( H4_NEAR / 2 ))" ]; then
-    echo "  [live][responder] (R3) FALSIFIER bites through the gateway (N4 0x02): resp=GLOBAL node4 relay_tx $G4_REL vs healthy $H4_REL (jump >= near/2 $(( H4_NEAR / 2 ))), far $G4_FAR vs $H4_FAR : PASS (dense resp degeneration caught)"
+    echo "  [live][responder] (R3) FALSIFIER bites through the gateway (N4 0x02): resp=GLOBAL node4 relay_own $G4_REL vs healthy $H4_REL (jump >= near/2 $(( H4_NEAR / 2 ))), far $G4_FAR vs $H4_FAR : PASS (dense resp degeneration caught)"
 else
-    echo "  [live][responder] (R3) FALSIFIER: resp=GLOBAL node4 far $G4_FAR vs healthy $H4_FAR, relay_tx $G4_REL vs $H4_REL : FAIL (gate has no teeth / dense resp did not cross)"; PASS=0
+    echo "  [live][responder] (R3) FALSIFIER: resp=GLOBAL node4 far $G4_FAR vs healthy $H4_FAR, relay_own $G4_REL vs $H4_REL : FAIL (gate has no teeth / dense resp did not cross)"; PASS=0
 fi
 
 echo

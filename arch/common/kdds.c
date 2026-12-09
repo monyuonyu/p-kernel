@@ -787,7 +787,7 @@ typedef struct {
     KDDS_PKT inner;                /* the 0x01 frame, unchanged          */
 } __attribute__((packed)) N4_RELAY_PKT;
 static struct { UH orig, seq; UB fwd, used; } n4_win[N4_WIN];
-static UW n4_win_next, n4_rel_tx, n4_rel_rx, n4_rel_dup, n4_fwd_max;
+static UW n4_win_next, n4_rel_tx, n4_rel_own, n4_rel_rx, n4_rel_dup, n4_fwd_max;  /* own: not carried */
 static UH n4_seq;
 
 /* the window slot of (orig, seq), or a new one (oldest replaced) */
@@ -835,7 +835,7 @@ static UW n4_to_gateways(N4_RELAY_PKT *r, UB hop, pk_node_t skip1, pk_node_t ski
         pk_node_t g = n4_gw[i].id;
         if (!n4_gw[i].used || now - n4_gw[i].heard >= N4_GW_STALE_MS) continue;
         if (g == drpc_my_node || g == skip1 || g == skip2 || region_is_member(g)) continue;
-        if (kd_tx(g, r, (UH)sizeof(*r))) { sent++; n4_rel_tx++; }
+        if (kd_tx(g, r, (UH)sizeof(*r))) { sent++; n4_rel_tx++; if (!n4_carrying) n4_rel_own++; }
     }
     return sent;
 }
@@ -875,7 +875,7 @@ static BOOL n4_pub_global(const KDDS_PKT *pkt)
     n4_wrap(&r, pkt);
     n4_to_region(pkt, c, PK_NODE_NONE);
     r.hop = 0; r.src_node = pk_node_v1(drpc_my_node);
-    if (kd_tx(c, &r, (UH)sizeof(r))) n4_rel_tx++;
+    if (kd_tx(c, &r, (UH)sizeof(r))) { n4_rel_tx++; n4_rel_own++; }
     return TRUE;
 }
 #endif
@@ -928,6 +928,7 @@ static void n4_list(void)
     kd_puts(" ann_fwd="); kd_putdec(n4_ann_fwd);
     kd_puts(" ann_rx="); kd_putdec(n4_ann_rx);
     kd_puts(" relay_tx="); kd_putdec(n4_rel_tx);
+    kd_puts(" relay_own="); kd_putdec(n4_rel_own);
     kd_puts(" relay_rx="); kd_putdec(n4_rel_rx);
     kd_puts(" dup="); kd_putdec(n4_rel_dup);
     kd_puts(" fwd_max="); kd_putdec(n4_fwd_max);
