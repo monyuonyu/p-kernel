@@ -1381,6 +1381,12 @@ static pk_node_t pick_probe_target(void)
         if (id == drpc_my_node) continue;
         if (DROW(id).state != DNODE_UNKNOWN) return id;
     }
+#if !defined(WRR_NC_PHANTOM_PROBE)
+    /* WIDE-RTT (12-10): a wide self finds narrow peers by their beacons and
+     * times them with the v2 PING (swim_wide_ping_narrow); the fallback below
+     * only PINGed id 0, nobody, every round (run_n3_rowfull F8) */
+    if (drpc_my_node >= DNODE_MAX) return drpc_my_node;   /* no probe this round */
+#endif
     for (INT i = 0; i < DNODE_MAX; i++) {
         if ((pk_node_t)i != drpc_my_node) return (pk_node_t)i;
     }
