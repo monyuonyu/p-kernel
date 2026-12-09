@@ -4,7 +4,8 @@
 # 8 records shared by every key) and the forgotten ones from mind.mf (MF_MAX
 # 8). A record pushed out of a ring was left out of the history SILENTLY: the
 # footer counted only what it listed (`mind explain` says "N older dropped",
-# history did not). Written before the change; on master g1 and g2 are red.
+# history did not). Written before the change; on master g1 is red (g2 passes
+# there too: the ring lists 8 either way; audit-268 measured it).
 #
 # One node, no network, a fresh dir. Teach sky with blue and green in turn,
 # 10 times (9 revisions, each a new record: its lost value has its own seq),
