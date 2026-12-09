@@ -18,6 +18,6 @@ These files outside `kernel/mtkernel3/` were derived from the micro T-Kernel 2.0
 - `include/lib/libc/stddef.h`
 - `lib/libc/string/string.c`
 
-## Gradle wrapper (`android/gradlew`, `android/gradlew.bat`)
+## Gradle wrapper (`android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar`)
 
-The Gradle wrapper scripts are from the Gradle project and are licensed under the Apache License 2.0, as their headers say.
+The Gradle wrapper scripts are from the Gradle project and are licensed under the Apache License 2.0, as their headers say. The wrapper jar comes from the same project under the same license.
