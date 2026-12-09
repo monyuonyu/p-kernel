@@ -1046,6 +1046,8 @@ EXPORT INT usermain(void)
             else
 #endif
             if (al >= 2 && a[0]=='v'&&a[1]=='2') swim_v2cap_self_test(print);
+            /* N4: `nodes n4cap` checks capability bit 3 (speaks N4) is read and relayed. */
+            else if (al >= 2 && a[0]=='n'&&a[1]=='4') swim_n4cap_self_test(print);
             /* N2 (ii)(b): `nodes pmv2` checks the one-node DATA frame v2 (pmesh.c). */
             else if (al >= 4 && a[0]=='p'&&a[1]=='m'&&a[2]=='v'&&a[3]=='2') pmesh_v2_self_test(print);
             /* CAP-RELAY: `nodes caprelay` (cap_byte reads the slot of an id with no row) */

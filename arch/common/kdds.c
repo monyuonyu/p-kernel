@@ -598,9 +598,161 @@ INT kdds_handle_count(void)
 /* kdds_rx — リモートノードからのデータ受信                           */
 /* ------------------------------------------------------------------ */
 
+#if defined(_TK_HOSTED_LIBC_)
+/* ------------------------------------------------------------------ */
+/* N4 gateways learn of each other (research/n4-gw.md). A gateway (its  */
+/* region's coordinator) sends a small 0x03 frame every N4_GW_PERIOD_MS */
+/* to k random far peers that speak N4 (SWIM bit 3); an ordinary node   */
+/* passes a 0x03 it receives to its own gateway (a near send); a        */
+/* gateway keeps the sender in its table and answers a new one directly.*/
+/* A row not heard for N4_GW_STALE_MS is "far, unknown", never DEAD.     */
+/* Old nodes drop the frame (shorter than KDDS_PKT). Hosted only.       */
+/* -DN4_NC_GW_NOFWD: an ordinary node does not pass it on (G3 red).     */
+/* ------------------------------------------------------------------ */
+#define KDDS_GW_PKT      0x03
+#define N4_GW_MAX        16
+#define N4_GW_KNOWN      8
+#define N4_GW_PERIOD_MS  10000
+#define N4_GW_STALE_MS   30000
+#define N4_GW_K          3
+typedef struct {
+    UW   magic;                    /* KDDS_MAGIC                         */
+    UB   version;                  /* KDDS_VERSION                       */
+    UB   type;                     /* KDDS_GW_PKT                        */
+    pk_node8_t src_node;
+    UB   _pad;
+    UH   gw;                       /* the announcing gateway             */
+    UH   nknown;                   /* rows of known[] in use             */
+    UH   known[N4_GW_KNOWN];       /* gateways it heard of (not used yet)*/
+} __attribute__((packed)) N4_GW_PKT;
+static struct { pk_node_t id; UW heard; UB used; } n4_gw[N4_GW_MAX];
+static UW n4_ann_tx, n4_ann_far, n4_ann_fwd, n4_ann_rx, n4_last, n4_rng;
+
+static UW n4_now(void) { SYSTIM t; tk_get_otm(&t); return t.lo; }
+
+/* The [locality] counters count topic deliveries (the fanout of kdds_pub)
+ * and the live gates bound them (run_4node_regions (a): far <= 10; with
+ * these frames in them it read 9 against master's 6). An announcement is a
+ * control frame, counted on its own line ([n4] ann_far) instead: not hidden,
+ * not mixed into the topic traffic. */
+static void n4_send(pk_node_t to, const N4_GW_PKT *p)
+{
+    if (pmesh_send(to, KDDS_PORT, (const UB *)p, (UH)sizeof(*p)) != 0) return;
+    if (!region_is_member(to)) n4_ann_far++;
+}
+
+static void n4_fill(N4_GW_PKT *p)
+{
+    for (UW i = 0; i < sizeof(*p); i++) ((UB *)p)[i] = 0;
+    p->magic = KDDS_MAGIC; p->version = KDDS_VERSION; p->type = KDDS_GW_PKT;
+    p->src_node = pk_node_v1(drpc_my_node);
+    p->gw = (UH)drpc_my_node;
+    UH n = 0;
+    UW now = n4_now();
+    for (INT i = 0; i < N4_GW_MAX && n < N4_GW_KNOWN; i++)
+        if (n4_gw[i].used && now - n4_gw[i].heard < N4_GW_STALE_MS) p->known[n++] = (UH)n4_gw[i].id;
+    p->nknown = n;
+}
+
+static BOOL n4_i_am_gateway(void)
+{
+    region_recompute();
+    return (drpc_my_node != 0xFF && region_coordinator() == drpc_my_node) ? TRUE : FALSE;
+}
+
+/* returns TRUE if gw was not in the table */
+static BOOL n4_gw_heard(pk_node_t gw)
+{
+    UW now = n4_now();
+    INT freei = -1, oldest = 0;
+    for (INT i = 0; i < N4_GW_MAX; i++) {
+        if (n4_gw[i].used && n4_gw[i].id == gw) { n4_gw[i].heard = now; return FALSE; }
+        if (!n4_gw[i].used && freei < 0) freei = i;
+        if (n4_gw[i].used && now - n4_gw[i].heard > now - n4_gw[oldest].heard) oldest = i;
+    }
+    INT s = freei >= 0 ? freei : oldest;
+    n4_gw[s].id = gw; n4_gw[s].heard = now; n4_gw[s].used = 1;
+    return TRUE;
+}
+
+/* called from mind_net_task every tick (hosted) */
+void kdds_n4_tick(void)
+{
+    if (drpc_my_node == 0xFF) return;
+    UW now = n4_now();
+    if (n4_last != 0 && now - n4_last < N4_GW_PERIOD_MS) return;
+    n4_last = now ? now : 1;
+    if (!n4_i_am_gateway()) return;
+    static pk_node_t far[DNODE_MAX];
+    INT nf = 0;
+    for (UB n = 0; n < DNODE_MAX; n++) {
+        if (n == drpc_my_node || region_is_member(n)) continue;
+        if (swim_peer_speaks_n4(n)) far[nf++] = n;
+    }
+    if (n4_rng == 0) n4_rng = 0x9E3779B9u ^ (UW)drpc_my_node;
+    N4_GW_PKT p; n4_fill(&p);
+    for (INT k = 0; k < N4_GW_K && nf > 0; k++) {
+        n4_rng = n4_rng * 1103515245u + 12345u;
+        INT j = (INT)((n4_rng >> 8) % (UW)nf);
+        n4_send(far[j], &p); n4_ann_tx++;
+        far[j] = far[--nf];                    /* k distinct peers */
+    }
+}
+
+static void n4_rx(pk_node_t src, const N4_GW_PKT *p)
+{
+    n4_ann_rx++;
+    if (p->gw == (UH)drpc_my_node) return;
+    if (n4_i_am_gateway()) {
+        if (n4_gw_heard((pk_node_t)p->gw)) {       /* a new gateway: answer it */
+            N4_GW_PKT a; n4_fill(&a);
+            n4_send((pk_node_t)p->gw, &a); n4_ann_tx++;
+        }
+        return;
+    }
+#if !defined(N4_NC_GW_NOFWD)
+    pk_node_t c = region_coordinator();
+    if (c != drpc_my_node && c != (pk_node_t)p->gw && c != src) {
+        n4_send(c, p); n4_ann_fwd++;
+    }
+#else
+    (void)src;
+#endif
+}
+
+static void n4_list(void)
+{
+    UW now = n4_now();
+    kd_puts("[n4] gateway="); kd_puts(n4_i_am_gateway() ? "yes" : "no");
+    kd_puts(" gw=");
+    INT any = 0;
+    for (INT i = 0; i < N4_GW_MAX; i++) {
+        if (!n4_gw[i].used) continue;
+        if (any) kd_puts(",");
+        kd_putdec((UW)n4_gw[i].id);
+        if (now - n4_gw[i].heard >= N4_GW_STALE_MS) kd_puts("?");   /* far, unknown */
+        any = 1;
+    }
+    if (!any) kd_puts("-");
+    kd_puts(" ann_tx="); kd_putdec(n4_ann_tx);
+    kd_puts(" ann_far="); kd_putdec(n4_ann_far);
+    kd_puts(" ann_fwd="); kd_putdec(n4_ann_fwd);
+    kd_puts(" ann_rx="); kd_putdec(n4_ann_rx);
+    kd_puts("\r\n");
+}
+#endif
+
 void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 {
     (void)src_node; (void)dst_port;
+#if defined(_TK_HOSTED_LIBC_)
+    if (len >= (UH)sizeof(N4_GW_PKT) && len < (UH)sizeof(KDDS_PKT)) {
+        const N4_GW_PKT *g = (const N4_GW_PKT *)data;
+        if (g->magic == KDDS_MAGIC && g->version == KDDS_VERSION && g->type == KDDS_GW_PKT)
+            n4_rx(src_node, g);
+        return;
+    }
+#endif
     if (len < (UH)sizeof(KDDS_PKT)) return;
 
     const KDDS_PKT *pkt = (const KDDS_PKT *)data;
@@ -735,6 +887,9 @@ void kdds_list(void)
     kd_puts(" far_bytes=");          kd_putdec(kdds_tx_bytes_cross);
     kd_puts(" near_bytes=");         kd_putdec(kdds_tx_bytes - kdds_tx_bytes_cross);
     kd_puts("\r\n");
+#if defined(_TK_HOSTED_LIBC_)
+    n4_list();
+#endif
 }
 
 /* ------------------------------------------------------------------ */
