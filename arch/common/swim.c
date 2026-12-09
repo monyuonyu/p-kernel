@@ -2156,6 +2156,31 @@ static pk_node_t swim_wide_self_id(void)
 static SWIM2_PKT *swim_wide_tap;
 static ID         swim_wide_tap_tid;
 
+/* WIDE-RTT: PKERNEL_WRTT_TRACE=1 prints every v2 PING/ACK this node sends or
+ * takes as "[wrtt] <tx|rx> <P|A> seq=S peer=N t=<us>", t = the host's wall
+ * clock (seconds mod 1000, in microseconds; Linux hosts only, else 0), so the
+ * logs of all nodes on one host can be joined by seq: which leg is slow */
+static INT wrtt_trace = -1;
+static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer)
+{
+    if (wrtt_trace < 0) {
+        extern char *getenv(const char *);
+        const char *s = getenv("PKERNEL_WRTT_TRACE");
+        wrtt_trace = (s && s[0] == '1');
+    }
+    if (!wrtt_trace) return;
+    UW us = 0;
+#if defined(_LINUX_X86_64_) || defined(_LINUX_AARCH64_)
+    struct { long sec, nsec; } ts = { 0, 0 };          /* struct timespec on LP64 Linux */
+    extern int clock_gettime(int, void *);
+    if (clock_gettime(0 /* CLOCK_REALTIME */, &ts) == 0)
+        us = (UW)(ts.sec % 1000) * 1000000u + (UW)(ts.nsec / 1000);
+#endif
+    sw_puts("[wrtt] "); sw_puts(dir); sw_puts(type == SWIM_PING ? " P" : " A");
+    sw_puts(" seq="); sw_putdec(seq); sw_puts(" peer="); sw_putdec(peer);
+    sw_puts(" t="); sw_putdec(us); sw_puts("\r\n");
+}
+
 static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target)
 {
     SWIM2_PKT b;
@@ -2164,6 +2189,7 @@ static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target)
     b.magic = SWIM_MAGIC; b.version = SWIM2_VERSION; b.type = type;
     b.seq = seq; b.src_node = me; b.probe_target = target;
     if (swim_wide_tap && tk_get_tid() == swim_wide_tap_tid) { *swim_wide_tap = b; return; }
+    if (seq) wrtt_note("tx", type, seq, target);
     udp_send(IP4(255, 255, 255, 255), SWIM_PORT, SWIM_PORT,
              (const UB *)&b, (UH)sizeof(b));
 }
@@ -2206,6 +2232,7 @@ static INT swim_wide_rx(UW src_ip, const UB *data, UH len)
     }
     pk_node_t me = swim_wide_self_id();
     if (me != 0xFF && p->seq != 0 && p->probe_target == me) {
+        wrtt_note("rx", p->type, p->seq, p->src_node);
         if (p->type == SWIM_PING)     swim_wide_send(SWIM_ACK, p->seq, me, p->src_node);
         else if (p->type == SWIM_ACK) {
             if (p->src_node < DNODE_MAX) swim_wide_narrow_sample(p->src_node, p->seq, now);
