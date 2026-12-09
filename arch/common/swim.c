@@ -1133,6 +1133,9 @@ static void gossip_apply(const SWIM_PKT *pkt)
 static ID probe_sem          = -1;     /* signalled by swim_rx on ACK    */
 static UH probe_seq          = 1;
 static pk_node_t probe_waiting_node = 0xFF;   /* node currently being probed    */
+#if defined(_TK_HOSTED_LIBC_)
+static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer);   /* WIDE-RTT trace, below */
+#endif
 /* suspect_count[] defined above (consecutive no-response rounds) — moved up so
  * the transitive-discovery path in gossip_apply() can clear it on adoption. */
 
@@ -1310,6 +1313,10 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         ack.seq          = pkt->seq;
         ack.src_node     = pk_node_v1(drpc_my_node);
         ack.probe_target = pk_node_v1(drpc_my_node);
+#if defined(_TK_HOSTED_LIBC_)
+        wrtt_note("rx", SWIM_PING, pkt->seq, pkt->src_node);   /* WIDE-RTT: v1 beside v2 */
+        wrtt_note("tx", SWIM_ACK, pkt->seq, pkt->src_node);
+#endif
         swim_send(src_ip, &ack);
         break;
     }
@@ -1319,6 +1326,9 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         if (probe_sem >= 0
             && pkt->seq          == probe_seq
             && pkt->probe_target == probe_waiting_node) {
+#if defined(_TK_HOSTED_LIBC_)
+            wrtt_note("rx", SWIM_ACK, pkt->seq, pkt->src_node);
+#endif
             tk_sig_sem(probe_sem, 1);
         }
         break;
@@ -1537,6 +1547,9 @@ void swim_task(INT stacd, void *exinf)
         ping.seq          = probe_seq;
         ping.src_node     = pk_node_v1(drpc_my_node);
         ping.probe_target = pk_node_v1(target);
+#if defined(_TK_HOSTED_LIBC_)
+        wrtt_note("tx", SWIM_PING, probe_seq, target);
+#endif
         swim_send(swim_node_ip(target), &ping);
         SYSTIM t_ping; tk_get_otm(&t_ping);   /* RTT 計測開始 */
 
