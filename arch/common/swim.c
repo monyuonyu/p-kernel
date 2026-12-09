@@ -200,7 +200,8 @@ static NODEMAP   sw_map = { .cap = DREGION_MAX };
 static NODEMAP   sw_map = { .cap = SWIM_PEERS };
 #endif
 static UW        sw_refused;        /* times an id found the slots full */
-static SWIM_PEER sw_scratch;        /* self-tests only: a refused id    */
+static UW        sw_direct_tmo;     /* WIDE-RTT: direct probes with no ACK in SWIM_PROBE_TMO_MS */
+static SWIM_PEER sw_scratch;       /* self-tests only: a refused id    */
 
 /* The graves (11-21, S5 C9): a peer whose slot is handed over leaves its id
  * and incarnation here (SW_STORE of them, the oldest overwritten). Measured
@@ -1556,6 +1557,9 @@ void swim_task(INT stacd, void *exinf)
             continue;
         }
 
+#if defined(_TK_HOSTED_LIBC_)
+        sw_direct_tmo++;   /* WIDE-RTT: a direct probe that took over SWIM_PROBE_TMO_MS (no RTT sample) */
+#endif
         /* ---- Step 2: indirect probe via K helpers ---- */
         pk_node_t helpers[SWIM_K_HELPERS];
         INT hcnt = 0;
@@ -1723,6 +1727,10 @@ void swim_nodes_print(void)
     sw_puts(" refused "); sw_putdec(pk_node_row_refused());
     sw_puts(" given "); sw_putdec(pk_node_row_given());
     sw_puts("\r\n");
+    /* WIDE-RTT: v1 keeps no sample of a direct probe over SWIM_PROBE_TMO_MS;
+     * how many there were, to set beside a wide peer's raw over= */
+    sw_puts("[swim] probes direct_tmo "); sw_putdec(sw_direct_tmo);
+    sw_puts("\r\n");
 #endif
 }
 
@@ -1750,7 +1758,11 @@ typedef struct {
     UH  ping_seq;   /* seq of the v2 PING in flight, 0 = none    */
     UW  ping_ms;    /* when that PING went out                   */
     UW  rtt_ms;     /* smoothed round trip, as rtt_ewma_ms in v1  */
-    UB  fp[8];      /* N2c stage 3: the key heard from it (fp_ok)  */
+    UW  raw_first;  /* WIDE-RTT: the first sample, unsmoothed     */
+    UW  raw_last;   /*           the last one                     */
+    UH  raw_n;      /*           samples taken (stops at 65535)   */
+    UH  raw_over;   /*           of them over SWIM_PROBE_TMO_MS (v1 drops those) */
+    UB  fp[8];     /* N2c stage 3: the key heard from it (fp_ok)  */
     UB  fp_ok;
     UB  fp_was[8];  /* the key before the last change              */
     UB  was_left;   /* news still to come after it (1st, 3rd carry fp_was; 2nd, 4th until 11-23) */
@@ -1805,6 +1817,7 @@ static INT wide_add(pk_node_t id)
     wide_st[s].state = DNODE_UNKNOWN;
     wide_st[s].rtt_ok = 0; wide_st[s].ping_seq = 0;
     wide_st[s].ping_ms = 0; wide_st[s].rtt_ms = 0;
+    wide_st[s].raw_first = 0; wide_st[s].raw_last = 0; wide_st[s].raw_n = 0; wide_st[s].raw_over = 0;
     wide_st[s].fp_ok = 0; wide_st[s].was_left = 0;
     return s;
 }
@@ -1985,6 +1998,7 @@ static void swim_wide_heard(pk_node_t id, UW ip, BOOL direct, UW now, const UB *
             /* another node under this id: nothing of the old one carries over */
             for (INT i = 0; i < 8; i++) { was[i] = e->fp[i]; e->fp_was[i] = e->fp[i]; e->fp[i] = fp[i]; }
             e->rtt_ok = 0; e->rtt_ms = 0; e->ping_seq = 0; e->ping_ms = 0;
+            e->raw_first = 0; e->raw_last = 0; e->raw_n = 0; e->raw_over = 0;
 #ifndef N2C_NC_NO_WAS
             e->was_left = 4;   /* the new holder of the relay slot must hear the old key */
 #endif
@@ -2022,6 +2036,10 @@ static void swim_wide_rtt_sample(pk_node_t id, UH seq, UW now)
         if (rtt < 0x80000000UL) {          /* not an ACK from before its PING */
             e->rtt_ms = e->rtt_ok ? (e->rtt_ms * 3 + rtt + 2) / 4 : rtt;
             e->rtt_ok = 1;
+            if (e->raw_n == 0) e->raw_first = rtt;   /* WIDE-RTT: what the EWMA hides */
+            e->raw_last = rtt;
+            if (e->raw_n < 0xFFFF) e->raw_n++;
+            if (rtt > SWIM_PROBE_TMO_MS && e->raw_over < 0xFFFF) e->raw_over++;
             e->ping_seq = 0;               /* one PING, one sample */
         }
     }
@@ -2329,7 +2347,14 @@ static void swim_wide_print(void)
         sw_puts("  "); sw_puts(state_str(e->state));
         sw_puts("  "); sw_puts(ip_str(e->ip));
         sw_puts("  wide");
-        if (e->rtt_ok) { sw_puts("  rtt="); sw_putdec(e->rtt_ms); sw_puts("ms"); }
+        if (e->rtt_ok) {
+            sw_puts("  rtt="); sw_putdec(e->rtt_ms); sw_puts("ms");
+            /* WIDE-RTT: the raw samples behind the smoothed value */
+            sw_puts("  raw first="); sw_putdec(e->raw_first);
+            sw_puts(" last="); sw_putdec(e->raw_last);
+            sw_puts(" n="); sw_putdec(e->raw_n);
+            sw_puts(" over="); sw_putdec(e->raw_over);
+        }
         sw_puts("\r\n");
     }
 }
