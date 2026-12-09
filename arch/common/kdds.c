@@ -788,7 +788,6 @@ typedef struct {
 } __attribute__((packed)) N4_RELAY_PKT;
 static struct { UH orig, seq; UB fwd, used; } n4_win[N4_WIN];
 static UW n4_win_next, n4_rel_tx, n4_rel_own, n4_rel_rx, n4_rel_dup, n4_fwd_max;  /* own: not carried */
-static UH n4_seq;
 
 /* the window slot of (orig, seq), or a new one (oldest replaced) */
 static INT n4_win_find(UH orig, UH seq, BOOL *fresh)
@@ -848,6 +847,8 @@ static UW n4_gw_fresh(void)
     return n;
 }
 
+#if !defined(N4_NC_FLAT)
+static UH n4_seq;                              /* my publish number */
 static void n4_wrap(N4_RELAY_PKT *r, const KDDS_PKT *pkt)
 {
     for (UW i = 0; i < sizeof(*r); i++) ((UB *)r)[i] = 0;
@@ -856,7 +857,6 @@ static void n4_wrap(N4_RELAY_PKT *r, const KDDS_PKT *pkt)
     kd_memcpy(&r->inner, pkt, (W)sizeof(*pkt));
 }
 
-#if !defined(N4_NC_FLAT)
 static BOOL n4_pub_global(const KDDS_PKT *pkt)
 {
     if (drpc_my_node >= DNODE_MAX) return FALSE;      /* N4 starts on narrow ids */
