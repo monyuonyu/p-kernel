@@ -19,6 +19,13 @@ docs/architecture/30-module/research/b6-entry.md section 3:
   J12 M-2 printed every point but not "done" -> red on ALL-ARMS and G1 (audit-262)
   J13 every head says held_windows=330 and every point wins=330 -> red on G1 only
       (a different held text; audit-262)
+  Step 2 (research/b6-step2.md sections 3 and 4b):
+  J14 the real step 1 logs (b6_fixtures/step1-lr3e-3, lr 3e-3, heads without lr=)
+      -> red on ST only (M-1 +0.165 from 1.5 to 3 MB); E1 and E2 are not judged
+  J15 S-1 gets worse by 0.019 from 1.5 to 3 MB -> ALL PASS; by 0.021 -> red on ST only
+  J16 heads without lr= (the step 1 form) -> ALL PASS (read as 3e-3)
+  J17 no M-rep4 log (not in the default arms since step 2) -> ALL PASS
+  J18 M-2 trained at another lr -> red on ALL-ARMS and G1
 
   b6_selftest.py           exit 0 = ALL PASS
 """
@@ -68,12 +75,19 @@ def write_logs(d, brk=None):
         head["M-freeze"] = ("M", 1, "plain")
     if brk == "REP":
         us_of["M-rep4"] = US[:2]
+    if brk == "ST19":
+        vals["S-1"][1] = 3.519          # 3.50 -> 3.519 = +0.019: inside the ST line
+    if brk == "ST21":
+        vals["S-1"][1] = 3.521          # +0.021: over the ST line
     for name in BASE:
         if brk == "ARMS" and name == "M-freeze":
             continue
+        if brk == "NOREP" and name == "M-rep4":
+            continue
         t, s, m = head[name]
         hw = 330 if brk == "HW" else 331
-        lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=%d" % (t, s, m, hw)]
+        lr = "" if brk == "OLDLR" else " lr=%g" % (0.0005 if brk == "MIXLR" and name == "M-2" else 0.001)
+        lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=%d%s" % (t, s, m, hw, lr)]
         for i, u in enumerate(US):
             if u not in us_of[name]:
                 continue
@@ -92,14 +106,22 @@ def main():
              ("J5", "NC2", ["E1", "E2"]), ("J6", "ARMS", ["ALL-ARMS", "G1", "NC1"]),
              ("J7", "HEAD", ["ALL-ARMS", "G1", "NC1"]), ("J8", "G1", ["G1"]), ("J9", "REP", ["ALL-ARMS", "G1"]),
              ("J10", "E2M", ["E2"]), ("J11", "E2b", ["E2"]),
-             ("J12", "DONE", ["ALL-ARMS", "G1"]), ("J13", "HW", ["G1"])]
+             ("J12", "DONE", ["ALL-ARMS", "G1"]), ("J13", "HW", ["G1"]),
+             ("J14", "FIXTURE", ["ST"]), ("J15a", "ST19", None), ("J15b", "ST21", ["ST"]),
+             ("J16", "OLDLR", None), ("J17", "NOREP", None), ("J18", "MIXLR", ["ALL-ARMS", "G1"])]
     for jid, brk, want in cases:
         with tempfile.TemporaryDirectory() as d:
-            write_logs(d, brk)
+            if brk == "FIXTURE":
+                d = os.path.join(HERE, "b6_fixtures", "step1-lr3e-3")
+            else:
+                write_logs(d, brk)
             p = subprocess.run([sys.executable, os.path.join(HERE, "b6_curve_check.py"), d],
                                capture_output=True, text=True)
             red = sorted(re.findall(r"^\[b6-data\] FAIL (\S+)", p.stdout, re.M))
-            if brk is None:
+            if brk == "FIXTURE":    # E1 and E2 are printed but not judged while ST is red
+                ok = (p.returncode == 1 and red == want
+                      and len(re.findall(r"^\[b6-data\] NOT-MEASURED (E1|E2) ", p.stdout, re.M)) == 2)
+            elif want is None:
                 ok = p.returncode == 0 and "[b6-data] ALL PASS" in p.stdout and not red
             else:
                 ok = p.returncode == 1 and red == sorted(want)
