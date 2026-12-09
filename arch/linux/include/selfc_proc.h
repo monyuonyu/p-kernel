@@ -88,6 +88,8 @@ int  selfc_sup_deaths(const char *name);
 int  selfc_sup_is_dead(const char *name);      /* unit DEAD (seq1 BAD)      */
 void selfc_sup_reset(void);                /* clear table (cert isolation)  */
 void selfc_sup_set_probation(UW ms);       /* cert: shorten probation window */
+void selfc_sup_set_cpu_budget(UW s);       /* cert: RLIMIT_CPU seconds, 0=default */
+extern volatile int selfc_last_exitcode;  /* WEXITSTATUS of the last reap, -1 if signaled */
 
 /* set by the germ child just before it calls selfc_main(); the proxy stubs
  * check it (in the parent it is 0 — the stubs would be a bug there). */

@@ -895,6 +895,108 @@ static void selfc_test(void)
     selfc_sup_set_probation(10000);
 }
 
+/* ================= [selfc-rlimit] (ROADMAP 0-5) ======================
+ * The germ's RESOURCE boundary (selfc_proc.c setrlimit) had no test: it was
+ * written down, never made red. Three arms, each a unit run in a germ:
+ *   cpu  : spins forever; with a 1 s RLIMIT_CPU it must be reaped by a
+ *          signal (SIGXCPU, or SIGKILL — Linux sends SIGKILL when the hard
+ *          limit is reached and cur==max)
+ *   fsize: raw syscalls (bypassing the API table on purpose — the resource
+ *          boundary must hold even when the link-time one is dodged):
+ *          open a /tmp file and write 1 byte; RLIMIT_FSIZE=0 -> SIGXFSZ
+ *          (or exit 27 = EFBIG if SIGXFSZ is ignored)
+ *   as   : raw mmap of 128 MiB > the 64 MiB RLIMIT_AS -> exit 12 (ENOMEM)
+ * Negative control: -DSELFC_NO_RLIMIT (no setrlimit) -> all three FAIL.
+ * fsize/as use x86_64 inline asm; on other hosts they print SKIP. */
+#define SELFC_RL_SYS \
+    "static long sc6(long n,long a,long b,long c,long d,long e,long f){\n" \
+    "  long r;\n" \
+    "  __asm__ volatile(\"mov %5,%%r10\\n mov %6,%%r8\\n mov %7,%%r9\\n syscall\"\n" \
+    "    : \"=a\"(r) : \"a\"(n), \"D\"(a), \"S\"(b), \"d\"(c), \"r\"(d), \"r\"(e), \"r\"(f)\n" \
+    "    : \"rcx\", \"r10\", \"r8\", \"r9\", \"r11\", \"memory\");\n" \
+    "  return r;\n" \
+    "}\n"
+static const char selfc_rl_cpu_src[] =
+    "void selfc_main(void){ volatile unsigned long x = 0; for(;;) x++; }\n";
+#if defined(__x86_64__)
+static const char selfc_rl_fsz_src[] =
+    SELFC_RL_SYS
+    "void selfc_main(void){\n"
+    "  const char *p = \"/tmp/selfc-rlimit-probe\";\n"
+    "  long fd = sc6(2, (long)p, 01|0100|01000, 0600, 0, 0, 0);  /* open */\n"
+    "  if (fd < 0) sc6(231, 3, 0, 0, 0, 0, 0);       /* exit 3: could not open */\n"
+    "  long w = sc6(1, fd, (long)\"x\", 1, 0, 0, 0);    /* write 1 byte */\n"
+    "  sc6(87, (long)p, 0, 0, 0, 0, 0);               /* unlink */\n"
+    "  sc6(231, w == 1 ? 0 : (w < 0 ? -w : 4), 0, 0, 0, 0, 0);\n"
+    "}\n";
+static const char selfc_rl_as_src[] =
+    SELFC_RL_SYS
+    "void selfc_main(void){\n"
+    "  long m = sc6(9, 0, 128L<<20, 3, 0x22, -1, 0);  /* mmap anon 128 MiB */\n"
+    "  sc6(231, (m < 0 && m > -4096) ? -m : 0, 0, 0, 0, 0, 0);\n"
+    "}\n";
+#endif
+
+/* run one unit in a germ, wait up to wait_ms for its reap.
+ * Returns 1 if reaped (signaled/termsig/exitcode valid), 0 if still alive. */
+static int selfc_rl_run(const char *name, const char *src, INT wait_ms)
+{
+    char key[PFS_NAME_MAX + 1];
+    s_copy(key, "unit/", (INT)sizeof key);
+    s_copy(key + 5, name, (INT)sizeof key - 5);
+    selfc_sup_reset();
+    U4 r0 = selfc_reaped_count;
+    if (pfs_dag_save((const UB *)key, (UW)s_len(key), src, (UW)s_len(src)) != PFS_OK) {
+        tm_printf((const UB *)"[selfc-rlimit] %s: p-fs save failed\n", (const UB *)name);
+        return 0;
+    }
+    selfc_note_local(name);
+    selfc_germ_launch(name, selfc_head_seq(name));
+    for (INT t = 0; t * SELFC_T_POLL_MS < wait_ms && selfc_reaped_count == r0; t++)
+        tk_dly_tsk(SELFC_T_POLL_MS);
+    return selfc_reaped_count != r0;
+}
+
+static void selfc_rlimit_test(void)
+{
+    INT ok_cpu, ok_fsz = -1, ok_as = -1, r;
+    tm_printf((const UB *)"[selfc-rlimit] ==== the germ's resource boundary "
+              "(ROADMAP 0-5, resource-budget.md) ====\n");
+    selfc_sup_set_probation(10000);
+    selfc_sup_set_cpu_budget(1);
+    r = selfc_rl_run("rlcpu", selfc_rl_cpu_src, 6000);
+    ok_cpu = r && selfc_last_signaled
+          && (selfc_last_termsig == SIGXCPU || selfc_last_termsig == SIGKILL);
+    tm_printf((const UB *)"[selfc-rlimit] cpu: reaped=%d signaled=%d termsig=%d "
+              "(want SIGXCPU %d or SIGKILL %d within 6 s) -> %s\n",
+              r, selfc_last_signaled, selfc_last_termsig, SIGXCPU, SIGKILL,
+              (const UB *)(ok_cpu ? "PASS" : "FAIL"));
+    selfc_sup_set_cpu_budget(0);
+#if defined(__x86_64__)
+    r = selfc_rl_run("rlfsz", selfc_rl_fsz_src, 3000);
+    ok_fsz = r && ((selfc_last_signaled && selfc_last_termsig == SIGXFSZ)
+                   || (!selfc_last_signaled && selfc_last_exitcode == 27));
+    tm_printf((const UB *)"[selfc-rlimit] fsize: reaped=%d signaled=%d termsig=%d "
+              "exit=%d (want SIGXFSZ %d or exit 27 EFBIG) -> %s\n",
+              r, selfc_last_signaled, selfc_last_termsig, selfc_last_exitcode,
+              SIGXFSZ, (const UB *)(ok_fsz ? "PASS" : "FAIL"));
+    r = selfc_rl_run("rlas", selfc_rl_as_src, 3000);
+    ok_as = r && !selfc_last_signaled && selfc_last_exitcode == 12;
+    tm_printf((const UB *)"[selfc-rlimit] as: reaped=%d signaled=%d exit=%d "
+              "(want exit 12 ENOMEM for 128 MiB > 64 MiB) -> %s\n",
+              r, selfc_last_signaled, selfc_last_exitcode,
+              (const UB *)(ok_as ? "PASS" : "FAIL"));
+#else
+    tm_printf((const UB *)"[selfc-rlimit] fsize/as: SKIP (x86_64 inline asm only)\n");
+#endif
+    selfc_sup_reset();
+    selfc_sup_set_probation(10000);
+    if (ok_cpu && ok_fsz != 0 && ok_as != 0)
+        tm_printf((const UB *)"[selfc-rlimit] ALL PASS\n");
+    else
+        tm_printf((const UB *)"[selfc-rlimit] FAIL\n");
+}
+
 /* DISEASE driver (selfc-ring3.md §5.1): compile the crash unit and run it
  * LEGACY in-kernel (no crash boundary). The fault re-executes and the whole
  * ./p-kernel process dies — the measurable disease the germ boundary cures.
@@ -971,6 +1073,10 @@ static void selfc_test(void)
 static void selfc_crashdemo(void)
 {
     tm_printf((const UB *)"[selfc] no libtcc — cannot run the crash unit\n");
+}
+static void selfc_rlimit_test(void)
+{
+    tm_printf((const UB *)"[selfc-rlimit] SKIP (no libtcc in this build)\n");
 }
 
 #endif /* HAVE_LIBTCC */
@@ -1111,6 +1217,9 @@ void selfc_cmd(const UB *line, INT n)
 
     } else if (p < end && tok_is(p, end, "test")) {
         selfc_test();
+
+    } else if (p < end && tok_is(p, end, "rlimit")) {
+        selfc_rlimit_test();
 
     } else if (p < end && tok_is(p, end, "ls")) {
         selfc_ls();

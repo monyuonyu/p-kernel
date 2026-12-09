@@ -61,6 +61,9 @@ extern int *__errno_location(void) __attribute__((__const__));
 static UW selfc_probation_ms = SELFC_PROBATION_MS;
 #define SELFC_RLIMIT_CPU_S   30        /* child CPU budget                 */
 #define SELFC_RLIMIT_AS_MIB  64        /* child address-space budget       */
+/* runtime CPU budget (default = the constant). Only the [selfc-rlimit] cert
+ * lowers it (30 s is too long for CI); the shipped default is not weakened. */
+static UW selfc_rlimit_cpu_s = SELFC_RLIMIT_CPU_S;
 #define SELFC_SUP_POLL_MS    100       /* supervisor poll cadence          */
 #define SELFC_LOG_RATE_MS    50        /* min ms between proxied log lines  */
 #define SELFC_NAME_MAX       16        /* == PFS_NAME_MAX                  */
@@ -82,6 +85,7 @@ static char  selfc_child_name[SELFC_NAME_MAX + 1];
 volatile U4  selfc_reaped_count  = 0;
 volatile int selfc_last_termsig  = 0;
 volatile int selfc_last_signaled = 0;
+volatile int selfc_last_exitcode = 0;
 
 /* ------------------------------------------------------------------ */
 /* tiny helpers (no <stdio.h> on the child path — we must stay simple) */
@@ -266,11 +270,13 @@ static void child_sandbox_and_run(void (*entry)(void), int child_fd,
      *     boundary, not just an API boundary. (RLIMIT_NOFILE not set: the
      *     wire is fd 3 and we already closed everything else; capping NOFILE
      *     too low would break the few fds we keep.) */
+#if !defined(SELFC_NO_RLIMIT)   /* negative control of [selfc-rlimit] only */
     struct rlimit rl;
-    rl.rlim_cur = rl.rlim_max = SELFC_RLIMIT_CPU_S;     setrlimit(RLIMIT_CPU, &rl);
+    rl.rlim_cur = rl.rlim_max = selfc_rlimit_cpu_s;     setrlimit(RLIMIT_CPU, &rl);
     rl.rlim_cur = rl.rlim_max = (rlim_t)SELFC_RLIMIT_AS_MIB << 20; setrlimit(RLIMIT_AS, &rl);
     rl.rlim_cur = rl.rlim_max = 0;                      setrlimit(RLIMIT_FSIZE, &rl);
     rl.rlim_cur = rl.rlim_max = 0;                      setrlimit(RLIMIT_CORE, &rl);
+#endif
 
     /* a recv timeout so a proxy round-trip can NEVER block the unit forever
      * (the parent might be busy or gone): proxies treat a timeout as failure. */
@@ -548,6 +554,7 @@ static void sup_on_death(SELFC_SUP *s, int status)
     selfc_reaped_count++;
     selfc_last_signaled = signaled;
     selfc_last_termsig  = termsig;
+    selfc_last_exitcode = exitcode;
 
     /* clean exit (returned / _exit(0)) is NOT a rollback trigger (§1.1):
      * the unit finished its work — mark it DONE, drain remaining frames. */
@@ -704,6 +711,7 @@ int selfc_sup_is_dead(const char *name)
     return (s && s->dead) ? 1 : 0;
 }
 void selfc_sup_set_probation(UW ms) { selfc_probation_ms = ms; }
+void selfc_sup_set_cpu_budget(UW s) { selfc_rlimit_cpu_s = s ? s : SELFC_RLIMIT_CPU_S; }
 void selfc_sup_reset(void)
 {
     if (selfc_in_child) _exit(0);       /* a child must never reap/kill germs */
