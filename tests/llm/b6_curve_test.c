@@ -5,7 +5,7 @@
  *
  * A student of one tier and seed learns the texts (b3_gen.py -> b3_filter.py
  * -> b3_prep.py, one file) one SEQ window per optimiser step, in order
- * (lr 3e-3, SEQ 32, as B1..B3). At each point up to Umax it prints the bits
+ * (SEQ 32 as B1..B3; lr B6_LR, ST_LR since step 2, 3e-3 in step 1). At each point up to Umax it prints the bits
  * per byte on the independent held text tests/llm/b1_held.txt (331 windows;
  * also its halves held_a, held_b) and on gen_held (teacher texts kept out of
  * training), evaluating inside the one training run.
@@ -32,6 +32,12 @@
 #define SEQ 32
 #define RUN 64
 #define LN2 0.69314718055994530942
+
+/* step 2 (research/b6-step2.md): the product rate ST_LR (1e-3, Adam eps 1e-8).
+ * Step 1 ran at 3e-3, a pair the product never uses; -DB6_LR=... picks another */
+#ifndef B6_LR
+#define B6_LR ST_LR
+#endif
 
 #ifdef B6_SMOKE   /* seconds-long check of the modes (not the cert): 1/512 of the points */
 static const int US[] = { 3072, 6144, 12288 };
@@ -134,16 +140,16 @@ int main(int argc, char **argv)
     }
     long trained = freeze ? US[0] : sn;
 
-    printf("[b6] arm tier=%s seed=%u mode=%s held64=%ld held_windows=%d\n",
+    float lr = (float)(B6_LR);
+    printf("[b6] arm tier=%s seed=%u mode=%s held64=%ld held_windows=%d lr=%g\n",
            tier == 0 ? "S" : tier == 1 ? "M" : "?", (unsigned)seed, mode,
-           held64(s, trained, hn), hw);
+           held64(s, trained, hn), hw, (double)lr);
     fflush(stdout);
 
     st_model m;
     if (st_init_tier(&m, seed, tier) != 0) { printf("[b6] FAIL init tier %d\n", tier); return 1; }
     float *logits = (float *)malloc((size_t)SEQ * ST_VOCAB * sizeof(float));
     if (!logits) return 2;
-    float lr = 3e-3f;
     long k = 0;
     int next = 0;
     for (long o = 0; o + SEQ <= sn && next < nu; o += SEQ) {

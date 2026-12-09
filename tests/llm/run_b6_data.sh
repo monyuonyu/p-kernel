@@ -9,7 +9,11 @@
 #   <data dir> holds train.txt (>= 6 MB of filtered unique teacher text,
 #   b3_prep.py; its first 1,745,213 bytes are B3's train.txt) and gen_held.txt.
 #   Not in CI: the texts are made by the teacher (b3_gen.py), not kept in git.
-#   B6_ARMS="M-1 ..."   arms to run (default all 6)
+#   B6_ARMS="M-1 ..."   arms to run (default the 5 of step 2; add M-rep4 by hand)
+#   B6_LR=5e-4          the training rate (default ST_LR = 1e-3, step 2; step 1
+#                       ran at 3e-3). Every head prints lr=
+#   B6_SMOKE=1          seconds-long check of the modes at 1/512 of the points
+#                       (not the cert; the judge will say red on the points)
 #   B6_JOBS=4           arms run side by side
 #   B6_OUT=<dir>        keep the per-arm logs there (default: <data dir>/logs6)
 #
@@ -25,7 +29,10 @@ CC="${CC:-cc}"
 CFLAGS="-std=c11 -O1 -Wall -Wextra -ffp-contract=off -Werror=vla"
 DATA="${1:?data dir with train.txt gen_held.txt}"
 DATA="$(cd "$DATA" && pwd)"
-ARMS="${B6_ARMS:-M-1 M-2 S-1 S-2 M-rep4 M-freeze}"
+ARMS="${B6_ARMS:-M-1 M-2 S-1 S-2 M-freeze}"
+UMAX=6291456
+if [ -n "${B6_SMOKE:-}" ]; then CFLAGS="$CFLAGS -DB6_SMOKE"; UMAX=12288; fi
+if [ -n "${B6_LR:-}" ]; then CFLAGS="$CFLAGS -DB6_LR=(float)(${B6_LR})"; fi
 JOBS="${B6_JOBS:-4}"
 OUT="${B6_OUT:-$DATA/logs6}"
 WORK="$(mktemp -d)"
@@ -44,10 +51,10 @@ $CC $CFLAGS "$HERE/b6_curve_test.c" "$ROOT/arch/common/llm/student.c" -lm -o "$W
 : > "$WORK/arms"
 for a in $ARMS; do
     case "$a" in
-    S-1|S-2) echo "$a 0 ${a#S-} plain 6291456" ;;
-    M-1|M-2) echo "$a 1 ${a#M-} plain 6291456" ;;
-    M-rep4) echo "$a 1 1 rep4 6291456" ;;
-    M-freeze) echo "$a 1 1 freeze 6291456" ;;
+    S-1|S-2) echo "$a 0 ${a#S-} plain $UMAX" ;;
+    M-1|M-2) echo "$a 1 ${a#M-} plain $UMAX" ;;
+    M-rep4) echo "$a 1 1 rep4 $UMAX" ;;
+    M-freeze) echo "$a 1 1 freeze $UMAX" ;;
     *) echo "[b6-data] unknown arm $a"; exit 2 ;;
     esac >> "$WORK/arms"
 done
