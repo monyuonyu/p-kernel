@@ -26,6 +26,10 @@ docs/architecture/30-module/research/b6-entry.md section 3:
   J16 heads without lr= (the step 1 form) -> ALL PASS (read as 3e-3)
   J17 no M-rep4 log (not in the default arms since step 2) -> ALL PASS
   J18 M-2 trained at another lr -> red on ALL-ARMS and G1
+  J19 S-1 gets worse by 0.021 from 3 to 6 MB -> red on ST only (ST reads both
+      pairs; audit-269: a judge that read only 1.5 -> 3 MB passed J1..J18)
+  J20 an old M-rep4 log (no lr=, 3e-3) next to lr=0.001 arms -> red on ALL-ARMS
+      and G1 (audit-269: reading old heads as 1e-3 passed J1..J18)
 
   b6_selftest.py           exit 0 = ALL PASS
 """
@@ -79,6 +83,8 @@ def write_logs(d, brk=None):
         vals["S-1"][1] = 3.519          # 3.50 -> 3.519 = +0.019: inside the ST line
     if brk == "ST21":
         vals["S-1"][1] = 3.521          # +0.021: over the ST line
+    if brk == "ST36":
+        vals["S-1"][2] = 3.501          # 3.48 -> 3.501 = +0.021 on the second pair (3 -> 6 MB)
     for name in BASE:
         if brk == "ARMS" and name == "M-freeze":
             continue
@@ -86,7 +92,8 @@ def write_logs(d, brk=None):
             continue
         t, s, m = head[name]
         hw = 330 if brk == "HW" else 331
-        lr = "" if brk == "OLDLR" else " lr=%g" % (0.0005 if brk == "MIXLR" and name == "M-2" else 0.001)
+        lr = "" if brk == "OLDLR" or (brk == "OLDREP" and name == "M-rep4") else \
+            " lr=%g" % (0.0005 if brk == "MIXLR" and name == "M-2" else 0.001)
         lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=%d%s" % (t, s, m, hw, lr)]
         for i, u in enumerate(US):
             if u not in us_of[name]:
@@ -108,7 +115,8 @@ def main():
              ("J10", "E2M", ["E2"]), ("J11", "E2b", ["E2"]),
              ("J12", "DONE", ["ALL-ARMS", "G1"]), ("J13", "HW", ["G1"]),
              ("J14", "FIXTURE", ["ST"]), ("J15a", "ST19", None), ("J15b", "ST21", ["ST"]),
-             ("J16", "OLDLR", None), ("J17", "NOREP", None), ("J18", "MIXLR", ["ALL-ARMS", "G1"])]
+             ("J16", "OLDLR", None), ("J17", "NOREP", None), ("J18", "MIXLR", ["ALL-ARMS", "G1"]),
+             ("J19", "ST36", ["ST"]), ("J20", "OLDREP", ["ALL-ARMS", "G1"])]
     for jid, brk, want in cases:
         with tempfile.TemporaryDirectory() as d:
             if brk == "FIXTURE":
