@@ -1632,6 +1632,14 @@ jobs:
           (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay_nc.log || true
           grep -aF '[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte' nodes_caprelay_nc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
+          # N4 (research/n4-hier.md §6): capability bit 3 (speaks N4) is adopted under the
+          # LWW gate and relayed ([n4cap]); a build that does not relay it is red
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap.log || true
+          grep -aF '[n4cap] PASS' nodes_n4cap.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN4_NC_NOBIT3RELAY >/dev/null
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap_nc.log || true
+          grep -aF '[n4cap] FAIL relay: cap_byte(X) lacks bit 3' nodes_n4cap_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
           # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
           (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
           grep -aF '[pmv2] PASS' nodes_pmv2.log
@@ -4445,6 +4453,19 @@ jobs:
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           MR_KERNEL=/tmp/pk-mr-nc timeout 600 tests/host/run_mind_repeat.sh | tee mind_repeat_nc.log || true
           grep -aF '[mrep] r1-history FAIL' mind_repeat_nc.log
+      # MHS-RING (audit-266): a record pushed out of the ring of 8 is not listed
+      # by mind history; the history says how many (one node, ~2 min).
+      # -DMIND_HISTORY_NODROP (no such line) must turn g1 red. Leaves the plain kernel.
+      - name: mind history ring (MHS-RING) and its negative
+        run: |
+          timeout 600 tests/host/run_mind_history_ring.sh | tee mind_history_ring.log
+          grep -aF '[mring] ALL PASS' mind_history_ring.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMIND_HISTORY_NODROP >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-mhr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          MHR_KERNEL=/tmp/pk-mhr-nc timeout 600 tests/host/run_mind_history_ring.sh | tee mind_history_ring_nc.log || true
+          grep -aF '[mring] g1-says FAIL' mind_history_ring_nc.log
+          grep -aF '[mring] g0-setup PASS' mind_history_ring_nc.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice
