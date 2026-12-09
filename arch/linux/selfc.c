@@ -908,12 +908,17 @@ static void selfc_test(void)
  *   as   : raw mmap of 128 MiB > the 64 MiB RLIMIT_AS -> exit 12 (ENOMEM)
  * Negative control: -DSELFC_NO_RLIMIT (no setrlimit) -> all three FAIL.
  * fsize/as use x86_64 inline asm; on other hosts they print SKIP. */
+/* tcc cannot satisfy 7 register operands (measured: "asm constraint 6 ('r')
+ * could not be satisfied"), so the 7 words go through one array in rbx. */
 #define SELFC_RL_SYS \
     "static long sc6(long n,long a,long b,long c,long d,long e,long f){\n" \
-    "  long r;\n" \
-    "  __asm__ volatile(\"mov %5,%%r10\\n mov %6,%%r8\\n mov %7,%%r9\\n syscall\"\n" \
-    "    : \"=a\"(r) : \"a\"(n), \"D\"(a), \"S\"(b), \"d\"(c), \"r\"(d), \"r\"(e), \"r\"(f)\n" \
-    "    : \"rcx\", \"r10\", \"r8\", \"r9\", \"r11\", \"memory\");\n" \
+    "  long v[7]; long r;\n" \
+    "  v[0]=n; v[1]=a; v[2]=b; v[3]=c; v[4]=d; v[5]=e; v[6]=f;\n" \
+    "  __asm__ volatile(\"mov 8(%%rbx),%%rdi\\n mov 16(%%rbx),%%rsi\\n\"\n" \
+    "    \" mov 24(%%rbx),%%rdx\\n mov 32(%%rbx),%%r10\\n mov 40(%%rbx),%%r8\\n\"\n" \
+    "    \" mov 48(%%rbx),%%r9\\n mov 0(%%rbx),%%rax\\n syscall\"\n" \
+    "    : \"=a\"(r) : \"b\"(v)\n" \
+    "    : \"rcx\", \"rdi\", \"rsi\", \"rdx\", \"r10\", \"r8\", \"r9\", \"r11\", \"memory\");\n" \
     "  return r;\n" \
     "}\n"
 static const char selfc_rl_cpu_src[] =
