@@ -1,5 +1,11 @@
 # 資源の予算（ROADMAP 0-5、設計メモ）
-<!-- vmodel rung: OPEN -->
+<!-- vmodel rung: PARTIAL -->
+<!-- vmodel certs: `[selfc-rlimit]` -->
+
+## 追記（同じ回、`feat/selfc-rlimit-cert`）: 次の一手の 1 を作った
+- `selfc rlimit`（arch/linux/selfc.c）: 3 つの腕。cpu＝回り続けるユニット、cert だけ予算を 1 秒に（`selfc_sup_set_cpu_budget`）→ 刈られて termsig 9（cur==max なので Linux は SIGXCPU でなく SIGKILL を送る＝測って分かった）。fsize＝生の syscall で /tmp に 1 バイト → SIGXFSZ（25）。as＝生の mmap 128 MiB → exit 12（ENOMEM）。fsize・as は API の表を**わざと迂回**する（リンクの境界をすり抜けても資源の境界が効くことを見る）。x86_64 の inline asm なので他の host では SKIP
+- 実測（使い捨て容器、libtcc 入り）: 緑 2/2、`-DSELFC_NO_RLIMIT` で 3 腕とも赤（cpu は 6 秒で刈られない、fsize・as は exit 0）、既存の `selfc test` の 4 門は緑のまま。CI の selfc の手順に `[selfc-rlimit] ALL PASS` の grep を足した（陰性は CI に無い）
+- まだ試験の無いもの: fd を閉じること、代理の 1 秒の待ち、x86_64 以外
 
 2026-12-10、無人の回（1210-0540）。外部レビュー v5 の §21・§53 への答え。**コードは変えていない**。
 

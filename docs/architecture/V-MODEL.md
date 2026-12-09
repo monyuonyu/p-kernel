@@ -188,6 +188,7 @@ Each design doc → its cert (CI job / self-test tag / live job). Rung status:
 | doc | design claim | cert | rung |
 |---|---|---|---|
 | ring3-core.md | move the self-modifying core to ring3/EL0 | `ring3-survival`: `[iso-userptr]` `[ring3-survival]` `[ring3-mind]` `[dproc-teardown]` `[fpu-ctx]` | ◐ PARTIAL — inference path certed; training modules design |
+| resource-budget.md | one notion of "how much" for untrusted code; the germ's RLIMIT boundary is tested | `[selfc-rlimit]` (cpu/fsize/as; `-DSELFC_NO_RLIMIT` turns all three red) | ◐ PARTIAL — fd closing, the 1 s proxy wait and non-x86_64 hosts untested |
 | selfc-ring3.md | self-built unit inside the immune boundary | `[selfc-isolated]` `[selfc-rollback]` `[selfc-lineage]` | ✓ CLOSED |
 | self-compile.md | self-compile (selfc) first milestone | `[selfc-isolated]` `[selfc-rollback]` `[selfc-lineage]` | ✓ CLOSED |
 | migration-succession.md | a mind carries identity + knowledge across an arch gap without dying (generational succession, v1) | `[generation-survives]`/`[gen-floor-invariant]` | ✓ CLOSED |
