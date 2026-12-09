@@ -328,6 +328,13 @@ static BOOL n4_pub_global(const KDDS_PKT *pkt);
 /* one KDDS frame to n, counted as a delivery ([locality], G9: only when
  * pmesh_send handed it to the link layer). Hosted (N4) only: the bare loop
  * below keeps its own inline count, so the bare .text does not move */
+/* N4: sends made while passing on someone else's 0x02 (n4_relay_rx) are
+ * counted in [locality] like any delivery and ALSO as carried
+ * ([n4] carry_near / carry_far), so a reader of one node's own traffic can
+ * take them out (run_4node_regions) without the totals hiding them */
+static UB n4_carrying;
+static UW n4_carry_near, n4_carry_far;
+
 static UW kd_tx(pk_node_t n, const void *buf, UH sz)
 {
     if (pmesh_send(n, KDDS_PORT, (const UB *)buf, sz) != 0) return 0;
@@ -336,6 +343,9 @@ static UW kd_tx(pk_node_t n, const void *buf, UH sz)
     if (!region_is_member(n)) {
         kdds_tx_cross++;
         kdds_tx_bytes_cross += (UW)sz;
+        if (n4_carrying) n4_carry_far++;
+    } else if (n4_carrying) {
+        n4_carry_near++;
     }
     return 1;
 }
@@ -882,6 +892,7 @@ static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p)
     if (!fresh) n4_rel_dup++;                        /* counted, not dropped */
 #endif
     if (fresh) kdds_rx(src, KDDS_PORT, (const UB *)&p->inner, (UH)sizeof(p->inner));
+    n4_carrying = 1;
     pk_node_t orig = (pk_node_t)p->orig;
     if (p->hop >= 1) n4_to_region(&p->inner, orig, src);
     if (p->hop < N4_HOP_MAX) {
@@ -895,6 +906,7 @@ static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p)
         }
         if (sent) n4_note_fwd(s);
     }
+    n4_carrying = 0;
 }
 
 static void n4_list(void)
@@ -919,6 +931,8 @@ static void n4_list(void)
     kd_puts(" relay_rx="); kd_putdec(n4_rel_rx);
     kd_puts(" dup="); kd_putdec(n4_rel_dup);
     kd_puts(" fwd_max="); kd_putdec(n4_fwd_max);
+    kd_puts(" carry_near="); kd_putdec(n4_carry_near);
+    kd_puts(" carry_far="); kd_putdec(n4_carry_far);
     kd_puts("\r\n");
 }
 #endif

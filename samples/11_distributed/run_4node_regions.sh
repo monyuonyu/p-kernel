@@ -150,7 +150,20 @@ run_once() {
 }
 
 # Pull the N-th (1-based) <name>= value from a node1 log's [locality] lines.
-loc_at() { sed -n "s/.*\[locality\].* $2=\([0-9]*\).*/\1/p" "$1" | sed -n "${3}p"; }
+# A node's OWN deliveries: the [locality] count minus what it carried for
+# others as an N4 gateway (the [n4] line printed by the same `kdds`:
+# carry_far for far_msgs, carry_near for near_msgs; research/n4-hier.md §7).
+# With 0x02 a gateway passes its region's GLOBAL out and hands the other
+# regions' GLOBAL in; these gates read each node's own scoping. Old kernels
+# print no carry: nothing is taken out.
+loc_at() {
+    local v c f
+    v=$(sed -n "s/.*\[locality\].* $2=\([0-9]*\).*/\1/p" "$1" | sed -n "${3}p")
+    case "$2" in far_msgs) f=carry_far ;; near_msgs) f=carry_near ;; *) f="" ;; esac
+    c=""
+    [ -n "$f" ] && c=$(sed -n "s/.*\[n4\].* $f=\([0-9]*\).*/\1/p" "$1" | sed -n "${3}p")
+    if [ -z "$v" ]; then echo ""; else echo $(( v - ${c:-0} )); fi
+}
 # Pull node1's deterministic answer (=> class N) zoned vs flat.
 fp_of()  { grep -oE "=> class [0-9]+" "$1" | tail -1; }
 
