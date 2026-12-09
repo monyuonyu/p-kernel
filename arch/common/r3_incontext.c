@@ -4650,6 +4650,14 @@ static void m_history(void)
     }
     r_puts("[mind]   history: "); r_putdec(n); r_puts(" value(s) held at some time, ");
     r_putdec(off); r_puts(" record(s) with no seq here (refused on arrival or heard as history: `mind conflicts`)\r\n");
+#ifndef MIND_HISTORY_NODROP                  /* negative control: run_mind_history_ring g1 red */
+    /* MHS-RING (audit-266): a record pushed out of a ring is not listed above;
+     * say how many, so the history is short by a number, not silently */
+    r_puts("[mind]   history: "); r_putdec(mc_dropped); r_puts(" superseded and ");
+    r_putdec(mf_dropped); r_puts(" forgotten record(s) dropped from the rings (");
+    r_putdec(MC_MAX); r_puts(" and "); r_putdec(MF_MAX);
+    r_puts(" kept); their values are not listed\r\n");
+#endif
 }
 
 /* ROADMAP 1-4: `mind explain <key>` — what this node believes about a key,
