@@ -188,7 +188,7 @@ Each design doc → its cert (CI job / self-test tag / live job). Rung status:
 | doc | design claim | cert | rung |
 |---|---|---|---|
 | ring3-core.md | move the self-modifying core to ring3/EL0 | `ring3-survival`: `[iso-userptr]` `[ring3-survival]` `[ring3-mind]` `[dproc-teardown]` `[fpu-ctx]` | ◐ PARTIAL — inference path certed; training modules design |
-| resource-budget.md | one notion of "how much" for untrusted code; the germ's RLIMIT boundary is tested | `[selfc-rlimit]` (cpu/fsize/as; `-DSELFC_NO_RLIMIT` turns all three red) | ◐ PARTIAL — fd closing, the 1 s proxy wait and non-x86_64 hosts untested |
+| resource-budget.md | one notion of "how much" for untrusted code; the germ's RLIMIT boundary is tested | `[selfc-rlimit]` (cpu/fsize/as; the no-rlimit build turns all three red) | ◐ PARTIAL — fd closing, the 1 s proxy wait and non-x86_64 hosts untested |
 | selfc-ring3.md | self-built unit inside the immune boundary | `[selfc-isolated]` `[selfc-rollback]` `[selfc-lineage]` | ✓ CLOSED |
 | self-compile.md | self-compile (selfc) first milestone | `[selfc-isolated]` `[selfc-rollback]` `[selfc-lineage]` | ✓ CLOSED |
 | migration-succession.md | a mind carries identity + knowledge across an arch gap without dying (generational succession, v1) | `[generation-survives]`/`[gen-floor-invariant]` | ✓ CLOSED |
@@ -244,7 +244,7 @@ Of the **73** hot docs (excluding the L0 CONOPS which the whole right arm verifi
 | rung | count | which |
 |---|---|---|
 | **✓ CLOSED** (design↔cert complete) | **40** | most of L1/L2/L3 + verify + evolution (mind-explain added 2026-10-04) |
-| **◐ PARTIAL** (early slice certed, later slices design-only) | **20** | vendor-patch-inventory, decentralized-lookup, federation, p2p-overlay, scaling-law, command-parity, special-structure-mind, interoception, device-capacity, dynamic-id, ring3-core, distributed_moe_design, windows-pe-port, cpu-budget, mind-conflicts, held-independence, knowledge-survival, swarm-stop, kdds-queue, swarm-leave |
+| **◐ PARTIAL** (early slice certed, later slices design-only) | **21** | resource-budget, vendor-patch-inventory, decentralized-lookup, federation, p2p-overlay, scaling-law, command-parity, special-structure-mind, interoception, device-capacity, dynamic-id, ring3-core, distributed_moe_design, windows-pe-port, cpu-budget, mind-conflicts, held-independence, knowledge-survival, swarm-stop, kdds-queue, swarm-leave |
 | **○ OPEN** (design doc, no cert = broken rung) | **14** | memory-thought, web-os, self-access, self-access-design, gpu-compute, gpu-3-wiring, webd-user-space, living-body-inspector, n1-lan-direct-plan, mind-gen0-b, android-always-on, ark-entry, ark-handover, ark-moment-card |
 | **N/A** (survey / rationale / CONOPS) | **4** | r3-model-widening (rationale), base-model-survey, moe-distillation-survey, conversation — (survival-network counted separately as L0 CONOPS, outside this table) |
 | **DECLINED** (design kept as historical stratum, not a rung to close) | **1** | survival-recip (mk_pino chose pure altruism 2026-07-04) |
