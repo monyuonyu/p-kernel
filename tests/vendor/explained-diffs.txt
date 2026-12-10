@@ -5,14 +5,14 @@
 # A hunk not listed here is red (UNEXPLAINED); a listed one that is gone is red (STALE:
 # a patch was lost, VENDOR-PATCH-LOSS). Changing a patch = change this list with the reason.
 
-config/config.h 1e1d957e7234 object limits raised for the hosted and Windows targets
+config/config.h 1e1d957e7234 per-target blocks (hosted+Windows, x86_pc, aarch64_virt): tasks 32->128, semaphores 16->256, cyclic 4->8, the hosted block LOWERS memory pools 4->2; DBGSPT, PTMR and EXCEPTION_DBG_MSG off; x86_pc also turns on 4 subsystems and the legacy API with 4 ports
 config/config.h 561d26a7d978 no T-Kernel device manager on the p-kernel targets (USE_DEVICE 0)
 config/config.h 51d32dbee1cf CFN_ names of the limits kept for code written against T-Kernel 2.0
 config/config_device.h 00e09e3c5166 UTF-8 byte order mark removed
 config/config_tm.h d103ae85b164 UTF-8 byte order mark removed
 include/compat/stdtype.h OWN compat shim: micro T-Kernel 2.0 headers the bare libc placeholder still includes
-include/compat/syscall.h OWN compat shim: micro T-Kernel 2.0 headers the bare libc placeholder still includes
-include/compat/typedef.h OWN compat shim: micro T-Kernel 2.0 headers the bare libc placeholder still includes
+include/compat/syscall.h OWN compat shim: T-Kernel 2.0 names for the bare x86 code that does #include <syscall.h> (arch/x86 syscall.c, blk_ssy.c, fs_ssy.c, net_ssy.c; boot/x86/Makefile puts include/compat on the path)
+include/compat/typedef.h OWN compat shim: maps the T-Kernel 2.0 <typedef.h> that app-layer code includes (arch/x86 sio.c, vga.c, arch/aarch64 sio.c, arch/common conscience.h, r3_vocab.h, interocept.h) onto the 3.0 types, so the two spellings do not clash
 include/sys/inittask.h 8731f096fb19 B-INITSTK the initial task's values can be set per target (#ifndef guards, vendor-patch-inventory.md 7.6-b)
 include/sys/inittask.h 3f98dc76e02f B-INITSTK the initial task's values can be set per target (#ifndef guards, vendor-patch-inventory.md 7.6-b)
 include/sys/inittask.h c4867cef7d38 B-INITSTK the initial task's values can be set per target (#ifndef guards, vendor-patch-inventory.md 7.6-b)
@@ -35,8 +35,8 @@ include/sys/sysdepend/x86_pc/machine.h OWN p-kernel port (sysdepend of a p-kerne
 include/sys/sysdepend/x86_pc/profile.h OWN p-kernel port (sysdepend of a p-kernel target)
 include/sys/sysdepend/x86_pc/sysdef.h OWN p-kernel port (sysdepend of a p-kernel target)
 include/tk/device.h 68adc9c833c6 UTF-8 byte order mark removed
-include/tk/syscall.h 0d24253c1ce7 T_DMSG/T_DDEV fields startupfn, cleanupfn, resblksz kept from T-Kernel 2.0 for the device code
-include/tk/syscall.h 8f0ac79c720a T_DMSG/T_DDEV fields startupfn, cleanupfn, resblksz kept from T-Kernel 2.0 for the device code
+include/tk/syscall.h 0d24253c1ce7 T_DSSY (subsystem definition) fields startupfn, cleanupfn kept from T-Kernel 2.0 for the bare x86 subsystems (arch/x86 blk_ssy.c, fs_ssy.c, net_ssy.c); not the device code
+include/tk/syscall.h 8f0ac79c720a T_DSSY field resblksz kept from T-Kernel 2.0 for the bare x86 subsystems (arch/x86 blk_ssy.c, fs_ssy.c, net_ssy.c); not the device code
 include/tk/sysdepend/aarch64_virt/cpudef.h OWN p-kernel port (sysdepend of a p-kernel target)
 include/tk/sysdepend/aarch64_virt/dbgspt.h OWN p-kernel port (sysdepend of a p-kernel target)
 include/tk/sysdepend/aarch64_virt/syslib.h OWN p-kernel port (sysdepend of a p-kernel target)
@@ -147,3 +147,5 @@ lib/libtm/sysdepend/linux_aarch64/tm_com.c OWN p-kernel port (sysdepend of a p-k
 lib/libtm/sysdepend/linux_x86_64/tm_com.c OWN p-kernel port (sysdepend of a p-kernel target)
 lib/libtm/sysdepend/windows_x86_64/tm_com.c OWN p-kernel port (sysdepend of a p-kernel target)
 lib/libtm/sysdepend/x86_pc/tm_com.c OWN p-kernel port (sysdepend of a p-kernel target)
+# upstream files the vendored tree does not have (VENDOR.md drops device/: the targets use their own drivers, USE_DEVICE 0)
+device/ GONE upstream device drivers not vendored: USE_DEVICE is 0 on every p-kernel target (config/config.h 561d26a7d978), the ports bring their own

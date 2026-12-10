@@ -10,13 +10,16 @@ sha256(path, the upstream lines it removes, the lines it adds)[:12].
 tests/vendor/explained-diffs.txt lists the hunks that are allowed, one per line:
     <path> <key> <reason ...>          a hunk of a file both trees have
     <path> OWN <reason ...>            a file upstream does not have (a port)
+    <path> GONE <reason ...>           an upstream file the vendored tree lacks
+    <dir>/ GONE <reason ...>           every upstream file under dir/ it lacks
 Red (exit 1):
-    UNEXPLAINED  a hunk or an own file the list does not have
-    STALE        a listed hunk or own file that is gone: a patch was lost
-                 (VENDOR-PATCH-LOSS, 2026-07-02: the L1-L7 hardening vanished
-                 in a vendor swap and the build stayed green for 41 days)
-Files upstream has and the vendored tree does not are out of scope (VENDOR.md
-drops build_make/, device/, docs/); this gate is about what we changed.
+    UNEXPLAINED  a hunk, an own file or a missing upstream file the list does
+                 not have (audit-270: a deleted kernel/tkernel/mailbox.c was
+                 green while the tool only walked the vendored files)
+    STALE        a listed hunk, own file, missing file or GONE dir that is
+                 gone: a patch was lost (VENDOR-PATCH-LOSS, 2026-07-02: the
+                 L1-L7 hardening vanished in a vendor swap and the build
+                 stayed green for 41 days), or a dropped file came back
 
 Usage:
   vendordiff.py list  <vendored-dir> <upstream-dir>        print every hunk
@@ -106,10 +109,13 @@ def hunks(path, up_lines, my_lines):
 
 
 def diff_trees(mine, upstream):
-    """[(path, key, removed, added, at)]; key OWN for a file upstream lacks"""
+    """[(path, key, removed, added, at)]; key OWN for a file upstream lacks,
+    GONE for an upstream file the vendored tree lacks"""
     res = []
-    up = files(upstream)
-    for p in sorted(files(mine)):
+    up, me = files(upstream), files(mine)
+    for p in sorted(up - me):
+        res.append((p, "GONE", [], [], 0))
+    for p in sorted(me):
         if p not in up:
             res.append((p, "OWN", [], [], 0))
             continue
@@ -138,10 +144,22 @@ def check(mine, upstream, listfile, out=sys.stdout):
     got = diff_trees(mine, upstream)
     allowed = load_list(listfile)
     seen, red = set(), 0
+    gone_dirs = [d for (d, k) in allowed if k == "GONE" and d.endswith("/")]
     for p, key, rem, add, at in got:
+        if key == "GONE" and (p, key) not in allowed:
+            d = next((d for d in gone_dirs if p.startswith(d)), None)
+            if d is not None:
+                seen.add((d, key))
+                continue
         seen.add((p, key))
         if (p, key) not in allowed:
             red += 1
+            if key == "GONE":
+                out.write(f"[vendordiff] UNEXPLAINED {p} GONE (upstream has it, the vendored tree does not)\n")
+                continue
+            if key == "OWN":
+                out.write(f"[vendordiff] UNEXPLAINED {p} OWN (the vendored tree has it, upstream does not)\n")
+                continue
             out.write(f"[vendordiff] UNEXPLAINED {p} {key} (line {at} of the normalized file: -{len(rem)} +{len(add)})\n")
             for l in rem[:3]:
                 out.write(f"    - {l}\n")
@@ -152,8 +170,10 @@ def check(mine, upstream, listfile, out=sys.stdout):
             red += 1
             out.write(f"[vendordiff] STALE {p} {key} (listed: {why}) - the change is gone or was edited\n")
     nown = sum(1 for g in got if g[1] == "OWN")
-    out.write(f"[vendordiff] {len(got) - nown} hunk(s) in {len({g[0] for g in got if g[1] != 'OWN'})} file(s), "
-              f"{nown} own file(s), {len(allowed)} listed\n")
+    ngone = sum(1 for g in got if g[1] == "GONE")
+    nh = len(got) - nown - ngone
+    out.write(f"[vendordiff] {nh} hunk(s) in {len({g[0] for g in got if g[1] not in ('OWN', 'GONE')})} file(s), "
+              f"{nown} own file(s), {ngone} upstream file(s) not vendored, {len(allowed)} listed\n")
     out.write("[vendordiff] PASS\n" if red == 0 else f"[vendordiff] RED {red}\n")
     return 0 if red == 0 else 1
 
@@ -208,6 +228,31 @@ def selftest():
         # S11 the same lines moved to another file are another key
         t("S11 the key includes the path",
           hunks("a", ["x"], ["y"])[0][0] != hunks("b", ["x"], ["y"])[0][0])
+        # S12 an upstream file the vendored tree lacks is red (audit-270:
+        # deleting kernel/tkernel/mailbox.c stayed green)
+        mk(U, {"k/c.c": "int c;\n", "dev/x.c": "int x;\n", "dev/y/z.h": "int z;\n"})
+        open(L, "w").write(f"k/a.c {g[0][1]} the guard (test)\nk/port/p.c OWN our port (test)\n")
+        mk(M, {"k/port/p.c": "int p;\n", "k/c.c": "int c;\n", "dev/x.c": "int x;\n", "dev/y/z.h": "int z;\n"})
+        t("S12a the full tree is green", check(M, U, L, open(os.devnull, "w")) == 0)
+        os.remove(os.path.join(M, "k/c.c"))
+        t("S12 a missing upstream file is red (GONE)", check(M, U, L, open(os.devnull, "w")) == 1)
+        open(L, "a").write("k/c.c GONE not used (test)\n")
+        t("S13 a listed missing file is green", check(M, U, L, open(os.devnull, "w")) == 0)
+        mk(M, {"k/c.c": "int c;\n"})
+        t("S14 a listed missing file that came back is red (STALE)", check(M, U, L, open(os.devnull, "w")) == 1)
+        os.remove(os.path.join(M, "k/c.c"))
+        os.remove(os.path.join(M, "dev/x.c"))
+        os.remove(os.path.join(M, "dev/y/z.h"))
+        t("S15 two missing files under dev/, unlisted, are red", check(M, U, L, open(os.devnull, "w")) == 1)
+        open(L, "a").write("dev/ GONE the devices are not vendored (test)\n")
+        t("S16 a GONE dir/ covers every file under it", check(M, U, L, open(os.devnull, "w")) == 0)
+        t("S17 a GONE dir/ does not cover a file outside it",
+          (os.remove(os.path.join(U, "k/c.c")) or True) and
+          (mk(U, {"k/d.c": "int d;\n"}) or True) and check(M, U, L, open(os.devnull, "w")) == 1)
+        mk(M, {"k/d.c": "int d;\n", "dev/x.c": "int x;\n", "dev/y/z.h": "int z;\n"})
+        open(L, "w").write(f"k/a.c {g[0][1]} the guard (test)\nk/port/p.c OWN our port (test)\n"
+                           "dev/ GONE the devices are not vendored (test)\n")
+        t("S18 a GONE dir/ that covers nothing is red (STALE)", check(M, U, L, open(os.devnull, "w")) == 1)
     print("[vendordiff-self] ALL PASS" if fails == 0 else f"[vendordiff-self] RED {fails}")
     return 0 if fails == 0 else 1
 

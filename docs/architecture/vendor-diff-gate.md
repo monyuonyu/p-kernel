@@ -10,7 +10,7 @@
 
 - **UNEXPLAINED**（赤）: 表に無い塊・自前のファイル＝説明できない差分
 - **STALE**（赤）: 表にあるのに無い塊・ファイル＝**手直しが消えた**、または中身が変わった
-- 上流にあって手元に無いもの（build_make/・device/・docs/）は対象外（VENDOR.md で外したもの）
+- **GONE**: 上流にあって手元に無いファイルも表に要る（`<パス> GONE <理由>`、または `<dir>/ GONE <理由>` でその下を全部）。表に無ければ UNEXPLAINED、表にあるのに戻ってきた・覆う物が無い dir/ は STALE（監査-270: 道具が手元のファイルだけを回り、kernel/tkernel/mailbox.c を消しても緑だった）。いまは device/ の 76 個（USE_DEVICE は全対象で 0）。build_make/・docs/ は C のファイルが無いので数に入らない
 
 手直しを変えたら、表の行も理由つきで変える。鍵は中身から決まるので、黙って変えると必ず赤。
 
@@ -18,6 +18,7 @@
 49 塊（20 ファイル）と自前 93 ファイル、全部に理由。理由は vendor-patch-inventory.md の印（L1〜L7・MEM-UPTR・B-SCHED・B-STR・B-INITSTK）か、MPL-LP64（10-08）か、1 行の説明。
 
 ## 確かめたこと
+- 2026-12-10 の直し（監査-270 の FAIL）: 自己試験 S12〜S18（GONE の赤・表で緑・戻ったら STALE・dir/ の覆い・覆わない外・覆う物が無い dir/）。GONE の行を抜いた写しでは S12・S13・S16 が赤。実物の木から mailbox.c を消すと、直す前の道具は PASS、直した後は RED 1。理由の誤り 4 か所（config.h の塊・tk/syscall.h の 2 つ＝T_DSSY・compat/syscall.h と typedef.h の使い手）を実物に合わせた
 - 自己試験 S1〜S11（コメントと字下げは差分にしない・表に無い塊は赤・表にある塊は緑・消えた手直しは赤・変えた手直しは赤・自前のファイルの有無・文字列の中の `//`・鍵にパスが入る）
 - 実物の木の陰性: L7 のガードを外す→赤 2（STALE＋UNEXPLAINED）、上流そのものを置く→STALE 142、semaphore.c の 1 語を変える→赤 1、ファイルの末尾にコメントだけ→緑、自前の subsystem.c を消す→STALE 1
 - CI: 既存のジョブ vendor-patch-inventory に段を足した（上流は `git fetch --depth=1` で取る）
