@@ -74,7 +74,7 @@ static const PERM_PATH perm_paths[] = {
     { 1, PW_CON,  PG_STOP,              "usermain.c mind teach (swarm_stop_refuses_mind)" },
     { 1, PW_WEB,  PG_STOP | PG_WEB,     "galaxy.c:1851 web /teach (and ark consent)" },
     { 1, PW_NET,  PG_STOP | PG_NET,     "r3_incontext.c:6822 mind/teach from a peer" },
-    { 1, PW_NET,  PG_STOP | PG_NET,     "cradle_net.c:242 a lesson into the student's ring (stop since fix/stop-cradle)" },
+    { 1, PW_NET,  PG_STOP | PG_NET,     "cradle_net.c:244 a lesson into the student's ring (stop since fix/stop-cradle)" },
     { 1, PW_CON,  0,                    "ark_rec.c:892 ark rec teach (the record's learn consent)" },
     /* L2 learn */
     { 2, PW_SELF, PG_STOP,              "dmn.c:288 dmn_stopped: the sleep rounds (r3, student, ga, lm)" },
