@@ -4479,6 +4479,26 @@ jobs:
           MHR_KERNEL=/tmp/pk-mhr-nc timeout 600 tests/host/run_mind_history_ring.sh | tee mind_history_ring_nc.log || true
           grep -aF '[mring] g1-says FAIL' mind_history_ring_nc.log
           grep -aF '[mring] g0-setup PASS' mind_history_ring_nc.log
+      # ROADMAP 2-1 first cut (perm-stage.md): `perm` reads the eight levels from
+      # the gates the code obeys; `stop now` turns L1 deny and `mind teach` is
+      # refused; the changes are in self/lin and survive a restart (one node,
+      # ~1 min). -DPERM_NC_NO_HIST must turn p4 red, -DPERM_NC_LIE p3. Leaves
+      # the plain kernel.
+      - name: perm stage (ROADMAP 2-1) and its negatives
+        run: |
+          timeout 600 tests/host/run_perm_stage.sh | tee perm_stage.log
+          grep -aF '[permt] ALL PASS' perm_stage.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_NO_HIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-nh
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_LIE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-lie
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          PERMT_KERNEL=/tmp/pk-perm-nh timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_nh.log || true
+          grep -aF '[permt] p4-history FAIL' perm_stage_nh.log
+          grep -aF '[permt] p1-list PASS' perm_stage_nh.log
+          PERMT_KERNEL=/tmp/pk-perm-lie timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_lie.log || true
+          grep -aF '[permt] p3-agrees FAIL' perm_stage_lie.log
+          grep -aF '[permt] p1-list PASS' perm_stage_lie.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice

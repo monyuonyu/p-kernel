@@ -439,6 +439,53 @@ INT lm_self_unit_lineage_check(INT *n_germ, INT *n_reap, INT *n_roll,
     return 1;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* ROADMAP 2-1 (perm.c): the entries of one kind, oldest first, from the
+ * verified chain (the same head read and self_walk as the check above). */
+/* self_walk's guard is LM_SELF_N + 4 (12 entries: the chain under test); a
+ * live chain is longer (every `body` read appends one). This walk repeats
+ * self_walk's checks (bytes hash to the id, magic, version per width) with
+ * a bound of LM_SELF_EV_WALK entries and keeps the newest LM_SELF_EV_KEEP
+ * matches; *dropped (if given) gets how many older matches did not fit. */
+#define LM_SELF_EV_WALK  65536
+#define LM_SELF_EV_KEEP  256
+INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx)
+{
+    static U4 kseq[LM_SELF_EV_KEEP], kuv[LM_SELF_EV_KEEP];
+    LM_SELF_ENTRY head;
+    INT rd = pfs_dag_read((const UB *)LM_SELF_REF, LM_SELF_REF_LEN,
+                          &head, (UW)sizeof head);
+    if ((rd != (INT)sizeof head && rd != LM_SELF_ENTRY_V1_SIZE)
+        || head.magic != LM_SELF_MAGIC) return 0;      /* no chain yet */
+    U1 cur[PFS_ID_LEN];
+    pfs_id_compute(&head, (UW)rd, cur);
+    UW steps = 0, kept = 0;
+    INT n = 0;
+    for (;;) {
+        if (self_id_zero(cur)) break;                  /* reached genesis */
+        LM_SELF_ENTRY e;
+        INT g = self_get_pfs(0, cur, &e, (UW)sizeof e);
+        if (g != (INT)sizeof e && g != LM_SELF_ENTRY_V1_SIZE) return -1;
+        U1 rid[PFS_ID_LEN];
+        pfs_id_compute(&e, (UW)g, rid);
+        if (!self_id_eq(rid, cur) || e.magic != LM_SELF_MAGIC) return -1;
+        if (g == LM_SELF_ENTRY_V1_SIZE && e.version != 1) return -1;
+        if (g == (INT)sizeof e && e.version != LM_SELF_VER) return -1;
+        if (++steps > LM_SELF_EV_WALK) return -1;      /* loop guard */
+        if ((UB)LM_UNIT_EV_KIND(e.age_ms) == kind) {
+            n++;
+            if (kept < LM_SELF_EV_KEEP) {              /* head-first: newest kept */
+                kseq[kept] = e.seq; kuv[kept] = (U4)LM_UNIT_EV_UV(e.age_ms); kept++;
+            }
+        }
+        self_memcpy(cur, e.prev_entry, PFS_ID_LEN);
+    }
+    for (UW j = kept; j > 0; j--)                      /* oldest first */
+        if (fn) fn(kseq[j - 1], kuv[j - 1], ctx);
+    return n;                                          /* n > kept: older ones dropped */
+}
+#endif
+
 /* ================================================================== */
 /* ark-profile v1 (ark-profile.md §4.2): the PRODUCTION human-chapter   */
 /* append. Reads the current "self/lin" head as prev_entry, fills a v2  */
