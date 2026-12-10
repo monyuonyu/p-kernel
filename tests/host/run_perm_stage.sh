@@ -19,7 +19,7 @@
 #   p5 survives  after a restart on the same dir the history is the same 3
 #                records (the boot state equals the last record: no new one)
 # Negative controls: -DPERM_NC_NO_HIST (nothing appended) -> p4, p5 red;
-# -DPERM_NC_LIE (L1 always reads allow) -> p3 red.
+# -DPERM_NC_LIE (L1 always reads allow) -> p3 red (and p4, p5: no change recorded).
 # Output: "[permt] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: PERMT_KERNEL (binary to test), PERMT_LOGDIR (default mktemp).
 set -u

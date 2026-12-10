@@ -25,7 +25,7 @@
  *  happens; one that comes and goes between two of them is not recorded.
  *
  *  Falsifiers: -DPERM_NC_NO_HIST (nothing appended: [perm-stage] p4, p5 red),
- *  -DPERM_NC_LIE (the stop gate always reads open: p3 red).
+ *  -DPERM_NC_LIE (the stop gate always reads open: p3 red, p4 and p5 too).
  */
 
 #include "perm.h"
