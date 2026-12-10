@@ -16,14 +16,13 @@ ROADMAP 2-1（外部レビュー §4）。8 つの段階 L0 見る・L1 覚え�
 
 | 段階 | 関門の無い道（いま） |
 |---|---|
-| L2 | console の `student sleep`（stop を見ない） |
 | L3 | p-fs に保存したものは全部、地域へ複製される（`pfs_repl.c`、stop を見ない） |
-| L4 | 仲間から来た重みの合体（`mw_fold_region`）に署名の検査が無い。`student merge` は stop を見ない |
+| L4 | 仲間から来た重みの合体（`mw_fold_region`）に署名の検査が無い |
 | L6 | `genome sprout` は地域から来たコードを署名なしで動かす。`SELFC_ISOLATE=0` は受け入れの検査を飛ばす |
 
 L5 は hosted に自分でコードを書く道が無い（`selfc save` は決まった見本）。L7 も無い（kloader はベアだけ、OTA は試験のビルドだけ）。
 
-（L1 の網の授業の橋が stop を見なかった穴は fix/stop-cradle で塞いだ＝[stop-cradle]）
+（L1 の網の授業の橋と、console の student の学習・合体・region が stop を見なかった穴は塞いだ＝[stop-cradle]・[stop-student]）
 
 ## 試験 [perm-stage]（`tests/host/run_perm_stage.sh`、master で赤＝`perm` が無い）
 

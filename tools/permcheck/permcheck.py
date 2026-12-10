@@ -14,7 +14,8 @@ must be on that line; this check reads the rows and goes red when:
 A row whose symbol is in the file but not on its line is DRIFT: a warning,
 not red (usermain.c and r3_incontext.c are edited by almost every change; a
 gate that reddened on every edit above a row would block unrelated work).
-`fix` rewrites a drifted line to the occurrence nearest the old line.
+`fix` rewrites a drifted line when the symbol occurs once in the file
+(with more, it once picked a comment: it leaves those to a person).
 
 A symbol that occurs elsewhere in the same file (swarm_stop_is_stopped in
 r3_incontext.c) is not red when the one at the row is removed: only DRIFT
@@ -99,9 +100,12 @@ def check(root, out=sys.stdout, fix=False):
             continue
         if ln not in hits:
             drift += 1
-            new = min(hits, key=lambda h: abs(h - ln))
-            fixes[at] = (ln, new)
-            out.write(f"[permcheck] DRIFT L{lv} {f}:{ln} '{sym}' is on line {new} now (a warning; `fix` rewrites it)\n")
+            if len(hits) == 1:
+                fixes[at] = (ln, hits[0])
+                out.write(f"[permcheck] DRIFT L{lv} {f}:{ln} '{sym}' is on line {hits[0]} now (a warning; `fix` rewrites it)\n")
+            else:
+                out.write(f"[permcheck] DRIFT L{lv} {f}:{ln} '{sym}' is on lines {','.join(map(str, hits[:6]))} "
+                          f"(a warning; more than one, so `fix` leaves it: pick the line by hand or a longer symbol)\n")
     for lv in range(8):
         if lv not in levels:
             red += 1
@@ -144,6 +148,10 @@ def selftest():
         t("P2 a line added above the row is a warning, not red (DRIFT)", check(d, dn) == 0)
         check(d, dn, fix=True)
         t("P2b fix rewrites the line, then no drift", "k/x.c\", 3," in open(os.path.join(d, PERM_C)).read())
+        mk(d, {"k/x.c": "/* gate_here is named in a comment */\n/* a new line */\n" + src, PERM_C: perm(good)})
+        check(d, dn, fix=True)
+        t("P2c fix leaves a symbol that occurs twice (it picked a comment once)",
+          "k/x.c\", 2," in open(os.path.join(d, PERM_C)).read())
         mk(d, {"k/x.c": src, PERM_C: perm(good)})
         mk(d, {"k/x.c": src.replace("gate_here", "gate_there")})
         t("P3 the symbol renamed is red (NOSYM)", check(d, dn) == 1)
