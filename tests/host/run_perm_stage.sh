@@ -79,14 +79,14 @@ L="$LOGDIR/life1.log"
 start_kernel "$L"
 printf 'perm\n' >&7
 wait_count "$L" '^\[perm\] stage |usage: |Unknown|unknown' 1 30
-printf 'mind teach permsky blue\n' >&7
-wait_count "$L" 'teach "permsky"->"blue"|refused' 1 60
+printf 'mind teach sky blue\n' >&7
+wait_count "$L" 'teach "sky"->"blue"|refused' 1 60
 printf 'stop now\n' >&7
 wait_count "$L" '\[stop\] stopped 1' 1 30
 printf 'perm\n' >&7
 wait_count "$L" '^\[perm\] stage ' 2 30
-printf 'mind teach permsea green\n' >&7
-wait_count "$L" 'teach "permsea"->"green"|\[stop\] refused' 1 60
+printf 'mind teach sky green\n' >&7
+wait_count "$L" 'teach "sky"->"green"|\[stop\] refused' 1 60
 printf 'stop resume\n' >&7
 wait_count "$L" '\[stop\] stopped 0' 1 30
 printf 'perm\n' >&7
@@ -120,9 +120,9 @@ else res p2-stage FAIL "stage line [$st], the level lines give L$k"; fi
 
 # p3: L1 follows the stop gate, and the shell obeys the same gate
 a1=$(level_state "$LOGDIR/t1.txt" 1); a2=$(level_state "$LOGDIR/t2.txt" 1); a3=$(level_state "$LOGDIR/t3.txt" 1)
-taken=$(cnt "$L" 'teach "permsky"->"blue"')
+taken=$(cnt "$L" 'teach "sky"->"blue"')
 refused=$(cnt "$L" '\[stop\] refused: mind teach')
-leaked=$(cnt "$L" 'teach "permsea"->"green"')
+leaked=$(cnt "$L" 'teach "sky"->"green"')
 if [ "$a1" = allow ] && [ "$a2" = deny ] && [ "$a3" = allow ] \
    && [ "$taken" -ge 1 ] && [ "$refused" -ge 1 ] && [ "$leaked" = 0 ]; then
     res p3-agrees PASS "L1 allow/deny/allow, teach taken then refused"
