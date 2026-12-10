@@ -1588,6 +1588,26 @@ jobs:
           SST_KERNEL=/tmp/pk-sst-nc timeout 1200 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
           grep -aF '[sst] s2-no-train FAIL' stop_student_nc.log
           grep -aF '[sst] s0-setup PASS' stop_student_nc.log
+      # 0-14 S2 (STOP-CHAT-ENQ): while stopped the chat mouth answers but does not
+      # put a verified winner in the DLB ring. Needs the test switch
+      # -DSTUDENT_TEST_DLB_WIN (a newborn solves no sum). The nc arm adds
+      # -DSWARM_STOP_NO_STUDENT_OBEY and must turn c1 red; the plain kernel has no
+      # winner and must turn c0 red (the switch is not in shipped builds).
+      # One node, about a minute per arm. Leaves the plain kernel.
+      - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-sce
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 "EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN -DSWARM_STOP_NO_STUDENT_OBEY" >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-sce-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SCE_KERNEL=/tmp/pk-sce timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq.log
+          grep -aF '[sce] ALL PASS' stop_chat_enq.log
+          SCE_KERNEL=/tmp/pk-sce-nc timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq_nc.log || true
+          grep -aF '[sce] c1-stopped FAIL' stop_chat_enq_nc.log
+          grep -aF '[sce] c0-setup PASS' stop_chat_enq_nc.log
+          SCE_KERNEL=boot/linux_x86_64/p-kernel timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq_plain.log || true
+          grep -aF '[sce] c0-setup FAIL' stop_chat_enq_plain.log
       # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
       # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
       # -DSWARM_STOP_NO_SLEEP_OBEY.

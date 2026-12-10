@@ -75,6 +75,17 @@ static int st_stop_refuses(const char *verb, emit_fn emit)
 #endif
 }
 
+/* STOP-CHAT-ENQ: the chat mouth still answers while stopped (talking is allowed),
+ * but holds back the enqueue of a verified winner. Same switch as above. */
+static int st_stop_holds_learning(void)
+{
+#if defined(SWARM_STOP_NO_STUDENT_OBEY)
+    return 0;
+#else
+    return swarm_stop_is_stopped && swarm_stop_is_stopped();
+#endif
+}
+
 extern char *getenv(const char *);
 
 /* ── 良心 G-CHAT gate ABI (conscience.md §1.2) ──────────────────────────────
@@ -1689,7 +1700,12 @@ int student_chat_generate(const char *intext, int inlen,
      * sleep tick then distills the ring into weight-resident skill. */
     if (deliberated && dinfo.best_score >= 0.5f) {
         int an = dlb_vexact_anslen(out, produced);
-        if (an > 0 && dlb_compound_enqueue(prompt, np, out, an, 1)) {
+        /* STOP-CHAT-ENQ (0-14 S2): while stopped the reply above was spoken, but
+         * the winner is not put in the ring, or the DMN would distil after the
+         * resume what came in while stopped. [stop-chat-enq] c1 */
+        if (an > 0 && st_stop_holds_learning()) {
+            g_dlb_held++;
+        } else if (an > 0 && dlb_compound_enqueue(prompt, np, out, an, 1)) {
             g_dlb_enq++;
             if (dinfo.flipped) g_dlb_flip++;
         }
