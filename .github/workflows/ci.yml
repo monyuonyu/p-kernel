@@ -1573,21 +1573,6 @@ jobs:
           SCR_KERNEL=/tmp/pk-scr-nc timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle_nc.log || true
           grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
           grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
-      # 0-14 S2 and 2-1 (STOP-STUDENT): while stopped the console's student
-      # train, merge, region and dlb are refused (one node with a p-fs dir, the
-      # baby is born; a few minutes). -DSWARM_STOP_NO_STUDENT_OBEY must turn s2
-      # red; that arm runs the 605 s merge and dlb (710 s in the container).
-      # Leaves the plain kernel.
-      - name: the console's student verbs obeying the stop ([stop-student], BLOCKING, 0-14 S2)
-        run: |
-          timeout 900 tests/host/run_stop_student.sh | tee stop_student.log
-          grep -aF '[sst] ALL PASS' stop_student.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_STUDENT_OBEY >/dev/null
-          cp boot/linux_x86_64/p-kernel /tmp/pk-sst-nc
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
-          SST_KERNEL=/tmp/pk-sst-nc timeout 1200 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
-          grep -aF '[sst] s2-no-train FAIL' stop_student_nc.log
-          grep -aF '[sst] s0-setup PASS' stop_student_nc.log
       # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
       # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
       # -DSWARM_STOP_NO_SLEEP_OBEY.
@@ -1761,6 +1746,38 @@ jobs:
   # This job builds the same old binary (64b7c909) and relay for itself and runs
   # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
   # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
+  stop-student:
+    name: "the console's student verbs and the chat mouth obeying the stop (x86_64, BLOCKING, 0-14 S2)"
+    runs-on: ubuntu-latest
+    # Moved out of ump-x86_64 (2026-12-11, SST-NC-TIME): that job took 120 min of its 150 in
+    # CI 48534085383, before [stop-cradle] and [stop-student] were added (the student nc arm
+    # alone ran 1088 s in the container); its own comment says the next long step belongs in
+    # a job of its own. Here: plain arm ~2 min, nc arm ~18 min, builds ~3 min.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo tests/ci/apt_update.sh
+          sudo tests/ci/apt_install.sh gcc make
+      - name: build the hosted kernel
+        run: make -C boot/linux_x86_64 -j4 >/dev/null
+      # 0-14 S2 and 2-1 (STOP-STUDENT): while stopped the console's student
+      # train, merge, region and dlb are refused (one node with a p-fs dir, the
+      # baby is born; a few minutes). -DSWARM_STOP_NO_STUDENT_OBEY must turn s2
+      # red; that arm runs the 605 s merge and dlb (710 s in the container).
+      # Leaves the plain kernel.
+      - name: the console's student verbs obeying the stop ([stop-student], BLOCKING, 0-14 S2)
+        run: |
+          timeout 900 tests/host/run_stop_student.sh | tee stop_student.log
+          grep -aF '[sst] ALL PASS' stop_student.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_STUDENT_OBEY >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-sst-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SST_KERNEL=/tmp/pk-sst-nc timeout 1200 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
+          grep -aF '[sst] s2-no-train FAIL' stop_student_nc.log
+          grep -aF '[sst] s0-setup PASS' stop_student_nc.log
+
   n2-negatives:
     name: "Negative controls (x86_64: the N2 wide-id falsifiers and R-KDDSQ, BLOCKING)"
     runs-on: ubuntu-latest
