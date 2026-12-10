@@ -18,8 +18,16 @@
 #                change (stop, resume): 3 records, the stop one without L1
 #   p5 survives  after a restart on the same dir the history is the same 3
 #                records (the boot state equals the last record: no new one)
+#   PERM-ARK-TEST (PERM-MEMONLY keeps history only where it outlives the process):
+#   p6 ark       an ARK image alone (PKERNEL_PFS_BACKEND=ark, no PKERNEL_PFS_DIR):
+#                boot, `stop now`, `perm history` lists 2 records, boot and stop,
+#                without the memory-only note, and the image file is there
+#   p7 memory    no PKERNEL_PFS_DIR, no ARK: the same steps list 0 records and say
+#                "memory-only p-fs: no history is kept"
 # Negative controls: -DPERM_NC_NO_HIST (nothing appended) -> p4, p5 red;
-# -DPERM_NC_LIE (L1 always reads allow) -> p3 red (and p4, p5: no change recorded).
+# -DPERM_NC_LIE (L1 always reads allow) -> p3 red (and p4, p5: no change recorded);
+# -DPERM_NC_ARKLESS (the ARK image left out of the judgement) -> p6 red;
+# -DPERM_NC_MEMWRITE (history written to a memory-only p-fs) -> p7 red.
 # Output: "[permt] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
 # Env: PERMT_KERNEL (binary to test), PERMT_LOGDIR (default mktemp).
 set -u
@@ -152,6 +160,44 @@ if [ "$nrec" = 3 ] && [ "$n2" = 3 ] && cmp -s <(grep -a '^\[perm\]   rec ' "$LOG
                                            <(grep -a '^\[perm\]   rec ' "$LOGDIR/h2.txt" | sed 's/ at [0-9]* ms//'); then
     res p5-survives PASS "the same 3 records after a restart"
 else res p5-survives FAIL "life 1 $nrec record(s), life 2 $n2 (want 3 and the same)"; fi
+
+# ---- p6, p7: the kind of p-fs (PERM-ARK-TEST) --------------------------------
+kind_life() {  # <log> <env...>: boot, stop now, perm history, on a p-fs given only by <env...>
+    local log=$1; shift
+    local fifo="$LOGDIR/in6.$$"
+    rm -f "$fifo"; mkfifo "$fifo"
+    env -u PKERNEL_PFS_DIR -u PKERNEL_PFS_BACKEND -u PKERNEL_ARK_IMG "$@" PKERNEL_NODE_ID=1 \
+        "$KERNEL" <"$fifo" >"$log" 2>&1 &
+    KPID=$!; exec 7>"$fifo"; rm -f "$fifo"
+    sleep 2
+    printf 'stop now\n' >&7
+    wait_count "$log" '\[stop\] stopped 1' 1 30
+    printf 'perm history\n' >&7
+    wait_count "$log" '^\[perm\] history: ' 1 30
+    sleep 1
+    stop_kernel
+}
+hist_of() {  # <log> -> "<n records>|<causes>|<memory-only note 0/1>"
+    local h n c m
+    h=$(awk '/^\[perm\] history of/ { b = "" } { b = b $0 "\n" } END { printf "%s", b }' "$1" | tr -d '\r')
+    n=$(printf '%s\n' "$h" | grep -ac '^\[perm\]   rec ')
+    c=$(printf '%s\n' "$h" | grep -a '^\[perm\]   rec ' | sed -n 's/.* cause \([a-z]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')
+    m=$(printf '%s\n' "$h" | grep -ac '^\[perm\] history: .*memory-only p-fs: no history is kept')
+    echo "$n|$c|$m"
+}
+L6="$LOGDIR/ark.log"; IMG="$LOGDIR/ark.img"; rm -f "$IMG"
+kind_life "$L6" PKERNEL_PFS_BACKEND=ark PKERNEL_ARK_IMG="$IMG"
+h6=$(hist_of "$L6")
+if [ "$h6" = "2|boot stop|0" ] && [ -s "$IMG" ]; then
+    res p6-ark PASS "ARK image only: 2 records (boot stop)"
+else res p6-ark FAIL "ARK image only: [$h6] (want [2|boot stop|0] = records|causes|memory-only note), image $( [ -s "$IMG" ] && echo there || echo missing)"; fi
+
+L7="$LOGDIR/mem.log"
+kind_life "$L7"
+h7=$(hist_of "$L7")
+if [ "$h7" = "0||1" ]; then
+    res p7-memory PASS "memory-only: 0 records and the note"
+else res p7-memory FAIL "memory-only: [$h7] (want [0||1] = records|causes|memory-only note)"; fi
 
 echo "[permt] logs: $LOGDIR"
 if [ -z "$REDS" ]; then echo "[permt] ALL PASS"; exit 0; fi

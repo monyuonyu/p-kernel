@@ -180,15 +180,22 @@ static void perm_read_last(void)
  * process, yet each append took blocks of the 64-slot table (self/lin and
  * self/sig, content and manifest) and pfs_repl copied them into every peer's
  * table too: 8 of 64 slots gone before the user's first put. So history is
- * kept only where it can outlive the process. Red with -DPERM_NC_MEMWRITE. */
+ * kept only where it can outlive the process. Red with -DPERM_NC_MEMWRITE.
+ * PERM-ARK-TEST: an ARK image alone (no PKERNEL_PFS_DIR) outlives the process
+ * too; -DPERM_NC_ARKLESS leaves it out of the judgement ([perm-stage] p6 red). */
 extern int pfs_dur_active(void);
 extern int pfs_ark_active(void);
+#if defined(PERM_NC_ARKLESS)
+#define PERM_KEEPS() (pfs_dur_active())
+#else
+#define PERM_KEEPS() (pfs_dur_active() || pfs_ark_active())
+#endif
 
 void perm_note(UB cause)
 {
     UB m = perm_mask();
 #if !defined(PERM_NC_MEMWRITE)
-    if (!pfs_dur_active() && !pfs_ark_active()) return;
+    if (!PERM_KEEPS()) return;
 #endif
     if (perm_have_last < 0) perm_read_last();
     if (perm_have_last == 1 && m == perm_last) return;
