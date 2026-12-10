@@ -60,6 +60,7 @@ void swarm_leave_restore(void (*out)(const char *));                  /* S1: the
 #endif
 #include "genome.h"
 #include "self_access.h"   /* self-access R0: the `body` introspection verb */
+#include "perm.h"          /* ROADMAP 2-1: `perm`, the allowed levels and their history */
 #include "fed_id.h"  /* federation F1: candidate (region_id,local_id) encoding, `fed test` */
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
@@ -280,6 +281,7 @@ static void cmd_help(void)
     print("  net    - bring up the AF_UNIX virtual NIC and DRPC stack\r\n");
     print("  world  - whole-network situational map (alias: map), from gossip, no central\r\n");
     print("  body   - self-access R0: READ-ONLY introspection (tasks/files/devices/stats); logs to self/lin\r\n");
+    print("  perm   - ROADMAP 2-1: what this node may do now (L0 observe .. L7 os); `perm history` from self/lin\r\n");
     print("  reflex [on|off|table|stat] - §8 reflex layer: inference -> local defence\r\n");
     print("  protect <text>|ls|on|off|test - §2/G28 protected unit: ground threat in under-replication; actuator evacuates it\r\n");
     print("  hrw    - lookup L0 HRW responsible(k,r) self-test (deterministic, cross-ABI)\r\n");
@@ -628,6 +630,7 @@ static void cmd_net(void)
 
     print("[net] up. Run a second ./p-kernel with PKERNEL_NODE_ID=2 to mesh.\r\n");
     net_up = 1;
+    perm_set_net(1);     /* 2-1: the net paths can open */
 }
 
 /* Print a signed decimal over the sio frame channel. */
@@ -917,8 +920,10 @@ EXPORT INT usermain(void)
          * layer). Chatting with a real baby on the old 8KB stack overflows it. */
         if (create_task((FP)galaxy_task, 8, 262144) < E_OK)
             print("[ERR] galaxy task\r\n");
-        else
+        else {
             print("[OK]  galaxy observation window task\r\n");
+            perm_set_web(1); /* 2-1: the web paths can open */
+        }
     } else {
         print("[net] galaxy disabled (PKERNEL_GALAXY=0)\r\n");
     }
@@ -991,6 +996,10 @@ EXPORT INT usermain(void)
      * (shell task, before the shell loop) so the pfs_dag scratch rule
      * holds; default OFF, so every existing demo is untouched. */
     genome_autosprout();
+
+    /* ROADMAP 2-1 (perm-stage.md): the allowed set at the start goes into
+     * self/lin when it differs from the last record there */
+    perm_note(PERM_CAUSE_BOOT);
 
     print("\r\n  T-Kernel is alive inside a Linux process.\r\n");
     print("  Type 'help' for commands.\r\n\r\n");
@@ -1661,12 +1670,18 @@ EXPORT INT usermain(void)
         } else if (starts_with(line, n, "leave") && (n == 5 || line[5] == ' ')) {
             /* ROADMAP 0-14 S1 (swarm-leave.md): leave the swarm, keep nothing of it */
             swarm_leave_cmd(line + 5, (UW)(n - 5), print);
+            perm_note(PERM_CAUSE_LEAVE);
         } else if (starts_with(line, n, "join") && n == 4) {
             swarm_join_cmd(print);   /* S1: undo `leave` (the net at the next start) */
+            perm_note(PERM_CAUSE_LEAVE);
+        } else if (starts_with(line, n, "perm") && (n == 4 || line[4] == ' ')) {
+            /* ROADMAP 2-1 (perm-stage.md): what this node may do now, one place */
+            perm_cmd(line + 4, (UW)(n - 4), print);
         } else if (starts_with(line, n, "stop") && (n == 4 || line[4] == ' ')) {
             /* ROADMAP 0-14 S2 stage 2a (swarm-stop.md): this node's own stop
              * and the stop-key table, from the console only */
             swarm_stop_cmd(line + 4, (UW)(n - 4), print);
+            perm_note(PERM_CAUSE_STOP);
         } else if (starts_with(line, n, "mind")) {
             /* living-mind LM-6 (docs/architecture/30-module/living-mind.md Part VII):
              * the mouth — the OWNER teaches the live mind at this prompt;
@@ -1722,6 +1737,7 @@ EXPORT INT usermain(void)
         } else if (starts_with(line, n, "reflex")) {
             /* `reflex [on|off|table|stat]` — §8 reflex layer status/control */
             reflex_cmd(line + 6, (UW)(n - 6));
+            perm_note(PERM_CAUSE_REFLEX);
         } else if (starts_with(line, n, "selfc")) {
             /* SHIELD (§8): under sustained threat the reflex layer refuses to
              * take in unknown code — don't germinate new self-compiled units
@@ -1760,6 +1776,7 @@ EXPORT INT usermain(void)
             cmd_kdemo("aarch64");
         } else if (starts_with(line, n, "net")) {
             cmd_net();
+            perm_note(PERM_CAUSE_NET);
         } else if (starts_with(line, n, "rx")) {
             cmd_rx();
         } else if (starts_with(line, n, "ver")) {

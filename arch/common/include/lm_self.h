@@ -110,6 +110,9 @@ _Static_assert(sizeof(LM_SELF_ENTRY) <= PFS_BLOCK_MAX,
 #define LM_SELF_EV_SNAPSHOT   7    /* ROADMAP 1-5: a mind snapshot was taken;   */
                                    /* eng_digest = the MIND_SNAP record's id     */
                                    /* (mind_snap.h, research/mind-snapshot.md)   */
+#define LM_SELF_EV_PERM       8    /* ROADMAP 2-1: the allowed set changed;    */
+                                   /* uv = allow mask (bit n = Ln) | cause<<8  */
+                                   /* (perm.h, 30-module/perm-stage.md)        */
 
 /* age_ms layout for a unit event: [31:28]=kind [27:20]=sig [19:0]=uv|to<<10 */
 #define LM_UNIT_EV_ENCODE(kind, uv, sig) \
@@ -140,6 +143,14 @@ INT lm_self_append_introspect(U4 domains);
  * empty / has no readable head). Lets a caller prove an append landed by
  * observing the head seq increment. Reads the head manifest only. */
 U4  lm_self_head_seq(void);
+#ifdef _TK_HOSTED_LIBC_
+/* ROADMAP 2-1: walk the live "self/lin" with self_walk's checks and call
+ * fn(seq, uv, ctx) for the newest 256 entries of `kind`, OLDEST first.
+ * Returns the number of such entries on the chain (more than 256: the older
+ * ones were not reported), 0 without a chain, or -1 if the chain does not
+ * verify (fail-closed: nothing is reported from a broken chain). */
+INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx);
+#endif
 
 /* selfc-ring3 §5.3 [selfc-lineage]: walk the live "self/lin" chain, verify it
  * hash-chains end-to-end (the wave-22 verifier), and count the unit events by
