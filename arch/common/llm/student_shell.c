@@ -59,7 +59,7 @@ typedef void (*emit_fn)(const char *);
  * headers (INT is int), and many tests #include it without swarm_stop.c: a
  * WEAK reference (as drpc_my_node below), absent from the link = address 0 =
  * not stopped; on a hosted kernel swarm_stop.c defines it. Red with
- * -DSWARM_STOP_NO_STUDENT_OBEY ([stop-student] s1 s2 s3 s5). */
+ * -DSWARM_STOP_NO_STUDENT_OBEY ([stop-student] s1 s2 s3 s5 s6 s7). */
 extern int swarm_stop_is_stopped(void) __attribute__((weak));
 static int st_stop_refuses(const char *verb, emit_fn emit)
 {
@@ -2158,6 +2158,11 @@ int student_shell_cmd(const char *args, emit_fn emit)
         }
 
         /* ---- gate-ON: N arithmetic "A+B=" questions through the live loop ---- */
+        /* STOP-DLB (0-14 S2): step (3) below runs the DMN distill directly
+         * (student_dmn_consolidate trains the resident baby and saves it); the
+         * DMN tick obeys the stop, this console verb must too. `dlb off` only
+         * chats (no enqueue, no distill) and stays allowed. [stop-student] s6 s7 */
+        if (st_stop_refuses("dlb", emit)) return 0;
         /* (1) PRE one-shot greedy (K=1) accuracy: what the baby answers cold. */
         int pre_hit = 0;
         for (int i = 0; i < N; i++) {

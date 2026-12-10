@@ -81,7 +81,8 @@ static const PERM_PATH perm_paths[] = {
     { 1, PW_CON, 0, "arch/common/ark_rec.c", 892, "cradle_lesson_ingest", "ark rec teach (the record's learn consent)" },
     /* L2 learn */
     { 2, PW_SELF, PG_STOP, "arch/common/dmn.c", 288, "dmn_stopped", "the sleep rounds (r3, student, ga, lm)" },
-    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2507, "sleep_rounds", "student train at the console" },
+    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2512, "sleep_rounds", "student train at the console" },
+    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2195, "student_dmn_consolidate", "student dlb (the DMN distill at the console)" },
     { 2, PW_CON, 0, "arch/common/dtr_train.c", 224, "cmd_train", "dtr train" },
     { 2, PW_CON, 0, "arch/common/gossip_learn.c", 2104, "gl_cmd_run_ex", "gl run" },
     /* L3 publish */
@@ -94,7 +95,7 @@ static const PERM_PATH perm_paths[] = {
     /* L4 model own */
     { 4, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7496, "mw_fold_region", "the fold in mind_merge_task (no signature)" },
     { 4, PW_CON, PG_STOP, "arch/common/r3_incontext.c", 7723, "refused: mind merge", "mind merge" },
-    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2307, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
+    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2312, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
     { 4, PW_SELF, PG_SPROUT | PG_NET, "arch/common/genome.c", 284, "sprout_weights", "at boot (signed only if a key is adopted)" },
     /* L5 author code */
     { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1138, "\"save\"", "selfc save (a fixed demo string from the console)" },
