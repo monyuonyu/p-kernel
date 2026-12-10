@@ -318,6 +318,45 @@ static INT kdds_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, BOOL re
 }
 #endif
 
+#if defined(_TK_HOSTED_LIBC_)
+#if !defined(N4_NC_FLAT)
+/* N4 0x02 (research/n4-hier.md §7): TRUE = the narrow sends of this GLOBAL
+ * frame were done the two-stage way; FALSE = send flat as before */
+static BOOL n4_pub_global(const KDDS_PKT *pkt, UW *fanout);
+#endif
+
+/* one KDDS frame to n, counted as a delivery ([locality], G9: only when
+ * pmesh_send handed it to the link layer). Hosted (N4) only: the bare loop
+ * below keeps its own inline count, so the bare .text does not move */
+/* N4: sends made while passing on someone else's 0x02 (n4_relay_rx) are
+ * counted in [locality] like any delivery and ALSO as carried
+ * ([n4] carry_near / carry_far), so a reader of one node's own traffic can
+ * take them out (run_4node_regions) without the totals hiding them.
+ * carry is the caller's own (audit-269: it was a global flag, so a publish of
+ * another task made while the rx task was passing a 0x02 on was counted as
+ * carried too). The counts are shared by every publishing task and the rx
+ * task: pk_nosw.h, the timer may switch in the middle of a ++ */
+static UW n4_carry_near, n4_carry_far;
+
+static UW kd_tx(pk_node_t n, const void *buf, UH sz, UB carry)
+{
+    if (pmesh_send(n, KDDS_PORT, (const UB *)buf, sz) != 0) return 0;
+    BOOL far = !region_is_member(n);
+    PK_NOSW_ENTER();
+    kdds_tx_msgs++;
+    kdds_tx_bytes += (UW)sz;
+    if (far) {
+        kdds_tx_cross++;
+        kdds_tx_bytes_cross += (UW)sz;
+        if (carry) n4_carry_far++;
+    } else if (carry) {
+        n4_carry_near++;
+    }
+    PK_NOSW_LEAVE();
+    return 1;
+}
+#endif
+
 /* dst < 0: 今までどおり (scope の全員)。dst >= 0: 網へは dst の 1 台だけ (N1)。 */
 static W kdds_pub_core(W handle, const void *data, W len, INT dst)
 {
@@ -375,6 +414,13 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
          * the attempt made fanout report packets that fell into a no_route
          * hole as if they had been sent — a quiet lie about scope reach. */
         UW fanout = 0;
+#if defined(_TK_HOSTED_LIBC_) && !defined(N4_NC_FLAT)
+        /* fanout = this publish's own two-stage sends (N4 §7), counted by the
+         * sends themselves: kdds_tx_msgs also moves with other tasks' sends */
+        if (dst < 0 && !region_scoped && n4_pub_global(&pkt, &fanout)) {
+            /* sent */
+        } else
+#endif
         for (UB n = 0; n < DNODE_MAX; n++) {
             if (n == drpc_my_node) continue;
             if (dst >= 0 && (INT)n != dst) continue;
@@ -720,6 +766,196 @@ static void n4_rx(pk_node_t src, const N4_GW_PKT *p)
 #endif
 }
 
+/* ------------------------------------------------------------------ */
+/* N4 0x02: the two-stage GLOBAL (research/n4-hier.md §7).              */
+/* An ordinary node whose gateway speaks N4 sends the 0x01 frame to its */
+/* own region and a 0x02 (hop 0) to the gateway. Any receiver of a 0x02 */
+/* takes it once per (origin, seq): it delivers it here, hands hop >= 1 */
+/* to its own region as 0x01, and while hop < N4_HOP_MAX passes it on   */
+/* to the gateways it knows (not the sender, not the origin): a flood   */
+/* between gateways with a window, so a gateway another one does not    */
+/* know of is still reached. A gateway with an empty table, or whose    */
+/* own gateway does not speak N4, sends flat (the safe side). Far nodes */
+/* without bit 3 (old) get the 0x01 straight from the origin's gateway. */
+/* -DN4_NC_FLAT: the publisher sends flat (H1 red); -DN4_NC_NO_DEDUP:   */
+/* the window is not read, a repeat is passed on again (H2n red).       */
+/* ------------------------------------------------------------------ */
+#define KDDS_RELAY_PKT  0x02
+#define N4_HOP_MAX      3
+#define N4_WIN          32
+typedef struct {
+    UW   magic;                    /* KDDS_MAGIC                         */
+    UB   version;                  /* KDDS_VERSION                       */
+    UB   type;                     /* KDDS_RELAY_PKT (old nodes drop it) */
+    pk_node8_t src_node;
+    UB   hop;                      /* 0 = to the origin's gateway        */
+    UH   orig;                     /* the publishing node                */
+    UH   seq;                      /* its publish number                 */
+    KDDS_PKT inner;                /* the 0x01 frame, unchanged          */
+} __attribute__((packed)) N4_RELAY_PKT;
+static struct { UH orig, seq; UB fwd, used; } n4_win[N4_WIN];
+static UW n4_win_next, n4_rel_tx, n4_rel_own, n4_rel_rx, n4_rel_dup, n4_fwd_max;  /* own: not carried */
+
+/* pk_nosw.h: the window, n4_seq and the counts below are shared by every
+ * task that publishes a GLOBAL (dkva, dtr, pfs_repl, moe, cradle_net, ...)
+ * and the rx task (n4_relay_rx); audit-269 found them outside any region.
+ * The frames themselves live on each caller's stack. */
+
+/* the window slot of (orig, seq), or a new one (oldest replaced); the look
+ * and the take are one region, so two tasks cannot both see it fresh */
+static INT n4_win_find(UH orig, UH seq, BOOL *fresh)
+{
+    INT s = -1;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < N4_WIN; i++)
+        if (n4_win[i].used && n4_win[i].orig == orig && n4_win[i].seq == seq) { s = i; break; }
+    if (s >= 0) {
+        *fresh = FALSE;
+    } else {
+        s = (INT)(n4_win_next++ % N4_WIN);
+        n4_win[s].orig = orig; n4_win[s].seq = seq; n4_win[s].fwd = 0; n4_win[s].used = 1;
+        *fresh = TRUE;
+    }
+    PK_NOSW_LEAVE();
+    return s;
+}
+
+/* one more pass-on of (orig, seq); not counted if its slot was taken by a
+ * newer frame in the meantime */
+static void n4_note_fwd(INT s, UH orig, UH seq)
+{
+    PK_NOSW_ENTER();
+    if (n4_win[s].used && n4_win[s].orig == orig && n4_win[s].seq == seq) {
+        if (n4_win[s].fwd < 255) n4_win[s].fwd++;
+        if (n4_win[s].fwd > n4_fwd_max) n4_fwd_max = n4_win[s].fwd;
+    }
+    PK_NOSW_LEAVE();
+}
+
+static void n4_count(UW *c)
+{
+    PK_NOSW_ENTER();
+    (*c)++;
+    PK_NOSW_LEAVE();
+}
+
+/* the 0x01 to my region (not me, not skip1/skip2); count sent */
+static UW n4_to_region(const KDDS_PKT *pkt, pk_node_t skip1, pk_node_t skip2, UB carry)
+{
+    UW sent = 0;
+    for (UB n = 0; n < DNODE_MAX; n++) {
+        if (n == drpc_my_node || n == skip1 || n == skip2 || !region_is_member(n)) continue;
+        sent += kd_tx(n, pkt, (UH)sizeof(*pkt), carry);
+    }
+    return sent;
+}
+
+/* the 0x01 to far nodes: every far one (flat), or only those without bit 3 */
+static UW n4_to_far(const KDDS_PKT *pkt, BOOL old_only, UB carry)
+{
+    UW sent = 0;
+    for (UB n = 0; n < DNODE_MAX; n++) {
+        if (n == drpc_my_node || region_is_member(n)) continue;
+        if (old_only && swim_peer_speaks_n4(n)) continue;
+        sent += kd_tx(n, pkt, (UH)sizeof(*pkt), carry);
+    }
+    return sent;
+}
+
+/* the 0x02 at hop to every fresh gateway I know but skip1/skip2; count sent */
+static UW n4_to_gateways(N4_RELAY_PKT *r, UB hop, pk_node_t skip1, pk_node_t skip2, UB carry)
+{
+    UW now = n4_now(), sent = 0;
+    r->hop = hop; r->src_node = pk_node_v1(drpc_my_node);
+    for (INT i = 0; i < N4_GW_MAX; i++) {
+        pk_node_t g = n4_gw[i].id;
+        if (!n4_gw[i].used || now - n4_gw[i].heard >= N4_GW_STALE_MS) continue;
+        if (g == drpc_my_node || g == skip1 || g == skip2 || region_is_member(g)) continue;
+        if (kd_tx(g, r, (UH)sizeof(*r), carry)) {
+            sent++; n4_count(&n4_rel_tx); if (!carry) n4_count(&n4_rel_own);
+        }
+    }
+    return sent;
+}
+
+static UW n4_gw_fresh(void)
+{
+    UW now = n4_now(), n = 0;
+    for (INT i = 0; i < N4_GW_MAX; i++)
+        if (n4_gw[i].used && now - n4_gw[i].heard < N4_GW_STALE_MS && !region_is_member(n4_gw[i].id)) n++;
+    return n;
+}
+
+#if !defined(N4_NC_FLAT)
+static UH n4_seq;                              /* my publish number */
+static void n4_wrap(N4_RELAY_PKT *r, const KDDS_PKT *pkt)
+{
+    for (UW i = 0; i < sizeof(*r); i++) ((UB *)r)[i] = 0;
+    r->magic = KDDS_MAGIC; r->version = KDDS_VERSION; r->type = KDDS_RELAY_PKT;
+    r->orig = (UH)drpc_my_node;
+    PK_NOSW_ENTER();                 /* two publishers must not share a seq */
+    r->seq = ++n4_seq;
+    PK_NOSW_LEAVE();
+    kd_memcpy(&r->inner, pkt, (W)sizeof(*pkt));
+}
+
+/* *fanout: this publish's own sends (left alone when FALSE = nothing sent) */
+static BOOL n4_pub_global(const KDDS_PKT *pkt, UW *fanout)
+{
+    if (drpc_my_node >= DNODE_MAX) return FALSE;      /* N4 starts on narrow ids */
+    pk_node_t c = region_coordinator();
+    N4_RELAY_PKT r;                  /* on my stack: publishers run in many tasks */
+    UW sent = 0;
+    if (c == drpc_my_node) {                         /* I am the gateway  */
+        if (n4_gw_fresh() == 0) return FALSE;        /* nobody known: flat */
+        n4_wrap(&r, pkt);
+        BOOL fresh; INT s = n4_win_find(r.orig, r.seq, &fresh);
+        sent += n4_to_region(pkt, PK_NODE_NONE, PK_NODE_NONE, 0);
+        UW g = n4_to_gateways(&r, 1, PK_NODE_NONE, PK_NODE_NONE, 0);
+        if (g) n4_note_fwd(s, r.orig, r.seq);
+        sent += g;
+        sent += n4_to_far(pkt, TRUE, 0);             /* old far nodes     */
+        *fanout = sent;
+        return TRUE;
+    }
+    if (c >= DNODE_MAX || !swim_peer_speaks_n4(c)) return FALSE;
+    n4_wrap(&r, pkt);
+    sent += n4_to_region(pkt, c, PK_NODE_NONE, 0);
+    r.hop = 0; r.src_node = pk_node_v1(drpc_my_node);
+    if (kd_tx(c, &r, (UH)sizeof(r), 0)) { sent++; n4_count(&n4_rel_tx); n4_count(&n4_rel_own); }
+    *fanout = sent;
+    return TRUE;
+}
+#endif
+
+static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p)
+{
+    n4_count(&n4_rel_rx);
+    if (p->inner.magic != KDDS_MAGIC || p->inner.type != KDDS_DATA_PKT) return;
+    if (p->orig == (UH)drpc_my_node) { n4_count(&n4_rel_dup); return; }   /* my own, back */
+    BOOL fresh; INT s = n4_win_find(p->orig, p->seq, &fresh);
+#if !defined(N4_NC_NO_DEDUP)
+    if (!fresh) { n4_count(&n4_rel_dup); return; }
+#else
+    if (!fresh) n4_count(&n4_rel_dup);               /* counted, not dropped */
+#endif
+    if (fresh) kdds_rx(src, KDDS_PORT, (const UB *)&p->inner, (UH)sizeof(p->inner));
+    /* every send below is carried for someone else (carry = 1) */
+    pk_node_t orig = (pk_node_t)p->orig;
+    if (p->hop >= 1) (void)n4_to_region(&p->inner, orig, src, 1);
+    if (p->hop < N4_HOP_MAX) {
+        N4_RELAY_PKT r;                              /* on my stack */
+        kd_memcpy(&r, p, (W)sizeof(r));
+        UW sent = n4_to_gateways(&r, (UB)(p->hop + 1), src, orig, 1);
+        if (p->hop == 0) {
+            if (n4_gw_fresh() == 0) (void)n4_to_far(&p->inner, FALSE, 1);   /* flat */
+            else (void)n4_to_far(&p->inner, TRUE, 1);                       /* old  */
+            sent++;
+        }
+        if (sent) n4_note_fwd(s, p->orig, p->seq);
+    }
+}
+
 static void n4_list(void)
 {
     UW now = n4_now();
@@ -738,6 +974,13 @@ static void n4_list(void)
     kd_puts(" ann_far="); kd_putdec(n4_ann_far);
     kd_puts(" ann_fwd="); kd_putdec(n4_ann_fwd);
     kd_puts(" ann_rx="); kd_putdec(n4_ann_rx);
+    kd_puts(" relay_tx="); kd_putdec(n4_rel_tx);
+    kd_puts(" relay_own="); kd_putdec(n4_rel_own);
+    kd_puts(" relay_rx="); kd_putdec(n4_rel_rx);
+    kd_puts(" dup="); kd_putdec(n4_rel_dup);
+    kd_puts(" fwd_max="); kd_putdec(n4_fwd_max);
+    kd_puts(" carry_near="); kd_putdec(n4_carry_near);
+    kd_puts(" carry_far="); kd_putdec(n4_carry_far);
     kd_puts("\r\n");
 }
 #endif
@@ -751,6 +994,12 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         if (g->magic == KDDS_MAGIC && g->version == KDDS_VERSION && g->type == KDDS_GW_PKT)
             n4_rx(src_node, g);
         return;
+    }
+    if (len >= (UH)sizeof(N4_RELAY_PKT)) {
+        const N4_RELAY_PKT *r = (const N4_RELAY_PKT *)data;
+        if (r->magic == KDDS_MAGIC && r->version == KDDS_VERSION && r->type == KDDS_RELAY_PKT)
+            n4_relay_rx(src_node, r);
+        if (r->type == KDDS_RELAY_PKT) return;
     }
 #endif
     if (len < (UH)sizeof(KDDS_PKT)) return;
