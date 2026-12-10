@@ -203,7 +203,9 @@ INT cradle_teach_emit(const UB *body, UW len)
 /* per-teacher seen high-water: ingest a lesson only ONCE per (teacher,seq). */
 static UW ct_seen_hw[DNODE_MAX];
 static UB ct_hw_init = 0;
+#if !defined(SWARM_STOP_NO_CRADLE_OBEY)
 static UB ct_stop_said = 0;   /* 0-14 S2: the bridge said it is stopped (once per stop) */
+#endif
 /* file-static rx / body scratch — never the task stack. */
 static CRADLE_TEACH_PKT ct_rx_pkt;
 static UB ct_body_buf[CT_LESSON_MAX];
