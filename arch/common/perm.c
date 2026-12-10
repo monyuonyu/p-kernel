@@ -95,7 +95,7 @@ static const PERM_PATH perm_paths[] = {
     /* L4 model own */
     { 4, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7496, "mw_fold_region", "the fold in mind_merge_task (no signature)" },
     { 4, PW_CON, PG_STOP, "arch/common/r3_incontext.c", 7723, "refused: mind merge", "mind merge" },
-    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2312, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
+    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2355, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
     { 4, PW_SELF, PG_SPROUT | PG_NET, "arch/common/genome.c", 284, "sprout_weights", "at boot (signed only if a key is adopted)" },
     /* L5 author code */
     { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1138, "\"save\"", "selfc save (a fixed demo string from the console)" },
