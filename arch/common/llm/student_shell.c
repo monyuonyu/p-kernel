@@ -371,6 +371,7 @@ static unsigned g_dlb_gated    = 0;   /* chat prompts routed through dlb_answer 
 static unsigned g_dlb_enq      = 0;   /* verified winners enqueued to the ring  */
 static unsigned g_dlb_flip     = 0;   /* enqueued winners the DRAFT had missed  */
 static unsigned g_dlb_distilled = 0;  /* trace-passes the DMN tick has distilled */
+static unsigned g_dlb_held     = 0;   /* STOP-CHAT-ENQ: winners not enqueued, node stopped */
 
 /* ---------------------------------------------------------------------------
  * COOPERATIVE-YIELD cursor (docs/architecture/cooperative-yield-plan.md).
@@ -1653,6 +1654,15 @@ int student_chat_generate(const char *intext, int inlen,
         dlb_budget b = { DLB_CHAT_K, DLB_CHAT_ANSGEN, CHAT_TEMP, CHAT_TOPK, 0.0f };
         produced = dlb_answer(&g_student, prompt, np, out, DLB_CHAT_ANSGEN,
                               &b, dlb_vexact_verify, &expect, &dinfo);
+#if defined(STUDENT_TEST_DLB_WIN)
+        /* TEST BUILDS ONLY ([stop-chat-enq], tests/host/run_stop_chat_enq.sh): a
+         * newborn solves no sum, so nothing ever reaches the enqueue below. This
+         * stands in a verified winner (the exact sum, score 1) so the test can see
+         * what the enqueue does; the gate, the conscience and the enqueue after
+         * it are the shipped code. Never in a shipped build. */
+        produced = snprintf((char *)out, DLB_CHAT_ANSGEN, "%ld", expect);
+        dinfo.best_score = 1.0f;
+#endif
         g_dlb_gated++;
     } else {
         produced = st_generate_stream(&g_student, prompt, np, out, CHAT_MAXGEN,
@@ -2134,6 +2144,23 @@ int student_shell_cmd(const char *args, emit_fn emit)
         unsigned g0_gated = g_dlb_gated, g0_enq = g_dlb_enq,
                  g0_flip  = g_dlb_flip,  g0_dist = g_dlb_distilled;
         const int N = 16;
+
+        /* STOP-CHAT-ENQ: `student dlb ask <prompt>` sends ONE prompt through the
+         * shipped chat mouth (student_chat_generate) and prints what it did to the
+         * ring. Talking only, so not refused while stopped ([stop-chat-enq]). */
+        if (q[0]=='a' && q[1]=='s' && q[2]=='k' && (q[3]==' ' || q[3]=='\t')) {
+            const char *s = q + 4;
+            while (*s==' ' || *s=='\t') s++;
+            int sl = 0; while (s[sl] && s[sl] != '\r' && s[sl] != '\n') sl++;
+            unsigned h0 = g_dlb_held;
+            student_chat_generate(s, sl, dlb_cert_sink, 0);
+            snprintf(line, sizeof line,
+                     "[dlb-ask] gated=%u enq=%u held=%u pending=%d\r\n",
+                     g_dlb_gated - g0_gated, g_dlb_enq - g0_enq, g_dlb_held - h0,
+                     dlb_compound_pending(1));
+            emit(line);
+            return 0;
+        }
 
         if (off) {
             /* gate-OFF proof: N NON-arithmetic prompts must NEVER deliberate and
