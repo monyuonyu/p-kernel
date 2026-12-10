@@ -1550,6 +1550,19 @@ jobs:
           timeout 300 tests/host/run_stop_net_teach.sh nc | tee stop_net_nc.log
           grep -aF '[stop-net] NC RED as expected' stop_net_nc.log
           make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 and 2-1: a stopped node takes no lesson from the cradle bridge
+      # (three nodes over a relay, T teacher by PKERNEL_TEACHER_CERT, ~2 min);
+      # -DSWARM_STOP_NO_CRADLE_OBEY must turn c2 red. Leaves the plain kernel.
+      - name: the cradle lesson bridge obeying the stop ([stop-cradle], BLOCKING, 0-14 S2)
+        run: |
+          timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle.log
+          grep -aF '[stop-cradle] ALL PASS' stop_cradle.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_CRADLE_OBEY >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-scr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SCR_KERNEL=/tmp/pk-scr-nc timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle_nc.log || true
+          grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
+          grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
       # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
       # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
       # -DSWARM_STOP_NO_SLEEP_OBEY.
