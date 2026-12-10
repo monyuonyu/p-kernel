@@ -52,6 +52,29 @@
 
 typedef void (*emit_fn)(const char *);
 
+/* ROADMAP 0-14 S2 / 2-1 (STOP-STUDENT): while the node is stopped, the
+ * console's verbs that change the resident student's weights (train, merge,
+ * region) are refused, as `mind teach` and `mind merge` are (swarm_stop.c;
+ * the DMN sleep already obeys). This tier is built without the kernel
+ * headers (INT is int), and many tests #include it without swarm_stop.c: a
+ * WEAK reference (as drpc_my_node below), absent from the link = address 0 =
+ * not stopped; on a hosted kernel swarm_stop.c defines it. Red with
+ * -DSWARM_STOP_NO_STUDENT_OBEY ([stop-student] s1 s2 s3 s5). */
+extern int swarm_stop_is_stopped(void) __attribute__((weak));
+static int st_stop_refuses(const char *verb, emit_fn emit)
+{
+#if defined(SWARM_STOP_NO_STUDENT_OBEY)
+    (void)verb; (void)emit;
+    return 0;
+#else
+    char m[120];
+    if (!swarm_stop_is_stopped || !swarm_stop_is_stopped()) return 0;
+    snprintf(m, sizeof m, "[stop] refused: student %s (this node is stopped; see `stop`)\r\n", verb);
+    emit(m);
+    return 1;
+#endif
+}
+
 extern char *getenv(const char *);
 
 /* ── 良心 G-CHAT gate ABI (conscience.md §1.2) ──────────────────────────────
@@ -2202,8 +2225,10 @@ int student_shell_cmd(const char *args, emit_fn emit)
      * _TK_HOSTED_LIBC_ guard: this file is the LLM tier, hosted only, built
      * without the kernel defines (LLM_CFLAGS in the boot Makefiles). */
     if (p[0]=='r' && p[1]=='e' && p[2]=='g' && p[3]=='i' && p[4]=='o' && p[5]=='n' &&
-        (p[6]==0 || p[6]==' ' || p[6]=='\t'))
+        (p[6]==0 || p[6]==' ' || p[6]=='\t')) {
+        if (st_stop_refuses("region", emit)) return 0;
         return student_region_cmd(p + 6, emit);
+    }
 
     /* `baby gate [0|1]` (research/b5-android-gate.md A1): the round gate of
      * student_region_task (r3_incontext.c). Android drives it from the JNI. */
@@ -2226,6 +2251,7 @@ int student_shell_cmd(const char *args, emit_fn emit)
      * R3's rw[] ([baby-merge-isolation]). HONEST: averaging converges minds on a
      * SHARED objective; divergent-fact recovery is Path-W^2, out of scope. */
     if (p[0]=='m' && p[1]=='e' && p[2]=='r' && p[3]=='g' && p[4]=='e') {
+        if (st_stop_refuses("merge", emit)) return 0;
         int sl = 24, rr = 40;
         int cn = cradle_corpus_len();
         st_split sp = st_held_split(cn, sl);
@@ -2469,6 +2495,7 @@ int student_shell_cmd(const char *args, emit_fn emit)
         return 0;
     }
 
+    if (st_stop_refuses("train", emit)) return 0;
     snprintf(line, sizeof line,
              "[baby] distilling %d round(s) lr=%.4f from teacher fixture ...\r\n",
              rounds, (double)lr);

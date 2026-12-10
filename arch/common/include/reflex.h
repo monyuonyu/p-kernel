@@ -192,6 +192,9 @@ void reflex_guard_exp_restore(const UW in[REFLEX_NUM_CLASSES]);
 /* SHIELD 照会 — usermain が新規 selfc 実行 / genome 発芽の前に参照する。
  * TRUE のあいだ未知コードを取り込まない (攻撃下の遮蔽)。 */
 BOOL reflex_is_shielded(void);
+#ifdef _TK_HOSTED_LIBC_
+BOOL reflex_shield_active(void);   /* 2-1 perm.c: the same test, no refusal counted */
+#endif
 
 /* TEST-ONLY hook (self-access R1 matched-arm gate, `[self-act-guarded]`):
  * force/clear the SHIELD deterministically without driving the full threat

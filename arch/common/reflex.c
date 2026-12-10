@@ -344,6 +344,16 @@ BOOL reflex_is_shielded(void)
     return TRUE;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* ROADMAP 2-1 (perm.c): the same test as reflex_is_shielded WITHOUT counting
+ * a refusal — `perm` only reads the gate, it refuses nothing. Hosted only
+ * (bare has no `perm`; its .text stays as it was). */
+BOOL reflex_shield_active(void)
+{
+    return (enabled && shield_until != 0 && now_ms() < shield_until) ? TRUE : FALSE;
+}
+#endif
+
 /* TEST-ONLY — see reflex.h. Deterministic shield control for the
  * self-access R1 `[self-act-guarded]` matched-arm gate. */
 void reflex_test_force_shield(UW hold_ms)

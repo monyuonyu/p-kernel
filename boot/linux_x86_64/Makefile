@@ -205,7 +205,8 @@ COMMON_C_SRCS = \
     tk_conform.c \
     rx_bounds_test.c \
     swarm_stop.c \
-    swarm_leave.c
+    swarm_leave.c \
+    perm.c
 
 COMMON_OBJS = $(COMMON_C_SRCS:.c=.o)
 

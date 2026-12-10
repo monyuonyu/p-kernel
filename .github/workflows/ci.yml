@@ -107,6 +107,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: check_local_patches.sh
         run: sh tests/vendor/check_local_patches.sh .
+      # ROADMAP 0-3 (docs/architecture/vendor-diff-gate.md): every difference from the
+      # upstream base 435096c9, comments aside, is listed with its reason in
+      # tests/vendor/explained-diffs.txt. Unlisted = red, listed but gone (a lost patch) = red.
+      - name: vendordiff (explained differences from upstream mtkernel_3 435096c9, BLOCKING)
+        run: |
+          python3 tools/vendordiff/vendordiff.py selftest
+          git init -q /tmp/mtk3up
+          git -C /tmp/mtk3up fetch -q --depth=1 https://github.com/tron-forum/mtkernel_3 435096c96136c847774b5d6de07cc092b1398778
+          git -C /tmp/mtk3up checkout -q FETCH_HEAD
+          python3 tools/vendordiff/vendordiff.py check kernel/mtkernel3 /tmp/mtk3up tests/vendor/explained-diffs.txt
 
   rng0-regression-monitor:
     # gap-ledger.md 行 RNG0-BUSY-TASK-STALLS-DISPATCH の回帰試験（ROADMAP 0-1）。
@@ -1550,6 +1560,33 @@ jobs:
           timeout 300 tests/host/run_stop_net_teach.sh nc | tee stop_net_nc.log
           grep -aF '[stop-net] NC RED as expected' stop_net_nc.log
           make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 and 2-1: a stopped node takes no lesson from the cradle bridge
+      # (three nodes over a relay, T teacher by PKERNEL_TEACHER_CERT, ~2 min);
+      # -DSWARM_STOP_NO_CRADLE_OBEY must turn c2 red. Leaves the plain kernel.
+      - name: the cradle lesson bridge obeying the stop ([stop-cradle], BLOCKING, 0-14 S2)
+        run: |
+          timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle.log
+          grep -aF '[stop-cradle] ALL PASS' stop_cradle.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_CRADLE_OBEY >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-scr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SCR_KERNEL=/tmp/pk-scr-nc timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle_nc.log || true
+          grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
+          grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
+      # 0-14 S2 and 2-1 (STOP-STUDENT): while stopped the console's student
+      # train, merge and region are refused (one node with a p-fs dir, the baby
+      # is born; a few minutes). -DSWARM_STOP_NO_STUDENT_OBEY must turn s2 red.
+      # Leaves the plain kernel.
+      - name: the console's student verbs obeying the stop ([stop-student], BLOCKING, 0-14 S2)
+        run: |
+          timeout 900 tests/host/run_stop_student.sh | tee stop_student.log
+          grep -aF '[sst] ALL PASS' stop_student.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_STUDENT_OBEY >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-sst-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SST_KERNEL=/tmp/pk-sst-nc timeout 900 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
+          grep -aF '[sst] s2-no-train FAIL' stop_student_nc.log
+          grep -aF '[sst] s0-setup PASS' stop_student_nc.log
       # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
       # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
       # -DSWARM_STOP_NO_SLEEP_OBEY.
@@ -4479,6 +4516,28 @@ jobs:
           MHR_KERNEL=/tmp/pk-mhr-nc timeout 600 tests/host/run_mind_history_ring.sh | tee mind_history_ring_nc.log || true
           grep -aF '[mring] g1-says FAIL' mind_history_ring_nc.log
           grep -aF '[mring] g0-setup PASS' mind_history_ring_nc.log
+      # ROADMAP 2-1 first cut (perm-stage.md): `perm` reads the eight levels from
+      # the gates the code obeys; `stop now` turns L1 deny and `mind teach` is
+      # refused; the changes are in self/lin and survive a restart (one node,
+      # ~1 min). -DPERM_NC_NO_HIST must turn p4 red, -DPERM_NC_LIE p3. Leaves
+      # the plain kernel.
+      - name: perm stage (ROADMAP 2-1) and its negatives
+        run: |
+          python3 tools/permcheck/permcheck.py selftest
+          python3 tools/permcheck/permcheck.py check
+          timeout 600 tests/host/run_perm_stage.sh | tee perm_stage.log
+          grep -aF '[permt] ALL PASS' perm_stage.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_NO_HIST >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-nh
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_LIE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-lie
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          PERMT_KERNEL=/tmp/pk-perm-nh timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_nh.log || true
+          grep -aF '[permt] p4-history FAIL' perm_stage_nh.log
+          grep -aF '[permt] p1-list PASS' perm_stage_nh.log
+          PERMT_KERNEL=/tmp/pk-perm-lie timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_lie.log || true
+          grep -aF '[permt] p3-agrees FAIL' perm_stage_lie.log
+          grep -aF '[permt] p1-list PASS' perm_stage_lie.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice

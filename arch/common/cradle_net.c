@@ -43,6 +43,7 @@
 #include "drpc.h"
 #include "region.h"
 #include "pfs_dag.h"
+#include "swarm_stop.h"   /* 0-14 S2: the bridge obeys the stop */
 
 /* the ingest seam (cradle.c, student tier). Declared plainly so this kernel TU
  * need not pull student.h (which drops every kernel -I). On a build WITHOUT the
@@ -202,6 +203,9 @@ INT cradle_teach_emit(const UB *body, UW len)
 /* per-teacher seen high-water: ingest a lesson only ONCE per (teacher,seq). */
 static UW ct_seen_hw[DNODE_MAX];
 static UB ct_hw_init = 0;
+#if !defined(SWARM_STOP_NO_CRADLE_OBEY)
+static UB ct_stop_said = 0;   /* 0-14 S2: the bridge said it is stopped (once per stop) */
+#endif
 /* file-static rx / body scratch — never the task stack. */
 static CRADLE_TEACH_PKT ct_rx_pkt;
 static UB ct_body_buf[CT_LESSON_MAX];
@@ -230,6 +234,22 @@ void cradle_poll_and_pull(void)
         if (diag) cd_puts("[cradle-diag] poll: cradle off (gate closed, no pull)\r\n");
         return;
     }
+#if !defined(SWARM_STOP_NO_CRADLE_OBEY)
+    /* ROADMAP 0-14 S2 (swarm-stop.md "2c"): a stopped node takes no lesson
+     * from the mesh either, the same as a teach (r3_incontext.c mt_rx). The
+     * beacon is not read here, so the newest one is still there after a
+     * resume. Said once per stop. Red with -DSWARM_STOP_NO_CRADLE_OBEY
+     * ([stop-cradle] c1, c2). Found by `perm` (2-1): the one L1 path of a
+     * stopped node with the net up. */
+    if (swarm_stop_is_stopped()) {
+        if (!ct_stop_said) {
+            ct_stop_said = 1;
+            cd_puts("[cradle] lesson bridge: stopped (no lesson is pulled until `stop resume`)\r\n");
+        }
+        return;
+    }
+    ct_stop_said = 0;
+#endif
     if (!ct_topic_open) cradle_net_open();
     if (ct_sub_h < 0) {
         if (diag) cd_puts("[cradle-diag] poll: sub_h<0 (topic not open)\r\n");
