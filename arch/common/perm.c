@@ -174,9 +174,21 @@ static void perm_read_last(void)
     perm_have_last = (n > 0) ? 1 : 0;   /* a broken chain (-1): as no record */
 }
 
+/* PERM-MEMONLY (promote red of 965d2759, [pfs-burst] "A put 56"): with a
+ * memory-only p-fs (no PKERNEL_PFS_DIR, no ARK image) a record dies with the
+ * process, yet each append took blocks of the 64-slot table (self/lin and
+ * self/sig, content and manifest) and pfs_repl copied them into every peer's
+ * table too: 8 of 64 slots gone before the user's first put. So history is
+ * kept only where it can outlive the process. Red with -DPERM_NC_MEMWRITE. */
+extern int pfs_dur_active(void);
+extern int pfs_ark_active(void);
+
 void perm_note(UB cause)
 {
     UB m = perm_mask();
+#if !defined(PERM_NC_MEMWRITE)
+    if (!pfs_dur_active() && !pfs_ark_active()) return;
+#endif
     if (perm_have_last < 0) perm_read_last();
     if (perm_have_last == 1 && m == perm_last) return;
 #if !defined(PERM_NC_NO_HIST)
@@ -280,6 +292,8 @@ static void perm_history(void)
     if (n < 0) { perm_out("[perm] history: the self lineage does not verify (nothing read)\r\n"); return; }
     perm_out("[perm] history: "); perm_dec((U4)n); perm_out(" record(s)");
     if (n > 256) perm_out(" (the oldest not listed)");
+    if (!pfs_dur_active() && !pfs_ark_active())
+        perm_out(" (memory-only p-fs: no history is kept)");
     perm_out("\r\n");
 }
 
