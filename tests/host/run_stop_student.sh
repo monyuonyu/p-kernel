@@ -14,10 +14,25 @@
 #   s3 merge    `baby merge` prints "[stop] refused: student merge" and no
 #               "cohort merge" line
 #   s5 region   `baby region 7` prints "[stop] refused: student region"
+#   s6 dlb      `baby dlb` (the Wave-D2 cert: chat 16 sums, then runs the
+#               DMN distill = student_dmn_consolidate, which trains and saves)
+#               prints "[stop] refused: student dlb" and no "[dlb-live]" line
+#               (work queue STOP-DLB; `baby dlb off` only chats, not refused)
+#   s7 file     the saved weights (<pfs dir>/ns1_student.bin) are byte-for-byte
+#               the same from 3 s after the stop to just before the resume
+#               (s2 counts lines; this looks at the weights themselves).
+#               Measured 2026-12-11 on master 965d2759: the fresh baby solves
+#               none of the 16 sums (gated=16 enq=0 distilled=0), so dlb
+#               distils nothing here and s7 stays green there: s6 (the
+#               refusal) is the dlb gate, s7 guards train/merge/region
 #   s4 resume   after `stop resume`, `baby 1 0.001 32` trains again
-# Falsifier: -DSWARM_STOP_NO_STUDENT_OBEY -> s1, s2, s3, s5 red.
+# Falsifier: -DSWARM_STOP_NO_STUDENT_OBEY -> s1, s2, s3, s5, s6, s7 red.
+# `baby merge` takes about 605 s when it is not refused (audit-272): the
+# falsifier arm only proves s2 in CI; its later lines run behind the merge.
 # Output: "[sst] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
-# Env: SST_KERNEL (binary to test), SST_LOGDIR (default mktemp).
+# Env: SST_KERNEL (binary to test), SST_LOGDIR (default mktemp), SST_NODE (node id,
+# default 1; the hosted net binds a UDP port per id, so arms run side by side
+# need different ids).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -54,7 +69,7 @@ echo "[sst] kernel=$KERNEL logs=$LOGDIR"
 D="$LOGDIR/d"; rm -rf "$D"; mkdir -p "$D"
 L="$LOGDIR/life.log"
 fifo="$LOGDIR/in.$$"; rm -f "$fifo"; mkfifo "$fifo"
-PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$D" PKERNEL_GALAXY=0 "$KERNEL" <"$fifo" >"$L" 2>&1 &
+PKERNEL_NODE_ID="${SST_NODE:-1}" PKERNEL_PFS_DIR="$D" PKERNEL_GALAXY=0 "$KERNEL" <"$fifo" >"$L" 2>&1 &
 KPID=$!; exec 7>"$fifo"; rm -f "$fifo"
 sleep 3
 printf 'baby 1 0.001 32\n' >&7
@@ -63,6 +78,9 @@ n_dist0=$(cnt "$L" '\[baby\] distilling ')
 n_after0=$(cnt "$L" '\[baby\] held-out loss \(after\)')
 printf 'stop now\n' >&7
 wait_count "$L" '\[stop\] stopped 1' 1 30
+sleep 3
+sum_file() { if [ -f "$D/ns1_student.bin" ]; then sha256sum < "$D/ns1_student.bin" | cut -c1-16; else echo none; fi; }
+w_stop=$(sum_file)
 printf 'baby 1 0.001 32\n' >&7
 wait_count "$L" '\[stop\] refused: student train|\[baby\] held-out loss \(after\)' "$((n_after0 + 1))" 120
 sleep 2
@@ -73,6 +91,10 @@ sleep 2
 printf 'baby region 7\n' >&7
 wait_count "$L" '\[stop\] refused: student region|\[baby\] region' 1 60
 sleep 2
+printf 'baby dlb\n' >&7
+wait_count "$L" '\[stop\] refused: student dlb|\[dlb-live\]' 1 600
+sleep 2
+w_resume=$(sum_file)
 printf 'stop resume\n' >&7
 wait_count "$L" '\[stop\] stopped 0' 1 30
 printf 'baby 1 0.001 32\n' >&7
@@ -91,6 +113,10 @@ if [ "$(cnt "$L" '\[stop\] refused: student merge')" -ge 1 ] && [ "$(cnt "$L" 'c
 else res s3-merge FAIL "refused $(cnt "$L" '\[stop\] refused: student merge'), cohort merge lines $(cnt "$L" 'cohort merge')"; fi
 if [ "$(cnt "$L" '\[stop\] refused: student region')" -ge 1 ]; then res s5-region PASS
 else res s5-region FAIL "no refusal line for region"; fi
+if [ "$(cnt "$L" '\[stop\] refused: student dlb')" -ge 1 ] && [ "$(cnt "$L" '\[dlb-live\]')" = 0 ]; then res s6-dlb PASS
+else res s6-dlb FAIL "refused $(cnt "$L" '\[stop\] refused: student dlb'), dlb-live lines $(cnt "$L" '\[dlb-live\]')"; fi
+if [ "$w_stop" != none ] && [ "$w_stop" = "$w_resume" ]; then res s7-file PASS "ns1_student.bin $w_stop while stopped"
+else res s7-file FAIL "ns1_student.bin $w_stop -> $w_resume while stopped"; fi
 n_dist2=$(cnt "$L" '\[baby\] distilling ')
 if [ "$n_dist2" -gt "$n_dist1" ]; then res s4-resume PASS "distilling again after the resume"
 else res s4-resume FAIL "no distilling after the resume ($n_dist2)"; fi
