@@ -200,7 +200,8 @@ static NODEMAP   sw_map = { .cap = DREGION_MAX };
 static NODEMAP   sw_map = { .cap = SWIM_PEERS };
 #endif
 static UW        sw_refused;        /* times an id found the slots full */
-static SWIM_PEER sw_scratch;        /* self-tests only: a refused id    */
+static UW        sw_direct_tmo;     /* WIDE-RTT: direct probes with no ACK in SWIM_PROBE_TMO_MS */
+static SWIM_PEER sw_scratch;       /* self-tests only: a refused id    */
 
 /* The graves (11-21, S5 C9): a peer whose slot is handed over leaves its id
  * and incarnation here (SW_STORE of them, the oldest overwritten). Measured
@@ -1132,6 +1133,9 @@ static void gossip_apply(const SWIM_PKT *pkt)
 static ID probe_sem          = -1;     /* signalled by swim_rx on ACK    */
 static UH probe_seq          = 1;
 static pk_node_t probe_waiting_node = 0xFF;   /* node currently being probed    */
+#if defined(_TK_HOSTED_LIBC_)
+static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer);   /* WIDE-RTT trace, below */
+#endif
 /* suspect_count[] defined above (consecutive no-response rounds) — moved up so
  * the transitive-discovery path in gossip_apply() can clear it on adoption. */
 
@@ -1309,6 +1313,10 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         ack.seq          = pkt->seq;
         ack.src_node     = pk_node_v1(drpc_my_node);
         ack.probe_target = pk_node_v1(drpc_my_node);
+#if defined(_TK_HOSTED_LIBC_)
+        wrtt_note("rx", SWIM_PING, pkt->seq, pkt->src_node);   /* WIDE-RTT: v1 beside v2 */
+        wrtt_note("tx", SWIM_ACK, pkt->seq, pkt->src_node);
+#endif
         swim_send(src_ip, &ack);
         break;
     }
@@ -1318,6 +1326,9 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         if (probe_sem >= 0
             && pkt->seq          == probe_seq
             && pkt->probe_target == probe_waiting_node) {
+#if defined(_TK_HOSTED_LIBC_)
+            wrtt_note("rx", SWIM_ACK, pkt->seq, pkt->src_node);
+#endif
             tk_sig_sem(probe_sem, 1);
         }
         break;
@@ -1380,6 +1391,12 @@ static pk_node_t pick_probe_target(void)
         if (id == drpc_my_node) continue;
         if (DROW(id).state != DNODE_UNKNOWN) return id;
     }
+#if !defined(WRR_NC_PHANTOM_PROBE)
+    /* WIDE-RTT (12-10): a wide self finds narrow peers by their beacons and
+     * times them with the v2 PING (swim_wide_ping_narrow); the fallback below
+     * only PINGed id 0, nobody, every round (run_n3_rowfull F8) */
+    if (drpc_my_node >= DNODE_MAX) return drpc_my_node;   /* no probe this round */
+#endif
     for (INT i = 0; i < DNODE_MAX; i++) {
         if ((pk_node_t)i != drpc_my_node) return (pk_node_t)i;
     }
@@ -1530,6 +1547,9 @@ void swim_task(INT stacd, void *exinf)
         ping.seq          = probe_seq;
         ping.src_node     = pk_node_v1(drpc_my_node);
         ping.probe_target = pk_node_v1(target);
+#if defined(_TK_HOSTED_LIBC_)
+        wrtt_note("tx", SWIM_PING, probe_seq, target);
+#endif
         swim_send(swim_node_ip(target), &ping);
         SYSTIM t_ping; tk_get_otm(&t_ping);   /* RTT 計測開始 */
 
@@ -1556,6 +1576,9 @@ void swim_task(INT stacd, void *exinf)
             continue;
         }
 
+#if defined(_TK_HOSTED_LIBC_)
+        sw_direct_tmo++;   /* WIDE-RTT: a direct probe that took over SWIM_PROBE_TMO_MS (no RTT sample) */
+#endif
         /* ---- Step 2: indirect probe via K helpers ---- */
         pk_node_t helpers[SWIM_K_HELPERS];
         INT hcnt = 0;
@@ -1723,6 +1746,10 @@ void swim_nodes_print(void)
     sw_puts(" refused "); sw_putdec(pk_node_row_refused());
     sw_puts(" given "); sw_putdec(pk_node_row_given());
     sw_puts("\r\n");
+    /* WIDE-RTT: v1 keeps no sample of a direct probe over SWIM_PROBE_TMO_MS;
+     * how many there were, to set beside a wide peer's raw over= */
+    sw_puts("[swim] probes direct_tmo "); sw_putdec(sw_direct_tmo);
+    sw_puts("\r\n");
 #endif
 }
 
@@ -1750,7 +1777,11 @@ typedef struct {
     UH  ping_seq;   /* seq of the v2 PING in flight, 0 = none    */
     UW  ping_ms;    /* when that PING went out                   */
     UW  rtt_ms;     /* smoothed round trip, as rtt_ewma_ms in v1  */
-    UB  fp[8];      /* N2c stage 3: the key heard from it (fp_ok)  */
+    UW  raw_first;  /* WIDE-RTT: the first sample, unsmoothed     */
+    UW  raw_last;   /*           the last one                     */
+    UH  raw_n;      /*           samples taken (stops at 65535)   */
+    UH  raw_over;   /*           of them over SWIM_PROBE_TMO_MS (v1 drops those) */
+    UB  fp[8];     /* N2c stage 3: the key heard from it (fp_ok)  */
     UB  fp_ok;
     UB  fp_was[8];  /* the key before the last change              */
     UB  was_left;   /* news still to come after it (1st, 3rd carry fp_was; 2nd, 4th until 11-23) */
@@ -1805,6 +1836,7 @@ static INT wide_add(pk_node_t id)
     wide_st[s].state = DNODE_UNKNOWN;
     wide_st[s].rtt_ok = 0; wide_st[s].ping_seq = 0;
     wide_st[s].ping_ms = 0; wide_st[s].rtt_ms = 0;
+    wide_st[s].raw_first = 0; wide_st[s].raw_last = 0; wide_st[s].raw_n = 0; wide_st[s].raw_over = 0;
     wide_st[s].fp_ok = 0; wide_st[s].was_left = 0;
     return s;
 }
@@ -1985,6 +2017,7 @@ static void swim_wide_heard(pk_node_t id, UW ip, BOOL direct, UW now, const UB *
             /* another node under this id: nothing of the old one carries over */
             for (INT i = 0; i < 8; i++) { was[i] = e->fp[i]; e->fp_was[i] = e->fp[i]; e->fp[i] = fp[i]; }
             e->rtt_ok = 0; e->rtt_ms = 0; e->ping_seq = 0; e->ping_ms = 0;
+            e->raw_first = 0; e->raw_last = 0; e->raw_n = 0; e->raw_over = 0;
 #ifndef N2C_NC_NO_WAS
             e->was_left = 4;   /* the new holder of the relay slot must hear the old key */
 #endif
@@ -2022,6 +2055,10 @@ static void swim_wide_rtt_sample(pk_node_t id, UH seq, UW now)
         if (rtt < 0x80000000UL) {          /* not an ACK from before its PING */
             e->rtt_ms = e->rtt_ok ? (e->rtt_ms * 3 + rtt + 2) / 4 : rtt;
             e->rtt_ok = 1;
+            if (e->raw_n == 0) e->raw_first = rtt;   /* WIDE-RTT: what the EWMA hides */
+            e->raw_last = rtt;
+            if (e->raw_n < 0xFFFF) e->raw_n++;
+            if (rtt > SWIM_PROBE_TMO_MS && e->raw_over < 0xFFFF) e->raw_over++;
             e->ping_seq = 0;               /* one PING, one sample */
         }
     }
@@ -2132,6 +2169,31 @@ static pk_node_t swim_wide_self_id(void)
 static SWIM2_PKT *swim_wide_tap;
 static ID         swim_wide_tap_tid;
 
+/* WIDE-RTT: PKERNEL_WRTT_TRACE=1 prints every v2 PING/ACK this node sends or
+ * takes as "[wrtt] <tx|rx> <P|A> seq=S peer=N t=<us>", t = the host's wall
+ * clock (seconds mod 1000, in microseconds; Linux hosts only, else 0), so the
+ * logs of all nodes on one host can be joined by seq: which leg is slow */
+static INT wrtt_trace = -1;
+static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer)
+{
+    if (wrtt_trace < 0) {
+        extern char *getenv(const char *);
+        const char *s = getenv("PKERNEL_WRTT_TRACE");
+        wrtt_trace = (s && s[0] == '1');
+    }
+    if (!wrtt_trace) return;
+    UW us = 0;
+#if defined(_LINUX_X86_64_) || defined(_LINUX_AARCH64_)
+    struct { long sec, nsec; } ts = { 0, 0 };          /* struct timespec on LP64 Linux */
+    extern int clock_gettime(int, void *);
+    if (clock_gettime(0 /* CLOCK_REALTIME */, &ts) == 0)
+        us = (UW)(ts.sec % 1000) * 1000000u + (UW)(ts.nsec / 1000);
+#endif
+    sw_puts("[wrtt] "); sw_puts(dir); sw_puts(type == SWIM_PING ? " P" : " A");
+    sw_puts(" seq="); sw_putdec(seq); sw_puts(" peer="); sw_putdec(peer);
+    sw_puts(" t="); sw_putdec(us); sw_puts("\r\n");
+}
+
 static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target)
 {
     SWIM2_PKT b;
@@ -2140,6 +2202,7 @@ static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target)
     b.magic = SWIM_MAGIC; b.version = SWIM2_VERSION; b.type = type;
     b.seq = seq; b.src_node = me; b.probe_target = target;
     if (swim_wide_tap && tk_get_tid() == swim_wide_tap_tid) { *swim_wide_tap = b; return; }
+    if (seq) wrtt_note("tx", type, seq, target);
     udp_send(IP4(255, 255, 255, 255), SWIM_PORT, SWIM_PORT,
              (const UB *)&b, (UH)sizeof(b));
 }
@@ -2182,6 +2245,7 @@ static INT swim_wide_rx(UW src_ip, const UB *data, UH len)
     }
     pk_node_t me = swim_wide_self_id();
     if (me != 0xFF && p->seq != 0 && p->probe_target == me) {
+        wrtt_note("rx", p->type, p->seq, p->src_node);
         if (p->type == SWIM_PING)     swim_wide_send(SWIM_ACK, p->seq, me, p->src_node);
         else if (p->type == SWIM_ACK) {
             if (p->src_node < DNODE_MAX) swim_wide_narrow_sample(p->src_node, p->seq, now);
@@ -2329,7 +2393,14 @@ static void swim_wide_print(void)
         sw_puts("  "); sw_puts(state_str(e->state));
         sw_puts("  "); sw_puts(ip_str(e->ip));
         sw_puts("  wide");
-        if (e->rtt_ok) { sw_puts("  rtt="); sw_putdec(e->rtt_ms); sw_puts("ms"); }
+        if (e->rtt_ok) {
+            sw_puts("  rtt="); sw_putdec(e->rtt_ms); sw_puts("ms");
+            /* WIDE-RTT: the raw samples behind the smoothed value */
+            sw_puts("  raw first="); sw_putdec(e->raw_first);
+            sw_puts(" last="); sw_putdec(e->raw_last);
+            sw_puts(" n="); sw_putdec(e->raw_n);
+            sw_puts(" over="); sw_putdec(e->raw_over);
+        }
         sw_puts("\r\n");
     }
 }

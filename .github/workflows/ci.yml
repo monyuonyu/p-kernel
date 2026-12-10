@@ -1417,6 +1417,12 @@ jobs:
           grep -aF '[selfc-isolated] PASS' selfc.log
           grep -aF '[selfc-rollback] PASS' selfc.log
           grep -aF '[selfc-lineage] PASS' selfc.log
+          # [selfc-rlimit] (ROADMAP 0-5, resource-budget.md): the germ's
+          # resource boundary — cpu (1 s cert budget -> SIGKILL/SIGXCPU),
+          # fsize (raw write -> SIGXFSZ), as (raw 128 MiB mmap -> ENOMEM).
+          # -DSELFC_NO_RLIMIT turns all three red (measured 2026-12-10).
+          timeout 60 sh -c "printf 'selfc rlimit\nexit\n' | ./p-kernel" | tee selfc_rlimit.log
+          grep -aF '[selfc-rlimit] ALL PASS' selfc_rlimit.log
           # self-access R1 T1 publish affordance (self-access-design.md §7,
           # `feat/self-access-r1-publish`, merged 2026-09-21). [self-access-
           # r1-test] matched-arm gate: shield CLEAR -> publish succeeds
@@ -4052,6 +4058,13 @@ jobs:
           grep -aqF '[n3-rowfull] ALL PASS' rowfull4w.log
           N3RF_KERNEL=/tmp/pk-n3rf-nc2 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc2w.log || true
           grep -aqF '[n3-rowfull] F5 FAIL' rowfull_nc2w.log
+          # WIDE-RTT (F8): an all-wide group sends no v1 probe to nobody (direct_tmo 0);
+          # WRR_NC_PHANTOM_PROBE (the old fallback that PINGed id 0 every round) => F8 red only
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DPK_NODE_ROWS=4 -DWRR_NC_PHANTOM_PROBE' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf-nc4
+          N3RF_KERNEL=/tmp/pk-n3rf-nc4 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc4w.log || true
+          grep -aqF '[n3-rowfull] F8 FAIL' rowfull_nc4w.log
+          grep -aqF '[n3-rowfull] F5 PASS' rowfull_nc4w.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
         # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow
@@ -4828,6 +4841,18 @@ jobs:
         run: |
           timeout 300 bash samples/11_distributed/run_4node_regions.sh | tee regions.log
           grep -aq '\[fed-2cluster\]\[live\] PASS' regions.log
+      # N4 (research/n4-hier.md section 7): 12 nodes in 3 simulated zones, the
+      # two-stage GLOBAL. The script builds its own kernel (SWARM_STOP_TEST_SIGN)
+      # and cleans it. Negatives: the flat publisher turns H1 red, no (origin,
+      # seq) window turns H2n red.
+      - name: run_n4_hier.sh ([n4-hier] two-stage GLOBAL, gateways, negatives)
+        run: |
+          timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier.log || true
+          grep -aq '^\[n4-hier\] ALL PASS' n4_hier.log
+          N4H_CFLAGS=-DN4_NC_FLAT N4H_PORT=7782 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_flat.log || true
+          grep -aq '^\[n4-hier\] H1 FAIL' n4_hier_flat.log
+          N4H_CFLAGS=-DN4_NC_NO_DEDUP N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
+          grep -aq '^\[n4-hier\] H2n FAIL' n4_hier_nodedup.log
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
