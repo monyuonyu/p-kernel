@@ -30,6 +30,16 @@ docs/architecture/30-module/research/b6-entry.md section 3:
       pairs; audit-269: a judge that read only 1.5 -> 3 MB passed J1..J18)
   J20 an old M-rep4 log (no lr=, 3e-3) next to lr=0.001 arms -> red on ALL-ARMS
       and G1 (audit-269: reading old heads as 1e-3 passed J1..J18)
+  Step 3 (research/b6-step3.md section 3; M at 5e-4, S the step 2 copy at 1e-3):
+  J21 the real step 2 logs (b6_fixtures/step2-lr1e-3) -> red on E2 only
+  J22 one dir, M arms at 5e-4 and S arms at 1e-3 -> ALL PASS (one lr per tier)
+  The rest call <M dir> --s-from <copy of step2-lr1e-3> --replay <S-1 again>, with made M
+  logs just under S at 1.5 MB (M = S - 0.0001):
+  J23 M-2 at 1e-3, the other M arms at 5e-4 -> red on ALL-ARMS and G1
+  J24 the replayed S-1 differs in one digit -> red on DET only; J24b no --replay -> DET only
+  J25 the --s-from S-1 is not the step 2 file (sha256) -> red on ALL-ARMS and G1
+  J26 H3's edge: M = S - 0.0001 on both seeds -> ALL PASS; M-1 = S-1 at 1.5 MB -> red
+      on H3 only; NC2-H3, the S logs handed in as M at 5e-4 -> red on H3 and E2
 
   b6_selftest.py           exit 0 = ALL PASS
 """
@@ -93,7 +103,8 @@ def write_logs(d, brk=None):
         t, s, m = head[name]
         hw = 330 if brk == "HW" else 331
         lr = "" if brk == "OLDLR" or (brk == "OLDREP" and name == "M-rep4") else \
-            " lr=%g" % (0.0005 if brk == "MIXLR" and name == "M-2" else 0.001)
+            " lr=%g" % (0.0005 if (brk == "MIXLR" and name == "M-2")
+                        or (brk == "TIERLR" and name.startswith("M-")) else 0.001)
         lines = ["noise line", "[b6] arm tier=%s seed=%d mode=%s held64=0 held_windows=%d%s" % (t, s, m, hw, lr)]
         for i, u in enumerate(US):
             if u not in us_of[name]:
@@ -108,6 +119,70 @@ def write_logs(d, brk=None):
             fh.write("\n".join(lines) + "\n")
 
 
+STEP2 = os.path.join(HERE, "b6_fixtures", "step2-lr1e-3")
+# step 3 made M logs (lr 5e-4): 0.0001 under S-1 2.6230 and S-2 2.6276 at 1.5 MB, then
+# well under S at 6 MB (S 2.4800, 2.4859), so E1, E2, ST and NC1 pass and only H3 is near its edge
+M3 = {"M-1": [2.6229, 2.5000, 2.4000], "M-2": [2.6275, 2.5100, 2.4100],
+      "M-freeze": [2.6229, 2.6229, 2.6229]}
+
+
+def s_numbers(name):
+    with open(os.path.join(STEP2, name + ".log")) as fh:
+        return [float(x) for x in re.findall(r"^\[b6\] point U=\d+ k=\d+ bpb=([0-9.]+) ", fh.read(), re.M)]
+
+
+def write_step3(root, brk=None):
+    """<root>/m (made M logs), <root>/s (a copy of step2-lr1e-3), <root>/r (S-1 replayed)."""
+    m, s, r = (os.path.join(root, x) for x in ("m", "s", "r"))
+    for x in (m, s, r):
+        os.makedirs(x)
+    for name in os.listdir(STEP2):
+        with open(os.path.join(STEP2, name)) as fh:
+            body = fh.read()
+        with open(os.path.join(s, name), "w") as fh:
+            fh.write(body + ("noise line\n" if brk == "SSHA" and name == "S-1.log" else ""))
+        if name == "S-1.log":
+            if brk == "REPLAY":
+                body = body.replace("bpb=2.4800 ", "bpb=2.4801 ")
+            with open(os.path.join(r, name), "w") as fh:
+                fh.write("[build] b6-data (student.c) ...\n" + body)
+    vals = {k: list(v) for k, v in M3.items()}
+    if brk == "H3EQ":
+        vals["M-1"][0] = vals["M-freeze"][0] = 2.6230
+    if brk == "NC2H3":
+        vals["M-1"], vals["M-2"] = s_numbers("S-1"), s_numbers("S-2")
+    for name, seed, mode in (("M-1", 1, "plain"), ("M-2", 2, "plain"), ("M-freeze", 1, "freeze")):
+        lr = 0.001 if brk == "MLR" and name == "M-2" else 0.0005
+        lines = ["[b6] arm tier=M seed=%d mode=%s held64=0 held_windows=331 lr=%g" % (seed, mode, lr)]
+        for u, b in zip(US, vals[name]):
+            lines.append("[b6] point U=%d k=%d bpb=%.4f held_a=%.4f held_b=%.4f gen=%.4f wins=331 skipped=0"
+                         % (u, u // 32, b, b, b, b - 0.2))
+        lines.append("[b6] done")
+        with open(os.path.join(m, name + ".log"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+    args = [m, "--s-from", s]
+    if brk != "NOREPLAY":
+        args += ["--replay", r]
+    return args
+
+
+def run_step3():
+    step3 = [("J23", "MLR", ["ALL-ARMS", "G1"]), ("J24", "REPLAY", ["DET"]), ("J24b", "NOREPLAY", ["DET"]),
+             ("J25", "SSHA", ["ALL-ARMS", "G1"]), ("J26a", None, None), ("J26b", "H3EQ", ["H3"]),
+             ("J26c", "NC2H3", ["E2", "H3"])]
+    for jid, brk, want in step3:
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, os.path.join(HERE, "b6_curve_check.py")] + write_step3(d, brk),
+                               capture_output=True, text=True)
+            red = sorted(re.findall(r"^\[b6-data\] FAIL (\S+)", p.stdout, re.M))
+            if want is None:
+                ok = p.returncode == 0 and "[b6-data] ALL PASS" in p.stdout and not red
+            else:
+                ok = p.returncode == 1 and red == sorted(want)
+            item(ok, jid, "step 3 %s -> rc %d, red %s" % ("nothing broken" if brk is None else "break " + brk,
+                                                         p.returncode, red))
+
+
 def main():
     cases = [("J1", None, None), ("J2", "E1", ["E1"]), ("J3", "E2", ["E2"]), ("J4", "NC1", ["NC1"]),
              ("J5", "NC2", ["E1", "E2"]), ("J6", "ARMS", ["ALL-ARMS", "G1", "NC1"]),
@@ -116,11 +191,14 @@ def main():
              ("J12", "DONE", ["ALL-ARMS", "G1"]), ("J13", "HW", ["G1"]),
              ("J14", "FIXTURE", ["ST"]), ("J15a", "ST19", None), ("J15b", "ST21", ["ST"]),
              ("J16", "OLDLR", None), ("J17", "NOREP", None), ("J18", "MIXLR", ["ALL-ARMS", "G1"]),
-             ("J19", "ST36", ["ST"]), ("J20", "OLDREP", ["ALL-ARMS", "G1"])]
+             ("J19", "ST36", ["ST"]), ("J20", "OLDREP", ["ALL-ARMS", "G1"]),
+             ("J21", "FIXTURE2", ["E2"]), ("J22", "TIERLR", None)]
     for jid, brk, want in cases:
         with tempfile.TemporaryDirectory() as d:
             if brk == "FIXTURE":
                 d = os.path.join(HERE, "b6_fixtures", "step1-lr3e-3")
+            elif brk == "FIXTURE2":
+                d = STEP2
             else:
                 write_logs(d, brk)
             p = subprocess.run([sys.executable, os.path.join(HERE, "b6_curve_check.py"), d],
@@ -135,6 +213,7 @@ def main():
                 ok = p.returncode == 1 and red == sorted(want)
             item(ok, jid, "%s -> rc %d, red %s" % ("nothing broken" if brk is None else "break " + brk,
                                                    p.returncode, red))
+    run_step3()
     print("[b6-self] %s" % ("ALL PASS" if not fails else "RED (" + " ".join(fails) + ")"))
     return 1 if fails else 0
 
