@@ -1417,6 +1417,12 @@ jobs:
           grep -aF '[selfc-isolated] PASS' selfc.log
           grep -aF '[selfc-rollback] PASS' selfc.log
           grep -aF '[selfc-lineage] PASS' selfc.log
+          # [selfc-rlimit] (ROADMAP 0-5, resource-budget.md): the germ's
+          # resource boundary — cpu (1 s cert budget -> SIGKILL/SIGXCPU),
+          # fsize (raw write -> SIGXFSZ), as (raw 128 MiB mmap -> ENOMEM).
+          # -DSELFC_NO_RLIMIT turns all three red (measured 2026-12-10).
+          timeout 60 sh -c "printf 'selfc rlimit\nexit\n' | ./p-kernel" | tee selfc_rlimit.log
+          grep -aF '[selfc-rlimit] ALL PASS' selfc_rlimit.log
           # self-access R1 T1 publish affordance (self-access-design.md §7,
           # `feat/self-access-r1-publish`, merged 2026-09-21). [self-access-
           # r1-test] matched-arm gate: shield CLEAR -> publish succeeds
