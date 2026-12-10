@@ -26,7 +26,9 @@
 # `baby merge` takes about 605 s when it is not refused (audit-272): the
 # falsifier arm only proves s2 in CI; its later lines run behind the merge.
 # Output: "[sst] <check> PASS|FAIL <why>", then ALL PASS (exit 0) or RED (exit 1).
-# Env: SST_KERNEL (binary to test), SST_LOGDIR (default mktemp).
+# Env: SST_KERNEL (binary to test), SST_LOGDIR (default mktemp), SST_NODE (node id,
+# default 1; the hosted net binds a UDP port per id, so arms run side by side
+# need different ids).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -63,7 +65,7 @@ echo "[sst] kernel=$KERNEL logs=$LOGDIR"
 D="$LOGDIR/d"; rm -rf "$D"; mkdir -p "$D"
 L="$LOGDIR/life.log"
 fifo="$LOGDIR/in.$$"; rm -f "$fifo"; mkfifo "$fifo"
-PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$D" PKERNEL_GALAXY=0 "$KERNEL" <"$fifo" >"$L" 2>&1 &
+PKERNEL_NODE_ID="${SST_NODE:-1}" PKERNEL_PFS_DIR="$D" PKERNEL_GALAXY=0 "$KERNEL" <"$fifo" >"$L" 2>&1 &
 KPID=$!; exec 7>"$fifo"; rm -f "$fifo"
 sleep 3
 printf 'baby 1 0.001 32\n' >&7
