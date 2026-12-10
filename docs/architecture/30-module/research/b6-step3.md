@@ -41,3 +41,9 @@ RED (E2)、墓は `b6-step2.md` §5。種は初期値だけ。S の 2 種は 1.5
 2. 判定に `--s-from`・`--replay`・DET・H3。`B6_SMOKE=1` の煙で頭の lr を見る
 3. CI が走っていないとき、容器で nice 19: `B6_LR=5e-4 B6_ARMS="M-1 M-2 M-freeze" B6_JOBS=3 B6_OUT=/build/b6s3/m` と `B6_LR=1e-3 B6_ARMS=S-1 B6_JOBS=1 B6_OUT=/build/b6s3/r` を同時に。文は容器の `/build/b6c/full6`（sha256 33a33d7b…）
 4. tests だけ＝crown は動かない（測って書く）
+
+## 6. 監査-273 の注（設計は注つき PASS）
+
+1. H3 は後付けでない: 5e-4 と「1.5 MB で M＜S」は e98da58f（12-09、第 2 歩の結果より前）に書かれていた
+2. S は 1e-3 のまま＝S の最適 lr は測っていない。H3 緑は「M を約半分の lr にすると出だしが S に並ぶ」までで、「M が S より良い」とは書かない
+3. DET は S の道だけを見る。M の道の決定性は、煙で M-1 の頭の点を 2 回取り同じかで見る
