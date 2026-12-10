@@ -20,7 +20,11 @@
 #               (work queue STOP-DLB; `baby dlb off` only chats, not refused)
 #   s7 file     the saved weights (<pfs dir>/ns1_student.bin) are byte-for-byte
 #               the same from 3 s after the stop to just before the resume
-#               (s2 counts lines; this looks at the weights themselves)
+#               (s2 counts lines; this looks at the weights themselves).
+#               Measured 2026-12-11 on master 965d2759: the fresh baby solves
+#               none of the 16 sums (gated=16 enq=0 distilled=0), so dlb
+#               distils nothing here and s7 stays green there: s6 (the
+#               refusal) is the dlb gate, s7 guards train/merge/region
 #   s4 resume   after `stop resume`, `baby 1 0.001 32` trains again
 # Falsifier: -DSWARM_STOP_NO_STUDENT_OBEY -> s1, s2, s3, s5, s6, s7 red.
 # `baby merge` takes about 605 s when it is not refused (audit-272): the
