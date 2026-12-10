@@ -5,7 +5,8 @@
  *  (docs/architecture/30-module/perm-stage.md). Hosted only.
  *
  *  This cut READS gates; it refuses nothing and adds no gate. The table of
- *  paths in perm.c is declared by hand (file:line): ROADMAP 2-8m is what will
+ *  paths in perm.c is declared by hand (file, line, a symbol on that line;
+ *  tools/permcheck checks the symbol is still there): ROADMAP 2-8m is what will
  *  check it against the call graph.
  */
 #ifndef PERM_H

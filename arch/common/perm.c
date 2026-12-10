@@ -58,7 +58,10 @@ typedef struct {
     UB          lv;
     UB          who;
     UH          gates;
-    const char *where;       /* file:line function — what it does */
+    const char *file;        /* from the repo root                            */
+    UH          line;        /* tools/permcheck: `sym` must be on this line   */
+    const char *sym;
+    const char *what;
 } PERM_PATH;
 
 static const char *const perm_name[PERM_LEVELS] = {
@@ -67,40 +70,42 @@ static const char *const perm_name[PERM_LEVELS] = {
 
 static const PERM_PATH perm_paths[] = {
     /* L0 observe */
-    { 0, PW_SELF, 0,                    "interocept.c:199 intero_sample (the stress bus)" },
-    { 0, PW_SELF, 0,                    "llm/dev_capacity.c:111 /proc/meminfo" },
-    { 0, PW_CON,  0,                    "self_access.c:183 self_access_body (`body`)" },
+    { 0, PW_SELF, 0, "arch/common/interocept.c", 199, "intero_sample", "the stress bus" },
+    { 0, PW_SELF, 0, "arch/common/llm/dev_capacity.c", 114, "/proc/meminfo", "the device's memory" },
+    { 0, PW_CON, 0, "arch/common/self_access.c", 183, "self_access_body", "`body`" },
     /* L1 remember */
-    { 1, PW_CON,  PG_STOP,              "usermain.c mind teach (swarm_stop_refuses_mind)" },
-    { 1, PW_WEB,  PG_STOP | PG_WEB,     "galaxy.c:1851 web /teach (and ark consent)" },
-    { 1, PW_NET,  PG_STOP | PG_NET,     "r3_incontext.c:6822 mind/teach from a peer" },
-    { 1, PW_NET,  PG_STOP | PG_NET,     "cradle_net.c:244 a lesson into the student's ring (stop since fix/stop-cradle)" },
-    { 1, PW_CON,  0,                    "ark_rec.c:892 ark rec teach (the record's learn consent)" },
+    { 1, PW_CON, PG_STOP, "arch/linux/x86_64/usermain.c", 1686, "swarm_stop_refuses_mind", "mind teach at the console" },
+    { 1, PW_WEB, PG_STOP | PG_WEB, "arch/common/galaxy.c", 1851, "swarm_stop_is_stopped", "web /teach (and ark consent)" },
+    { 1, PW_NET, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 6822, "SWARM_STOP_NO_NET_OBEY", "mind/teach from a peer" },
+    { 1, PW_NET, PG_STOP | PG_NET, "arch/common/cradle_net.c", 244, "swarm_stop_is_stopped", "a lesson into the student's ring" },
+    { 1, PW_CON, 0, "arch/common/ark_rec.c", 892, "cradle_lesson_ingest", "ark rec teach (the record's learn consent)" },
     /* L2 learn */
-    { 2, PW_SELF, PG_STOP,              "dmn.c:288 dmn_stopped: the sleep rounds (r3, student, ga, lm)" },
-    { 2, PW_CON,  0,                    "student_shell.c:2480 student sleep (no stop gate)" },
-    { 2, PW_CON,  0,                    "dtr_train.c:224 dtr train, gossip_learn.c:2104 gl run" },
+    { 2, PW_SELF, PG_STOP, "arch/common/dmn.c", 288, "dmn_stopped", "the sleep rounds (r3, student, ga, lm)" },
+    { 2, PW_CON, 0, "arch/common/llm/student_shell.c", 2480, "sleep_rounds", "student sleep (no stop gate)" },
+    { 2, PW_CON, 0, "arch/common/dtr_train.c", 224, "cmd_train", "dtr train" },
+    { 2, PW_CON, 0, "arch/common/gossip_learn.c", 2104, "gl_cmd_run_ex", "gl run" },
     /* L3 publish */
-    { 3, PW_SELF, PG_STOP | PG_NET,     "r3_incontext.c:6183 MT_OUT_TICK: mind/teach, wants, history" },
-    { 3, PW_SELF, PG_STOP | PG_NET,     "r3_incontext.c:7591 mind_merge_task: the mind/w weights" },
-    { 3, PW_SELF, PG_STOP | PG_NET,     "r3_incontext.c:7684 student_region_task: the student's weights" },
-    { 3, PW_SELF, PG_NET,               "pfs_repl.c: every p-fs save is replicated to the region (no stop gate)" },
-    { 3, PW_CON,  PG_NET,               "student_shell.c:1895 student region publish, cradle_net.c:172 cradle emit" },
-    /* L4 modify its own model */
-    { 4, PW_SELF, PG_STOP | PG_NET,     "r3_incontext.c:7496 mw_fold_region in mind_merge_task (no signature)" },
-    { 4, PW_CON,  PG_STOP,              "r3_incontext.c:7722 mind merge" },
-    { 4, PW_CON,  0,                    "student_shell.c:2281 student merge (held-out loss only, no stop gate)" },
-    { 4, PW_SELF, PG_SPROUT | PG_NET,   "genome.c:284 sprout_weights at boot (signed only if a key is adopted)" },
-    /* L5 author code: the node writes no code on hosted */
-    { 5, PW_CON,  PG_TCC,               "selfc.c:1138 selfc save (a fixed demo string from the console)" },
+    { 3, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 6183, "MT_OUT_TICK", "mind/teach, wants, history" },
+    { 3, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7591, "swarm_stop_is_stopped", "mind_merge_task: the mind/w weights" },
+    { 3, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7684, "swarm_stop_is_stopped", "student_region_task: the student's weights" },
+    { 3, PW_SELF, PG_NET, "arch/common/pfs_repl.c", 1224, "pfs_repl_task", "every p-fs save is replicated to the region (no stop gate)" },
+    { 3, PW_CON, PG_NET, "arch/common/llm/student_shell.c", 1895, "student_region_publish", "student region publish" },
+    { 3, PW_CON, PG_NET, "arch/common/cradle_net.c", 170, "cradle_teach_emit", "cradle emit" },
+    /* L4 model own */
+    { 4, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7496, "mw_fold_region", "the fold in mind_merge_task (no signature)" },
+    { 4, PW_CON, PG_STOP, "arch/common/r3_incontext.c", 7723, "refused: mind merge", "mind merge" },
+    { 4, PW_CON, 0, "arch/common/llm/student_shell.c", 2281, "st_merge_guarded", "student merge (held-out loss only, no stop gate)" },
+    { 4, PW_SELF, PG_SPROUT | PG_NET, "arch/common/genome.c", 284, "sprout_weights", "at boot (signed only if a key is adopted)" },
+    /* L5 author code */
+    { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1138, "\"save\"", "selfc save (a fixed demo string from the console)" },
     /* L6 deploy code */
-    { 6, PW_CON,  PG_SHIELD | PG_TCC,   "selfc.c:517 selfc run -> a germ (local, or signed by an adopted key)" },
-    { 6, PW_CON,  PG_SHIELD | PG_TCC | PG_ISO0, "selfc.c:1199 SELFC_ISOLATE=0: any p-fs object in-kernel, no accept check" },
-    { 6, PW_CON,  PG_SHIELD | PG_TCC,   "genome.c:330 genome sprout: code from the region (no signature)" },
-    { 6, PW_SELF, PG_SPROUT | PG_TCC | PG_NET, "genome.c:579 PKERNEL_SPROUT=1 at boot (no signature)" },
+    { 6, PW_CON, PG_SHIELD | PG_TCC, "arch/linux/selfc.c", 517, "selfc_run_germ", "selfc run -> a germ (local, or signed by an adopted key)" },
+    { 6, PW_CON, PG_SHIELD | PG_TCC | PG_ISO0, "arch/linux/selfc.c", 1199, "selfc_isolation_on", "SELFC_ISOLATE=0: any p-fs object in-kernel, no accept check" },
+    { 6, PW_CON, PG_SHIELD | PG_TCC, "arch/common/genome.c", 330, "sprout_code", "genome sprout: code from the region (no signature)" },
+    { 6, PW_SELF, PG_SPROUT | PG_TCC | PG_NET, "arch/common/genome.c", 579, "genome_autosprout", "PKERNEL_SPROUT=1 at boot (no signature)" },
     /* L7 modify the OS */
-    { 7, PW_NET,  PG_NEVER,             "kloader_task.c:113 kloader_rx (started on bare only)" },
-    { 7, PW_CON,  PG_NEVER,             "compat_ota.c:66 compat_ota_accept (-DOTA_GATE_CERT test builds only)" },
+    { 7, PW_NET, PG_NEVER, "arch/common/kloader_task.c", 113, "kloader_rx", "started on bare only" },
+    { 7, PW_CON, PG_NEVER, "arch/common/compat_ota.c", 66, "compat_ota_accept", "-DOTA_GATE_CERT test builds only" },
 };
 #define PERM_NPATHS ((UW)(sizeof perm_paths / sizeof perm_paths[0]))
 
@@ -242,7 +247,8 @@ static void perm_table(void)
             perm_out("[perm]     ");
             perm_out((p->gates & c) ? "shut " : "open ");
             perm_out(perm_who[p->who]); perm_out(" ");
-            perm_out(p->where);
+            perm_out(p->file); perm_out(":"); perm_dec(p->line);
+            perm_out(" "); perm_out(p->sym); perm_out(" - "); perm_out(p->what);
             perm_gate_names(p->gates, c);
             perm_out("\r\n");
         }

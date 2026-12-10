@@ -4499,6 +4499,8 @@ jobs:
       # the plain kernel.
       - name: perm stage (ROADMAP 2-1) and its negatives
         run: |
+          python3 tools/permcheck/permcheck.py selftest
+          python3 tools/permcheck/permcheck.py check
           timeout 600 tests/host/run_perm_stage.sh | tee perm_stage.log
           grep -aF '[permt] ALL PASS' perm_stage.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_NO_HIST >/dev/null
