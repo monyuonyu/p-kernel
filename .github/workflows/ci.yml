@@ -4052,6 +4052,13 @@ jobs:
           grep -aqF '[n3-rowfull] ALL PASS' rowfull4w.log
           N3RF_KERNEL=/tmp/pk-n3rf-nc2 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc2w.log || true
           grep -aqF '[n3-rowfull] F5 FAIL' rowfull_nc2w.log
+          # WIDE-RTT (F8): an all-wide group sends no v1 probe to nobody (direct_tmo 0);
+          # WRR_NC_PHANTOM_PROBE (the old fallback that PINGed id 0 every round) => F8 red only
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 'EXTRA_CFLAGS=-DPK_NODE_ROWS=4 -DWRR_NC_PHANTOM_PROBE' >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-n3rf-nc4
+          N3RF_KERNEL=/tmp/pk-n3rf-nc4 N3RF_ROWS=4 N3RF_WIDE=1 bash tests/unbounded/run_n3_rowfull.sh | tee rowfull_nc4w.log || true
+          grep -aqF '[n3-rowfull] F8 FAIL' rowfull_nc4w.log
+          grep -aqF '[n3-rowfull] F5 PASS' rowfull_nc4w.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
       - name: "[n3-rowpush] N3 4b seventh slice: protect asks holders by row (BLOCKING)"
         # research/n3-row-ring.md §14. One hosted node, `nodes rowpush`: the narrow

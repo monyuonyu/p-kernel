@@ -20,6 +20,7 @@
 #       coordinator, the lowest id; -DN3R_NC_REGION_ROWLESS => F5 RED)
 #   F6  (only N3RF_SUPER=1, every node PKERNEL_SUPERNODE=1) one supernode on every node
 #   F7  (only N3RF_SUPER=1) that supernode is the coordinator (the lowest live id) on all N
+#   F8  (only N3RF_WIDE=1) no v1 probe of a nobody: [swim] probes direct_tmo 0 on all N
 # Measured on a full ring (C < N): a live peer without a row is not a member
 # of the region (region.c: `if (r < 0) continue`) — the limit, by number,
 # printed as "[n3-rowfull] note"; not a check (the design of §3: refuse and
@@ -150,6 +151,18 @@ if [ "${N3RF_SUPER:-0}" = 1 ]; then
     done
     if [ -n "$c0" ] && [ "$ok" = "$N" ]; then res F7 PASS "supernode = coordinator node$c0 on $ok of $N"
     else res F7 FAIL "supernode node${c0:-?} on $ok of $N, want $N ($sns)"; fi
+fi
+# F8 (12-10, WIDE-RTT, test first, only N3RF_WIDE=1): no v1 probe into the void.
+# Every node is wide, so SWIM's slots (narrow peers) stay empty and the "any
+# non-self node" fallback of pick_probe_target PINGed id 0, which is nobody,
+# every round: 400 ms direct + the indirect wait for nothing (b8edb19d: 7..17
+# direct_tmo per node in 90 s). Every node's last "[swim] probes direct_tmo"
+# must be 0. -DWRR_NC_PHANTOM_PROBE (the old fallback) => F8 RED.
+if [ "${N3RF_WIDE:-0}" = 1 ]; then
+    tmo="$(for i in $(seq 1 "$N"); do clean "$i" | grep -a '^\[swim\] probes direct_tmo ' | tail -1 | awk '{print $4}'; done | tr '\n' ' ')"
+    if [ "$(echo $tmo | wc -w)" = "$N" ] && [ -z "$(echo $tmo | tr ' ' '\n' | grep -v '^0$')" ]; then
+        res F8 PASS "direct_tmo 0 on all $N: $tmo"
+    else res F8 FAIL "direct_tmo per node: ${tmo:-none}, want 0 on all $N"; fi
 fi
 for i in $(seq 1 "$N"); do eval "exec $((i + 10))>&-"; done
 if [ -n "${N3RF_LOGDIR:-}" ]; then mkdir -p "$N3RF_LOGDIR"; cp "$d"/*.log "$N3RF_LOGDIR"/; fi
