@@ -4520,8 +4520,9 @@ jobs:
       # ROADMAP 2-1 first cut (perm-stage.md): `perm` reads the eight levels from
       # the gates the code obeys; `stop now` turns L1 deny and `mind teach` is
       # refused; the changes are in self/lin and survive a restart (one node,
-      # ~1 min). -DPERM_NC_NO_HIST must turn p4 red, -DPERM_NC_LIE p3. Leaves
-      # the plain kernel.
+      # ~1 min). -DPERM_NC_NO_HIST must turn p4 red, -DPERM_NC_LIE p3. PERM-ARK-TEST:
+      # p6 (an ARK image alone keeps the history) and p7 (memory-only keeps none);
+      # -DPERM_NC_ARKLESS must turn p6 red, -DPERM_NC_MEMWRITE p7. Leaves the plain kernel.
       - name: perm stage (ROADMAP 2-1) and its negatives
         run: |
           python3 tools/permcheck/permcheck.py selftest
@@ -4532,6 +4533,10 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-perm-nh
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_LIE >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-perm-lie
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_ARKLESS >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-arkless
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DPERM_NC_MEMWRITE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-perm-memwrite
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           PERMT_KERNEL=/tmp/pk-perm-nh timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_nh.log || true
           grep -aF '[permt] p4-history FAIL' perm_stage_nh.log
@@ -4539,6 +4544,12 @@ jobs:
           PERMT_KERNEL=/tmp/pk-perm-lie timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_lie.log || true
           grep -aF '[permt] p3-agrees FAIL' perm_stage_lie.log
           grep -aF '[permt] p1-list PASS' perm_stage_lie.log
+          PERMT_KERNEL=/tmp/pk-perm-arkless timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_arkless.log || true
+          grep -aF '[permt] p6-ark FAIL' perm_stage_arkless.log
+          grep -aF '[permt] p7-memory PASS' perm_stage_arkless.log
+          PERMT_KERNEL=/tmp/pk-perm-memwrite timeout 600 tests/host/run_perm_stage.sh | tee perm_stage_memwrite.log || true
+          grep -aF '[permt] p7-memory FAIL' perm_stage_memwrite.log
+          grep -aF '[permt] p6-ark PASS' perm_stage_memwrite.log
       # The moment card, first slice (ark-moment-card.md M1-M6): B tells A once
       # that A's fact answered B's ask (mind/used), A keeps the first moment
       # only, a forged notice and the two off switches keep nothing, the notice
