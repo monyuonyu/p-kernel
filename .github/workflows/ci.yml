@@ -1574,8 +1574,9 @@ jobs:
           grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
           grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
       # 0-14 S2 and 2-1 (STOP-STUDENT): while stopped the console's student
-      # train, merge and region are refused (one node with a p-fs dir, the baby
-      # is born; a few minutes). -DSWARM_STOP_NO_STUDENT_OBEY must turn s2 red.
+      # train, merge, region and dlb are refused (one node with a p-fs dir, the
+      # baby is born; a few minutes). -DSWARM_STOP_NO_STUDENT_OBEY must turn s2
+      # red; that arm runs the 605 s merge and dlb (710 s in the container).
       # Leaves the plain kernel.
       - name: the console's student verbs obeying the stop ([stop-student], BLOCKING, 0-14 S2)
         run: |
@@ -1584,7 +1585,7 @@ jobs:
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_STUDENT_OBEY >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-sst-nc
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
-          SST_KERNEL=/tmp/pk-sst-nc timeout 900 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
+          SST_KERNEL=/tmp/pk-sst-nc timeout 1200 tests/host/run_stop_student.sh | tee stop_student_nc.log || true
           grep -aF '[sst] s2-no-train FAIL' stop_student_nc.log
           grep -aF '[sst] s0-setup PASS' stop_student_nc.log
       # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
