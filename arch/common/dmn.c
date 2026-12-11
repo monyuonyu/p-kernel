@@ -351,9 +351,15 @@ static void dmn_idle_work(void)
             dmn_puts("[dmn] sleep: distilled in-context facts -> rw[]\r\n");
 #ifdef _TK_HOSTED_LIBC_
             /* research/mind-fq-persist.md: the round moved the record (state,
-             * rounds, reading); keep it with the weights' durable store */
+             * rounds, reading); keep it with the weights' durable store.
+             * -DDMN_TEST_NO_FQ_SAVE: the round never saves (a test build: a
+             * kill -9 that comes before the round, deterministically; the
+             * network's teach and revise must not need this save — UNFQ,
+             * tests/host/run_survival4_undo_net.sh with this build) */
+#ifndef DMN_TEST_NO_FQ_SAVE
             if (r3_fact_record_persist() < 0)
                 dmn_puts("[dmn] sleep: WARN durable fact-record write failed\r\n");
+#endif /* DMN_TEST_NO_FQ_SAVE */
 #endif
             /* persistence SLICE 2 (docs/architecture/30-module/persistence.md): the
              * sleep-then-save policy. Only once the batch has fully drained

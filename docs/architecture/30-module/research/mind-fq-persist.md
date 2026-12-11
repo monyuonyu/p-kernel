@@ -20,3 +20,6 @@ F1 explain・F2 provenance（1 件・taught here）・F3 早い kill でも expl
 - 書く回数が teach ごとに増える（mind.rw の flash 摩耗の注と同じ種類、ファイルは約 1 KB 台）
 - 1-3a の履歴 mc_hist と want の表は入れない（次の版）
 - 群れの他の台から来た事実の出どころは mt_rprov の prov_head だけ戻る（名前の解決は self/prov の複製しだい）
+
+## 5. 相手から届いた事実もその場で書く（UNFQ、2026-12-12）
+feat/next 0b686860 で undo-net の w2 が赤（B の 2 回目の命が green、mind.mc の記録は blue へ戻った）。mind.fq を書くのは shell の teach/ask/undo と眠りの回（dmn.c）だけで、mind_net_task が受けた teach と REVISE は次の眠りの回まで書かれず、混んだ runner で kill -9 が先に来た。直し: mind_net_task が受け終わって門を返す前に R3_FQ_SAVE（中身が同じなら書かない）。試験: 眠りの回の保存を殺した版 `-DDMN_TEST_NO_FQ_SAVE` で undo-net（直す前は w2 赤、直した後は ALL PASS）、陰性 `-DUNFQ_NC_NET_NOSAVE` で w2 赤。限界: mind.mc が先に書かれるので、その 2 つの間の kill はまだ食い違う。
