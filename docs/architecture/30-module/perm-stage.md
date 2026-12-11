@@ -24,7 +24,7 @@ L5 は hosted に自分でコードを書く道が無い（`selfc save` は決�
 
 （L1 の網の授業の橋と、console の student の学習・合体・region が stop を見なかった穴は塞いだ＝[stop-cradle]・[stop-student]）
 
-Web の chat（galaxy の `{"t":"chat"}` → `student_chat_generate`）が検算済みの勝者を DLB の輪に積む道は L1（輪に積むだけ、学ぶのは DMN＝L2 の dmn.c の行）。関門は stop（止まりの間は held、[stop-chat-enq]）と web。web /teach と同じ関門なので、表に足しても `perm` の段階は変わらない（12-11 PERM-CHAT-ROW）
+Web の chat（galaxy の `{"t":"chat"}` → `student_chat_generate`）が検算済みの勝者を DLB の輪に積む道は L1（輪に積むだけ、学ぶのは DMN＝L2 の dmn.c の行）。関門は stop（止まりの間は held、[stop-chat-enq]）と web。web /teach と同じ関門なので、表に足しても `perm` の段階は変わらない（12-11 PERM-CHAT-ROW）。console の `student dlb ask`・`student dlb`（student_shell.c 2172・2193・2230）も同じ口（student_chat_generate）から同じ 1706 の関門で積む＝L1・console・stop の行も足した。記号は 1706 にしか無い `an > 0 && st_stop_holds_learning()`（定義の行に逃げない、監査-275）
 
 ## 試験 [perm-stage]（`tests/host/run_perm_stage.sh`、master で赤＝`perm` が無い）
 
