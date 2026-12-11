@@ -67,6 +67,10 @@ start() {
     if [ "${N3RF_WIDE:-0}" = 1 ]; then
         mkdir -p "$d/p$i"
         set -- PKERNEL_NODE_WIDE=1 PKERNEL_N2C_TEST_WIDE0=$((300 + i)) PKERNEL_PFS_DIR="$d/p$i"
+    elif [ "${N3RF_PFS:-0}" = 1 ]; then
+        # WIDE-RTT diag: narrow ids on persistent nodes (a resident baby is born)
+        mkdir -p "$d/p$i"
+        set -- PKERNEL_NODE_ID="$i" PKERNEL_PFS_DIR="$d/p$i"
     else
         set -- PKERNEL_NODE_ID="$i"
     fi
