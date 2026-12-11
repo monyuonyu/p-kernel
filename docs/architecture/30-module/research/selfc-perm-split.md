@@ -18,7 +18,7 @@ ROADMAP 2-2「コードを書けると動かせるを同じにしない」。2-1
 1. **書くと動かせるを分ける**: `save` は書くだけ。`selfc_note_local` を呼ばない
 2. **有効にするは版に縛る**: `selfc adopt <名>` は「今の頭の版の番号と中身の id」を記録する。`run` はその版を作って動かす（頭ではない）。新しい版を保存しても、もう一度 adopt するまで前の版のまま
 3. **配るを分ける**: `save` は署名しない。`selfc sign <名>` を新しい動詞にして、adopt 済みの版だけに署名する（自分で有効にしていないものを仲間に配らない）
-4. **引退と巻き戻し**: `selfc retire <名>`（印を外す。run は拒む）、`selfc adopt <名> <版>`（前の版に戻す＝巻き戻し）
+4. **引退と巻き戻し**: `selfc retire <名>`（印を外し、引退の表に入れる。run は署名の道も含めて拒む＝再び adopt するまで。監査-275 A1）、`selfc adopt <名> <版>`（前の版に戻す＝巻き戻し）
 5. 記録: adopt・sign・retire のたびに self/lin に 1 件（perm の記録と同じ道。PERM-MEMONLY に合わせて永続の p-fs のときだけ）
 
 他の案: 環境変数で切り替え＝既定が今のままで効かない。人の鍵での adopt＝2-8 の仕事
@@ -30,6 +30,7 @@ ROADMAP 2-2「コードを書けると動かせるを同じにしない」。2-1
 - q3 新しい版を `save` → `run` は前の版のまま（master は頭＝赤）
 - q4 `save` だけでは `unitsig/<名>` が無い。`sign` の後にある（master は save で出る＝赤）
 - q5 `retire` の後の `run` は拒む。q6 `adopt <名> 1` で版 1 に戻る
+- q8 自分の鍵を adopt した台で sign→retire→run は拒む（陰性 SELFC_NC_RETIRE_SIGNED で赤）
 - 陰性: `-DSELFC_NC_SAVE_RUNS`（save が印をつける）で q1 赤、`-DSELFC_NC_HEAD`（run が頭）で q3 赤
 
 ## 4. 直す既存の試験
