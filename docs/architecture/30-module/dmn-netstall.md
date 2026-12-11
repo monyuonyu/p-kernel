@@ -1,0 +1,35 @@
+# DMN-NETSTALL: 赤子の蒸留が hosted の net_task を止める（直しの設計）
+
+2026-12-11 22:00 の回。台帳の行 DMN-NETSTALL の直しの設計。試験先は `tests/host/run_dmn_netstall.sh`（[dmn-netstall]）。
+
+## 1. 何が起きているか（読みと測定）
+
+- hosted は SIGALRM で本当に横取りする（`arch/linux/x86_64/preempt.c` maybe_preempt）。例外は 3 つ: PK_NOSW の区間の中・pool の仕事中・libc の中。
+- `ST_TRAIN_STEP`（student.h）は 1 パス（zero_grad・forward・backward・adam）を**まるごと 1 つの PK_NOSW の区間**で包む。st_forward・st_backward も関数ごとの区間。22 MB の赤子では 1 パス約 120〜300 ms、その間 net_task は poll できない。
+- だから K（ST_DMN_PASS_BUDGET）を減らしても gap の**数**が減るだけで**大きさ**は変わらない（12-11 19:05 の回の PASS_BUDGET=1: 1 つ 190〜240 ms）。
+- 試験先（容器 /build/dns、98e67911＋試験）: そのままの木で 100 ms 超えの gap 49 回・パス 40 回＝ほぼ 1 パスに 1 回。
+
+## 2. 直し（おすすめ）: パスの中で「息継ぎ」し、割り込まれたらそのパスを捨てる
+
+1. **息継ぎ**: `pk_nosw_breathe()`（hosted の preempt.c だけ）＝今の task の NOSW の深さを一度 0 にして溜まった切り替えを行い、深さを戻す。st_forward・st_backward の**層の境目**で、`m->breathe` が立っているときだけ呼ぶ。立てるのは DMN のパス（sleep_rounds_resume）だけ。
+2. **割り込みの検出**: モデルに 2 つの数を持たせる。`fwd_epoch`（cache_get のたびに +1＝活性化の置き場を誰かが使った）と `w_epoch`（adam・load・merge・abort で +1）。DMN のパスは forward の後の値を控え、adam の直前に「自分の 1 回分しか増えていない」ことを確かめる。違えば**そのパスを捨てる**（grad を 0 に、adam をしない、カーソルを進めない＝同じ番号をやり直す）。
+3. adam は息継ぎしない（今どおり 1 つの区間）。
+
+**決定性**: 割り込みが無ければ演算の順も値も同じ＝バイト同一（cooperative-yield-plan §2.2 の約束と同じ形）。読むだけの割り込み（chat の kv_step）は w を変えないので、やり直したパスは同じ値になる。書く割り込みは今どおり abort するので、バッチは新しく始まる。
+
+他の案と、選ばなかった理由:
+- K を 1 に・毎拍呼ぶ: gap の大きさが変わらない（§1）。
+- 影のモデルで学んで最後に入れ替える: メモリが倍（22 MB＋Adam の 2 倍）、電話の台で無理。
+- 区間を外すだけ: 他の task の forward が置き場を上書きし、壊れた grad で adam が走る（検出が要る）。
+
+## 3. 試験
+
+- [dmn-netstall] g1（IDLE の後の 100 ms 超え ≤ 1）・g2（最長 ≤ tau 250）・g3（パス ≥ 4）。試験先の木で g1・g2 赤、`-DST_DMN_INTERVAL=1` で g3 赤（空の緑を捕まえる）。
+- 直しの陰性: `-DDNS_NC_NO_BREATHE`（息継ぎしない）で g1 赤、`-DDNS_NC_NO_EPOCH`（捨てない）で新しい試験 e1（パスの途中に `cradle probe` を割り込ませても、割り込みなしと最後の重みのハッシュが同じ）が赤。
+- 既存: [yield] のバイト同一・[st-replay]・stop-student・cradle の試験が緑のまま。
+
+## 4. 変えないもの・限界
+
+- ベアは student.c を作らない＝息継ぎの関数は hosted の preempt.c だけ。crown は測って同じことを示す。
+- aarch64 hosted（arch/linux/aarch64/preempt.c）にも同じ関数を足す。
+- 1 層の中の最長の区間（約 30〜60 ms の見込み）は残る。遅い機体で足りるかは測る。

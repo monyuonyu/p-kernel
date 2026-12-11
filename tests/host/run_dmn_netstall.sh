@@ -40,19 +40,21 @@ L="$LOGDIR/netstall.log"
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & PIDS="$!"
 sleep 1
 mkdir -p "$d/pfs"
-{ sleep "$SECS"; echo "cradle probe-canon"; sleep 15; echo "exit"; } |
+{ sleep "$SECS"; echo "echo NS-MARK-PROBE"; sleep 1; echo "cradle probe-canon"; sleep 15; echo "exit"; } |
   timeout $((SECS + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
       PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" > "$L" 2>&1
 
 fail=0
 res() { echo "[dmn-netstall] $1 $2 $3"; [ "$2" = PASS ] || fail=1; }
-# gaps after the first IDLE (the boot gap before it is not the DMN's)
-gaps=$(tr -d '\r' < "$L" | awk '/\[dmn\] -> IDLE/ { idle = 1 } idle && /\[wrtt\] gap ms=/ { sub(/.*gap ms=/, ""); sub(/ .*/, ""); print }')
+# gaps after the first IDLE (the boot gap before it is not the DMN's) and
+# before the mark (the probe itself runs the held-out windows in one go)
+gaps=$(tr -d '\r' < "$L" | awk '/NS-MARK-PROBE/ { stop = 1 } /\[dmn\] -> IDLE/ { idle = 1 } idle && !stop && /\[wrtt\] gap ms=/ { sub(/.*gap ms=/, ""); sub(/ .*/, ""); print }')
 n=$(echo "$gaps" | grep -c '[0-9]')
 mx=$(echo "$gaps" | sort -n | tail -1); mx=${mx:-0}
 idle=$(grep -ac '\[dmn\] -> IDLE' "$L")
 tri=$(tr -d '\r' < "$L" | grep -ao 'triples=[0-9]*' | tail -1 | cut -d= -f2); tri=${tri:-0}
 [ "$idle" -ge 1 ] || res g0-idle FAIL "the DMN never went IDLE"
+grep -aq "NS-MARK-PROBE" "$L" || res g0-mark FAIL "no NS-MARK-PROBE in the log (the shell did not echo)"
 [ "$n" -le "$NS_MAX" ] && res g1-gaps PASS "$n gap(s) > 100 ms after IDLE (max $NS_MAX)" \
     || res g1-gaps FAIL "$n gap(s) > 100 ms after IDLE (max $NS_MAX): $(echo $gaps | head -c 200)"
 [ "$mx" -le "$NS_TAU" ] && res g2-longest PASS "longest $mx ms (tau $NS_TAU)" \
