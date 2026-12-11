@@ -230,6 +230,21 @@ def selftest():
         mk(d, {"k/x.c": two.replace("{ if (gate_here()) return; }", "{ return; }")})
         check(d, dn, fix=True)
         t("P14 fix after a removal writes the lower count, then green", check(d, dn) == 0)
+    # PERMCHECK-COUNTS (audit-276): with symcounts.txt deleted every row was
+    # NOCOUNT, a warning, so the gate could go with the file and stay green
+    with tempfile.TemporaryDirectory() as d:
+        mk(d, {"k/x.c": two, PERM_C: perm(rows3)})
+        check(d, dn, fix=True)
+        os.remove(os.path.join(d, COUNTS))
+        mk(d, {"k/x.c": two.replace("{ if (gate_here()) return; }", "{ return; }")})
+        t("P15 the counts file deleted and the gate removed: red", check(d, dn) == 1)
+        mk(d, {"k/x.c": two})
+        t("P15b the counts file deleted, nothing else: red (NOCOUNTS)", check(d, dn) == 1)
+        check(d, dn, fix=True)
+        mk(d, {"k/y.c": two, PERM_C: perm(rows3 + ['    { 7, PW_NET, PG_STOP, "k/y.c", 3, "gate_here", "a new row" },'])})
+        t("P16 one new row without a count (the file there): a warning", check(d, dn) == 0)
+        mk(d, {PERM_C: perm(rows3[:4] + [r.replace('"k/x.c"', '"k/y.c"') for r in rows3[4:]])})
+        t("P17 half the rows or more without a count: red", check(d, dn) == 1)
     print("[permcheck-self] ALL PASS" if fails == 0 else f"[permcheck-self] RED {fails}")
     return 0 if fails == 0 else 1
 
