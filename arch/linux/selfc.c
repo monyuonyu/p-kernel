@@ -462,11 +462,35 @@ static U4 selfc_note_adopt(const char *name, U4 seq)
     }
     selfc_adopt_tbl[i].seq = seq;
     memcpy(selfc_adopt_tbl[i].id, id, PFS_ID_LEN);
+    selfc_unretire(name);               /* adopting again lifts a retire */
     return seq;
 }
-/* take the accept away (adopted or cert-local). Returns 1 if there was one. */
+/* Retired names (audit-275 A1): `retire` must stop `run` on EVERY path,
+ * including a head signed by an adopted key (selfc_signed_accept), until the
+ * operator adopts a version again. RAM only, like the accepts. */
+static char selfc_retired[SELFC_ADOPT_MAX * 2][PFS_NAME_MAX + 1];
+static int  selfc_nretired = 0;
+static int selfc_is_retired(const char *name)
+{
+    return name_in(selfc_retired, selfc_nretired, name);
+}
+static void selfc_unretire(const char *name)
+{
+    for (int k = 0; k < selfc_nretired; k++)
+        if (strncmp(selfc_retired[k], name, PFS_NAME_MAX) == 0) {
+            s_copy(selfc_retired[k], selfc_retired[--selfc_nretired], PFS_NAME_MAX + 1);
+            return;
+        }
+}
+/* take the accept away (adopted or cert-local) and mark the name retired.
+ * Returns 1 if there was an accept, 0 if not, -1 if the retired table is
+ * full (then nothing changes: fail loud, not half-retired). */
 static int selfc_retire(const char *name)
 {
+    if (!selfc_is_retired(name)) {
+        if (selfc_nretired >= SELFC_ADOPT_MAX * 2) return -1;
+        s_copy(selfc_retired[selfc_nretired++], name, PFS_NAME_MAX + 1);
+    }
     int had = 0, i = selfc_adopt_find(name);
     if (i >= 0) {
         selfc_adopt_tbl[i] = selfc_adopt_tbl[--selfc_nadopted];
@@ -579,6 +603,16 @@ static void selfc_sign_adopted(const char *name)
  * head, if cert-local or signed by an adopted key. Refuses the rest (§3). */
 static void selfc_run_germ(const char *name)
 {
+#if !defined(SELFC_NC_RETIRE_SIGNED)
+    /* falsifier SELFC_NC_RETIRE_SIGNED skips this: the signed path below
+     * then runs a retired unit again ([selfc-split] q8 red, audit-275 A1). */
+    if (selfc_is_retired(name)) {
+        tm_printf((const UB *)"[selfc] REFUSING to run '%s' — retired here "
+                  "(a signature does not undo a retire; `selfc adopt %s` "
+                  "first)\n", (const UB *)name, (const UB *)name);
+        return;
+    }
+#endif
     int ai = selfc_adopt_find(name);
     if (ai >= 0) {
         U4 aseq = selfc_adopt_tbl[ai].seq;
@@ -1134,7 +1168,12 @@ static U4 selfc_note_adopt(const char *name, U4 seq)
               "germinate units without a compiler)\n");
     return 0;
 }
-static int selfc_retire(const char *name) { (void)name; return 0; }
+static int selfc_retire(const char *name)
+{
+    (void)name;
+    tm_printf((const UB *)"[selfc] no libtcc — nothing runs, nothing to retire\n");
+    return -2;
+}
 static void selfc_sign_adopted(const char *name)
 {
     (void)name;
@@ -1319,12 +1358,17 @@ void selfc_cmd(const UB *line, INT n)
         p += 6;
         char nm[PFS_NAME_MAX + 1];
         if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
-        if (selfc_retire(nm))
+        int r = selfc_retire(nm);
+        if (r > 0)
             tm_printf((const UB *)"[selfc] RETIRED '%s' — `selfc run` refuses "
                       "it until a version is adopted again\n", (const UB *)nm);
-        else
-            tm_printf((const UB *)"[selfc] retire '%s': it was not adopted\n",
+        else if (r == 0)
+            tm_printf((const UB *)"[selfc] retire '%s': it was not adopted "
+                      "(marked retired: signed versions are refused too)\n",
                       (const UB *)nm);
+        else if (r == -1)
+            tm_printf((const UB *)"[selfc] retire '%s': the retired table is "
+                      "full — NOT retired\n", (const UB *)nm);
 
     } else if (p < end && tok_is(p, end, "run")) {
         p += 3;
