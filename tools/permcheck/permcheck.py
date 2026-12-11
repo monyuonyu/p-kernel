@@ -30,6 +30,11 @@ tools/permcheck/symcounts.txt, and check is red when a count went DOWN:
 
 A count that went up (MORE) or a row with no count yet (NOCOUNT) is a
 warning. Lines moving keep the count, so edits above a row stay green.
+But deleting symcounts.txt made every row NOCOUNT and LESS silent
+(audit-276), so:
+
+  NOCOUNTS the counts file is missing, or half the rows or more have no
+           count (one new row without a count is still a warning)
 What it does NOT check: that the gates in a row are the ones the code obeys
 there, or that the table lists every path (that is the call-graph half of
 2-8m, not built yet).
@@ -98,8 +103,9 @@ def check(root, out=sys.stdout, fix=False):
     if tl is None:
         out.write("[permcheck] UNREAD no perm_paths table\n[permcheck] RED 1\n")
         return 1
-    red, rows, levels, drift, fixes = 0, 0, set(), 0, {}
+    red, rows, levels, drift, fixes, nocount = 0, 0, set(), 0, {}, 0
     counts, seen = read_counts(root), {}
+    have_counts = os.path.exists(os.path.join(root, COUNTS))
     for at, l in tl:
         s = l.strip()
         if not s or s.startswith("/*") or s.startswith("//"):
@@ -126,6 +132,7 @@ def check(root, out=sys.stdout, fix=False):
         seen[(f, sym)] = len(hits)
         was = counts.get((f, sym))
         if was is None:
+            nocount += 1
             out.write(f"[permcheck] NOCOUNT L{lv} {f} '{sym}' occurs {len(hits)} time(s), no count yet (a warning; `fix` writes it)\n")
         elif len(hits) < was and not fix:
             red += 1
@@ -145,6 +152,15 @@ def check(root, out=sys.stdout, fix=False):
         if lv not in levels:
             red += 1
             out.write(f"[permcheck] NOLEVEL L{lv} has no row\n")
+    # PERMCHECK-COUNTS (audit-276): without the counts every row is NOCOUNT,
+    # so deleting the file must not turn LESS into a warning. One new row
+    # without a count stays a warning; no file, or half the rows, is red.
+    if not fix and not have_counts:
+        red += 1
+        out.write(f"[permcheck] NOCOUNTS {COUNTS} is missing (LESS cannot be checked; `fix` writes it)\n")
+    elif not fix and rows and nocount * 2 >= rows:
+        red += 1
+        out.write(f"[permcheck] NOCOUNTS {nocount} of {rows} rows have no count (half or more; `fix` writes them)\n")
     if fix:
         cp = os.path.join(root, COUNTS)
         os.makedirs(os.path.dirname(cp), exist_ok=True)
@@ -184,6 +200,7 @@ def selftest():
     dn = open(os.devnull, "w")
     with tempfile.TemporaryDirectory() as d:
         mk(d, {"k/x.c": src, PERM_C: perm(good)})
+        check(d, dn, fix=True)               # the counts (PERMCHECK-COUNTS: none is red)
         t("P1 a table that matches is green", check(d, dn) == 0)
         mk(d, {"k/x.c": "/* a new line above */\n" + src})
         t("P2 a line added above the row is a warning, not red (DRIFT)", check(d, dn) == 0)
@@ -193,8 +210,8 @@ def selftest():
         check(d, dn, fix=True)
         t("P2c fix leaves a symbol that occurs twice (it picked a comment once)",
           "k/x.c\", 2," in open(os.path.join(d, PERM_C)).read())
-        os.remove(os.path.join(d, COUNTS))   # P2b/P2c's fix wrote counts; P3.. run without
         mk(d, {"k/x.c": src, PERM_C: perm(good)})
+        check(d, dn, fix=True)               # P3.. run with the counts of the clean table
         mk(d, {"k/x.c": src.replace("gate_here", "gate_there")})
         t("P3 the symbol renamed is red (NOSYM)", check(d, dn) == 1)
         mk(d, {"k/x.c": src.replace("gate_here", "gate_here_v2")})
@@ -218,7 +235,7 @@ def selftest():
     rows3 = [f'    {{ {lv}, PW_SELF, PG_STOP, "k/x.c", 3, "gate_here", "what {lv}" }},' for lv in range(8)]
     with tempfile.TemporaryDirectory() as d:
         mk(d, {"k/x.c": two, PERM_C: perm(rows3)})
-        t("P10 no counts yet is a warning, not red (NOCOUNT)", check(d, dn) == 0)
+        t("P10 no counts file is red (NOCOUNTS; a warning before PERMCHECK-COUNTS)", check(d, dn) == 1)
         check(d, dn, fix=True)
         t("P10b fix writes the count", "k/x.c\tgate_here\t2" in open(os.path.join(d, COUNTS)).read())
         mk(d, {"k/x.c": two.replace("{ if (gate_here()) return; }", "{ return; }")})
@@ -230,6 +247,21 @@ def selftest():
         mk(d, {"k/x.c": two.replace("{ if (gate_here()) return; }", "{ return; }")})
         check(d, dn, fix=True)
         t("P14 fix after a removal writes the lower count, then green", check(d, dn) == 0)
+    # PERMCHECK-COUNTS (audit-276): with symcounts.txt deleted every row was
+    # NOCOUNT, a warning, so the gate could go with the file and stay green
+    with tempfile.TemporaryDirectory() as d:
+        mk(d, {"k/x.c": two, PERM_C: perm(rows3)})
+        check(d, dn, fix=True)
+        os.remove(os.path.join(d, COUNTS))
+        mk(d, {"k/x.c": two.replace("{ if (gate_here()) return; }", "{ return; }")})
+        t("P15 the counts file deleted and the gate removed: red", check(d, dn) == 1)
+        mk(d, {"k/x.c": two})
+        t("P15b the counts file deleted, nothing else: red (NOCOUNTS)", check(d, dn) == 1)
+        check(d, dn, fix=True)
+        mk(d, {"k/y.c": two, PERM_C: perm(rows3 + ['    { 7, PW_NET, PG_STOP, "k/y.c", 3, "gate_here", "a new row" },'])})
+        t("P16 one new row without a count (the file there): a warning", check(d, dn) == 0)
+        mk(d, {PERM_C: perm(rows3[:4] + [r.replace('"k/x.c"', '"k/y.c"') for r in rows3[4:]])})
+        t("P17 half the rows or more without a count: red", check(d, dn) == 1)
     print("[permcheck-self] ALL PASS" if fails == 0 else f"[permcheck-self] RED {fails}")
     return 0 if fails == 0 else 1
 
