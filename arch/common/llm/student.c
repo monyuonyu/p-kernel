@@ -2462,6 +2462,138 @@ int st_round_merge(st_model *into, uint32_t gen,
 }
 
 /* ------------------------------------------------------------------ */
+/* research/ss3-merge.md: the true diagonal Fisher (arXiv:2111.09832    */
+/* eq. 2, labels sampled from the model's own prediction) and the       */
+/* Fisher-weighted average (eq. 4, lambda equal). Hosted only.          */
+/* ------------------------------------------------------------------ */
+int st_fisher_diag(st_model *m, const uint8_t *const *wins, int nw, int seqlen,
+                   uint64_t seed, float *F)
+{
+    if (!m || !m->w || !wins || !F || nw < 1 || seqlen < 2 || seqlen > ST_MAXSEQ) return ST_E_ARG;
+    for (int j = 0; j < nw; j++) if (!wins[j]) return ST_E_ARG;
+    int np = m->n_params;
+    size_t nl = (size_t)seqlen * ST_VOCAB;
+    float *lg = (float *)malloc(sizeof(float) * nl);
+    float *q = (float *)malloc(sizeof(float) * nl);
+    double *acc = (double *)malloc(sizeof(double) * (size_t)np);
+    if (!lg || !q || !acc) { free(lg); free(q); free(acc); return ST_E_OOM; }
+    for (int i = 0; i < np; i++) acc[i] = 0.0;
+    for (size_t i = 0; i < nl; i++) q[i] = 0.0f;
+    uint64_t s = seed ? seed : 0x9E3779B97F4A7C15ULL;
+    int rc = ST_OK;
+    for (int j = 0; j < nw && rc == ST_OK; j++) {
+        /* forward and backward share the cache: one no-switch region per
+         * window (pk_nosw.h), never the whole Fisher (it is nw passes) */
+        PK_NOSW_ENTER();
+        st_zero_grad(m);
+        if (st_forward(m, wins[j], seqlen, lg) < 0) rc = ST_E_ARG;
+        else {
+            for (int t = 0; t < seqlen - 1; t++) {
+                const float *z = lg + (size_t)t * ST_VOCAB;
+                float *qt = q + (size_t)t * ST_VOCAB;
+                float mx = z[0], sum = 0.0f;
+                for (int v = 1; v < ST_VOCAB; v++) if (z[v] > mx) mx = z[v];
+                for (int v = 0; v < ST_VOCAB; v++) { qt[v] = st_expf(z[v] - mx); sum += qt[v]; }
+                float u = st_rng_unit(&s) * sum, c = 0.0f;
+                int y = ST_VOCAB - 1;
+                for (int v = 0; v < ST_VOCAB; v++) { c += qt[v]; if (u < c) { y = v; break; } }
+                for (int v = 0; v < ST_VOCAB; v++) qt[v] = 0.0f;
+                qt[y] = 1.0f;
+            }
+            (void)st_backward_soft(m, wins[j], seqlen, q);
+            for (int i = 0; i < np; i++) acc[i] += (double)m->g[i] * (double)m->g[i];
+        }
+        PK_NOSW_LEAVE();
+    }
+    st_zero_grad(m);
+    if (rc == ST_OK) for (int i = 0; i < np; i++) F[i] = (float)acc[i];
+    free(lg); free(q); free(acc);
+    return rc;
+}
+
+/* a Fisher vector a merge may use: present, every value finite, none < 0 */
+static int st_fvec_ok(const float *F, int n)
+{
+    if (!F) return 0;
+    for (int i = 0; i < n; i++) {
+        ST_F32 v; v.f = F[i];
+        if ((v.u & 0x7F800000U) == 0x7F800000U || F[i] < 0.0f) return 0;
+    }
+    return 1;
+}
+
+PK_NOSW_FN(int, st_merge_fisher, (st_model *into, const float *f_self,
+                    const void *const *peer_blobs, const size_t *peer_lens,
+                    const float *const *peer_f, int count),
+                    (into, f_self, peer_blobs, peer_lens, peer_f, count))
+{
+    if (!into || !into->w || !f_self) return ST_E_ARG;
+    if (count < 0 || count > ST_COHORT_MAX) return ST_E_ARG;
+    if (count > 0 && (!peer_blobs || !peer_lens || !peer_f)) return ST_E_ARG;
+    int np = into->n_params;
+    if (!st_fvec_ok(f_self, np)) return 0;
+    const void *mb[ST_COHORT_MAX];
+    const float *mf[ST_COHORT_MAX + 1];   /* mf[0] is into's, mf[k + 1] the k-th accepted peer's */
+    int acc = 0;
+    mf[0] = f_self;
+    for (int k = 0; k < count; k++) {
+        if (!st_blob_tier_ok(into, peer_blobs[k], peer_lens[k])) continue;
+#ifndef ST_MERGE_NO_FINITE
+        if (!st_blob_w_finite(peer_blobs[k], np)) continue;
+#endif
+        if (!st_fvec_ok(peer_f[k], np)) continue;
+        mb[acc] = peer_blobs[k];
+        mf[acc + 1] = peer_f[k];
+        acc++;
+    }
+    if (acc == 0) return 0;               /* no peer -> model BYTE-UNCHANGED */
+#if defined(SS3M_NC_SWAP)                 /* negative: member j weighted by member j+1's F */
+    {
+        const float *f0 = mf[0];
+        for (int j = 0; j < acc; j++) mf[j] = mf[j + 1];
+        mf[acc] = f0;
+    }
+#endif
+#ifndef ST_MERGE_NO_FINITE
+    if (!st_w_finite(into->w, np)) return 0;
+    /* the plain-mean weights can still sum to Inf: look before anything is
+     * written (the weighted ones lie between finite members' values) */
+    for (int i = 0; i < np; i++) {
+        double den = (double)mf[0][i];
+        for (int j = 1; j <= acc; j++) den += (double)mf[j][i];
+#if defined(SS3M_NC_FLAT)
+        den = 0.0;
+#endif
+        if (den > 0.0) continue;
+        float s = into->w[i];
+        for (int j = 0; j < acc; j++) s += st_blob_w_at(mb[j], (size_t)i);
+        if (st_bad_f(s)) return 0;
+    }
+#endif
+    float denom = (float)(acc + 1);
+    for (int i = 0; i < np; i++) {
+        double den = (double)mf[0][i];
+        for (int j = 1; j <= acc; j++) den += (double)mf[j][i];
+#if defined(SS3M_NC_FLAT)                 /* negative: every F ignored = st_merge_cohort */
+        den = 0.0;
+#endif
+        if (den > 0.0) {
+            /* a float times a float is exact in double; own first, then peers */
+            double num = (double)mf[0][i] * (double)into->w[i];
+            for (int j = 0; j < acc; j++) num += (double)mf[j + 1][i] * (double)st_blob_w_at(mb[j], (size_t)i);
+            into->w[i] = (float)(num / den);
+        } else {
+            float s = into->w[i];            /* st_merge_cohort's operations */
+            for (int j = 0; j < acc; j++) s += st_blob_w_at(mb[j], (size_t)i);
+            into->w[i] = s / denom;
+        }
+    }
+    for (int i = 0; i < np; i++) { into->mu[i] = 0.0f; into->vu[i] = 0.0f; }
+    into->adam_t = 0;
+    return acc;
+}
+
+/* ------------------------------------------------------------------ */
 /* B5 step 5 (research/b5-step5-design.md): the coordinate-wise        */
 /* trimmed mean (Yin et al., arXiv:1803.01498, Definition 2). For each  */
 /* weight the values of {into} U the accepted peers are put in a TOTAL  */
