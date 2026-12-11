@@ -6964,6 +6964,18 @@ void mind_net_task(INT stacd, void *exinf)
                                    " (queue full of PENDING facts)\r\n");
                         }
                     }
+#if defined(_TK_HOSTED_LIBC_) && !defined(UNFQ_NC_NET_NOSAVE)
+                    /* UNFQ (12-12): what a peer taught or revised is in mind.fq
+                     * now, not at the next sleep round — mind.mc already has
+                     * the record of the revision (mc_note above), and a kill -9
+                     * before the round left the record saying blue and the
+                     * value green (feat/next 0b686860, undo-net w2). A no-op
+                     * when nothing moved (content id). Limit: mind.mc is
+                     * written first, so a kill between the two still splits
+                     * them. -DUNFQ_NC_NET_NOSAVE: the old way (negative
+                     * control, with -DDMN_TEST_NO_FQ_SAVE undo-net w2 red). */
+                    R3_FQ_SAVE();
+#endif
                     m_gate_release();
                 }
             }
