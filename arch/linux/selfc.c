@@ -447,6 +447,7 @@ static int selfc_adopt_find(const char *name)
     return -1;
 }
 static int selfc_unit_id(const char *name, U4 seq, U1 id_out[PFS_ID_LEN]);
+static void selfc_unretire(const char *name);
 /* adopt version `seq` of unit/<name> (0 = the head). Returns the version
  * adopted, or 0 when there is no such version (or the table is full). */
 static U4 selfc_note_adopt(const char *name, U4 seq)
