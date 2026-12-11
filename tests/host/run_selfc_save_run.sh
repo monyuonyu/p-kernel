@@ -14,7 +14,7 @@
 #   save-ok    "[selfc] demo source ... saved as p-fs object"
 #   head-seq   no "has no version in p-fs yet" after the save
 #   compiled   "compiled at runtime inside the kernel"
-#   signed     "signed unit manifest 'unitsig/<name>' published"
+#   signed     "signed unit manifest 'unitsig/<name>' published" (after `sign`)
 # Without libtcc the kernel prints its stub and the test says SKIP (rc 0).
 # ---------------------------------------------------------------------------
 set -u
@@ -25,7 +25,9 @@ BOOT="$ROOT/boot/linux_x86_64"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-{ sleep 4; echo "selfc save genome.c"; sleep 3; echo "selfc run genome.c"; sleep 6;
+# ROADMAP 2-2: save writes only; adopt accepts the version, sign publishes it
+{ sleep 4; echo "selfc save genome.c"; sleep 3; echo "selfc adopt genome.c"; sleep 2;
+  echo "selfc sign genome.c"; sleep 2; echo "selfc run genome.c"; sleep 6;
   echo "exit"; } |
   timeout 60 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK" "$BOOT/p-kernel" > "$WORK/n.log" 2>&1
 L="$WORK/n.log"
