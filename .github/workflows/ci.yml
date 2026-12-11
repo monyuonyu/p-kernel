@@ -5277,6 +5277,10 @@ jobs:
       # teacher's texts and about 12 h: not in CI.
       - name: "[b6-self] B6 judge E1 E2 NC1 (each gate reddens on its own break; NC2 = S logs as M)"
         run: python3 tests/llm/b6_selftest.py
+      # 2026-12-12 (ROADMAP B6 step 4): the pair judge W1 W2 DET-P COPY on logs
+      # made in the test (seconds). The run (run_b6_pair.sh) is 6-7 h: not in CI.
+      - name: "[b6p-self] B6 step 4 judge W1 W2 DET-P COPY (each gate reddens on its own break; NC = same as shard)"
+        run: python3 tests/llm/b6_pair_selftest.py
       # 2026-12-11 (ROADMAP 0-4 R1): the rounding judge on logs made in the
       # test (seconds). The run itself (run_round_robust.sh) is ~25 min: not in CI.
       - name: "[round-self] 0-4 R1 judge POINTS FMA R1a R1b NC (each line reddens on its own break)"
