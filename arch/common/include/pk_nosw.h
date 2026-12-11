@@ -35,6 +35,15 @@ void pk_nosw_enter(void);
 void pk_nosw_leave(void);
 #define PK_NOSW_ENTER() pk_nosw_enter()
 #define PK_NOSW_LEAVE() pk_nosw_leave()
+#if defined(_LINUX_X86_64_) || defined(_LINUX_AARCH64_) || defined(PK_NOSW_HOSTED)
+/* DMN-NETSTALL (30-module/dmn-netstall.md): hosted only. pk_nosw_breathe()
+ * drops this task's region depth to 0 for a moment, lets a waiting higher
+ * task run (the switch a leave would do), then restores the depth. The
+ * caller must treat everything it holds as possibly changed afterwards. */
+int  pk_nosw_self(void);
+void pk_nosw_breathe(void);
+#define PK_NOSW_CAN_BREATHE 1
+#endif
 #else
 #define PK_NOSW_ACTIVE 0
 #define PK_NOSW_ENTER() ((void)0)
@@ -54,6 +63,10 @@ void pk_nosw_leave(void);
     static ret name##_nosw params
 #else
 #define PK_NOSW_FN(ret, name, params, args) ret name params
+#endif
+
+#ifndef PK_NOSW_CAN_BREATHE
+#define PK_NOSW_CAN_BREATHE 0
 #endif
 
 #endif /* PK_NOSW_H */

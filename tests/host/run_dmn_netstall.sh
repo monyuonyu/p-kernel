@@ -16,6 +16,8 @@
 #   g3 the baby was trained: triples >= NS_MIN_TRIPLES (4) — without it a
 #      quiet net_task proves nothing (-DST_DMN_INTERVAL=1 turns the distill
 #      off: g1 g2 green, g3 red)
+# NS_POKE=1: `cradle probe` every 4 s during the distill (p1: the node lives
+# through the dropped passes; g1 g2 are not judged then).
 # Env: NS_KERNEL (binary), NS_SECS (idle seconds, 60), NS_LOGDIR, NS_PORT.
 # ---------------------------------------------------------------------------
 set -u
@@ -40,7 +42,16 @@ L="$LOGDIR/netstall.log"
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & PIDS="$!"
 sleep 1
 mkdir -p "$d/pfs"
-{ sleep "$SECS"; echo "echo NS-MARK-PROBE"; sleep 1; echo "cradle probe-canon"; sleep 15; echo "exit"; } |
+feed() {
+    if [ "${NS_POKE:-0}" = 1 ]; then
+        # p1: poke the baby with a forward of its own (`cradle probe`) every
+        # 4 s while it distills, so a breath lets another forward in
+        local k=0; sleep 12
+        while [ "$k" -lt $(( (SECS - 12) / 4 )) ]; do echo "cradle probe"; sleep 4; k=$((k + 1)); done
+    else sleep "$SECS"; fi
+    echo "echo NS-MARK-PROBE"; sleep 1; echo "cradle probe-canon"; sleep 15; echo "exit"
+}
+feed |
   timeout $((SECS + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
       PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" > "$L" 2>&1
 
@@ -53,13 +64,23 @@ n=$(echo "$gaps" | grep -c '[0-9]')
 mx=$(echo "$gaps" | sort -n | tail -1); mx=${mx:-0}
 idle=$(grep -ac '\[dmn\] -> IDLE' "$L")
 tri=$(tr -d '\r' < "$L" | grep -ao 'triples=[0-9]*' | tail -1 | cut -d= -f2); tri=${tri:-0}
+drop=$(tr -d '\r' < "$L" | grep -ao 'dropped=[0-9]*' | tail -1 | cut -d= -f2); drop=${drop:--}
 [ "$idle" -ge 1 ] || res g0-idle FAIL "the DMN never went IDLE"
 grep -aq "NS-MARK-PROBE" "$L" || res g0-mark FAIL "no NS-MARK-PROBE in the log (the shell did not echo)"
 [ "$n" -le "$NS_MAX" ] && res g1-gaps PASS "$n gap(s) > 100 ms after IDLE (max $NS_MAX)" \
     || res g1-gaps FAIL "$n gap(s) > 100 ms after IDLE (max $NS_MAX): $(echo $gaps | head -c 200)"
 [ "$mx" -le "$NS_TAU" ] && res g2-longest PASS "longest $mx ms (tau $NS_TAU)" \
     || res g2-longest FAIL "longest $mx ms (tau $NS_TAU)"
-[ "$tri" -ge "$NS_MIN_TRIPLES" ] && res g3-trained PASS "the baby got $tri pass(es)" \
+[ "$tri" -ge "$NS_MIN_TRIPLES" ] && res g3-trained PASS "the baby got $tri pass(es), $drop dropped after a breath" \
     || res g3-trained FAIL "the baby got $tri pass(es) (want >= $NS_MIN_TRIPLES): nothing was distilled"
+if [ "${NS_POKE:-0}" = 1 ]; then
+    # the poke arm: the probes stall net_task themselves, so g1 g2 say nothing
+    # here; it checks the node lived through the drops (the final probe line)
+    fail=0
+    pk=$(grep -ac "canon_probe=" "$L")
+    [ "$pk" -ge 1 ] && [ "$tri" -ge "$NS_MIN_TRIPLES" ] \
+        && res p1-poked PASS "alive to the end, $tri pass(es), $drop dropped" \
+        || res p1-poked FAIL "final probe lines $pk, $tri pass(es), $drop dropped"
+fi
 if [ "$fail" = 0 ]; then echo "[dmn-netstall] ALL PASS"; else echo "[dmn-netstall] FAIL"; fi
 exit "$fail"

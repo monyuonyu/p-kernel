@@ -153,6 +153,12 @@
 #define ST_OK      0
 #define ST_E_OOM (-1)
 #define ST_E_ARG (-2)
+#define ST_E_BREATH (-3)  /* DMN-NETSTALL: a breath let another forward or a writer in */
+/* DMN-NETSTALL (30-module/dmn-netstall.md, student.c above cache_get) */
+extern volatile unsigned st_cache_epoch;
+extern volatile unsigned st_breathe_gen;
+extern int st_breathe_owner;
+extern volatile int st_breath_broken;
 
 /*
  *  The baby. All weights live in one contiguous arena (`w`) so the grad-check

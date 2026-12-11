@@ -14,7 +14,7 @@
 ## 2. 直し（おすすめ）: パスの中で「息継ぎ」し、割り込まれたらそのパスを捨てる
 
 1. **息継ぎ**: `pk_nosw_breathe()`（hosted の preempt.c だけ）＝今の task の NOSW の深さを一度 0 にして溜まった切り替えを行い、深さを戻す。st_forward・st_backward の**層の境目**で、`m->breathe` が立っているときだけ呼ぶ。立てるのは DMN のパス（sleep_rounds_resume）だけ。
-2. **割り込みの検出**: モデルに 2 つの数を持たせる。`fwd_epoch`（cache_get のたびに +1＝活性化の置き場を誰かが使った）と `w_epoch`（adam・load・merge・abort で +1）。DMN のパスは forward の後の値を控え、adam の直前に「自分の 1 回分しか増えていない」ことを確かめる。違えば**そのパスを捨てる**（grad を 0 に、adam をしない、カーソルを進めない＝同じ番号をやり直す）。
+2. **割り込みの検出**: 2 つの数を持つ。`st_cache_epoch`（cache_get のたびに +1。**cache_get は置き場を free して確保し直す**＝息継ぎの間に別の forward が走ると、こちらの c は解放済み）と `st_breathe_gen`（student_consol_abort で +1＝書き手が来た）。**息継ぎの直後に**どちらかが動いていたら、その場で forward/backward から抜ける（解放済みの置き場に触らない）。DMN はそのパスを捨てる（grad を 0 に、adam をしない、カーソルを進めない＝同じ番号をやり直す）。捨てた数は `cradle probe-canon` の後ろの 1 行に出す。
 3. adam は息継ぎしない（今どおり 1 つの区間）。
 
 **決定性**: 割り込みが無ければ演算の順も値も同じ＝バイト同一（cooperative-yield-plan §2.2 の約束と同じ形）。読むだけの割り込み（chat の kv_step）は w を変えないので、やり直したパスは同じ値になる。書く割り込みは今どおり abort するので、バッチは新しく始まる。

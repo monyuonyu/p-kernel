@@ -332,6 +332,19 @@ void pk_nosw_leave(void)
         pk_pool_left();
 }
 
+/* DMN-NETSTALL (30-module/dmn-netstall.md): the switch a leave to depth 0
+ * would do, in the middle of a region; the depth comes back afterwards. */
+int pk_nosw_self(void) { return tk_get_tid(); }
+void pk_nosw_breathe(void)
+{
+    int id = tk_get_tid();
+    if (id <= 0 || id >= SIDE_SLOTS) return;
+    unsigned short d = nosw_depth[id];
+    nosw_depth[id] = 0;
+    pk_pool_left();
+    nosw_depth[id] = d;
+}
+
 static void maybe_preempt(ucontext_t *uc)
 {
     if (arch_irq_disabled_flag || knl_taskindp != 0 ||
@@ -361,6 +374,8 @@ static void maybe_preempt(ucontext_t *uc)
 void arch_preempt_forget(int tskid) { (void)tskid; }
 void pk_nosw_enter(void) { }
 void pk_nosw_leave(void) { }
+int  pk_nosw_self(void) { return 0; }
+void pk_nosw_breathe(void) { }
 #endif
 
 static void sigalrm_handler(int sig, siginfo_t *si, void *ucv)
