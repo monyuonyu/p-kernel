@@ -36,4 +36,10 @@
 
 🧭 K=1,536 は「各台 48 KB ごと」の目安（他の案: B5 の 8 回）。合体の回数は読みで振らない
 
+## 6. 道具（2026-12-12、feat/b6-step4）
+
+- 判定 `tests/llm/b6_pair_check.py <dir> --copy b6_fixtures/step3-m5e-4 [--smoke]`。門は §3 のとおり＋ALL-ARMS（頭の starts・build・lr・merges=k/K）・G1・COPY（写しの sha256）。値は 1 万分の 1 の整数で比べる
+- 道具 `b6_pair_test.c`: shard は台 0 を合体の直後に測る。same は同じ源を `-DB5S_NC_ZERO` で（頭に build=nc_zero）。solo は b6_curve_test の B6_SMOKE の点と同じ行
+- NC は W2 の式に same を 2 回渡すだけ＝どんな値でも赤（作りの確認）。歯は自己試験 P7（same の点を shard として渡すと W2 だけ赤）
+
 監査-275 注つき PASS: 写し 4 本の sha は容器の元のログと同じ、写しで判定し直すと元の judge と場所の行以外同じ。注: ① 種の差は 6 MB で 0.0375（§1 の 0.035 より少し大きい）② W2 の 0.02 は対の比べ（同じ種）なので種の幅より小さくてよいが、same の 2 種の幅を読みに書く ③ 走らせる前にディスクの空きを見る
