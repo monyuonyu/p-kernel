@@ -10,7 +10,7 @@ shard 2.4300 / 2.4000, same 2.4700 / 2.4400 at 1.5 MB a node.
   P1  every line passes -> ALL PASS
   P2  an empty dir -> red on ALL-ARMS, G1, DET-P, W1, W2 and NC
   P3  alone handed in as shard (shard = the copy's 1.5 MB point) -> red on W1
-      only (W2 still holds: same is above it)
+      only (same is put 0.05 above shard so that W2 holds; P5 and P5b too)
   P4  the copy's M-1 is not the step 3 file (sha256) -> red on COPY, W1 (not
       judged on a wrong copy) only
   P5  W1's edge: shard = alone - 0.03 on both seeds -> ALL PASS;
@@ -18,7 +18,7 @@ shard 2.4300 / 2.4000, same 2.4700 / 2.4400 at 1.5 MB a node.
   P6  W2's edge: shard = same - 0.02 on both seeds -> ALL PASS;
       same = shard + 0.0199 on seed 1 -> red on W2 only
   P7  NC: the same arms' points handed in as the shard arms' (heads kept) -> red
-      on W2 only (and W1 when same is not below alone - 0.03: not here)
+      on W2 only (same is put at 2.4000 / 2.3700, below alone - 0.03, so that W1 holds)
   P8  DET-P: the curve tool's last point differs in one digit -> red on DET-P
       only; P8b the pair tool's solo log missing -> red on DET-P only
   P9  shard-2 is missing its 1.5 MB point -> red on ALL-ARMS and G1 (and W1, W2:
@@ -96,7 +96,10 @@ def write(d, brk=None, size=CERT):
         same = {s: round(SHARD[s] + 0.02, 4) for s in (1, 2)}
     if brk == "W2OVER":
         same = {1: round(SHARD[1] + 0.0199, 4), 2: SAME[2]}
+    if brk in ("ALONE", "W1EDGE", "W1OVER"):
+        same = {s: round(shard[s] + 0.05, 4) for s in (1, 2)}   # W2 holds: only W1 is tried
     if brk == "NC":
+        same = {1: 2.4000, 2: 2.3700}                           # below alone - 0.03: W1 holds
         shard = dict(same)
     for s in (1, 2):
         arm_log(d, "shard-%d" % s, s, shard[s], size,
