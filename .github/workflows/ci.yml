@@ -1457,6 +1457,31 @@ jobs:
           grep -aF '[selfc-save-run] ALL PASS' selfc_save_run.log
           timeout 300 bash samples/11_distributed/run_selfc_propagate.sh < /dev/null
           timeout 300 bash samples/14_genome/sprout.sh < /dev/null
+      # ROADMAP 2-2 first cut (research/selfc-perm-split.md): save writes only,
+      # adopt pins a version, sign and retire are their own verbs. One node,
+      # ~70 s a run. Negatives: SELFC_NC_SAVE_RUNS (save accepts) turns q1 red,
+      # SELFC_NC_HEAD (run takes the head) turns q3 red, SELFC_NC_RETIRE_SIGNED
+      # (run ignores the retired list) turns q8 red. Leaves the plain kernel.
+      - name: selfc save, adopt, sign, retire are separate (selfc-split, 2-2) and its negatives
+        run: |
+          timeout 260 bash tests/host/run_selfc_split.sh | tee selfc_split.log
+          grep -aF '[selfc-split] ALL PASS' selfc_split.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_SAVE_RUNS >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-split-saveruns
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_HEAD >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-split-head
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_RETIRE_SIGNED >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-split-retire
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SPLIT_KERNEL=/tmp/pk-split-saveruns timeout 260 bash tests/host/run_selfc_split.sh | tee selfc_split_saveruns.log || true
+          grep -aF '[selfc-split] q1-save-only FAIL' selfc_split_saveruns.log
+          grep -aF '[selfc-split] q4-sign-apart PASS' selfc_split_saveruns.log
+          SPLIT_KERNEL=/tmp/pk-split-head timeout 260 bash tests/host/run_selfc_split.sh | tee selfc_split_head.log || true
+          grep -aF '[selfc-split] q3-pinned FAIL' selfc_split_head.log
+          grep -aF '[selfc-split] q1-save-only PASS' selfc_split_head.log
+          SPLIT_KERNEL=/tmp/pk-split-retire timeout 260 bash tests/host/run_selfc_split.sh | tee selfc_split_retire.log || true
+          grep -aF '[selfc-split] q8-retire-signed FAIL' selfc_split_retire.log
+          grep -aF '[selfc-split] q5-retire PASS' selfc_split_retire.log
       # ROADMAP 0-9: malformed packets into the raft / spawn / pmesh / kloader
       # receive functions are dropped and counted (arch/common/rx_bounds_test.c).
       # Its own invocation: the cert leaves junk raft entries behind.
