@@ -74,13 +74,48 @@ __attribute__((weak)) void eth_input(const UB *frame, INT len)
 
 static UB rtl_rx_pkt[1514];
 
+/* WIDE-RTT (diag): with PKERNEL_WRTT_TRACE=1, say when this poll loop was
+ * away for long: "[wrtt] gap ms=G t=<us>" when two polls are more than
+ * 100 ms apart (the task was starved, or eth_input ran long), and
+ * "[wrtt] eth ms=D type=HI.LO t=<us>" when one eth_input took over 30 ms.
+ * t is the host wall clock as in swim.c's [wrtt] lines (seconds mod 1000). */
+IMPORT INT tm_printf(const UB *format, ...);
+extern int clock_gettime(int, void *);
+extern char *getenv(const char *);
+static UW wgap_us(void)
+{
+    struct { long sec, nsec; } ts = { 0, 0 };
+    if (clock_gettime(0, &ts) != 0) return 0;
+    return (UW)(ts.sec % 1000) * 1000000u + (UW)(ts.nsec / 1000);
+}
+static UW wgap_ms_since(UW a, UW b)      /* b - a over the 1000 s wrap */
+{
+    UW d = (b >= a) ? b - a : b + 1000000000u - a;
+    return d / 1000u;
+}
+
 EXPORT void net_task(INT stacd, void *exinf)
 {
     (void)stacd; (void)exinf;
+    const char *wt = getenv("PKERNEL_WRTT_TRACE");
+    INT trace = (wt && wt[0] == '1');
+    UW last = trace ? wgap_us() : 0;
     for (;;) {
+        if (trace) {
+            UW now = wgap_us(), g = wgap_ms_since(last, now);
+            if (g > 100) tm_printf((const UB *)"[wrtt] gap ms=%u t=%u\r\n", (unsigned)g, (unsigned)now);
+            last = now;
+        }
         INT len = rtl8139_recv(rtl_rx_pkt, (INT)sizeof(rtl_rx_pkt));
         if (len > 14) {
+            UW t0 = trace ? wgap_us() : 0;
             eth_input(rtl_rx_pkt, len);
+            if (trace) {
+                UW t1 = wgap_us(), d = wgap_ms_since(t0, t1);
+                if (d > 30) tm_printf((const UB *)"[wrtt] eth ms=%u type=%u.%u t=%u\r\n",
+                                      (unsigned)d, rtl_rx_pkt[12], rtl_rx_pkt[13], (unsigned)t1);
+                last = t1;
+            }
         } else {
             /* No frame waiting; yield until the next SIGALRM-driven
              * tick. 10 ms cadence matches arch_timer_start. */
