@@ -139,19 +139,36 @@ static int unit(void)
         const void *p1[1] = { bb }; size_t l1[1] = { lb }; const float *f1[1] = { Fb };
         copy_model(&t1, &a);
         int r1 = st_merge_fisher(&t1, Fa, p1, l1, f1, 1);
-        int ok = r1 == 1, diff = 0, one = 0, onegood = 1;
+        int ok = r1 == 1, diff = 0;
         for (int i = 0; i < np; i++) {
             double s = (double)Fa[i] + (double)Fb[i];
             float want = s > 0 ? (float)(((double)Fa[i] * a.w[i] + (double)Fb[i] * b.w[i]) / s) : (a.w[i] + b.w[i]) / 2.0f;
             if (t1.w[i] != want) ok = 0;
-            if (want != (a.w[i] + b.w[i]) / 2.0f) diff++;
-            if (Fa[i] > 0 && Fb[i] == 0) { one++; if (t1.w[i] != a.w[i]) onegood = 0; }
-            if (Fb[i] > 0 && Fa[i] == 0) { one++; if (t1.w[i] != b.w[i]) onegood = 0; }
+            if (t1.w[i] != (a.w[i] + b.w[i]) / 2.0f) diff++;
         }
         check(ok, "f0-eq4", "every weight is (Fa wa + Fb wb) / (Fa + Fb), the mean where both F are 0");
         check(diff > np / 2, "f0-not-mean", "the result is not the plain mean for most weights");
-        check(onegood, "f0-onesided", "a weight only one member has Fisher on keeps that member's value");
-        printf("  (one-sided weights %d)\n", one);
+        /* the real F is positive almost everywhere: zero it by hand where only
+         * one member should count (i % 4 == 0: only B, 1: only A, 2: neither) */
+        {
+            float *Sa = malloc(fb), *Sb = malloc(fb);
+            for (int i = 0; i < np; i++) {
+                Sa[i] = (i % 4 == 0 || i % 4 == 2) ? 0.0f : Fa[i] + 1e-6f;
+                Sb[i] = (i % 4 == 1 || i % 4 == 2) ? 0.0f : Fb[i] + 1e-6f;
+            }
+            const float *s1[1] = { Sb };
+            copy_model(&t3, &a);
+            int r3 = st_merge_fisher(&t3, Sa, p1, l1, s1, 1);
+            int keep = r3 == 1, mean = 1;
+            for (int i = 0; i < np; i++) {
+                if (i % 4 == 0 && t3.w[i] != b.w[i]) keep = 0;
+                if (i % 4 == 1 && t3.w[i] != a.w[i]) keep = 0;
+                if (i % 4 == 2 && t3.w[i] != (a.w[i] + b.w[i]) / 2.0f) mean = 0;
+            }
+            check(keep, "f0-onesided", "a weight only one member has Fisher on keeps that member's value");
+            check(mean, "f0-bothzero", "a weight neither member has Fisher on is the plain mean");
+            free(Sa); free(Sb);
+        }
         int adam = t1.adam_t == 0;
         for (int i = 0; i < np; i++) if (t1.mu[i] != 0.0f || t1.vu[i] != 0.0f) adam = 0;
         check(adam, "f0-adam", "Adam restarts (mu, vu, adam_t zero)");
