@@ -1,0 +1,5 @@
+[b6] arm tier=S seed=1 mode=plain held64=0 held_windows=331 lr=0.001
+[b6] point U=1572864 k=49152 bpb=2.6230 held_a=2.6620 held_b=2.5843 gen=2.4915 wins=331 skipped=0
+[b6] point U=3145728 k=98304 bpb=2.5301 held_a=2.5645 held_b=2.4959 gen=2.3644 wins=331 skipped=0
+[b6] point U=6291456 k=196608 bpb=2.4800 held_a=2.5211 held_b=2.4391 gen=2.2742 wins=331 skipped=0
+[b6] done
