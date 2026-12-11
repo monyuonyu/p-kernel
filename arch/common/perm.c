@@ -98,11 +98,11 @@ static const PERM_PATH perm_paths[] = {
     { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2355, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
     { 4, PW_SELF, PG_SPROUT | PG_NET, "arch/common/genome.c", 284, "sprout_weights", "at boot (signed only if a key is adopted)" },
     /* L5 author code */
-    { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1233, "\"save\"", "selfc save (a fixed demo string from the console; writes only, 2-2)" },
+    { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1235, "\"save\"", "selfc save (a fixed demo string from the console; writes only, 2-2)" },
     /* L6 deploy code */
     { 6, PW_CON, PG_SHIELD | PG_TCC, "arch/linux/selfc.c", 580, "selfc_run_germ", "selfc run -> a germ (the adopted version, or the head signed by an adopted key)" },
     { 6, PW_CON, PG_TCC, "arch/linux/selfc.c", 563, "selfc_sign_adopted", "selfc sign: a signed manifest for the adopted version (a peer that adopted the key may run it)" },
-    { 6, PW_CON, PG_SHIELD | PG_TCC | PG_ISO0, "arch/linux/selfc.c", 1332, "selfc_isolation_on", "SELFC_ISOLATE=0: any p-fs object in-kernel, no accept check" },
+    { 6, PW_CON, PG_SHIELD | PG_TCC | PG_ISO0, "arch/linux/selfc.c", 1334, "selfc_isolation_on", "SELFC_ISOLATE=0: any p-fs object in-kernel, no accept check" },
     { 6, PW_CON, PG_SHIELD | PG_TCC, "arch/common/genome.c", 330, "sprout_code", "genome sprout: code from the region (no signature)" },
     { 6, PW_SELF, PG_SPROUT | PG_TCC | PG_NET, "arch/common/genome.c", 579, "genome_autosprout", "PKERNEL_SPROUT=1 at boot (no signature)" },
     /* L7 modify the OS */

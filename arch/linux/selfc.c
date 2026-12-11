@@ -1124,7 +1124,9 @@ static void selfc_ls(void)
  * pattern, selfc.c:270 historic). selfc/ring3 is hosted+libtcc only; the
  * Play tier reaches these via SELFC_TIER_PLAY -> codegen off (§4). */
 static int  selfc_isolation_on(void) { return 1; }
+#if defined(SELFC_NC_SAVE_RUNS)
 static void selfc_note_local(const char *name)  { (void)name; }
+#endif
 static U4 selfc_note_adopt(const char *name, U4 seq)
 {
     (void)name; (void)seq;
@@ -1160,9 +1162,9 @@ static INT selfc_unit_ref(const char *name, char *out, INT max)
 /* signing the unit manifest needs no compiler, but on a no-libtcc node the
  * manifest publish stays a no-op (honest: such a node has no germination
  * path of its own; a compiler-equipped peer that adopts its key would
- * re-sign on its own save). Kept a stub to keep the save verb building. */
+ * re-sign on its own save). 2-2: the save no longer signs, so only the head
+ * probe stays a stub (the save says version 0 on such a node). */
 static U4   selfc_head_seq(const char *name) { (void)name; return 0; }
-static void selfc_sign_unit(const char *name, U4 seq) { (void)name; (void)seq; }
 static void selfc_test(void)
 {
     tm_printf((const UB *)"[selfc] no libtcc in this build — selfc-ring3 "
@@ -1250,7 +1252,7 @@ void selfc_cmd(const UB *line, INT n)
             selfc_note_local(nm);          /* falsifier: save accepts ([selfc-split] q1) */
 #endif
             tm_printf((const UB *)"[selfc] demo source (%d bytes of C) "
-                      "saved as p-fs object '%s' version %u — written only "
+                      "saved as p-fs object '%s' (version %u) — written only "
                       "(`selfc adopt %s` to run it, `selfc sign %s` to let an "
                       "adopting peer run it); it replicates like any block\n",
                       s_len(selfc_demo_src), (const UB *)uref,
