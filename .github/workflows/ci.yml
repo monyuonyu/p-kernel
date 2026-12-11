@@ -3800,6 +3800,12 @@ jobs:
       # seeds 411-418 are not here (the B3 text is not in the repository).
       - name: B5 step 12 self-tests ([b5-shard] Z0 unit + NC_ZERO red)
         run: B5S_MODE=self bash tests/llm/run_b5_shard.sh
+      # ss3 Fisher merge (research/ss3-merge.md): st_fisher_diag and
+      # st_merge_fisher's own cases (F0), the judge's self-test, and the two
+      # falsifier builds NC_FLAT / NC_SWAP red in the unit. Seconds. The
+      # judgement seeds 471-478 are not here (the B3 text is not in the repository).
+      - name: ss3 Fisher merge self-tests ([ss3m] F0 unit + NC_FLAT, NC_SWAP red)
+        run: SS3M_MODE=self bash tests/llm/run_ss3m.sh
       # B5 D4 (research/b5-m-round.md §7-8): the student's chunks are written
       # without their own fsyncs, one syncfs ends the publish and the fetch.
       # Gate W13c at tier S and M; the falsifier FSYNC_EACH must be red by the

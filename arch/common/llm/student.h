@@ -390,6 +390,33 @@ int  st_round_merge(st_model *into, uint32_t gen,
                     const void *const *peer_blobs, const size_t *peer_lens,
                     const uint32_t *gens, int count);
 
+/* st_fisher_diag (research/ss3-merge.md §2): the true diagonal Fisher of m
+ * (Matena & Raffel arXiv:2111.09832 eq. 2) over nw windows of seqlen bytes:
+ * for each window, st_forward, a label per position SAMPLED from m's own
+ * prediction (xorshift64* from `seed`, st_expf; never the next byte), the
+ * one-hot into st_backward_soft, g^2 added in double. F[n_params] gets the sum
+ * (float). w, mu, vu and adam_t are not changed; g is zero afterwards. The
+ * same (m, windows, seed) gives the same bytes. Returns ST_OK, ST_E_ARG (NULL,
+ * nw < 1, seqlen outside [2, ST_MAXSEQ]) or ST_E_OOM. Hosted only.
+ *
+ * st_merge_fisher: the Fisher-weighted average (eq. 4, lambda equal) of
+ * {into} U the accepted peers: w_i = sum F_ki w_ki / sum F_ki in double, the
+ * sums own first then peers ascending (merge(A, {B}) and merge(B, {A}) are the
+ * same bytes). A weight whose F is 0 in every member is st_merge_cohort's
+ * plain mean, to the byte. f_self is into's F, peer_f[k] peer k's. A peer is
+ * skipped as in st_merge_cohort (tier, a non-finite w) and when its F is NULL,
+ * not finite or negative; an own F like that, or into not finite, merges
+ * nothing (returns 0). No peer accepted leaves into BYTE-UNCHANGED. Adam
+ * restarted. Returns the peers accepted, ST_E_ARG on bad args. Cert-only
+ * negatives: -DSS3M_NC_FLAT (every F ignored = st_merge_cohort),
+ * -DSS3M_NC_SWAP (each member weighted by the next member's F). Hosted only. */
+#define ST_FISHER_NW 32   /* the windows a member's Fisher reads (design §2) */
+int  st_fisher_diag(st_model *m, const uint8_t *const *wins, int nw, int seqlen,
+                    uint64_t seed, float *F);
+int  st_merge_fisher(st_model *into, const float *f_self,
+                     const void *const *peer_blobs, const size_t *peer_lens,
+                     const float *const *peer_f, int count);
+
 /* st_merge_trimmed (B5 step 5, research/b5-step5-design.md): like
  * st_merge_cohort (the same tier, finite and overflow checks, Adam restarted)
  * but each weight is the coordinate-wise trimmed mean of {into} U the accepted

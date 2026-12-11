@@ -1,0 +1,5 @@
+[ss3m] seed 472 U 98304 arm tswap bpb 3.4343 fallback 106624
+[ss3m] seed 474 U 98304 arm tswap bpb 3.3278 fallback 106624
+[ss3m] seed 472 U 98304 arm tfis bpb 3.7449 fallback 106624
+[ss3m] seed 474 U 98304 arm tfis bpb 3.3117 fallback 106624
+DONE
