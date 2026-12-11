@@ -5277,6 +5277,10 @@ jobs:
       # teacher's texts and about 12 h: not in CI.
       - name: "[b6-self] B6 judge E1 E2 NC1 (each gate reddens on its own break; NC2 = S logs as M)"
         run: python3 tests/llm/b6_selftest.py
+      # 2026-12-11 (ROADMAP 0-4 R1): the rounding judge on logs made in the
+      # test (seconds). The run itself (run_round_robust.sh) is ~25 min: not in CI.
+      - name: "[round-self] 0-4 R1 judge POINTS FMA R1a R1b NC (each line reddens on its own break)"
+        run: python3 tests/llm/round_robust_check.py --self-test
       # 2026-11-03 (ROADMAP B5): the generation and finite gates of one round and
       # the judge's self-test (seconds). The cert on seeds 43..50 is not in CI.
       - name: "[b5] a round takes only its generation, nothing non-finite (2 falsifiers red; the judge's self-test)"
