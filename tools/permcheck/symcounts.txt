@@ -12,6 +12,7 @@ arch/common/gossip_learn.c	gl_cmd_run_ex	3
 arch/common/interocept.c	intero_sample	3
 arch/common/kloader_task.c	kloader_rx	2
 arch/common/llm/dev_capacity.c	/proc/meminfo	4
+arch/common/llm/student_shell.c	an > 0 && st_stop_holds_learning()	1
 arch/common/llm/student_shell.c	sleep_rounds	8
 arch/common/llm/student_shell.c	st_merge_guarded(&g_student	1
 arch/common/llm/student_shell.c	student_dmn_consolidate	8
@@ -26,4 +27,5 @@ arch/common/self_access.c	self_access_body	2
 arch/linux/selfc.c	"save"	1
 arch/linux/selfc.c	selfc_isolation_on	3
 arch/linux/selfc.c	selfc_run_germ	4
+arch/linux/selfc.c	selfc_sign_adopted	3
 arch/linux/x86_64/usermain.c	swarm_stop_refuses_mind	2
