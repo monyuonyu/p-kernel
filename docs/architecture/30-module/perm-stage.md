@@ -24,13 +24,16 @@ L5 は hosted に自分でコードを書く道が無い（`selfc save` は決�
 
 （L1 の網の授業の橋と、console の student の学習・合体・region が stop を見なかった穴は塞いだ＝[stop-cradle]・[stop-student]）
 
+Web の chat（galaxy の `{"t":"chat"}` → `student_chat_generate`）が検算済みの勝者を DLB の輪に積む道は L1（輪に積むだけ、学ぶのは DMN＝L2 の dmn.c の行）。関門は stop（止まりの間は held、[stop-chat-enq]）と web。web /teach と同じ関門なので、表に足しても `perm` の段階は変わらない（12-11 PERM-CHAT-ROW）。console の `student dlb ask`・`student dlb`（student_shell.c 2172・2193・2230）も同じ口（student_chat_generate）から同じ 1706 の関門で積む＝L1・console・stop の行も足した。記号は 1706 にしか無い `an > 0 && st_stop_holds_learning()`（定義の行に逃げない、監査-275）
+
 ## 試験 [perm-stage]（`tests/host/run_perm_stage.sh`、master で赤＝`perm` が無い）
 
 p1 8 段階が順に／p2 stage が段階の行と合う／p3 `stop now` で L1 が deny になり、同時に `mind teach` が拒まれる（表と関門の振る舞いが一致）、`stop resume` で戻る／p4 経歴が boot・stop・stop の 3 件／p5 再起動しても同じ 3 件（同じ組なら積まない）。陰性: `-DPERM_NC_NO_HIST` で p4・p5、`-DPERM_NC_LIE`（stop を開いていると読む）で p3 が赤（変化が記録されないので p4・p5 も）。
 
 ## 限界
 
-- 表は手で書いた。行ごとに file・行・その行にある記号を持ち、`tools/permcheck/permcheck.py`（2-8m の最初の一歩、CI）が記号がファイルから消えれば赤、行がずれただけなら警告と `fix` での書き直し（無関係な編集で赤にしない。同じ記号が別の所にもあれば消えても警告どまり）。関門が正しいか・道が全部かは見ない（2-8m の本体）。p3 が振る舞いと突き合わせているのは stop と L1 だけ
+- 表は手で書いた。行ごとに file・行・その行にある記号を持ち、`tools/permcheck/permcheck.py`（2-8m の最初の一歩、CI）が記号がファイルから消えれば赤、行がずれただけなら警告と `fix` での書き直し（無関係な編集で赤にしない）。同じ記号が別の所にもあると関門を消しても警告どまりだった（監査-275、29 行中 23 行）ので、`fix` が記号の出現回数を `tools/permcheck/symcounts.txt` に書き、回数が**減ったら赤**（LESS）、増えた・控えが無いのは警告（12-11 PERMCHECK-NEAR）。関門が正しいか・道が全部かは見ない（2-8m の本体）。p3 が振る舞いと突き合わせているのは stop と L1 だけ
 - 網からの署名つきの停止・脅威で上がった盾は、次の記録の機会まで経歴に入らない（その間に行って戻った変化は残らない）
 - 経歴は永続の p-fs（PKERNEL_PFS_DIR か ARK）のときだけ書く。メモリだけの台では 1 件も残らない（12-11 PERM-MEMONLY: 起動ごとの 4 ブロックと仲間の複製が 64 の表を埋めた）
 - 拒むのは 2-2・2-8 の仕事
+- 監査-276（12-12）で測った permcheck の逃げ道（どれも記号を文字として見るため）: ① 関門を殺して記号を同じ行の注釈に残す ② 関門を消して同じ記号の使い所を別に足す（回数が同じ）③ `symcounts.txt` ごと消す（全行が NOCOUNT の警告で PASS、消したことは diff に出る）。①②は 2-8m の本体（呼び出しの図）、③は作業キュー PERMCHECK-COUNTS

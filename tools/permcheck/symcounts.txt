@@ -1,0 +1,31 @@
+arch/common/ark_rec.c	cradle_lesson_ingest	3
+arch/common/compat_ota.c	compat_ota_accept	9
+arch/common/cradle_net.c	cradle_teach_emit	3
+arch/common/cradle_net.c	swarm_stop_is_stopped	1
+arch/common/dmn.c	dmn_stopped	4
+arch/common/dtr_train.c	cmd_train	2
+arch/common/galaxy.c	swarm_stop_is_stopped	1
+arch/common/genome.c	genome_autosprout	1
+arch/common/genome.c	sprout_code	2
+arch/common/genome.c	sprout_weights	2
+arch/common/gossip_learn.c	gl_cmd_run_ex	3
+arch/common/interocept.c	intero_sample	3
+arch/common/kloader_task.c	kloader_rx	2
+arch/common/llm/dev_capacity.c	/proc/meminfo	4
+arch/common/llm/student_shell.c	an > 0 && st_stop_holds_learning()	1
+arch/common/llm/student_shell.c	sleep_rounds	8
+arch/common/llm/student_shell.c	st_merge_guarded(&g_student	1
+arch/common/llm/student_shell.c	student_dmn_consolidate	8
+arch/common/llm/student_shell.c	student_region_publish	3
+arch/common/pfs_repl.c	pfs_repl_task	6
+arch/common/r3_incontext.c	MT_OUT_TICK	9
+arch/common/r3_incontext.c	SWARM_STOP_NO_NET_OBEY	1
+arch/common/r3_incontext.c	mw_fold_region	3
+arch/common/r3_incontext.c	refused: mind merge	1
+arch/common/r3_incontext.c	swarm_stop_is_stopped	9
+arch/common/self_access.c	self_access_body	2
+arch/linux/selfc.c	"save"	1
+arch/linux/selfc.c	selfc_isolation_on	3
+arch/linux/selfc.c	selfc_run_germ	4
+arch/linux/selfc.c	selfc_sign_adopted	3
+arch/linux/x86_64/usermain.c	swarm_stop_refuses_mind	2

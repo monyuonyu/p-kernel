@@ -410,10 +410,21 @@ static U4 selfc_head_seq(const char *name)
 
 /* ---- adopt bookkeeping (CDN-S3): a unit is runnable only if locally   */
 /* authored (saved on this node) OR explicitly adopted by the operator.  */
+/* ROADMAP 2-2 (research/selfc-perm-split.md): `save` no longer marks a  */
+/* unit local; the local table is only filled by the in-kernel certs     */
+/* (selfc test / rlimit), which launch an explicit version themselves.   */
+/* `adopt` pins ONE version: its number and the content id of its bytes; */
+/* `run` germinates that version, not the head, until adopted again.     */
+/* The accepts live in RAM (lost on restart, as before).                 */
 #define SELFC_ADOPT_MAX 8
-static char selfc_local[SELFC_ADOPT_MAX][PFS_NAME_MAX + 1];  /* saved here  */
+static char selfc_local[SELFC_ADOPT_MAX][PFS_NAME_MAX + 1];  /* certs only  */
 static int  selfc_nlocal = 0;
-static char selfc_adopted[SELFC_ADOPT_MAX][PFS_NAME_MAX + 1];/* `adopt`ed    */
+typedef struct {
+    char name[PFS_NAME_MAX + 1];
+    U4   seq;                       /* the adopted version            */
+    U1   id[PFS_ID_LEN];            /* content id of its source bytes */
+} SELFC_ADOPTION;
+static SELFC_ADOPTION selfc_adopt_tbl[SELFC_ADOPT_MAX];
 static int  selfc_nadopted = 0;
 
 static int name_in(char tbl[][PFS_NAME_MAX + 1], int n, const char *name)
@@ -429,17 +440,75 @@ static void selfc_note_local(const char *name)
         selfc_nlocal++;
     }
 }
-static void selfc_note_adopt(const char *name)
+static int selfc_adopt_find(const char *name)
 {
-    if (selfc_nadopted < SELFC_ADOPT_MAX && !name_in(selfc_adopted, selfc_nadopted, name)) {
-        s_copy(selfc_adopted[selfc_nadopted], name, PFS_NAME_MAX + 1);
-        selfc_nadopted++;
+    for (int i = 0; i < selfc_nadopted; i++)
+        if (strncmp(selfc_adopt_tbl[i].name, name, PFS_NAME_MAX) == 0) return i;
+    return -1;
+}
+static int selfc_unit_id(const char *name, U4 seq, U1 id_out[PFS_ID_LEN]);
+static void selfc_unretire(const char *name);
+/* adopt version `seq` of unit/<name> (0 = the head). Returns the version
+ * adopted, or 0 when there is no such version (or the table is full). */
+static U4 selfc_note_adopt(const char *name, U4 seq)
+{
+    if (seq == 0) seq = selfc_head_seq(name);
+    U1 id[PFS_ID_LEN];
+    if (seq == 0 || !selfc_unit_id(name, seq, id)) return 0;
+    int i = selfc_adopt_find(name);
+    if (i < 0) {
+        if (selfc_nadopted >= SELFC_ADOPT_MAX) return 0;
+        i = selfc_nadopted++;
+        s_copy(selfc_adopt_tbl[i].name, name, PFS_NAME_MAX + 1);
     }
+    selfc_adopt_tbl[i].seq = seq;
+    memcpy(selfc_adopt_tbl[i].id, id, PFS_ID_LEN);
+    selfc_unretire(name);               /* adopting again lifts a retire */
+    return seq;
+}
+/* Retired names (audit-275 A1): `retire` must stop `run` on EVERY path,
+ * including a head signed by an adopted key (selfc_signed_accept), until the
+ * operator adopts a version again. RAM only, like the accepts. */
+static char selfc_retired[SELFC_ADOPT_MAX * 2][PFS_NAME_MAX + 1];
+static int  selfc_nretired = 0;
+static int selfc_is_retired(const char *name)
+{
+    return name_in(selfc_retired, selfc_nretired, name);
+}
+static void selfc_unretire(const char *name)
+{
+    for (int k = 0; k < selfc_nretired; k++)
+        if (strncmp(selfc_retired[k], name, PFS_NAME_MAX) == 0) {
+            s_copy(selfc_retired[k], selfc_retired[--selfc_nretired], PFS_NAME_MAX + 1);
+            return;
+        }
+}
+/* take the accept away (adopted or cert-local) and mark the name retired.
+ * Returns 1 if there was an accept, 0 if not, -1 if the retired table is
+ * full (then nothing changes: fail loud, not half-retired). */
+static int selfc_retire(const char *name)
+{
+    if (!selfc_is_retired(name)) {
+        if (selfc_nretired >= SELFC_ADOPT_MAX * 2) return -1;
+        s_copy(selfc_retired[selfc_nretired++], name, PFS_NAME_MAX + 1);
+    }
+    int had = 0, i = selfc_adopt_find(name);
+    if (i >= 0) {
+        selfc_adopt_tbl[i] = selfc_adopt_tbl[--selfc_nadopted];
+        had = 1;
+    }
+    for (int k = 0; k < selfc_nlocal; k++)
+        if (strncmp(selfc_local[k], name, PFS_NAME_MAX) == 0) {
+            s_copy(selfc_local[k], selfc_local[--selfc_nlocal], PFS_NAME_MAX + 1);
+            had = 1;
+            break;
+        }
+    return had;
 }
 static int selfc_is_accepted(const char *name)
 {
     return name_in(selfc_local, selfc_nlocal, name)
-        || name_in(selfc_adopted, selfc_nadopted, name);
+        || selfc_adopt_find(name) >= 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -512,10 +581,58 @@ static int selfc_signed_accept(const char *name, U4 seq)
     return sign_manifest_verify(&m, uid) ? 1 : 0;
 }
 
-/* `selfc run <name>` default path: germinate the head version in a germ
- * process (the crash boundary). Refuses non-local, non-adopted units (§3). */
+/* `selfc sign <name>` (2-2): publish the signed manifest for the ADOPTED
+ * version only (what this node does not run itself is not handed to peers).
+ * Peers still verify against their head (selfc_signed_accept): a newer
+ * unsigned save makes them refuse (fail-closed), see selfc-perm-split.md. */
+static void selfc_sign_adopted(const char *name)
+{
+    int i = selfc_adopt_find(name);
+    if (i < 0) {
+        tm_printf((const UB *)"[selfc] sign '%s': refused — not adopted here "
+                  "(`selfc adopt %s` first; only a version this node runs is "
+                  "signed)\n", (const UB *)name, (const UB *)name);
+        return;
+    }
+    tm_printf((const UB *)"[selfc] sign '%s' version %u\n",
+              (const UB *)name, (unsigned)selfc_adopt_tbl[i].seq);
+    selfc_sign_unit(name, selfc_adopt_tbl[i].seq);
+}
+
+/* `selfc run <name>` default path: germinate in a germ process (the crash
+ * boundary). An adopted unit runs its adopted version (2-2); otherwise the
+ * head, if cert-local or signed by an adopted key. Refuses the rest (§3). */
 static void selfc_run_germ(const char *name)
 {
+#if !defined(SELFC_NC_RETIRE_SIGNED)
+    /* falsifier SELFC_NC_RETIRE_SIGNED skips this: the signed path below
+     * then runs a retired unit again ([selfc-split] q8 red, audit-275 A1). */
+    if (selfc_is_retired(name)) {
+        tm_printf((const UB *)"[selfc] REFUSING to run '%s' — retired here "
+                  "(a signature does not undo a retire; `selfc adopt %s` "
+                  "first)\n", (const UB *)name, (const UB *)name);
+        return;
+    }
+#endif
+    int ai = selfc_adopt_find(name);
+    if (ai >= 0) {
+        U4 aseq = selfc_adopt_tbl[ai].seq;
+#if defined(SELFC_NC_HEAD)
+        aseq = selfc_head_seq(name);    /* falsifier: run the head ([selfc-split] q3) */
+#endif
+        U1 id[PFS_ID_LEN];
+        if (!selfc_unit_id(name, aseq, id)
+            || memcmp(id, selfc_adopt_tbl[ai].id, PFS_ID_LEN) != 0) {
+            tm_printf((const UB *)"[selfc] REFUSING to run '%s' — the adopted "
+                      "version %u is gone or its bytes changed (adopt again)\n",
+                      (const UB *)name, (unsigned)aseq);
+            return;
+        }
+        tm_printf((const UB *)"[selfc] run '%s' version %u (adopted)\n",
+                  (const UB *)name, (unsigned)aseq);
+        selfc_germ_launch(name, aseq);
+        return;
+    }
     U4 seq = selfc_head_seq(name);
     if (seq == 0) {
         tm_printf((const UB *)"[selfc] unit '%s' has no version in p-fs yet "
@@ -534,11 +651,12 @@ static void selfc_run_germ(const char *name)
     int local  = selfc_is_accepted(name);
     int fleet  = selfc_signed_accept(name, seq);
     if (!local && !fleet) {
-        tm_printf((const UB *)"[selfc] REFUSING to run '%s' — not locally "
-                  "authored/adopted AND no valid signature by an adopted key "
-                  "(signing.md §4.2). A gossiped unit germinates remotely ONLY "
-                  "when signed+adopted. `selfc adopt key <hex>` to adopt the "
-                  "author, or `selfc adopt %s` for a local accept.\n",
+        tm_printf((const UB *)"[selfc] REFUSING to run '%s' — not adopted "
+                  "AND no valid signature by an adopted key (signing.md §4.2; "
+                  "saving it does not make it runnable, ROADMAP 2-2). A gossiped "
+                  "unit germinates remotely ONLY when signed+adopted. `selfc "
+                  "adopt key <hex>` to adopt the author, or `selfc adopt %s` "
+                  "to accept this version.\n",
                   (const UB *)name, (const UB *)name);
         return;
     }
@@ -546,6 +664,8 @@ static void selfc_run_germ(const char *name)
         tm_printf((const UB *)"[selfc] '%s' is REMOTE but SIGNED by an adopted "
                   "key — fleet evolution: germinating in the germ sandbox\n",
                   (const UB *)name);
+    tm_printf((const UB *)"[selfc] run '%s' version %u (%s)\n", (const UB *)name,
+              (unsigned)seq, local ? "local" : "signed");
     /* enqueue: the supervisor task compiles + forks (never the shell task). */
     selfc_germ_launch(name, seq);
 }
@@ -1039,12 +1159,27 @@ static void selfc_ls(void)
  * pattern, selfc.c:270 historic). selfc/ring3 is hosted+libtcc only; the
  * Play tier reaches these via SELFC_TIER_PLAY -> codegen off (§4). */
 static int  selfc_isolation_on(void) { return 1; }
+#if defined(SELFC_NC_SAVE_RUNS)
 static void selfc_note_local(const char *name)  { (void)name; }
-static void selfc_note_adopt(const char *name)
+#endif
+static U4 selfc_note_adopt(const char *name, U4 seq)
 {
-    (void)name;
+    (void)name; (void)seq;
     tm_printf((const UB *)"[selfc] no libtcc — adopt is a no-op (cannot "
               "germinate units without a compiler)\n");
+    return 0;
+}
+static int selfc_retire(const char *name)
+{
+    (void)name;
+    tm_printf((const UB *)"[selfc] no libtcc — nothing runs, nothing to retire\n");
+    return -2;
+}
+static void selfc_sign_adopted(const char *name)
+{
+    (void)name;
+    tm_printf((const UB *)"[selfc] no libtcc — nothing is adopted, so nothing "
+              "is signed\n");
 }
 static void selfc_run_germ(const char *name)
 {
@@ -1067,9 +1202,9 @@ static INT selfc_unit_ref(const char *name, char *out, INT max)
 /* signing the unit manifest needs no compiler, but on a no-libtcc node the
  * manifest publish stays a no-op (honest: such a node has no germination
  * path of its own; a compiler-equipped peer that adopts its key would
- * re-sign on its own save). Kept a stub to keep the save verb building. */
+ * re-sign on its own save). 2-2: the save no longer signs, so only the head
+ * probe stays a stub (the save says version 0 on such a node). */
 static U4   selfc_head_seq(const char *name) { (void)name; return 0; }
-static void selfc_sign_unit(const char *name, U4 seq) { (void)name; (void)seq; }
 static void selfc_test(void)
 {
     tm_printf((const UB *)"[selfc] no libtcc in this build — selfc-ring3 "
@@ -1099,8 +1234,10 @@ static void selfc_usage(void)
 {
     tm_printf((const UB *)
         "usage: selfc demo            compile+run the built-in demo (LEGACY in-task)\n"
-        "       selfc save <name>     save demo C source to p-fs <name>\n"
-        "       selfc adopt <name>    accept a LOCAL unit for germination (§3)\n"
+        "       selfc save <name>     write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
+        "       selfc adopt <name> [<ver>]  accept THIS version (default the head; an older one rolls back)\n"
+        "       selfc sign <name>     publish a signed manifest for the adopted version (peers that adopted the key)\n"
+        "       selfc retire <name>   take the accept away (run refuses)\n"
         "       selfc adopt key <hex> adopt a signer key (fleet evolution, §4.2)\n"
         "       selfc pubkey          print this node's signer pubkey\n"
         "       selfc run <name>      germinate <name> in a germ process (crash boundary)\n"
@@ -1148,14 +1285,18 @@ void selfc_cmd(const UB *line, INT n)
         INT r = pfs_dag_save((const UB *)uref, (UW)ul,
                              selfc_demo_src, (UW)s_len(selfc_demo_src));
         if (r == PFS_OK) {
-            selfc_note_local(nm);          /* locally authored -> runnable (§3) */
+            /* ROADMAP 2-2: writing is not running and not deploying. The
+             * save neither accepts the unit here (`selfc adopt`) nor signs
+             * it for peers (`selfc sign`). */
+#if defined(SELFC_NC_SAVE_RUNS)
+            selfc_note_local(nm);          /* falsifier: save accepts ([selfc-split] q1) */
+#endif
             tm_printf((const UB *)"[selfc] demo source (%d bytes of C) "
-                      "saved as p-fs object '%s' — locally authored, "
-                      "runnable; it now replicates like any block\n",
-                      s_len(selfc_demo_src), (const UB *)uref);
-            /* signing.md §4.2: publish a signed manifest so an ADOPTING peer
-             * can germinate this unit remotely (fleet evolution). */
-            selfc_sign_unit(nm, selfc_head_seq(nm));
+                      "saved as p-fs object '%s' (version %u) — written only "
+                      "(`selfc adopt %s` to run it, `selfc sign %s` to let an "
+                      "adopting peer run it); it replicates like any block\n",
+                      s_len(selfc_demo_src), (const UB *)uref,
+                      (unsigned)selfc_head_seq(nm), (const UB *)nm, (const UB *)nm);
         } else
             tm_printf((const UB *)"[selfc] pfs save failed (%d)\n", r);
 
@@ -1185,11 +1326,50 @@ void selfc_cmd(const UB *line, INT n)
         char nm[PFS_NAME_MAX + 1];
         INT  nl = selfc_token(&p, end, nm, sizeof nm);
         if (nl == 0) { selfc_usage(); return; }
-        selfc_note_adopt(nm);
-        tm_printf((const UB *)"[selfc] ADOPTED '%s' — explicit operator accept "
-                  "(selfc-ring3.md §3). It may now be germinated locally. (A "
+        /* `selfc adopt <name> [<version>]` (2-2): pin one version; an older
+         * number is the rollback. Without a number: the head now. */
+        char vs[12];
+        INT  vl = selfc_token(&p, end, vs, sizeof vs);
+        U4   want = 0;
+        for (INT k = 0; k < vl; k++) {
+            if (vs[k] < '0' || vs[k] > '9' || want > 99999999u) { selfc_usage(); return; }
+            want = want * 10u + (U4)(vs[k] - '0');
+        }
+        if (vl > 0 && want == 0) { selfc_usage(); return; }
+        U4 got = selfc_note_adopt(nm, want);
+        if (got == 0) {
+            tm_printf((const UB *)"[selfc] adopt '%s': no version %u in p-fs "
+                      "(or the table is full) — not adopted\n",
+                      (const UB *)nm, (unsigned)want);
+            return;
+        }
+        tm_printf((const UB *)"[selfc] ADOPTED '%s' version %u — explicit "
+                  "operator accept of THIS version (selfc-ring3.md §3, ROADMAP "
+                  "2-2): `selfc run` germinates it until adopted again. (A "
                   "non-local unit needs `selfc adopt key <hex>` + a signature.)\n",
-                  (const UB *)nm);
+                  (const UB *)nm, (unsigned)got);
+
+    } else if (p < end && tok_is(p, end, "sign")) {
+        p += 4;
+        char nm[PFS_NAME_MAX + 1];
+        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        selfc_sign_adopted(nm);
+
+    } else if (p < end && tok_is(p, end, "retire")) {
+        p += 6;
+        char nm[PFS_NAME_MAX + 1];
+        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        int r = selfc_retire(nm);
+        if (r > 0)
+            tm_printf((const UB *)"[selfc] RETIRED '%s' — `selfc run` refuses "
+                      "it until a version is adopted again\n", (const UB *)nm);
+        else if (r == 0)
+            tm_printf((const UB *)"[selfc] retire '%s': it was not adopted "
+                      "(marked retired: signed versions are refused too)\n",
+                      (const UB *)nm);
+        else if (r == -1)
+            tm_printf((const UB *)"[selfc] retire '%s': the retired table is "
+                      "full — NOT retired\n", (const UB *)nm);
 
     } else if (p < end && tok_is(p, end, "run")) {
         p += 3;
