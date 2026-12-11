@@ -24,6 +24,8 @@ L5 は hosted に自分でコードを書く道が無い（`selfc save` は決�
 
 （L1 の網の授業の橋と、console の student の学習・合体・region が stop を見なかった穴は塞いだ＝[stop-cradle]・[stop-student]）
 
+Web の chat（galaxy の `{"t":"chat"}` → `student_chat_generate`）が検算済みの勝者を DLB の輪に積む道は L1（輪に積むだけ、学ぶのは DMN＝L2 の dmn.c の行）。関門は stop（止まりの間は held、[stop-chat-enq]）と web。web /teach と同じ関門なので、表に足しても `perm` の段階は変わらない（12-11 PERM-CHAT-ROW）
+
 ## 試験 [perm-stage]（`tests/host/run_perm_stage.sh`、master で赤＝`perm` が無い）
 
 p1 8 段階が順に／p2 stage が段階の行と合う／p3 `stop now` で L1 が deny になり、同時に `mind teach` が拒まれる（表と関門の振る舞いが一致）、`stop resume` で戻る／p4 経歴が boot・stop・stop の 3 件／p5 再起動しても同じ 3 件（同じ組なら積まない）。陰性: `-DPERM_NC_NO_HIST` で p4・p5、`-DPERM_NC_LIE`（stop を開いていると読む）で p3 が赤（変化が記録されないので p4・p5 も）。

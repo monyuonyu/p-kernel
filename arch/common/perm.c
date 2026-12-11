@@ -79,6 +79,7 @@ static const PERM_PATH perm_paths[] = {
     { 1, PW_NET, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 6822, "SWARM_STOP_NO_NET_OBEY", "mind/teach from a peer" },
     { 1, PW_NET, PG_STOP | PG_NET, "arch/common/cradle_net.c", 244, "swarm_stop_is_stopped", "a lesson into the student's ring" },
     { 1, PW_CON, 0, "arch/common/ark_rec.c", 892, "cradle_lesson_ingest", "ark rec teach (the record's learn consent)" },
+    { 1, PW_WEB, PG_STOP | PG_WEB, "arch/common/llm/student_shell.c", 1706, "st_stop_holds_learning", "web chat: a verified winner into the DLB ring (the DMN learns it)" },
     /* L2 learn */
     { 2, PW_SELF, PG_STOP, "arch/common/dmn.c", 288, "dmn_stopped", "the sleep rounds (r3, student, ga, lm)" },
     { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2555, "sleep_rounds", "student train at the console" },
