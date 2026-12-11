@@ -1,4 +1,6 @@
 # DMN-NETSTALL: 赤子の蒸留が hosted の net_task を止める（直しの設計）
+<!-- vmodel rung: PARTIAL -->
+<!-- vmodel certs: `run_dmn_netstall.sh` -->
 
 2026-12-11 22:00 の回。台帳の行 DMN-NETSTALL の直しの設計。試験先は `tests/host/run_dmn_netstall.sh`（[dmn-netstall]）。
 
