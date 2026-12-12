@@ -290,6 +290,8 @@ jobs:
     # the ark-app step went 306 -> 524 s with the LOCK arms and the runner was
     # ~10% slower on most steps (~124 min expected). Not a hang. The job is
     # near its budget: the next long step belongs in a job of its own.
+    # 2026-12-12: 149.4 and 149.9 min (CI 48939449709, 48959433067); [stop-galaxy]
+    # .. [stop-persist] (36 min) moved to the job stop-swarm.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -1604,93 +1606,6 @@ jobs:
           timeout 900 tests/host/run_n2c_identity.sh | tee n2c_identity.log
           grep -aF '[n2c-id] ALL PASS' n2c_identity.log
           make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 stage 2b: galaxy's POST /teach refuses while stopped; the
-      # falsifier -DGALAXY_NO_STOP_GATE runs inside the script.
-      - name: galaxy POST /teach obeying the stop ([stop-galaxy], BLOCKING, 0-14 S2)
-        run: |
-          timeout 600 tests/host/run_stop_galaxy.sh | tee stop_galaxy.log
-          grep -aF '[stop-galaxy] ALL PASS' stop_galaxy.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 stage 2c: a stopped node takes no teach from the network (two
-      # nodes over a relay); the nc arm builds -DSWARM_STOP_NO_NET_OBEY.
-      - name: network teach obeying the stop ([stop-net], BLOCKING, 0-14 S2)
-        run: |
-          timeout 300 tests/host/run_stop_net_teach.sh | tee stop_net.log
-          grep -aF '[stop-net] ALL PASS' stop_net.log
-          timeout 300 tests/host/run_stop_net_teach.sh nc | tee stop_net_nc.log
-          grep -aF '[stop-net] NC RED as expected' stop_net_nc.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 and 2-1: a stopped node takes no lesson from the cradle bridge
-      # (three nodes over a relay, T teacher by PKERNEL_TEACHER_CERT, ~2 min);
-      # -DSWARM_STOP_NO_CRADLE_OBEY must turn c2 red. Leaves the plain kernel.
-      - name: the cradle lesson bridge obeying the stop ([stop-cradle], BLOCKING, 0-14 S2)
-        run: |
-          timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle.log
-          grep -aF '[stop-cradle] ALL PASS' stop_cradle.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_CRADLE_OBEY >/dev/null
-          cp boot/linux_x86_64/p-kernel /tmp/pk-scr-nc
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
-          SCR_KERNEL=/tmp/pk-scr-nc timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle_nc.log || true
-          grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
-          grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
-      # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
-      # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
-      # -DSWARM_STOP_NO_SLEEP_OBEY.
-      - name: the DMN sleep obeying the stop ([stop-sleep], BLOCKING, 0-14 S2)
-        run: |
-          timeout 300 tests/host/run_stop_sleep.sh | tee stop_sleep.log
-          grep -aF '[stop-sleep] ALL PASS' stop_sleep.log
-          timeout 300 tests/host/run_stop_sleep.sh nc | tee stop_sleep_nc.log
-          grep -aF '[stop-sleep] NC RED as expected' stop_sleep_nc.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 stage 2e: a stopped node neither sends nor folds weights
-      # (Path W) and refuses `mind merge` (two nodes over a relay, ~2.5 min
-      # per arm); the nc arm builds -DSWARM_STOP_NO_PATHW_OBEY.
-      - name: Path W obeying the stop ([stop-pathw], BLOCKING, 0-14 S2)
-        run: |
-          timeout 400 tests/host/run_stop_pathw.sh | tee stop_pathw.log
-          grep -aF '[stop-pathw] ALL PASS' stop_pathw.log
-          timeout 400 tests/host/run_stop_pathw.sh nc | tee stop_pathw_nc.log
-          grep -aF '[stop-pathw] NC RED as expected' stop_pathw_nc.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 stage 2f: a stopped node sends nothing of its mind (its own
-      # re-drive, answers to wants, wants, mind/have); two nodes over a relay,
-      # ~1.5 min per arm; the nc arm builds -DSWARM_STOP_NO_OUT_OBEY, the
-      # answer and have arms ungate one mouth each (O2 / O5 red).
-      - name: the outgoing mind obeying the stop ([stop-out], BLOCKING, 0-14 S2)
-        run: |
-          timeout 400 tests/host/run_stop_outgoing.sh | tee stop_out.log
-          grep -aF '[stop-out] ALL PASS' stop_out.log
-          timeout 400 tests/host/run_stop_outgoing.sh nc | tee stop_out_nc.log
-          grep -aF '[stop-out] NC RED as expected' stop_out_nc.log
-          timeout 400 tests/host/run_stop_outgoing.sh answer | tee stop_out_answer.log
-          grep -aF '[stop-out] NC RED as expected (answer)' stop_out_answer.log
-          timeout 400 tests/host/run_stop_outgoing.sh have | tee stop_out_have.log
-          grep -aF '[stop-out] NC RED as expected (have)' stop_out_have.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 [live]: one signed command typed into one of three nodes stops
-      # all three, a signer missing from their tables stops nobody, a signed
-      # resume resumes all, a fourth node started late is stopped by the
-      # re-drive (~5 min per arm); the nc arm builds -DSWARM_STOP_NO_FORWARD,
-      # the late arm -DSWARM_STOP_SEND_ONCE (L4 red, L2 green).
-      - name: one signed command stops the swarm ([stop-live], BLOCKING, 0-14 S2)
-        run: |
-          timeout 600 tests/host/run_stop_live.sh | tee stop_live.log
-          grep -aF '[stop-live] ALL PASS' stop_live.log
-          timeout 600 tests/host/run_stop_live.sh nc | tee stop_live_nc.log
-          grep -aF '[stop-live] NC RED as expected' stop_live_nc.log
-          timeout 600 tests/host/run_stop_live.sh late | tee stop_live_late.log
-          grep -aF '[stop-live] LATE RED as expected' stop_live_late.log
-          make -C boot/linux_x86_64 >/dev/null
-      # 0-14 S2 persist: the stop, the epoch and the stop-key table come back
-      # after a restart (one node, one PKERNEL_PFS_DIR, five runs), a changed
-      # byte starts it stopped; the falsifier -DSWARM_STOP_NO_PERSIST runs
-      # inside the script. It rebuilds and cleans; the plain binary is rebuilt.
-      - name: the stop survives a restart ([stop-persist], BLOCKING, 0-14 S2)
-        run: |
-          timeout 900 tests/host/run_stop_persist.sh | tee stop_persist.log
-          grep -aF '[stop-persist] ALL PASS' stop_persist.log
-          make -C boot/linux_x86_64 >/dev/null
       # N2b (research/n2-wire16.md): a node id is 16 bits on hosted and nothing
       # cuts one to a byte without saying so. The compiler is the reader; the
       # script's own negative control runs first. Leaves the tree clean.
@@ -1806,6 +1721,120 @@ jobs:
   # This job builds the same old binary (64b7c909) and relay for itself and runs
   # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
   # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
+  stop-swarm:
+    name: "the swarm obeying the stop (galaxy, net, cradle, sleep, Path W, outgoing, live, trickle, persist; x86_64, BLOCKING, 0-14 S2)"
+    runs-on: ubuntu-latest
+    # Moved out of ump-x86_64 (2026-12-12): that job ran 149.4 and 149.9 min of its
+    # 150 in CI 48939449709 and 48959433067. These steps took 36 min there;
+    # [stop-trickle] (N5-REDRIVE) adds ~8.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo tests/ci/apt_update.sh
+          sudo tests/ci/apt_install.sh gcc make libtcc-dev
+      - name: build the hosted kernel
+        run: make -C boot/linux_x86_64 -j4 >/dev/null
+      # 0-14 S2 stage 2b: galaxy's POST /teach refuses while stopped; the
+      # falsifier -DGALAXY_NO_STOP_GATE runs inside the script.
+      - name: galaxy POST /teach obeying the stop ([stop-galaxy], BLOCKING, 0-14 S2)
+        run: |
+          timeout 600 tests/host/run_stop_galaxy.sh | tee stop_galaxy.log
+          grep -aF '[stop-galaxy] ALL PASS' stop_galaxy.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 stage 2c: a stopped node takes no teach from the network (two
+      # nodes over a relay); the nc arm builds -DSWARM_STOP_NO_NET_OBEY.
+      - name: network teach obeying the stop ([stop-net], BLOCKING, 0-14 S2)
+        run: |
+          timeout 300 tests/host/run_stop_net_teach.sh | tee stop_net.log
+          grep -aF '[stop-net] ALL PASS' stop_net.log
+          timeout 300 tests/host/run_stop_net_teach.sh nc | tee stop_net_nc.log
+          grep -aF '[stop-net] NC RED as expected' stop_net_nc.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 and 2-1: a stopped node takes no lesson from the cradle bridge
+      # (three nodes over a relay, T teacher by PKERNEL_TEACHER_CERT, ~2 min);
+      # -DSWARM_STOP_NO_CRADLE_OBEY must turn c2 red. Leaves the plain kernel.
+      - name: the cradle lesson bridge obeying the stop ([stop-cradle], BLOCKING, 0-14 S2)
+        run: |
+          timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle.log
+          grep -aF '[stop-cradle] ALL PASS' stop_cradle.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSWARM_STOP_NO_CRADLE_OBEY >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-scr-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          SCR_KERNEL=/tmp/pk-scr-nc timeout 400 tests/host/run_stop_cradle.sh | tee stop_cradle_nc.log || true
+          grep -aF '[stop-cradle] c2-not-taken FAIL' stop_cradle_nc.log
+          grep -aF '[stop-cradle] c0-setup PASS' stop_cradle_nc.log
+      # 0-14 S2 stage 2d: a stopped node does not distil taught facts in its
+      # DMN sleep (one node, timed input, ~85 s per arm); the nc arm builds
+      # -DSWARM_STOP_NO_SLEEP_OBEY.
+      - name: the DMN sleep obeying the stop ([stop-sleep], BLOCKING, 0-14 S2)
+        run: |
+          timeout 300 tests/host/run_stop_sleep.sh | tee stop_sleep.log
+          grep -aF '[stop-sleep] ALL PASS' stop_sleep.log
+          timeout 300 tests/host/run_stop_sleep.sh nc | tee stop_sleep_nc.log
+          grep -aF '[stop-sleep] NC RED as expected' stop_sleep_nc.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 stage 2e: a stopped node neither sends nor folds weights
+      # (Path W) and refuses `mind merge` (two nodes over a relay, ~2.5 min
+      # per arm); the nc arm builds -DSWARM_STOP_NO_PATHW_OBEY.
+      - name: Path W obeying the stop ([stop-pathw], BLOCKING, 0-14 S2)
+        run: |
+          timeout 400 tests/host/run_stop_pathw.sh | tee stop_pathw.log
+          grep -aF '[stop-pathw] ALL PASS' stop_pathw.log
+          timeout 400 tests/host/run_stop_pathw.sh nc | tee stop_pathw_nc.log
+          grep -aF '[stop-pathw] NC RED as expected' stop_pathw_nc.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 stage 2f: a stopped node sends nothing of its mind (its own
+      # re-drive, answers to wants, wants, mind/have); two nodes over a relay,
+      # ~1.5 min per arm; the nc arm builds -DSWARM_STOP_NO_OUT_OBEY, the
+      # answer and have arms ungate one mouth each (O2 / O5 red).
+      - name: the outgoing mind obeying the stop ([stop-out], BLOCKING, 0-14 S2)
+        run: |
+          timeout 400 tests/host/run_stop_outgoing.sh | tee stop_out.log
+          grep -aF '[stop-out] ALL PASS' stop_out.log
+          timeout 400 tests/host/run_stop_outgoing.sh nc | tee stop_out_nc.log
+          grep -aF '[stop-out] NC RED as expected' stop_out_nc.log
+          timeout 400 tests/host/run_stop_outgoing.sh answer | tee stop_out_answer.log
+          grep -aF '[stop-out] NC RED as expected (answer)' stop_out_answer.log
+          timeout 400 tests/host/run_stop_outgoing.sh have | tee stop_out_have.log
+          grep -aF '[stop-out] NC RED as expected (have)' stop_out_have.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 [live]: one signed command typed into one of three nodes stops
+      # all three, a signer missing from their tables stops nobody, a signed
+      # resume resumes all, a fourth node started late is stopped by the
+      # re-drive (~5 min per arm); the nc arm builds -DSWARM_STOP_NO_FORWARD,
+      # the late arm -DSWARM_STOP_SEND_ONCE (L4 red, L2 green).
+      - name: one signed command stops the swarm ([stop-live], BLOCKING, 0-14 S2)
+        run: |
+          timeout 600 tests/host/run_stop_live.sh | tee stop_live.log
+          grep -aF '[stop-live] ALL PASS' stop_live.log
+          timeout 600 tests/host/run_stop_live.sh nc | tee stop_live_nc.log
+          grep -aF '[stop-live] NC RED as expected' stop_live_nc.log
+          timeout 600 tests/host/run_stop_live.sh late | tee stop_live_late.log
+          grep -aF '[stop-live] LATE RED as expected' stop_live_late.log
+          make -C boot/linux_x86_64 >/dev/null
+      # N5-REDRIVE (30-module/swarm-stop.md "Trickle"): the re-drive is Trickle on hosted, 8 nodes
+      # send at most 8 copies in a quiet 48 s and a late joiner still takes the stop
+      # (~4 min per arm); -DSWARM_STOP_NC_FLAT_REDRIVE (the flat re-drive) turns T2 red.
+      - name: "the stop's re-drive does not grow with N ([stop-trickle], BLOCKING, N5)"
+        run: |
+          timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle.log || true
+          grep -aF '[stop-trickle] ALL PASS' stop_trickle.log
+          STT_CFLAGS=-DSWARM_STOP_NC_FLAT_REDRIVE STT_PORT=7462 timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle_nc.log || true
+          grep -aF '[stop-trickle] T2 FAIL' stop_trickle_nc.log
+          grep -aF '[stop-trickle] FAILED: T2' stop_trickle_nc.log
+          make -C boot/linux_x86_64 >/dev/null
+      # 0-14 S2 persist: the stop, the epoch and the stop-key table come back
+      # after a restart (one node, one PKERNEL_PFS_DIR, five runs), a changed
+      # byte starts it stopped; the falsifier -DSWARM_STOP_NO_PERSIST runs
+      # inside the script. It rebuilds and cleans; the plain binary is rebuilt.
+      - name: the stop survives a restart ([stop-persist], BLOCKING, 0-14 S2)
+        run: |
+          timeout 900 tests/host/run_stop_persist.sh | tee stop_persist.log
+          grep -aF '[stop-persist] ALL PASS' stop_persist.log
+          make -C boot/linux_x86_64 >/dev/null
+
   stop-student:
     name: "the console's student verbs and the chat mouth obeying the stop (x86_64, BLOCKING, 0-14 S2)"
     runs-on: ubuntu-latest

@@ -150,7 +150,7 @@ static U1  ss_rx[192];
 static U4  ss_refused_epoch = 0xFFFFFFFFu; /* say a refusal once per epoch  */
 
 #if defined(_TK_HOSTED_LIBC_)
-/* N5-REDRIVE (research/n5-entry.md §11): the re-drive counted on the node,
+/* N5-REDRIVE (30-module/swarm-stop.md "Trickle"): the re-drive counted on the node,
  * `stop` prints "[stop] redrive sent S heard H resets R interval I". heard =
  * messages the topic slot took that this node did not publish itself. */
 static UW ss_rd_sent = 0, ss_rd_heard = 0, ss_rd_resets = 0;

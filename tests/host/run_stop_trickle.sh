@@ -1,5 +1,5 @@
 #!/bin/bash
-# tests/host/run_stop_trickle.sh - N5-REDRIVE (research/n5-entry.md §11): the
+# tests/host/run_stop_trickle.sh - N5-REDRIVE (30-module/swarm-stop.md "Trickle"): the
 # signed stop's re-drive must not cost every node (N-1) messages every 2 s.
 #
 #   relay + N hosted nodes (STT_N, 8). Each gets the stop key K1 (seed 90) and
