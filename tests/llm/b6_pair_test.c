@@ -175,10 +175,73 @@ static int shard(uint32_t seed, float lr)
     return 0;
 }
 
+/* B6 step 5 (research/b6-step5.md): n M nodes of one seed. Node r walks the
+ * first n*PN bytes (W = n*PN/32 windows) from window st_shard_start(r, n, W);
+ * every K steps ALL blobs are taken first, then each node merges the other
+ * n-1 (others in rank order after itself, wrapping), so the merge is
+ * symmetric. Node 0 is measured as in shard(). With n = 2 it does what
+ * shard() does, step for step: DET-4 compares their [b6p] point lines. */
+#define SHARDN_MAX 4
+static int shardn(uint32_t seed, float lr, int n)
+{
+    long W = (long)n * PN / SEQ, steps = PN / SEQ;
+    if (n < 2 || n > SHARDN_MAX) { printf("[b6p] FAIL n=%d\n", n); return 2; }
+    if (trn < (long)n * PN) { printf("[b6p] FAIL the texts are %ld bytes, %ld needed\n", trn, (long)n * PN); return 2; }
+    int s[SHARDN_MAX];
+    char starts[64]; int sl = 0;
+    for (int r = 0; r < n; r++) {
+        s[r] = start(r, n, (int)W);
+        if (s[r] < 0) { printf("[b6p] FAIL st_shard_start refused W=%ld\n", W); return 1; }
+        sl += snprintf(starts + sl, sizeof starts - (size_t)sl, "%s%d", r ? "," : "", s[r]);
+    }
+#if defined(B5S_NC_ZERO)
+    const char *build = "nc_zero";
+#else
+    const char *build = "plain";
+#endif
+    printf("[b6p] arm mode=shard%d seed=%u starts=%s windows=%ld K=%d lr=%g build=%s held_windows=%d\n",
+           n, (unsigned)seed, starts, W, K, (double)lr, build, hn / SEQ);
+    fflush(stdout);
+    st_model m[SHARDN_MAX];
+    for (int r = 0; r < n; r++)
+        if (st_init_tier(&m[r], seed, ST_TIER_M) != 0) { printf("[b6p] FAIL init\n"); return 1; }
+    uint32_t g = 0; int next = 0;
+    for (long i = 0; i < steps; i++) {
+        for (int r = 0; r < n; r++)
+            ST_TRAIN_STEP(&m[r], tr + ((s[r] + i) % W) * SEQ, SEQ, lg, lr);
+        if ((i + 1) % K == 0) {
+            g++;
+            void *bl[SHARDN_MAX]; size_t ln[SHARDN_MAX];
+            for (int r = 0; r < n; r++) bl[r] = blob(&m[r], &ln[r]);   /* all first */
+            for (int r = 0; r < n; r++) {
+                const void *pp[SHARDN_MAX - 1]; size_t pl[SHARDN_MAX - 1]; uint32_t gs[SHARDN_MAX - 1];
+                for (int j = 1; j < n; j++) {
+                    int o = (r + j) % n;
+                    pp[j - 1] = bl[o]; pl[j - 1] = ln[o]; gs[j - 1] = g;
+                }
+                if (st_round_merge(&m[r], g, pp, pl, gs, n - 1) != n - 1) {
+                    printf("[b6p] FAIL merge refused at %u (node %d)\n", (unsigned)g, r); return 1;
+                }
+            }
+            for (int r = 0; r < n; r++) free(bl[r]);
+        }
+        if (next < NPT && (i + 1) * SEQ == PTS[next]) {
+            char pre[96];
+            snprintf(pre, sizeof pre, "[b6p] point U=%ld k=%ld merges=%u", PTS[next], i + 1, (unsigned)g);
+            point(&m[0], pre);
+            next++;
+        }
+    }
+    for (int r = 0; r < n; r++) st_free(&m[r]);
+    if (next != NPT) { printf("[b6p] FAIL reached %d of %d points\n", next, NPT); return 1; }
+    printf("[b6p] done\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 6) {
-        fprintf(stderr, "usage: %s <held> <gen_held> <train> <seed> <shard|solo>\n", argv[0]);
+        fprintf(stderr, "usage: %s <held> <gen_held> <train> <seed> <shard|shard2|shard4|solo>\n", argv[0]);
         return 2;
     }
     hn = slurp(argv[1], held, sizeof held);
@@ -198,6 +261,8 @@ int main(int argc, char **argv)
     int rc;
     if (!strcmp(argv[5], "solo")) rc = solo(seed, lr);
     else if (!strcmp(argv[5], "shard")) rc = shard(seed, lr);
+    else if (!strcmp(argv[5], "shard2")) rc = shardn(seed, lr, 2);
+    else if (!strcmp(argv[5], "shard4")) rc = shardn(seed, lr, 4);
     else { printf("[b6p] FAIL mode %s\n", argv[5]); rc = 2; }
     free(lg); free(tr);
     return rc;
