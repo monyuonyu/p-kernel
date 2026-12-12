@@ -159,7 +159,40 @@ static UW ss_rd_own = 0;                  /* own publishes not yet seen in it  *
 static INT ss_rd_seq_ok = 0;
 #endif
 
-#if defined(_TK_HOSTED_LIBC_)
+#if defined(_TK_HOSTED_LIBC_) && !defined(SWARM_STOP_NC_FLAT_REDRIVE)
+/* N5-REDRIVE: Trickle (RFC 6206 §4.2) on hosted. The interval I starts at
+ * SS_REDRIVE_TICKS (2 s) and doubles up to SS_TR_IMAX ticks (16 s); in each
+ * interval a node sends at one random tick t in [I/2, I) only if it heard the
+ * same command fewer than SS_TR_K times so far in it. A new command sends at
+ * the next tick (as before) and starts over at I = 2 s; so does hearing a
+ * command that is not ours (an older one: the sender needs ours). One sender
+ * per interval reaches every node (GLOBAL), so a node takes about one copy per
+ * interval whatever N is, and a late joiner hears one within SS_TR_IMAX.
+ * Bare metal keeps the flat re-drive (no caller there yet, crown).
+ * -DSWARM_STOP_NC_FLAT_REDRIVE: the flat re-drive here too ([stop-trickle] T2). */
+#define SS_TRICKLE 1
+#define SS_TR_IMAX 32                     /* ticks of 500 ms = 16 s         */
+#define SS_TR_K    1
+static UW  ss_tr_I = SS_REDRIVE_TICKS, ss_tr_t = 0, ss_tr_n = 0, ss_tr_c = 0;
+static INT ss_tr_now = 0;                 /* a new command: send next tick  */
+static U4  ss_tr_rng = 0;
+
+static void ss_tr_interval(void)
+{
+    if (ss_tr_rng == 0) ss_tr_rng = 0x9E3779B9u ^ ((U4)drpc_my_node * 2654435761u) ^ (U4)ss_rd_sent;
+    ss_tr_rng = ss_tr_rng * 1103515245u + 12345u;
+    ss_tr_n = 0;
+    ss_tr_c = 0;
+    ss_tr_t = ss_tr_I / 2 + (UW)((ss_tr_rng >> 8) % (ss_tr_I - ss_tr_I / 2));
+}
+static void ss_tr_reset(void)
+{
+    ss_tr_I = SS_REDRIVE_TICKS;
+    ss_rd_resets++;
+    ss_tr_interval();
+}
+static UW ss_rd_interval(void) { return ss_tr_I; }
+#elif defined(_TK_HOSTED_LIBC_)
 static UW ss_rd_interval(void) { return SS_REDRIVE_TICKS; }
 #endif
 
@@ -169,6 +202,10 @@ static void ss_forward(const U1 *cmd)
     for (i = 0; i < SWARM_STOP_CMD_LEN; i++) ss_fwd[i] = cmd[i];
     ss_have_fwd = 1;
     ss_ticks = SS_REDRIVE_TICKS;          /* send at the next tick          */
+#if defined(SS_TRICKLE)
+    ss_tr_now = 1;
+    ss_tr_reset();
+#endif
 }
 
 /* ---- persist: swarm-stop.st under PKERNEL_PFS_DIR ------------------ */
@@ -642,6 +679,10 @@ void swarm_stop_net_tick(void (*out)(const char *))
 {
     W r;
     INT rc;
+#if defined(_TK_HOSTED_LIBC_)
+    UW heard_now = 0;
+    (void)heard_now;                      /* read by the Trickle only       */
+#endif
     if (ss_sub < 0)
         ss_sub = kdds_open_poll_scoped(SWARM_STOP_TOPIC, KDDS_QOS_LATEST_ONLY, KDDS_SCOPE_GLOBAL);
     if (ss_pub < 0)
@@ -651,7 +692,7 @@ void swarm_stop_net_tick(void (*out)(const char *))
         UH sq = kdds_topic_count(ss_sub);
         UW d = ss_rd_seq_ok ? (UW)(UH)(sq - ss_rd_seq) : 0;
         ss_rd_seq = sq; ss_rd_seq_ok = 1;
-        if (d > ss_rd_own) { ss_rd_heard += d - ss_rd_own; ss_rd_own = 0; }
+        if (d > ss_rd_own) { ss_rd_heard += d - ss_rd_own; heard_now = d - ss_rd_own; ss_rd_own = 0; }
         else ss_rd_own -= d;
     }
 #endif
@@ -667,6 +708,16 @@ void swarm_stop_net_tick(void (*out)(const char *))
 #endif
             }
             PK_NOSW_LEAVE();
+#if defined(SS_TRICKLE)
+            /* N5-REDRIVE: new copies of our command count toward k; a signed
+             * older one (refused as a replay) means its sender needs ours */
+            if (heard_now && ss_have_fwd) {
+                if ((UW)r == SWARM_STOP_CMD_LEN && ss_eq(ss_rx, ss_fwd, SWARM_STOP_CMD_LEN))
+                    ss_tr_c += heard_now;
+                else if (rc == SWARM_STOP_E_REPLAY)
+                    ss_tr_reset();
+            }
+#endif
             ss_out = out;
             if (rc == SWARM_STOP_OK) {
                 out("[stop] network command accepted: ");
@@ -683,7 +734,28 @@ void swarm_stop_net_tick(void (*out)(const char *))
             }
         }
     }
-#if !defined(SWARM_STOP_NO_FORWARD)
+#if !defined(SWARM_STOP_NO_FORWARD) && defined(SS_TRICKLE)
+    if (ss_have_fwd && ss_pub >= 0) {
+        INT send = 0;
+        if (ss_tr_t == 0) { ss_tr_now = 1; ss_tr_reset(); }   /* restored */
+        if (ss_tr_now) { send = 1; ss_tr_now = 0; }
+        ss_tr_n++;
+        if (ss_tr_n == ss_tr_t && ss_tr_c < SS_TR_K) send = 1;
+        if (ss_tr_n >= ss_tr_I) {
+            ss_tr_I = ss_tr_I * 2 > SS_TR_IMAX ? SS_TR_IMAX : ss_tr_I * 2;
+            ss_tr_interval();
+        }
+        if (send) {
+            PK_NOSW_ENTER();              /* ss_fwd may be rewritten by apply */
+            (void)kdds_pub(ss_pub, ss_fwd, (W)SWARM_STOP_CMD_LEN);
+            ss_rd_sent++; ss_rd_own++;
+#if defined(SWARM_STOP_SEND_ONCE)
+            ss_have_fwd = 0;              /* falsifier: [stop-live] L4 (late) */
+#endif
+            PK_NOSW_LEAVE();
+        }
+    }
+#elif !defined(SWARM_STOP_NO_FORWARD)
     if (ss_have_fwd && ss_pub >= 0 && ++ss_ticks >= SS_REDRIVE_TICKS) {
         ss_ticks = 0;
         PK_NOSW_ENTER();                  /* ss_fwd may be rewritten by apply */
