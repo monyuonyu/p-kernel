@@ -4523,6 +4523,20 @@ jobs:
           UNN_KERNEL=/tmp/pk-mc-nc timeout 900 tests/host/run_survival4_undo_net.sh | tee surv4un_np.log || true
           grep -aF '[undo-net] w2-survives FAIL' surv4un_np.log
           grep -aF '[undo-net] w1-peer-back PASS' surv4un_np.log
+          # UNFQ (12-12): a teach or revise from a peer is in mind.fq at once,
+          # not at the next sleep round (feat/next 0b686860 went red on w2: B
+          # life 2 held green, its record said blue). -DDMN_TEST_NO_FQ_SAVE
+          # takes the round's save away, so w2 holds only by the net path's
+          # own save; -DUNFQ_NC_NET_NOSAVE takes that away too: w2 red.
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DDMN_TEST_NO_FQ_SAVE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-unfq
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 "EXTRA_CFLAGS=-DDMN_TEST_NO_FQ_SAVE -DUNFQ_NC_NET_NOSAVE" >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-unfq-nc
+          UNN_KERNEL=/tmp/pk-unfq timeout 900 tests/host/run_survival4_undo_net.sh | tee surv4un_fq.log
+          grep -aF '[undo-net] ALL PASS' surv4un_fq.log
+          UNN_KERNEL=/tmp/pk-unfq-nc timeout 900 tests/host/run_survival4_undo_net.sh | tee surv4un_fqnc.log || true
+          grep -aF '[undo-net] w2-survives FAIL' surv4un_fqnc.log
+          grep -aF '[undo-net] w1-peer-back PASS' surv4un_fqnc.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DMC_NC_UNDO_NOWHY >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-undo-nc
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
