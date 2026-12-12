@@ -522,23 +522,24 @@ static float heldout_loss(st_model *m, int seqlen, int train_end, int count)
  * The values are the same numbers as before. tk_chg_pri is a WEAK reference
  * (the tests that #include this file have no kernel): absent = no change.
  * -DPROBE_NC_NO_YIELD: never drop, never breathe (run_probe_stall.sh p1 red). */
-extern int tk_chg_pri(int tskid, int tskpri) __attribute__((weak));
 #ifndef PROBE_PRI
 #define PROBE_PRI   4
 #endif
 #define PROBE_TRIES 3
-
+#if PK_NOSW_CAN_BREATHE && !defined(PROBE_NC_NO_YIELD)
+extern int tk_chg_pri(int tskid, int tskpri) __attribute__((weak));
 static int probe_yield_begin(void)
 {
-#if PK_NOSW_CAN_BREATHE && !defined(PROBE_NC_NO_YIELD)
-    if (tk_chg_pri && tk_chg_pri(0 /* TSK_SELF */, PROBE_PRI) == 0) return 1;
-#endif
-    return 0;
+    return tk_chg_pri && tk_chg_pri(0 /* TSK_SELF */, PROBE_PRI) == 0;
 }
 static void probe_yield_end(int on)
 {
     if (on) (void)tk_chg_pri(0 /* TSK_SELF */, 0 /* back to the initial priority */);
 }
+#else
+static int  probe_yield_begin(void) { return 0; }
+static void probe_yield_end(int on) { (void)on; }
+#endif
 
 /* one held-out window for a probe: st_eval_loss, breathing when `on` */
 static float probe_eval(st_model *m, const uint8_t *buf, int seqlen, int *np, int on)
