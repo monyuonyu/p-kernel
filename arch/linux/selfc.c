@@ -900,6 +900,12 @@ static void selfc_run_germ(const char *name)
 #if defined(SELFC_NC_HEAD)
         aseq = selfc_head_seq(name);    /* falsifier: run the head ([selfc-split] q3) */
 #endif
+        SELFC_USTE *se = ust_get(name);
+        if (se && ust_is_bad(&se->r, aseq)) {     /* 2-3: belt — never a bad one */
+            tm_printf((const UB *)"[selfc] REFUSING to run '%s' — version %u is "
+                      "BAD (adopt another)\n", (const UB *)name, (unsigned)aseq);
+            return;
+        }
         U1 id[PFS_ID_LEN];
         if (!selfc_unit_id(name, aseq, id)
             || memcmp(id, selfc_adopt_tbl[ai].id, PFS_ID_LEN) != 0) {

@@ -1482,6 +1482,27 @@ jobs:
           SPLIT_KERNEL=/tmp/pk-split-retire timeout 260 bash tests/host/run_selfc_split.sh | tee selfc_split_retire.log || true
           grep -aF '[selfc-split] q8-retire-signed FAIL' selfc_split_retire.log
           grep -aF '[selfc-split] q5-retire PASS' selfc_split_retire.log
+      # ROADMAP 2-3 (research/selfc-unit-states.md): candidate, trial, active,
+      # bad, retired. A bad version is refused by adopt, the rollback goes to
+      # the version active before (not seq-1), retire stops the germ, the
+      # states survive a restart (p-fs ust/<node>/<name>) and are in self/lin.
+      # Two sessions, ~90 s a run. Negatives: SELFC_NC_SEQ_ROLLBACK turns s2
+      # red, SELFC_NC_FORGET (ust/ never written) turns s4 red.
+      - name: selfc unit states (selfc-states, 2-3) and its negatives
+        run: |
+          timeout 300 bash tests/host/run_selfc_states.sh | tee selfc_states.log
+          grep -aF '[selfc-states] ALL PASS' selfc_states.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_SEQ_ROLLBACK >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-states-seq
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_FORGET >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-states-forget
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          STATES_KERNEL=/tmp/pk-states-seq timeout 300 bash tests/host/run_selfc_states.sh | tee selfc_states_seq.log || true
+          grep -aF '[selfc-states] s2-back-to-active FAIL' selfc_states_seq.log
+          grep -aF '[selfc-states] s1-trial-bad PASS' selfc_states_seq.log
+          STATES_KERNEL=/tmp/pk-states-forget timeout 300 bash tests/host/run_selfc_states.sh | tee selfc_states_forget.log || true
+          grep -aF '[selfc-states] s4-restart-keeps FAIL' selfc_states_forget.log
+          grep -aF '[selfc-states] s2-back-to-active PASS' selfc_states_forget.log
       # ROADMAP 0-9: malformed packets into the raft / spawn / pmesh / kloader
       # receive functions are dropped and counted (arch/common/rx_bounds_test.c).
       # Its own invocation: the cert leaves junk raft entries behind.
