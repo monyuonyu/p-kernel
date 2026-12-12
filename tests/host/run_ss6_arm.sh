@@ -13,6 +13,8 @@
 #       asks)
 #   A2  `ss6live` on node 1 still goes over the wire: wire_sent >= 1 and the
 #       live hash = the single hash
+#   A3  after the cert, one more `student loss` asks nobody (the arm was put
+#       back; audit-283)
 #   A0  all 3 alive at the end, no crash line
 # Env: SS6A_CFLAGS (build flags; the script builds and cleans boot/linux*
 #      unless SS6A_KERNEL names a binary), SS6A_PORT (7451), SS6A_LOGDIR.
@@ -107,6 +109,22 @@ if [ -n "$SINGLE" ] && [ "$SINGLE" = "$LIVE" ] && [ "${WS:-0}" -ge 1 ]; then
     res A2 PASS "wire_sent $WS, live = single $SINGLE"
 else
     res A2 FAIL "wire_sent ${WS:-none}, single ${SINGLE:-none} live ${LIVE:-none}"
+fi
+
+# A3 (audit-283): the arm is off again after the cert. A forgotten disarm
+# leaves the shell task armed, and its next resident forward asks the peers.
+printf 'ss6live count\n' >&11
+n=0; while [ "$(ncount)" -lt 3 ] && [ "$n" -lt 120 ]; do sleep 0.5; n=$((n + 1)); done
+S2=""; [ "$(ncount)" -ge 3 ] && S2=$(sent)
+printf 'student loss\n' >&11
+n=0; while [ "$(nl)" -lt 3 ] && [ "$n" -lt 600 ]; do sleep 0.5; n=$((n + 1)); done
+printf 'ss6live count\n' >&11
+n=0; while [ "$(ncount)" -lt 4 ] && [ "$n" -lt 120 ]; do sleep 0.5; n=$((n + 1)); done
+S3=""; [ "$(ncount)" -ge 4 ] && S3=$(sent)
+if [ -n "$S2" ] && [ -n "$S3" ] && [ "$S3" = "$S2" ] && [ "$(nl)" -ge 3 ]; then
+    res A3 PASS "requests sent $S2 -> $S3 over a student loss after the cert"
+else
+    res A3 FAIL "requests sent ${S2:-none} -> ${S3:-none} over a student loss after the cert ($(nl) loss lines)"
 fi
 
 alive=0
