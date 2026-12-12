@@ -1850,6 +1850,16 @@ jobs:
           NS_MAX=3 NS_TAU=400 NS_KERNEL=/tmp/pk-dns-nc timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall_nc.log || true
           grep -aF '[dmn-netstall] g1-gaps FAIL' dmn_netstall_nc.log
           grep -aF '[dmn-netstall] g3-trained PASS' dmn_netstall_nc.log
+      # DNS-E1 (dmn-netstall.md §6): the breath's detection has teeth. student.c
+      # under ASan with the test standing in for preempt.c and intruding at a
+      # chosen breath (another forward frees the cache / a writer). nc =
+      # -DDNS_NC_NO_DETECT: the epoch cases die with heap-use-after-free. ~1 min.
+      - name: the DMN breath leaves when another forward or a writer came in ([dns-e1], BLOCKING)
+        run: |
+          timeout 300 tests/host/run_dns_e1.sh | tee dns_e1.log
+          grep -aF '[dns-e1] ALL PASS' dns_e1.log
+          timeout 300 tests/host/run_dns_e1.sh nc | tee dns_e1_nc.log
+          grep -aF '[dns-e1] NC RED as expected' dns_e1_nc.log
       - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null
