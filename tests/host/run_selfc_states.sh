@@ -94,15 +94,19 @@ rb=$(A | grep -aoE "rollback 'u' [0-9]+->[0-9]+" | tr '\n' ' ' | sed 's/ $//')
 [ "$rb" = "rollback 'u' 4->2" ] && res s2-back-to-active PASS "[$rb]" \
     || res s2-back-to-active FAIL "rollbacks [$rb] (want [rollback 'u' 4->2])"
 
-# s3: after the RETIRED line, no tick of w (allow 1 s for one in flight)
+# s3: the germ is reaped as stopped, and no tick of w after that line. Ticks
+# written before the SIGKILL may still be drained after the RETIRED line (2
+# under load, audit-280); the stop line closes the wire, so none after it.
 rl=$(A | grep -an "RETIRED 'w'" | head -1 | cut -d: -f1)
+sl=$(A | grep -an "\[selfc-proc\] 'w'@1 stopped (retired)" | head -1 | cut -d: -f1)
 before=$(A | grep -ac "\[unit:w\] tick")
-after=0
+after=0; afters=0
 [ -n "$rl" ] && after=$(A | tail -n +"$((rl + 1))" | grep -ac "\[unit:w\] tick")
+[ -n "$sl" ] && afters=$(A | tail -n +"$((sl + 1))" | grep -ac "\[unit:w\] tick")
 stop=$(A | grep -ac "\[selfc-proc\] 'w'@1 stopped (retired)")
-if [ -n "$rl" ] && [ "$before" -ge 2 ] && [ "$after" -le 1 ] && [ "$stop" = 1 ]; then
-    res s3-retire-stops PASS "ticks $before, after the retire $after, stopped $stop"
-else res s3-retire-stops FAIL "retire line [${rl:-none}], ticks $before, after $after (want <=1), stopped $stop"; fi
+if [ -n "$rl" ] && [ -n "$sl" ] && [ "$sl" -gt "$rl" ] && [ "$before" -ge 2 ] && [ "$afters" = 0 ] && [ "$stop" = 1 ]; then
+    res s3-retire-stops PASS "ticks $before, after the retire $after, after the stop $afters, stopped $stop"
+else res s3-retire-stops FAIL "retire line [${rl:-none}], stop line [${sl:-none}], ticks $before, after the retire $after, after the stop $afters (want 0), stopped $stop"; fi
 
 # s4: after the restart
 run4=$(B | grep -aoE "REFUSING to run 'u'|\[selfc\] run 'u' version [0-9]+ \(adopted\)" | head -1)
