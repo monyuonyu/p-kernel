@@ -99,11 +99,23 @@ EXPORT void net_task(INT stacd, void *exinf)
     (void)stacd; (void)exinf;
     const char *wt = getenv("PKERNEL_WRTT_TRACE");
     INT trace = (wt && wt[0] == '1');
+    /* DNS-NC-TEETH: the gap line's threshold, 100 ms unless
+     * PKERNEL_WRTT_GAP_MS (10..1000) says otherwise. A trace setting only:
+     * [dmn-netstall]'s negative arm reads 50 ms, because a pass without
+     * breaths was only 105-174 ms on a GitHub runner (CI 48982196154) and
+     * under 100 on a faster one (CI 49006102364: no gap, the negative green). */
+    UW gap_ms = 100;
+    const char *gm = getenv("PKERNEL_WRTT_GAP_MS");
+    if (trace && gm) {
+        UW v = 0;
+        while (*gm >= '0' && *gm <= '9' && v < 100000) v = v * 10 + (UW)(*gm++ - '0');
+        if (v >= 10 && v <= 1000) gap_ms = v;
+    }
     UW last = trace ? wgap_us() : 0;
     for (;;) {
         if (trace) {
             UW now = wgap_us(), g = wgap_ms_since(last, now);
-            if (g > 100) tm_printf((const UB *)"[wrtt] gap ms=%u t=%u\r\n", (unsigned)g, (unsigned)now);
+            if (g > gap_ms) tm_printf((const UB *)"[wrtt] gap ms=%u t=%u\r\n", (unsigned)g, (unsigned)now);
             last = now;
         }
         INT len = rtl8139_recv(rtl_rx_pkt, (INT)sizeof(rtl_rx_pkt));
