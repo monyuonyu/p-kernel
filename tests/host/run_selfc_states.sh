@@ -15,6 +15,11 @@
 #   s5 self/lin has the state changes in order (kind 9, uv = ver | state<<10)
 #   s6 two nodes over a relay: node 2 holds node 1's replicated record but
 #      reads only its own records (node 1 adopted u, node 2 refuses to run it)
+#   c1 (audit-280) after a second restart, `selfc run w` (retired in A) is
+#      refused: a retire that is not saved lets w run again (auditor's mutant
+#      m5, green on s1-s6)
+#   c2 (audit-280) x: adopt 1, adopt 2, try 1 dies (bad) -> back to active 2,
+#      2 dies -> prev 1 is bad -> DEAD, never 'rollback x 2->1' (mutant m3)
 #
 # Negative controls (build flags): -DSELFC_NC_SEQ_ROLLBACK (rollback to
 # seq-1) turns s2 red, -DSELFC_NC_FORGET (ust/ is never written) turns s4 red,
@@ -155,6 +160,28 @@ if [ "${STATES_NO_S6:-0}" != 1 ]; then
         res s6-own-records PASS "node 2 holds node 1's $N1 and unit/u, run refused"
     else res s6-own-records FAIL "node 1 record [${N1:-none}] and unit/u on node 2: $got, node 1 adopted $adopted6, node 2 run [$run6] (want refused)"; fi
 fi
+
+# ---- audit-280 session C (c1, c2; the same p-fs dir, a second restart) ----
+LCC="$LOGDIR/states-cc.log"
+{ sleep 4
+  echo "selfc run w";         sleep 4
+  echo "selfc save x crash";  sleep 2
+  echo "selfc save x crash";  sleep 2
+  echo "selfc adopt x 1";     sleep 2
+  echo "selfc adopt x 2";     sleep 2
+  echo "selfc try x 1";       sleep 12
+  echo "exit"; } |
+  timeout 90 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/pfs" "$KERNEL" > "$LCC" 2>&1
+tr -d '\r' < "$LCC" | grep -aE '\[selfc|\[unit:' | sed 's/^/  C| /'
+c1=$(tr -d '\r' < "$LCC" | grep -ac "REFUSING to run 'w' — retired")
+c1t=$(tr -d '\r' < "$LCC" | grep -ac "\[unit:w\] tick")
+[ "$c1" = 1 ] && [ "$c1t" = 0 ] && echo "[selfc-states] c1-retire-kept PASS" \
+    || { echo "[selfc-states] c1-retire-kept FAIL refused $c1 ticks $c1t"; fail=1; }
+rbx=$(tr -d '\r' < "$LCC" | grep -aoE "rollback 'x' [0-9]+->[0-9]+" | tr '\n' ' ' | sed 's/ $//')
+dx=$(tr -d '\r' < "$LCC" | grep -ac "unit 'x' DEAD")
+[ "$rbx" = "rollback 'x' 1->2" ] && [ "$dx" -ge 1 ] && echo "[selfc-states] c2-no-bad-prev PASS [$rbx] dead $dx" \
+    || { echo "[selfc-states] c2-no-bad-prev FAIL [$rbx] dead $dx"; fail=1; }
+
 
 if [ "$fail" = 0 ]; then echo "[selfc-states] ALL PASS"; else echo "[selfc-states] FAIL"; fi
 exit "$fail"
