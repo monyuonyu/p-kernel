@@ -49,6 +49,6 @@
 - 検出（epoch・gen）の歯は 3 回取っても見えない（DNS-E1）: ASan では起動が遅く、突きと息継ぎが重ならなかった（捨てた 0）。UBSan は既存の swim.c の IP4 の int シフトで起動直後に止まる。決まった所で割り込む試験用の動詞が要る。
 - 読み: DMN は優先度 13（student_region_task と同じ、同じ優先度は息継ぎで譲らない）。息継ぎで走るのは上の優先度の task だけで、g_student の書き手は abort（gen）か forward（epoch）を通る。abort と重なって捨てたときカーソルは i に戻るが、次の呼び出しで新しいバッチが 0 から始まる＝害なし。
 
-## 7. DNS-E1: 検出の歯（12-12 15:15 の回、実装者。監査待ち）
+## 7. DNS-E1: 検出の歯（12-12 15:15 の回、実装者。監査-282 PASS: 試験先 49679a95 の nc は NC FAIL・合わせた木 ALL PASS 2/2・nc は epoch 2 腕 UAF と gen 2 腕 FAIL・監査者の壊し 3 つ（gen を見ない／forward が判定を無視／backward が無視）は狙いの 2 腕が赤）
 
 偶然の重なりを待つのをやめ、単体の試験で決まった息継ぎに割り込む: `tests/host/run_dns_e1.sh`（dns_e1_test.c が preempt.c の代わりに pk_nosw_breathe を持ち、student.c を -DPK_NOSW_HOSTED・ASan で）。腕は clean（息継ぎ forward 3・backward 3、logits と grad は持ち主なしと全バイト同じ）・fwd-epoch（1 回目の息継ぎで別の st_forward＝cache を解放）・fwd-gen（書き手＝gen+1）・bwd-epoch・bwd-gen。master の木で ALL PASS、陰性 `-DDNS_NC_NO_DETECT`（新しい口: 息継ぎはするが 2 つの数を見ない）で epoch の 2 腕は heap-use-after-free、gen の 2 腕は FAIL、clean は PASS。試験を先に入れた時点（口が無い）では nc が NC FAIL＝試験先の赤。既定のビルドの student.o の .text は口を足す前と同じ（cmp）。CI は stop-student のジョブの [dmn-netstall] の後。限界: DMN の呼び手（sleep_rounds_resume の捨てる道・カーソル）は通らない＝それは [dmn-netstall] p1。
