@@ -555,14 +555,77 @@ int arch_linux_net_init(void)
     return n;
 }
 
+/* N5 (docs/architecture/30-module/research/n5-entry.md §3): what this node
+ * sends and receives, counted on the node so 256 nodes need no `relay -v`.
+ * Frames and bytes of the Ethernet frame handed to / taken from the transport
+ * (relay header not included), in total and per topic = UDP destination port
+ * (port 0 = not IPv4 UDP, or the topic table is full). Observation only: the
+ * frame is not changed and nothing reads these but `rx` ([net-io]). */
+#define NIO_TOPICS 24
+static unsigned long long nio_tot[4];                /* tx frames, tx bytes, rx frames, rx bytes */
+static unsigned      nio_port[NIO_TOPICS];
+static unsigned char nio_used[NIO_TOPICS];
+static unsigned long long nio_cnt[NIO_TOPICS][4];
+
+static unsigned nio_topic(const unsigned char *f, int len)
+{
+    if (len < 14 + 20 || f[12] != 0x08 || f[13] != 0x00) return 0;
+    if ((f[14] >> 4) != 4 || f[14 + 9] != 17) return 0;
+    int ihl = (f[14] & 0x0f) * 4;
+    if (ihl < 20 || len < 14 + ihl + 4) return 0;
+    return ((unsigned)f[14 + ihl + 2] << 8) | f[14 + ihl + 3];
+}
+
+static void nio_note(const void *frame, int len, int rx)
+{
+    if (len <= 0) return;
+    unsigned port = nio_topic((const unsigned char *)frame, len);
+    int k, slot = -1, zero = -1;
+    nio_tot[rx * 2]     += 1;
+    nio_tot[rx * 2 + 1] += (unsigned long long)len;
+    for (k = 0; k < NIO_TOPICS; k++) {
+        if (nio_used[k] && nio_port[k] == port) { slot = k; break; }
+        if (nio_used[k] && nio_port[k] == 0) zero = k;
+    }
+    if (slot < 0) {
+        for (k = 0; k < NIO_TOPICS && nio_used[k]; k++) ;
+        if (k < NIO_TOPICS) {
+            slot = k; nio_used[k] = 1; nio_port[k] = port;
+        } else if (zero >= 0) {
+            slot = zero;                         /* table full: into port 0 */
+        } else {
+            slot = NIO_TOPICS - 1;               /* last slot becomes port 0 */
+            nio_port[slot] = 0;
+        }
+    }
+    nio_cnt[slot][rx * 2]     += 1;
+    nio_cnt[slot][rx * 2 + 1] += (unsigned long long)len;
+}
+
+/* k = -1: the totals (returns 1). k = 0..: topic row k (returns 0 past the
+ * last used row). c[] = tx frames, tx bytes, rx frames, rx bytes. */
+int net_io_row(int k, unsigned *port, unsigned long long c[4])
+{
+    const unsigned long long *s;
+    if (k < 0) { s = nio_tot; *port = 0; }
+    else if (k < NIO_TOPICS && nio_used[k]) { s = nio_cnt[k]; *port = nio_port[k]; }
+    else return 0;
+    c[0] = s[0]; c[1] = s[1]; c[2] = s[2]; c[3] = s[3];
+    return 1;
+}
+
 int arch_linux_net_send(const void *frame, int len)
 {
-    return g_send ? g_send(frame, len) : -1;
+    int r = g_send ? g_send(frame, len) : -1;
+    if (r >= 0) nio_note(frame, len, 0);
+    return r;
 }
 
 int arch_linux_net_recv(void *buf, int maxlen)
 {
-    return g_recv ? g_recv(buf, maxlen) : 0;
+    int n = g_recv ? g_recv(buf, maxlen) : 0;
+    if (n > 0) nio_note(buf, n, 1);
+    return n;
 }
 
 int arch_linux_net_node_id(void)
