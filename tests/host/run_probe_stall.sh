@@ -14,7 +14,9 @@
 # one, no training: the weights are the same on every run), then:
 #   q0 a quiet 12 s window: gaps > 100 ms <= PS_MAX (the node is calm)
 #   p0 PS_N (4) `cradle probe` and 1 `cradle probe-canon` all answered
-#   p1 inside the probe window, gaps > 100 ms <= PS_MAX (1)
+#   t0 the console went idle after the probes (swim's trace lines between the
+#      end mark and the tail), else the gaps were never reported
+#   p1 from the first probe to the tail, gaps > 100 ms <= PS_MAX (1)
 #   p2 the longest of them <= PS_TAU (250 ms, the region tau)
 # The probe values are printed (PS-VALUES) so two kernels can be compared.
 # Env: PS_KERNEL (binary), PS_N, PS_MAX, PS_TAU, PS_LOGDIR, PS_PORT.
@@ -45,12 +47,15 @@ feed() {
     echo "echo PS-QUIET-BEGIN"; sleep 12; echo "echo PS-QUIET-END"; sleep 1
     echo "echo PS-PROBE-BEGIN"
     local k=0
-    while [ "$k" -lt "$PS_N" ]; do echo "cradle probe"; sleep 5; k=$((k + 1)); done
+    while [ "$k" -lt "$PS_N" ]; do echo "cradle probe"; sleep 6; k=$((k + 1)); done
     echo "cradle probe-canon"; sleep 6
-    echo "echo PS-PROBE-END"; sleep 2; echo "exit"
+    # a probe can take longer than the pause: the lines queue, and net_task
+    # only prints its gap when it polls again. So idle 15 s after the mark
+    # (t0 below checks that the node did run its other tasks there)
+    echo "echo PS-PROBE-END"; sleep 15; echo "echo PS-TAIL"; sleep 2; echo "exit"
 }
 feed |
-  timeout $((60 + PS_N * 5 + 40)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
+  timeout $((70 + PS_N * 6 + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
       PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" > "$L" 2>&1
 
 fail=0
@@ -60,11 +65,16 @@ gaps_in() {
     tr -d '\r' < "$L" | awk -v b="$1" -v e="$2" \
         'index($0, e) { on = 0 } on && /\[wrtt\] gap ms=/ { sub(/.*gap ms=/, ""); sub(/ .*/, ""); print } index($0, b) { on = 1 }'
 }
-for m in PS-QUIET-BEGIN PS-QUIET-END PS-PROBE-BEGIN PS-PROBE-END; do
+for m in PS-QUIET-BEGIN PS-QUIET-END PS-PROBE-BEGIN PS-PROBE-END PS-TAIL; do
     grep -aq "$m" "$L" || res g0-mark FAIL "no $m in the log"
 done
 qg=$(gaps_in PS-QUIET-BEGIN PS-QUIET-END)
-pg=$(gaps_in PS-PROBE-BEGIN PS-PROBE-END)
+pg=$(gaps_in PS-PROBE-BEGIN PS-TAIL)
+# t0: swim's trace lines between the end mark and the tail = the console was
+# idle there, so a net_task held off by the probes has polled and said so
+tw=$(tr -d '\r' < "$L" | awk 'index($0, "PS-TAIL") { on = 0 } on && /\[wrtt\] (tx|rx) / { n++ } index($0, "PS-PROBE-END") { on = 1 } END { print n + 0 }')
+[ "$tw" -ge 1 ] && res t0-idle PASS "$tw swim trace line(s) after the probes (the console went idle)" \
+    || res t0-idle FAIL "no swim trace line after the probes: the console never went idle (unmeasurable)"
 qn=$(echo "$qg" | grep -c '[0-9]')
 pn=$(echo "$pg" | grep -c '[0-9]')
 pmx=$(echo "$pg" | sort -n | tail -1); pmx=${pmx:-0}
