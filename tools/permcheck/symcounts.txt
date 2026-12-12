@@ -28,4 +28,5 @@ arch/linux/selfc.c	"save"	1
 arch/linux/selfc.c	selfc_isolation_on	3
 arch/linux/selfc.c	selfc_run_germ	4
 arch/linux/selfc.c	selfc_sign_adopted	3
+arch/linux/selfc.c	selfc_try	3
 arch/linux/x86_64/usermain.c	swarm_stop_refuses_mind	2
