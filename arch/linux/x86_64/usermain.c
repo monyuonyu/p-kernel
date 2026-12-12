@@ -291,6 +291,37 @@ static void cmd_help(void)
     print("  (any other text is echoed back)\r\n");
 }
 
+/* N5 (research/n5-entry.md §3): the node-side send/receive counters of
+ * net_dispatch.c. One [net-io] line (totals), then one [net-io-t] line per
+ * topic (UDP destination port; port=0 is everything else). */
+extern int net_io_row(int k, unsigned *port, unsigned long long c[4]);
+static void nio_print(void)
+{
+    static const char *const nm[4] = { " txf=", " txb=", " rxf=", " rxb=" };
+    unsigned long long c[4];
+    unsigned port;
+    int k;
+    for (k = -1; net_io_row(k, &port, c); k++) {
+        char b[160]; int i = 0, j, t;
+        const char *h = (k < 0) ? "[net-io]" : "[net-io-t] port=";
+        while (*h) b[i++] = *h++;
+        if (k >= 0) {
+            char d[12]; unsigned p = port; t = 0;
+            do { d[t++] = (char)('0' + p % 10); p /= 10; } while (p);
+            while (t) b[i++] = d[--t];
+        }
+        for (j = 0; j < 4; j++) {
+            char d[24]; unsigned long long v = c[j]; const char *s = nm[j];
+            while (*s) b[i++] = *s++;
+            t = 0;
+            do { d[t++] = (char)('0' + (int)(v % 10)); v /= 10; } while (v);
+            while (t) b[i++] = d[--t];
+        }
+        b[i++] = '\r'; b[i++] = '\n';
+        sio_send_frame((const UB *)b, i);
+    }
+}
+
 static void cmd_rx(void)
 {
     char buf[80]; INT i = 0;
@@ -318,6 +349,7 @@ static void cmd_rx(void)
     }
     #undef APPEND
     #undef APPEND_DEC
+    nio_print();
 }
 
 static void cmd_ver(void)
