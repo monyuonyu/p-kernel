@@ -5071,6 +5071,8 @@ jobs:
       # (run_n5_curve.sh, 64..256 nodes, 5-21 GB) are not in CI.
       - name: "[n5c-self] N5 judge V1..V4 (flat / growing / missing / unmeasurable records)"
         run: python3 tests/host/n5_curve_selftest.py
+
+  distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
     # samples/19_dynamic_id/run_dynamic_id.sh) was referenced anywhere in CI.
     # These three are self-contained on localhost (p-kernel processes + ./relay
