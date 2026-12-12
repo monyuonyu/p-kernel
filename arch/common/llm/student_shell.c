@@ -513,8 +513,10 @@ static float heldout_loss(st_model *m, int seqlen, int train_end, int count)
  * net_task (3). A held-out read of 10-odd windows is 1-2 s of compute, so the
  * node did not poll the network for all of it (12-11: 1.4-1.9 s gaps), region
  * or not: only a higher task can take the CPU. For those reads the console
- * drops to PROBE_PRI, just under net_task and still above every other task
- * (the DMN and the region merge are 13, the rest 5-8), and becomes the breath
+ * drops to PROBE_PRI, just under net_task and above the DMN and the region
+ * merge (13) and the rest (5-8); guard's supervisor shares 4 (audit-285: a
+ * short poll that restarts dead workers, never a weight writer; a drpc task a
+ * peer asks for at 1-4 can also run, as it could before), and becomes the breath
  * owner, so st_forward's DMN-NETSTALL breaths let a waiting net_task in. No
  * other task can run meanwhile, so the weights are not changed under the read;
  * a breath that still saw another forward or a writer (st_breath_broken) reads

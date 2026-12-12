@@ -95,7 +95,7 @@
 
 ## 11. CRADLE-PROBE-STALL: 卓の probe も止めない（12-13 03:05 の回、実装者。監査待ち）
 
-原因: `cradle probe`・`probe-canon` は卓（init task、優先度 1）で held の窓を読む。net_task は 3＝卓が計算している間は区間の有無に関係なく走れない（12-11 に見えた 1.4〜1.9 秒）。直し（student_shell.c だけ、hosted）: 2 つの probe の読みの間だけ卓を優先度 4（net_task のすぐ下、他の全タスクより上）に下げ（tk_chg_pri、弱い参照）、息継ぎの持ち主になる＝st_forward の息継ぎで net_task が入る。他のタスクは走れないので読みの間に重みは変わらない。息継ぎが別の forward か書き手を見たら（st_breath_broken）その窓を読み直す（最大 3 回）。終わりに初期優先度へ（tk_chg_pri の 0）。陰性 -DPROBE_NC_NO_YIELD。
+原因: `cradle probe`・`probe-canon` は卓（init task、優先度 1）で held の窓を読む。net_task は 3＝卓が計算している間は区間の有無に関係なく走れない（12-11 に見えた 1.4〜1.9 秒）。直し（student_shell.c だけ、hosted）: 2 つの probe の読みの間だけ卓を優先度 4（net_task のすぐ下。**監査-285: 「他の全タスクより上」は不正確**＝guard の監視タスクも 4、drpc は相手の頼みで 1〜10 のタスクを作る。どちらも重みを書かず、書き手は st_breath_broken が見る）に下げ（tk_chg_pri、弱い参照）、息継ぎの持ち主になる＝st_forward の息継ぎで net_task が入る。他のタスクは走れないので読みの間に重みは変わらない。息継ぎが別の forward か書き手を見たら（st_breath_broken）その窓を読み直す（最大 3 回）。終わりに初期優先度へ（tk_chg_pri の 0）。陰性 -DPROBE_NC_NO_YIELD。
 
 試験 run_probe_stall.sh（`[probe-stall]`）: 1 台・蒸留なし（-DST_DMN_INTERVAL=1）・新しい赤子、probe 4 回と probe-canon 1 回、印 PS-TAIL まで net_task の 100 ms 超えの gap を数える。t0 は終わりの印と PS-TAIL の間に swim の trace がある（卓が暇になった＝gap が報告された）こと。**私の誤り**: 最初の形は終わりの印で数えるのをやめ、すぐ exit したので、溜まった probe の後の gap が出る前に終わり master でも緑だった（3 腕×2 回）。
 
