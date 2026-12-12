@@ -113,6 +113,10 @@ _Static_assert(sizeof(LM_SELF_ENTRY) <= PFS_BLOCK_MAX,
 #define LM_SELF_EV_PERM       8    /* ROADMAP 2-1: the allowed set changed;    */
                                    /* uv = allow mask (bit n = Ln) | cause<<8  */
                                    /* (perm.h, 30-module/perm-stage.md)        */
+#define LM_UNIT_EV_STATE      9    /* ROADMAP 2-3: a unit version changed state */
+                                   /* uv = version | state<<10 (1 trial,       */
+                                   /* 2 active, 3 bad, 4 retired); eng_digest  */
+                                   /* also covers the unit name (selfc.c ust)  */
 
 /* age_ms layout for a unit event: [31:28]=kind [27:20]=sig [19:0]=uv|to<<10 */
 #define LM_UNIT_EV_ENCODE(kind, uv, sig) \
@@ -127,6 +131,10 @@ _Static_assert(sizeof(LM_SELF_ENTRY) <= PFS_BLOCK_MAX,
  * germ/rollback). Returns PFS_OK or a negative PFS_E_* code. Local-store
  * only; P1 replicates the appended blocks like any other self entry. */
 INT lm_self_append_unit_event(UB kind, U4 unit_ver, UB sig);
+
+/* ROADMAP 2-3 (hosted only): one LM_UNIT_EV_STATE entry; the same append as
+ * above, but eng_digest is taken over the descriptor AND the unit name. */
+INT lm_self_append_unit_state(U4 uv, const UB *name, UW nlen);
 
 /* self-access R0 (docs/architecture/30-module/self-access.md): record ONE
  * self-introspection ("body-touch") event onto the live "self/lin" chain.

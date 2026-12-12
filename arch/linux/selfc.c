@@ -39,6 +39,7 @@
 #include "sign.h"          /* signing.md §4.2: signed unit manifest + allowlist */
 #include "selfc.h"
 #include "selfc_proc.h"
+#include "drpc.h"          /* drpc_my_node: the ust/<node>/<name> records (2-3) */
 
 #ifdef HAVE_LIBTCC
 #include <libtcc.h>
@@ -86,6 +87,24 @@ static const char selfc_demo_src[] =
     "        tk_dly_tsk(200);\n"
     "    }\n"
     "    tm_printf((const unsigned char *)\"[selfc:demo] done — returning to the kernel that built me\\n\");\n"
+    "}\n";
+
+/* `selfc save <name> crash|long` (ROADMAP 2-3, [selfc-states]): a version
+ * that dies at once in its germ, and one that runs until it is stopped. */
+static const char selfc_save_crash_src[] =
+    "int tm_printf(const unsigned char *fmt, ...);\n"
+    "void selfc_main(void){\n"
+    "  tm_printf((const unsigned char *)\"dies now\\n\");\n"
+    "  *(volatile int *)0 = 0;\n"
+    "}\n";
+static const char selfc_save_long_src[] =
+    "int tm_printf(const unsigned char *fmt, ...);\n"
+    "int tk_dly_tsk(unsigned int ms);\n"
+    "void selfc_main(void){\n"
+    "  for (int i = 1; ; i++) {\n"
+    "    tm_printf((const unsigned char *)\"tick %d\\n\", i);\n"
+    "    tk_dly_tsk(300);\n"
+    "  }\n"
     "}\n";
 
 /* ------------------------------------------------------------------ */
@@ -512,6 +531,266 @@ static int selfc_is_accepted(const char *name)
 }
 
 /* ------------------------------------------------------------------ */
+/* ROADMAP 2-3 (30-module/research/selfc-unit-states.md): the states of */
+/* a unit version. candidate = saved (unit/<name> seq, the default),     */
+/* trial = `selfc try` (one germination with its probation, no accept),  */
+/* active = adopted (one per name, the adopt table above), bad = died in */
+/* its probation (set by the supervisor, adopt refuses it), retired =    */
+/* `selfc retire` (no active version; the running germ is stopped).      */
+/* The record per name is p-fs "ust/<node hex>/<name>" (one block, new   */
+/* seq per change), written only when p-fs outlives the process (the     */
+/* PERM-MEMONLY rule, perm.c). The node id in the name keeps two nodes'  */
+/* records apart: pfs_repl copies blocks to peers (audit-275 note 2).    */
+/* Each change is also one self/lin entry (LM_UNIT_EV_STATE).            */
+/* ------------------------------------------------------------------ */
+#define UST_MAGIC    0x55535431u           /* "UST1" */
+#define UST_BAD_MAX  8
+#define UST_TRIAL    1
+#define UST_ACTIVE   2
+#define UST_BAD      3
+#define UST_RETIRED  4
+typedef struct {
+    U4 magic;
+    U4 active;                    /* 0 = none                         */
+    U4 prev;                      /* the version active before, 0 = none */
+    U4 retired;                   /* 1 = retired                      */
+    U4 nbad;
+    U4 bad[UST_BAD_MAX];
+    U1 id[PFS_ID_LEN];            /* content id of the active version */
+} SELFC_UST;
+typedef struct {
+    char      name[PFS_NAME_MAX + 1];
+    SELFC_UST r;
+} SELFC_USTE;
+static SELFC_USTE selfc_ust[SELFC_ADOPT_MAX * 2];
+static int        selfc_nust = 0;
+
+extern int pfs_dur_active(void);
+extern int pfs_ark_active(void);
+static int ust_keeps(void) { return pfs_dur_active() || pfs_ark_active(); }
+
+/* "ust/<node 2 hex>/<name>"; 0 when the name does not fit (not kept). */
+static INT ust_ref(const char *name, char *out)
+{
+    static const char hx[] = "0123456789abcdef";
+    unsigned nd = (unsigned)drpc_my_node & 0xFFu;
+    INT nl = s_len(name);
+    if (7 + nl > PFS_NAME_MAX) return 0;
+    out[0] = 'u'; out[1] = 's'; out[2] = 't'; out[3] = '/';
+    out[4] = hx[(nd >> 4) & 0xF]; out[5] = hx[nd & 0xF]; out[6] = '/';
+    for (INT k = 0; k < nl; k++) out[7 + k] = name[k];
+    out[7 + nl] = '\0';
+    return 7 + nl;
+}
+
+static void ust_save(SELFC_USTE *e)
+{
+#if !defined(SELFC_NC_FORGET)
+    /* falsifier SELFC_NC_FORGET never writes ust/ ([selfc-states] s4 red). */
+    char ref[PFS_NAME_MAX + 1];
+    INT rl = ust_ref(e->name, ref);
+    if (!ust_keeps()) return;
+    if (rl == 0) {
+        tm_printf((const UB *)"[selfc] state of '%s' is not kept (name longer "
+                  "than %d)\n", (const UB *)e->name, PFS_NAME_MAX - 7);
+        return;
+    }
+    INT r = pfs_dag_save((const UB *)ref, (UW)rl, &e->r, (UW)sizeof e->r);
+    if (r != PFS_OK)
+        tm_printf((const UB *)"[selfc] state of '%s' NOT saved (%d)\n",
+                  (const UB *)e->name, r);
+#else
+    (void)e;
+#endif
+}
+
+/* one self/lin entry per change; uv = version | state<<10 (10 bits of
+ * version: a larger one is not recorded, and says so). */
+static void ust_hist(const char *name, U4 ver, U4 state)
+{
+    if (!ust_keeps()) return;
+    if (ver > 1023u) {
+        tm_printf((const UB *)"[selfc] state of '%s' v%u not in self/lin "
+                  "(version > 1023)\n", (const UB *)name, (unsigned)ver);
+        return;
+    }
+    (void)lm_self_append_unit_state(ver | (state << 10), (const UB *)name,
+                                    (UW)s_len(name));
+}
+
+static int ust_is_bad(const SELFC_UST *r, U4 seq)
+{
+    for (U4 i = 0; i < r->nbad && i < UST_BAD_MAX; i++)
+        if (r->bad[i] == seq) return 1;
+    return 0;
+}
+
+/* the state of <name>: from RAM, or read back from ust/ once per boot (then
+ * the adopt and retired tables are refilled from it). NULL if the table is
+ * full. */
+static SELFC_USTE *ust_get(const char *name)
+{
+    for (int i = 0; i < selfc_nust; i++)
+        if (strncmp(selfc_ust[i].name, name, PFS_NAME_MAX) == 0) return &selfc_ust[i];
+    if (selfc_nust >= (int)(sizeof selfc_ust / sizeof selfc_ust[0])) return NULL;
+    SELFC_USTE *e = &selfc_ust[selfc_nust++];
+    memset(e, 0, sizeof *e);
+    s_copy(e->name, name, PFS_NAME_MAX + 1);
+    e->r.magic = UST_MAGIC;
+    char ref[PFS_NAME_MAX + 1];
+    INT rl = ust_ref(name, ref);
+    SELFC_UST rd;
+    if (rl > 0 && pfs_dag_read((const UB *)ref, (UW)rl, &rd, (UW)sizeof rd) == (INT)sizeof rd
+        && rd.magic == UST_MAGIC && rd.nbad <= UST_BAD_MAX) {
+        e->r = rd;
+        if (rd.retired) {
+            if (!selfc_is_retired(name) && selfc_nretired < SELFC_ADOPT_MAX * 2)
+                s_copy(selfc_retired[selfc_nretired++], name, PFS_NAME_MAX + 1);
+        } else if (rd.active && selfc_adopt_find(name) < 0
+                   && selfc_nadopted < SELFC_ADOPT_MAX) {
+            int i = selfc_nadopted++;
+            s_copy(selfc_adopt_tbl[i].name, name, PFS_NAME_MAX + 1);
+            selfc_adopt_tbl[i].seq = rd.active;
+            memcpy(selfc_adopt_tbl[i].id, rd.id, PFS_ID_LEN);
+        }
+        tm_printf((const UB *)"[selfc] state of '%s' read back: active %u, "
+                  "%u bad%s\n", (const UB *)name, (unsigned)rd.active,
+                  (unsigned)rd.nbad, rd.retired ? ", retired" : "");
+    }
+    return e;
+}
+
+/* adopt: the new active version; the old one becomes `prev`. */
+static void ust_note_active(const char *name, U4 seq, const U1 id[PFS_ID_LEN])
+{
+    SELFC_USTE *e = ust_get(name);
+    if (!e) return;
+    if (e->r.active && e->r.active != seq) e->r.prev = e->r.active;
+    e->r.active = seq;
+    e->r.retired = 0;
+    memcpy(e->r.id, id, PFS_ID_LEN);
+    ust_save(e);
+    ust_hist(name, seq, UST_ACTIVE);
+}
+
+/* called by the supervisor (selfc_proc.c mark_bad) */
+void selfc_state_note_bad(const char *name, U4 seq)
+{
+    SELFC_USTE *e = ust_get(name);
+    if (!e) return;
+    if (!ust_is_bad(&e->r, seq)) {
+        if (e->r.nbad < UST_BAD_MAX) e->r.bad[e->r.nbad++] = seq;
+        else tm_printf((const UB *)"[selfc] bad list of '%s' is full — v%u "
+                       "not kept as bad\n", (const UB *)name, (unsigned)seq);
+    }
+    tm_printf((const UB *)"[selfc] unit '%s' version %u is BAD (died in its "
+              "probation; adopt refuses it)\n", (const UB *)name, (unsigned)seq);
+    ust_save(e);
+    ust_hist(name, seq, UST_BAD);
+}
+
+/* called by the supervisor (sup_rollback): the version to go back to after
+ * <from> died. The active one if that is not <from>; else the one active
+ * before; never a bad one. 0 = none (the unit stops, DEAD). -1 = no state
+ * and a cert-local name: the in-kernel certs keep the old seq-1 walk. */
+int selfc_state_rollback_target(const char *name, U4 from)
+{
+    if (name_in(selfc_local, selfc_nlocal, name)) return -1;
+    SELFC_USTE *e = ust_get(name);
+    if (!e) return 0;
+    SELFC_UST *r = &e->r;
+    if (r->retired) return 0;
+    if (r->active && r->active != from && !ust_is_bad(r, r->active)) return (int)r->active;
+    if (r->active == from && r->prev && !ust_is_bad(r, r->prev)) {
+        U1 id[PFS_ID_LEN];
+        U4 to = r->prev;
+        if (!selfc_unit_id(name, to, id)) return 0;
+        r->prev = 0;
+        /* the previous active version is the active one again */
+        int i = selfc_adopt_find(name);
+        if (i >= 0) { selfc_adopt_tbl[i].seq = to; memcpy(selfc_adopt_tbl[i].id, id, PFS_ID_LEN); }
+        r->active = to;
+        memcpy(r->id, id, PFS_ID_LEN);
+        ust_save(e);
+        ust_hist(name, to, UST_ACTIVE);
+        return (int)to;
+    }
+    if (r->active == from) {                 /* nothing to go back to */
+        int i = selfc_adopt_find(name);
+        if (i >= 0) selfc_adopt_tbl[i] = selfc_adopt_tbl[--selfc_nadopted];
+        r->active = 0;
+        ust_save(e);
+    }
+    return 0;
+}
+
+/* `selfc try <name> [<ver>]`: germinate one version on trial (not adopted). */
+static void selfc_try(const char *name, U4 seq)
+{
+    if (seq == 0) seq = selfc_head_seq(name);
+    SELFC_USTE *e = ust_get(name);
+    if (seq == 0 || !e) {
+        tm_printf((const UB *)"[selfc] try '%s': no such version\n", (const UB *)name);
+        return;
+    }
+    if (ust_is_bad(&e->r, seq)) {
+        tm_printf((const UB *)"[selfc] try '%s': version %u is BAD — not tried\n",
+                  (const UB *)name, (unsigned)seq);
+        return;
+    }
+    tm_printf((const UB *)"[selfc] try '%s' version %u (trial: not adopted; a "
+              "death in its probation makes it BAD)\n", (const UB *)name, (unsigned)seq);
+    ust_hist(name, seq, UST_TRIAL);
+    selfc_germ_launch(name, seq);
+}
+
+/* `adopt <name> [<ver>]` refuses a bad version (1 = refused). */
+static int selfc_state_refuses(const char *name, U4 want)
+{
+    SELFC_USTE *e = ust_get(name);
+    U4 seq = want ? want : selfc_head_seq(name);
+    if (!e || seq == 0 || !ust_is_bad(&e->r, seq)) return 0;
+    tm_printf((const UB *)"[selfc] adopt '%s': version %u is BAD (it died in "
+              "its probation) — not adopted\n", (const UB *)name, (unsigned)seq);
+    return 1;
+}
+static void selfc_state_adopted(const char *name, U4 seq)
+{
+    int i = selfc_adopt_find(name);
+    if (i >= 0) ust_note_active(name, seq, selfc_adopt_tbl[i].id);
+}
+/* `retire`: no active version any more (it is kept as prev), the germ stops. */
+static void selfc_state_retire(const char *name)
+{
+    SELFC_USTE *e = ust_get(name);
+    if (e) {
+        U4 was = e->r.active;
+        if (was) e->r.prev = was;
+        e->r.active = 0;
+        e->r.retired = 1;
+        ust_save(e);
+        ust_hist(name, was, UST_RETIRED);
+    }
+    if (selfc_sup_stop(name))
+        tm_printf((const UB *)"[selfc] retire '%s': stopping its running germ\n",
+                  (const UB *)name);
+}
+
+static void ust_hist_cb(U4 seq, U4 uv, void *ctx)
+{
+    static const char *nm[] = { "candidate", "trial", "active", "bad", "retired" };
+    (void)seq; (void)ctx;
+    U4 st = uv >> 10;
+    tm_printf((const UB *)"[selfc] hist v%u %s\n", (unsigned)(uv & 0x3FFu),
+              (const UB *)(st <= 4 ? nm[st] : "?"));
+}
+static void selfc_hist(void)
+{
+    INT n = lm_self_events(LM_UNIT_EV_STATE, ust_hist_cb, 0);
+    tm_printf((const UB *)"[selfc] hist: %d state change(s) in self/lin\n", n);
+}
+
+/* ------------------------------------------------------------------ */
 /* signing.md §4.2 — FLEET evolution: a signed unit manifest.           */
 /*                                                                      */
 /* The unit SOURCE lives at p-fs ref "unit/<name>"; its content-id is   */
@@ -604,6 +883,7 @@ static void selfc_sign_adopted(const char *name)
  * head, if cert-local or signed by an adopted key. Refuses the rest (§3). */
 static void selfc_run_germ(const char *name)
 {
+    (void)ust_get(name);                /* 2-3: after a restart, read ust/ back */
 #if !defined(SELFC_NC_RETIRE_SIGNED)
     /* falsifier SELFC_NC_RETIRE_SIGNED skips this: the signed path below
      * then runs a retired unit again ([selfc-split] q8 red, audit-275 A1). */
@@ -1218,6 +1498,22 @@ static void selfc_rlimit_test(void)
 {
     tm_printf((const UB *)"[selfc-rlimit] SKIP (no libtcc in this build)\n");
 }
+/* 2-3 states: nothing runs without a compiler (selfc_proc.c still links
+ * the two supervisor hooks). */
+void selfc_state_note_bad(const char *name, U4 seq) { (void)name; (void)seq; }
+int  selfc_state_rollback_target(const char *name, U4 from) { (void)name; (void)from; return -1; }
+static int  selfc_state_refuses(const char *name, U4 want) { (void)name; (void)want; return 0; }
+static void selfc_state_adopted(const char *name, U4 seq) { (void)name; (void)seq; }
+static void selfc_state_retire(const char *name) { (void)name; }
+static void selfc_try(const char *name, U4 seq)
+{
+    (void)name; (void)seq;
+    tm_printf((const UB *)"[selfc] no libtcc — cannot try units\n");
+}
+static void selfc_hist(void)
+{
+    tm_printf((const UB *)"[selfc] no libtcc — no unit states\n");
+}
 
 #endif /* HAVE_LIBTCC */
 
@@ -1234,10 +1530,12 @@ static void selfc_usage(void)
 {
     tm_printf((const UB *)
         "usage: selfc demo            compile+run the built-in demo (LEGACY in-task)\n"
-        "       selfc save <name>     write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
-        "       selfc adopt <name> [<ver>]  accept THIS version (default the head; an older one rolls back)\n"
+        "       selfc save <name> [crash|long]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
+        "       selfc try <name> [<ver>]    run one version on trial (not adopted; dying in probation makes it BAD)\n"
+        "       selfc adopt <name> [<ver>]  accept THIS version (default the head; an older one rolls back; a BAD one is refused)\n"
+        "       selfc hist            the unit state changes kept in self/lin\n"
         "       selfc sign <name>     publish a signed manifest for the adopted version (peers that adopted the key)\n"
-        "       selfc retire <name>   take the accept away (run refuses)\n"
+        "       selfc retire <name>   take the accept away (run refuses) and stop its running germ\n"
         "       selfc adopt key <hex> adopt a signer key (fleet evolution, §4.2)\n"
         "       selfc pubkey          print this node's signer pubkey\n"
         "       selfc run <name>      germinate <name> in a germ process (crash boundary)\n"
@@ -1282,8 +1580,17 @@ void selfc_cmd(const UB *line, INT n)
          * left save -> run disconnected even on this node (D5-e, 2026-10-24). */
         char uref[PFS_NAME_MAX + 1];
         INT  ul = selfc_unit_ref(nm, uref, sizeof uref);
+        const char *src = selfc_demo_src;
+        char kind[8];
+        INT  kl = selfc_token(&p, end, kind, sizeof kind);
+        if (kl > 0) {
+            const UB *kp = (const UB *)kind;
+            if (tok_is(kp, kp + kl, "crash"))      src = selfc_save_crash_src;
+            else if (tok_is(kp, kp + kl, "long"))  src = selfc_save_long_src;
+            else { selfc_usage(); return; }
+        }
         INT r = pfs_dag_save((const UB *)uref, (UW)ul,
-                             selfc_demo_src, (UW)s_len(selfc_demo_src));
+                             src, (UW)s_len(src));
         if (r == PFS_OK) {
             /* ROADMAP 2-2: writing is not running and not deploying. The
              * save neither accepts the unit here (`selfc adopt`) nor signs
@@ -1291,11 +1598,11 @@ void selfc_cmd(const UB *line, INT n)
 #if defined(SELFC_NC_SAVE_RUNS)
             selfc_note_local(nm);          /* falsifier: save accepts ([selfc-split] q1) */
 #endif
-            tm_printf((const UB *)"[selfc] demo source (%d bytes of C) "
+            tm_printf((const UB *)"[selfc] %s source (%d bytes of C) "
                       "saved as p-fs object '%s' (version %u) — written only "
                       "(`selfc adopt %s` to run it, `selfc sign %s` to let an "
                       "adopting peer run it); it replicates like any block\n",
-                      s_len(selfc_demo_src), (const UB *)uref,
+                      (const UB *)(kl > 0 ? kind : "demo"), s_len(src), (const UB *)uref,
                       (unsigned)selfc_head_seq(nm), (const UB *)nm, (const UB *)nm);
         } else
             tm_printf((const UB *)"[selfc] pfs save failed (%d)\n", r);
@@ -1336,6 +1643,7 @@ void selfc_cmd(const UB *line, INT n)
             want = want * 10u + (U4)(vs[k] - '0');
         }
         if (vl > 0 && want == 0) { selfc_usage(); return; }
+        if (selfc_state_refuses(nm, want)) return;   /* 2-3: a bad version */
         U4 got = selfc_note_adopt(nm, want);
         if (got == 0) {
             tm_printf((const UB *)"[selfc] adopt '%s': no version %u in p-fs "
@@ -1348,6 +1656,7 @@ void selfc_cmd(const UB *line, INT n)
                   "2-2): `selfc run` germinates it until adopted again. (A "
                   "non-local unit needs `selfc adopt key <hex>` + a signature.)\n",
                   (const UB *)nm, (unsigned)got);
+        selfc_state_adopted(nm, got);
 
     } else if (p < end && tok_is(p, end, "sign")) {
         p += 4;
@@ -1359,6 +1668,7 @@ void selfc_cmd(const UB *line, INT n)
         p += 6;
         char nm[PFS_NAME_MAX + 1];
         if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        selfc_state_retire(nm);         /* 2-3: kept, and the germ is stopped */
         int r = selfc_retire(nm);
         if (r > 0)
             tm_printf((const UB *)"[selfc] RETIRED '%s' — `selfc run` refuses "
@@ -1399,6 +1709,23 @@ void selfc_cmd(const UB *line, INT n)
         } else {
             selfc_run_germ(nm);            /* v1 default: the crash boundary */
         }
+
+    } else if (p < end && tok_is(p, end, "try")) {
+        p += 3;
+        char nm[PFS_NAME_MAX + 1];
+        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        char vs[12];
+        INT  vl = selfc_token(&p, end, vs, sizeof vs);
+        U4   want = 0;
+        for (INT k = 0; k < vl; k++) {
+            if (vs[k] < '0' || vs[k] > '9' || want > 99999999u) { selfc_usage(); return; }
+            want = want * 10u + (U4)(vs[k] - '0');
+        }
+        if (vl > 0 && want == 0) { selfc_usage(); return; }
+        selfc_try(nm, want);
+
+    } else if (p < end && tok_is(p, end, "hist")) {
+        selfc_hist();
 
     } else if (p < end && tok_is(p, end, "test")) {
         selfc_test();

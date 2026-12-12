@@ -484,6 +484,50 @@ INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx)
         if (fn) fn(kseq[j - 1], kuv[j - 1], ctx);
     return n;                                          /* n > kept: older ones dropped */
 }
+
+/* ROADMAP 2-3 (selfc.c ust): a unit-state entry. The same steps as
+ * lm_self_append_unit_event (kept separate so the bare-metal .text of that
+ * function does not move); eng_digest covers {kind, uv, 0} and the name. */
+INT lm_self_append_unit_state(U4 uv, const UB *name, UW nlen)
+{
+    self_compute_model_ver();
+    LM_SELF_ENTRY head;
+    U1  prev[PFS_ID_LEN];
+    self_memset(prev, 0, PFS_ID_LEN);
+    U4  next_seq = 1;
+    INT rd = pfs_dag_read((const UB *)LM_SELF_REF, LM_SELF_REF_LEN,
+                          &head, (UW)sizeof head);
+    if ((rd == (INT)sizeof head || rd == LM_SELF_ENTRY_V1_SIZE)
+        && head.magic == LM_SELF_MAGIC) {
+        pfs_id_compute(&head, (UW)rd, prev);
+        next_seq = head.seq + 1;
+    }
+    LM_SELF_ENTRY e;
+    self_memset(&e, 0, sizeof e);
+    e.magic   = LM_SELF_MAGIC;
+    e.version = LM_SELF_VER;
+    e.self_id = pk_node_v1(drpc_my_node);
+    e.seq     = next_seq;
+    e.age_ms  = LM_UNIT_EV_ENCODE(LM_UNIT_EV_STATE, uv, 0);
+    if (!self_id_zero(prev)) self_memcpy(e.prev_entry, prev, PFS_ID_LEN);
+    {
+        U1 desc[12 + PFS_NAME_MAX];
+        U4 d3[3] = { (U4)LM_UNIT_EV_STATE, uv, 0 };
+        if (nlen > PFS_NAME_MAX) nlen = PFS_NAME_MAX;
+        self_memcpy(desc, d3, sizeof d3);
+        self_memcpy(desc + sizeof d3, name, nlen);
+        pfs_id_compute(desc, (UW)(sizeof d3 + nlen), e.eng_digest);
+    }
+    self_memcpy(e.model_ver, self_model_ver, PFS_ID_LEN);
+    INT r = pfs_dag_save((const UB *)LM_SELF_REF, LM_SELF_REF_LEN,
+                         &e, (UW)sizeof e);
+    if (r == PFS_OK) {
+        U1 eid[PFS_ID_LEN];
+        pfs_id_compute(&e, (UW)sizeof e, eid);
+        (void)lm_self_sign_entry(eid, e.seq);
+    }
+    return r;
+}
 #endif
 
 /* ================================================================== */
