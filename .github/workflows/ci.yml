@@ -5066,6 +5066,11 @@ jobs:
           grep -aq '^\[n4-hier\] H1 FAIL' n4_hier_flat.log
           N4H_CFLAGS=-DN4_NC_NO_DEDUP N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
           grep -aq '^\[n4-hier\] H2n FAIL' n4_hier_nodedup.log
+      # 2026-12-12 (ROADMAP N5, research/n5-entry.md §3): the judge of the
+      # per-node cost curve on records made in the test (seconds). The runs
+      # (run_n5_curve.sh, 64..256 nodes, 5-21 GB) are not in CI.
+      - name: "[n5c-self] N5 judge V1..V4 (flat / growing / missing / unmeasurable records)"
+        run: python3 tests/host/n5_curve_selftest.py
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
@@ -5109,6 +5114,26 @@ jobs:
       # gcc 13 until knl_dispatch_to_schedtsk realigned rsp (BACKLOG D5-f).
       - name: run_crash_recovery.sh (task dies, node lives, weights restored)
         run: timeout 300 bash samples/11_distributed/run_crash_recovery.sh
+      # 2026-12-12 (N5-SS6MEM, research/n5-entry.md section 6): a node without
+      # PKERNEL_REMOTE_EXPERTS builds the SS-6 cert model on the first request.
+      # Last in the job: the negative rebuilds boot/linux_x86_64 and cleans it.
+      - name: "run_ss6_lazy.sh ([ss6-lazy] L0..L3; -DSS6_NC_NEVER_BUILD turns L2 red)"
+        run: |
+          SS6Z_KERNEL=boot/linux_x86_64/p-kernel timeout 300 bash tests/host/run_ss6_lazy.sh | tee ss6z.log || true
+          grep -aq '^\[ss6-lazy\] ALL PASS' ss6z.log
+          SS6Z_CFLAGS=-DSS6_NC_NEVER_BUILD SS6Z_PORT=7433 timeout 420 bash tests/host/run_ss6_lazy.sh | tee ss6z_nc.log || true
+          grep -aq '^\[ss6-lazy\] L2 FAIL' ss6z_nc.log
+      # 2026-12-12 (SS6-ANY-MODEL): on an opted-in node only the ss6live cert
+      # forward may ask a peer (peers answer with the cert model). Builds and
+      # cleans its own kernel (after the step above cleaned boot/linux_x86_64).
+      # audit-283: A3 (one more student loss after the cert) made the negative
+      # 420 s in the container (each forward asks the peers there), so 600.
+      - name: "run_ss6_arm.sh ([ss6-arm] A0..A3; -DSS6_NC_ANY_MODEL turns A1 red)"
+        run: |
+          timeout 420 bash tests/host/run_ss6_arm.sh | tee ss6a.log || true
+          grep -aq '^\[ss6-arm\] ALL PASS' ss6a.log
+          SS6A_CFLAGS=-DSS6_NC_ANY_MODEL SS6A_PORT=7453 timeout 600 bash tests/host/run_ss6_arm.sh | tee ss6a_nc.log || true
+          grep -aq '^\[ss6-arm\] A1 FAIL' ss6a_nc.log
 
   windows-pe-build:
     # Windows arch P1 build gate (arch/windows/x86_64, boot/windows/x86_64).
@@ -5385,6 +5410,10 @@ jobs:
       # made in the test (seconds). The run (run_b6_pair.sh) is 6-7 h: not in CI.
       - name: "[b6p-self] B6 step 4 judge W1 W2 DET-P COPY (each gate reddens on its own break; NC = same as shard)"
         run: python3 tests/llm/b6_pair_selftest.py
+      # 2026-12-12 (ROADMAP B6 step 5): the four-node judge V1 V2 DET-4 COPY on
+      # logs made in the test (seconds). The run (run_b6_quad.sh) is ~10-20 h: not in CI.
+      - name: "[b6q-self] B6 step 5 judge V1 V2 DET-4 COPY (each gate reddens on its own break; NC = same4 as shard4)"
+        run: python3 tests/llm/b6_quad_selftest.py
       # 2026-12-11 (ROADMAP 0-4 R1): the rounding judge on logs made in the
       # test (seconds). The run itself (run_round_robust.sh) is ~25 min: not in CI.
       - name: "[round-self] 0-4 R1 judge POINTS FMA R1a R1b NC (each line reddens on its own break)"
