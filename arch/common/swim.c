@@ -2253,7 +2253,7 @@ UW swim_wide_rtt(pk_node_t id)
 }
 
 /* N5-REGION-VIEW: the floor of a wide peer's last samples (swim_rtt_floor_ms) */
-static UW swim_wide_rtt_floor(pk_node_t id)
+static __attribute__((unused)) UW swim_wide_rtt_floor(pk_node_t id)
 {
     PK_NOSW_ENTER();
     INT s = nodemap_find(&wide_map, id);

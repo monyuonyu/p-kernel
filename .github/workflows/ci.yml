@@ -1737,6 +1737,8 @@ jobs:
           grep -aF '[region-super] 8 PASS, 0 FAIL' region_test.log
           grep -aF '[region-teacher] 6 PASS, 0 FAIL' region_test.log
           grep -aF '[region-narrow] 6 PASS, 0 FAIL' region_test.log
+          # N5-REGION-VIEW: membership reads the floor of the last 4 RTT samples, not the EWMA
+          grep -aF '[region-floor] 7 PASS, 0 FAIL' region_test.log
           # the mind/teach wide origin (N2 (c)(3)): 2 bytes after the 53, own seq row
           (printf 'nodes mtwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mtwide.log || true
           grep -aF '[mtwide] PASS' nodes_mtwide.log
@@ -2027,6 +2029,13 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_NARROW_SIZE_WIDE >/dev/null
           (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_test_nc.log || true
           grep -aF '[region-narrow] 2 PASS, 4 FAIL' region_test_nc.log
+          # [region-floor] F1 F2 F5 and the [swim-wide] floor go red when the region reads the EWMA (-DRGV_NC_EWMA)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DRGV_NC_EWMA >/dev/null
+          (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_floor_nc.log || true
+          grep -aF '[region-floor] 4 PASS, 3 FAIL' region_floor_nc.log
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide_nc.log || true
+          grep -aF '[swim-wide] FAIL the region reads the floor' nodes_wide_nc.log
           # [onlink] goes red when next_hop keeps the /24 inside 10.1/16 (-DN2_NC_ONLINK24)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_ONLINK24 >/dev/null
