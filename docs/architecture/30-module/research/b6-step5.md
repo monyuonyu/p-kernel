@@ -37,3 +37,7 @@
 3. 容器で nice 19 の 4 本（shard4・same4 × 種 2）。1 本は第 4 歩の 2 倍＝約 20 時間（4 本同時）。CI の自己ホストと重ねない。走らせる前にディスクの空きを見る
 
 変えないもの: b6_pair_check.py・第 2〜4 歩の写し・student.c・K・lr
+
+## 7. 道具（12-12、feat/b6-step5、作りかけ）
+
+`b6_pair_test` に mode shard2・shard4（`shardn`: 合体の前に全台の写しを取り、他の台を番号順に）。shard は第 4 歩のまま。煙（B6_SMOKE、容器）: shard2 の点の行は shard と全桁同じ（plain・nc_zero、種 1・2）＝DET-4 の前提。shard4・same4 も走る。**same4 は same（2 台）と全桁同じ**（煙の種 1・2: 全台が窓 0 から同じ値＝合体は何も変えない）＝cert で same4 の 2 腕を省き、第 4 歩の same の写しを V2 に使ってよい（おすすめ、費用は半分。煙で same4＝same を DET として確かめる）。残り: 判定 `b6_quad_check.py`（自己試験を先に）と `run_b6_quad.sh`、cert
