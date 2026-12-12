@@ -1875,13 +1875,17 @@ jobs:
         # > 100 ms after IDLE (locally 0-1 with the fix, 40-49 without), the
         # longest vs tau 250, the baby's passes. NS_MAX=3 and NS_TAU=400 leave
         # room for a slower runner (not measured on GitHub yet; locally 1 / 131 ms). -DDNS_NC_NO_BREATHE turns g1 red. About 3 min.
+        # DNS-NC-TEETH: a pass without breaths is 105-174 ms on a GitHub runner
+        # (CI 48982196154) and under 100 on a faster one (CI 49006102364: the
+        # negative had no gap and went green). The negative arm counts gaps
+        # over 50 ms (NS_GAP_MS); the plain arm keeps 100.
         run: |
           NS_MAX=3 NS_TAU=400 timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall.log
           grep -aF '[dmn-netstall] ALL PASS' dmn_netstall.log
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DDNS_NC_NO_BREATHE >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-dns-nc
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
-          NS_MAX=3 NS_TAU=400 NS_KERNEL=/tmp/pk-dns-nc timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall_nc.log || true
+          NS_GAP_MS=50 NS_MAX=3 NS_TAU=400 NS_KERNEL=/tmp/pk-dns-nc timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall_nc.log || true
           grep -aF '[dmn-netstall] g1-gaps FAIL' dmn_netstall_nc.log
           grep -aF '[dmn-netstall] g3-trained PASS' dmn_netstall_nc.log
       # DNS-E1 (dmn-netstall.md §6): the breath's detection has teeth. student.c
