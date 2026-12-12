@@ -41,3 +41,5 @@
 ## 7. 道具（12-12、feat/b6-step5、作りかけ）
 
 `b6_pair_test` に mode shard2・shard4（`shardn`: 合体の前に全台の写しを取り、他の台を番号順に）。shard は第 4 歩のまま。煙（B6_SMOKE、容器）: shard2 の点の行は shard と全桁同じ（plain・nc_zero、種 1・2）＝DET-4 の前提。shard4・same4 も走る。**same4 は same（2 台）と全桁同じ**（煙の種 1・2: 全台が窓 0 から同じ値＝合体は何も変えない）＝cert で same4 の 2 腕を省き、第 4 歩の same の写しを V2 に使ってよい（おすすめ、費用は半分。煙で same4＝same を DET として確かめる）。残り: 判定 `b6_quad_check.py`（自己試験を先に）と `run_b6_quad.sh`、cert
+
+監査-280（12-12）注つき PASS（設計と道具、cert はまだ）: 道具の差分は shardn だけ（全台の写しを先に取る・他の台を番号順）。監査者が煙を取り直した（B6_SMOKE、種 1・2）: shard2＝shard、**same4＝same を直接比べて全桁一致**（実装者の煙の台本は same と same2 を比べていた＝§7 の主張は正しいが、比べていなかった）、shard4≠shard（比べに歯がある）。注: ① **V1 の線は種 1 で full6 より下**（shard2−0.02＝2.3464、full6＝2.3611）＝種 1 の V1 緑は「4 台が 1 台で 6 MB を 4 倍の歩数で学んだ所を 0.015 越える」こと。種 2 は線 2.3397 が full6 2.3236 より上。§4 の「V1 赤→2 台で頭打ち」は、shard4 が full6 に届いていれば頭打ちではなく「届いた」と読むこと（読みに shard4−full6 を必ず並べる）。線を変えるなら測る前に（作る回が決める）② same4 を省くなら DET として same4＝same を cert の煙で確かめる段を run_b6_quad.sh に入れる
