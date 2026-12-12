@@ -574,6 +574,9 @@ static INT ust_ref(const char *name, char *out)
 {
     static const char hx[] = "0123456789abcdef";
     unsigned nd = (unsigned)drpc_my_node & 0xFFu;
+#if defined(SELFC_NC_SHARED_UST)
+    nd = 1;            /* falsifier: every node reads node 1's records ([selfc-states] s6 red) */
+#endif
     INT nl = s_len(name);
     if (7 + nl > PFS_NAME_MAX) return 0;
     out[0] = 'u'; out[1] = 's'; out[2] = 't'; out[3] = '/';

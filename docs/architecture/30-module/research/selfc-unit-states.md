@@ -36,4 +36,12 @@ germ の囲い・試用期間の長さ・署名・仲間の道・crown（selfc �
 
 feat/selfc-split の監査 PASS と合流の後に枝 `feat/selfc-states`。s2 の穴が一番重い＝先に
 
+## 6. 実装（12-12、feat/selfc-states、監査待ち）
+
+- `selfc try <名> [<版>]`・`selfc hist`・`selfc save <名> crash|long`（試験用の固定の中身）。状態の表は selfc.c（`ust_*`）、記録は `ust/<node 2 桁>/<名>`（名前は 9 文字まで、越えたら保存しないと表示）。self/lin は `lm_self_append_unit_state`（hosted だけ、eng_digest に名前）
+- 監督役は `selfc_state_note_bad` と `selfc_state_rollback_target` を呼ぶ。戻り先は「有効の版（死んだのが試用なら）→ 前に有効だった版 → 無ければ DEAD」。**cert の名前（selfc_local、`selfc test` の gate）だけ従来の seq−1**（cert を変えないため）
+- 決めたこと: run も不良の版を拒む（帯。陰性で「不良の版を adopt したまま run が動く」形が見えた）。retire は前の有効の版を prev に残す。try は retire の名前にも効く（操作者の明示の動き、adopt と同じ）
+- 試験先 fb1229d9 で s1〜s5 全部赤 → 枝で ALL PASS。陰性 SEQ_ROLLBACK で s2 赤（連鎖で s4・s5 も赤）、FORGET で s4 赤（s5 も赤）。crown 不変
+- 限界: ① 2 台で ust が混ざらない試験は無い（名前に node を入れた形だけ）② 状態の表は shell と監督役の 2 つのタスクから触る（短い書き込み、錠なし）③ 不良の一覧は 8 つまで ④ 候補の状態は記録しない（unit/ の seq がそれ）
+
 監査-275（12-11）注つき PASS（事実の 315・517 行・種類 9 の空きはコードと一致）。作る回へ: ① uv は 20 ビット＝版は 10 ビットで 1023 まで、越えたら記録しない（黙って切らない）② `ust/<名>` は pfs_repl で仲間へ複製され、新しい seq が勝つ（台帳 SELF-REF-REGION-SHARED と同じ形）＝名前に node id を入れる（`ust/<node>/<名>`）か複製から外す。2 台で混ざらない試験を s4 に足す

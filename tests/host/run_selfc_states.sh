@@ -13,10 +13,15 @@
 #   s4 a restart with the same PKERNEL_PFS_DIR keeps the active version
 #      (run takes v2 without an adopt) and the bad ones (adopt 4 refused)
 #   s5 self/lin has the state changes in order (kind 9, uv = ver | state<<10)
+#   s6 two nodes over a relay: node 2 holds node 1's replicated ust/01/u but
+#      reads only its own records (node 1 adopted u, node 2 refuses to run it)
 #
 # Negative controls (build flags): -DSELFC_NC_SEQ_ROLLBACK (rollback to
-# seq-1) turns s2 red, -DSELFC_NC_FORGET (ust/ is never written) turns s4 red.
-# One node (hosted Linux x86_64, needs libtcc), two sessions on one p-fs dir.
+# seq-1) turns s2 red, -DSELFC_NC_FORGET (ust/ is never written) turns s4 red,
+# -DSELFC_NC_SHARED_UST (every node reads ust/01/) turns s6 red.
+# s1-s5: one node (hosted Linux x86_64, needs libtcc), two sessions on one
+# p-fs dir; s6: two more nodes and a relay (STATES_PORT, default 7671;
+# STATES_NO_S6=1 skips it).
 # `selfc save <name> crash` saves a unit that segfaults at once, `... long`
 # one that ticks every 300 ms until killed; plain `save` the demo (exits 0).
 # Env: STATES_KERNEL (binary to test), STATES_LOGDIR (keep the logs there).
@@ -106,6 +111,45 @@ hist=$(B | grep -aoE "\[selfc\] hist v[0-9]+ [a-z]+" | sed 's/.*hist //' | tr '\
 want="v1 trial v1 bad v2 active v4 active v4 bad v2 active v1 active v1 retired"
 [ "$hist" = "$want" ] && res s5-history PASS "[$hist]" \
     || res s5-history FAIL "[$hist] (want [$want])"
+
+# s6 (audit-275 note 2): two nodes over a relay. ust/ blocks replicate like
+# any block, so node 2 holds node 1's ust/01/u; it must read only its own
+# ust/02/u: node 1 adopted u, node 2 did not -> node 2 refuses to run u.
+# B first waits until node 1's record is in its p-fs (`pfs log ust/01/u`).
+if [ "${STATES_NO_S6:-0}" != 1 ]; then
+    [ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay" >/dev/null || exit 1
+    PORT="${STATES_PORT:-7671}"
+    LC="$LOGDIR/states-c1.log"; LD="$LOGDIR/states-c2.log"
+    export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
+    "$ROOT/relay/relay" -p "$PORT" > "$LOGDIR/states-relay.log" 2>&1 & RP=$!
+    sleep 1
+    mkfifo "$WORK/fc" "$WORK/fd"; mkdir -p "$WORK/dc" "$WORK/dd"
+    env PKERNEL_GALAXY_PORT=$((PORT + 300)) PKERNEL_NODE_ID=1 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/dc" \
+        PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" < "$WORK/fc" > "$LC" 2>&1 & CP=$!
+    exec 7<>"$WORK/fc"
+    env PKERNEL_GALAXY_PORT=$((PORT + 301)) PKERNEL_NODE_ID=2 PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$WORK/dd" \
+        PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" < "$WORK/fd" > "$LD" 2>&1 & DP=$!
+    exec 8<>"$WORK/fd"
+    t=0
+    while [ "$t" -lt 120 ] && ! grep -aq 'size=2' "$LC"; do printf 'region\n' >&7; sleep 2; t=$((t + 2)); done
+    printf 'selfc save u\n' >&7; sleep 2
+    printf 'selfc adopt u\n' >&7; sleep 2
+    t=0; got=0
+    while [ "$t" -lt 90 ]; do
+        printf 'pfs log ust/01/u\n' >&8; sleep 3; t=$((t + 3))
+        if tr -d '\r' < "$LD" | grep -aqE '(^| )seq=1  manifest='; then got=1; break; fi
+    done
+    printf 'selfc run u\n' >&8; sleep 5
+    printf 'exit\n' >&7; printf 'exit\n' >&8; sleep 2
+    kill -9 "$CP" "$DP" "$RP" 2>/dev/null; exec 7>&- 8>&-; wait 2>/dev/null
+    tr -d '\r' < "$LD" | grep -aE '\[selfc|seq=' | sed 's/^/  D| /'
+    run6=$(tr -d '\r' < "$LD" | grep -aoE "REFUSING to run 'u'|\[selfc\] run 'u' version [0-9]+ \([a-z]+\)" | head -1)
+    adopted6=$(tr -d '\r' < "$LC" | grep -ac "ADOPTED 'u' version 1")
+    if [ "$got" = 1 ] && [ "$adopted6" = 1 ] && [ "$run6" = "REFUSING to run 'u'" ]; then
+        res s6-own-records PASS "node 2 holds node 1's ust/01/u, run refused"
+    else res s6-own-records FAIL "record arrived $got, node 1 adopted $adopted6, node 2 run [$run6] (want refused)"; fi
+fi
 
 if [ "$fail" = 0 ]; then echo "[selfc-states] ALL PASS"; else echo "[selfc-states] FAIL"; fi
 exit "$fail"
