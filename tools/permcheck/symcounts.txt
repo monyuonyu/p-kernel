@@ -16,7 +16,7 @@ arch/common/llm/student_shell.c	an > 0 && st_stop_holds_learning()	1
 arch/common/llm/student_shell.c	sleep_rounds	8
 arch/common/llm/student_shell.c	st_merge_guarded(&g_student	1
 arch/common/llm/student_shell.c	student_dmn_consolidate	8
-arch/common/llm/student_shell.c	student_region_publish	3
+arch/common/llm/student_shell.c	student_region_publish(gen, emit, "region")	1
 arch/common/pfs_repl.c	pfs_repl_task	6
 arch/common/r3_incontext.c	MT_OUT_TICK	9
 arch/common/r3_incontext.c	SWARM_STOP_NO_NET_OBEY	1
