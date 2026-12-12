@@ -78,12 +78,17 @@ printf 'dist\nss6live count\n' >&11
 n=0; while [ "$(ncount)" -lt 1 ] && [ "$n" -lt 60 ]; do sleep 0.5; n=$((n + 1)); done
 S0=$(sent)
 sleep 30
-printf 'student loss\n' >&11; sleep 8
-printf 'student loss\n' >&11; sleep 8
+# `student loss` is a held-out eval of the resident baby (about 1-2 min in a
+# busy container): wait for each result line, then count again
+nl() { tr -d '\r' < "$d/l1.log" | grep -ac 'held-out loss'; }
+for k in 1 2; do
+    printf 'student loss\n' >&11
+    n=0; while [ "$(nl)" -lt "$k" ] && [ "$n" -lt 600 ]; do sleep 0.5; n=$((n + 1)); done
+done
 printf 'ss6live count\n' >&11
-n=0; while [ "$(ncount)" -lt 2 ] && [ "$n" -lt 60 ]; do sleep 0.5; n=$((n + 1)); done
-S1=$(sent)
-LOSS=$(tr -d '\r' < "$d/l1.log" | grep -acE 'held-out|loss')
+n=0; while [ "$(ncount)" -lt 2 ] && [ "$n" -lt 120 ]; do sleep 0.5; n=$((n + 1)); done
+S1=""; [ "$(ncount)" -ge 2 ] && S1=$(sent)
+LOSS=$(nl)
 if [ -n "$S0" ] && [ -n "$S1" ] && [ "$S1" = "$S0" ]; then
     res A1 PASS "requests sent $S0 -> $S1 over 30 s idle + 2 student loss ($LOSS loss lines)"
 else
@@ -92,7 +97,7 @@ fi
 
 # A2: the cert still goes over the wire
 printf 'ss6live\n' >&11
-wait_for "$d/l1.log" 'live    logit-hash=' 120 || echo "[ss6-arm] note: no live line"
+wait_for "$d/l1.log" 'live    logit-hash=' 300 || echo "[ss6-arm] note: no live line"
 T=$(tr -d '\r' < "$d/l1.log")
 SINGLE=$(echo "$T" | grep -oE 'single  logit-hash=[0-9a-f]+' | tail -1 | cut -d= -f2)
 LIVE=$(echo "$T" | grep -oE 'live    logit-hash=[0-9a-f]+' | tail -1 | cut -d= -f2)
