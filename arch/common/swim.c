@@ -185,6 +185,9 @@ typedef struct {
                        * (a full ring, n3-row-ring §18, [n3-rowfull] F6) */
     UB n4cap;         /* capability bit 3: it speaks N4 (research/n4-hier.md
                        * §6). Hosted-only, so the bare slot does not move */
+    UW rtt_win[SWIM_RTT_WIN];   /* N5-REGION-VIEW: the last samples, raw  */
+    UB rtt_win_n;               /* how many of them hold one (<= WIN)    */
+    UB rtt_win_i;               /* where the next one goes               */
 #endif
 #if defined(DNODE_ROWS_IN_SLOTS)
     DNODE row;        /* N3 2b: drpc's row of this id (drpc.h DROW/DROWW) */
@@ -1173,6 +1176,10 @@ static void rtt_observe(pk_node_t node, UW sample_ms)
 #if defined(_TK_HOSTED_LIBC_)
     SWIM_PEER *p = sw_get(node);   /* N3: a peer with no slot is not measured */
     if (!p) return;
+    if (!p->rtt_valid) p->rtt_win_n = p->rtt_win_i = 0;   /* a fresh start */
+    p->rtt_win[p->rtt_win_i] = sample_ms;                 /* N5-REGION-VIEW */
+    p->rtt_win_i = (UB)((p->rtt_win_i + 1) % SWIM_RTT_WIN);
+    if (p->rtt_win_n < SWIM_RTT_WIN) p->rtt_win_n++;
     if (!p->rtt_valid) {
         p->rtt_ewma_ms = sample_ms;
         p->rtt_valid   = 1;
@@ -1217,10 +1224,36 @@ UW swim_rtt_ms(pk_node_t node)
 }
 
 #if defined(_TK_HOSTED_LIBC_)
-/* N5-REGION-VIEW (swim.h): the RTT region membership reads. */
+static UW rtt_win_floor(const UW *w, UB n)
+{
+    UW m = 0xFFFFFFFFUL;
+    for (UB i = 0; i < n; i++) if (w[i] < m) m = w[i];
+    return m;
+}
+static UW swim_wide_rtt_floor(pk_node_t id);
+
+/* N5-REGION-VIEW (swim.h): the RTT region membership reads, the lowest of the
+ * last SWIM_RTT_WIN raw samples plus the sim-zone penalty as swim_rtt_ms. */
 UW swim_rtt_floor_ms(pk_node_t node)
 {
-    return swim_rtt_ms(node);   /* test-first: still the EWMA */
+#if defined(RGV_NC_EWMA)
+    return swim_rtt_ms(node);   /* negative control: the EWMA as before */
+#else
+    UW r;
+    if (node >= DNODE_MAX) {
+        r = swim_wide_rtt_floor(node);
+    } else {
+        SWIM_PEER *p = sw_get(node);   /* read as swim_rtt_ms reads the EWMA */
+        r = (p && p->rtt_valid && p->rtt_win_n)
+            ? rtt_win_floor(p->rtt_win, p->rtt_win_n) : 0xFFFFFFFFUL;
+    }
+    if (r == 0xFFFFFFFFUL) return r;
+    if (sim_zone_size > 0 && drpc_my_node != 0xFF &&
+        node / sim_zone_size != drpc_my_node / sim_zone_size) {
+        r += sim_zone_penalty;
+    }
+    return r;
+#endif
 }
 
 /* forget a narrow peer's samples (the self-test only) */
@@ -1228,6 +1261,7 @@ static void sw_rtt_forget(SWIM_PEER *p)
 {
     p->rtt_valid = 0;
     p->rtt_ewma_ms = 0;
+    p->rtt_win_n = p->rtt_win_i = 0;
 }
 
 /* [region-floor] (run by `region test`): the real rtt_observe and
@@ -1874,6 +1908,8 @@ typedef struct {
     UW  raw_last;   /*           the last one                     */
     UH  raw_n;      /*           samples taken (stops at 65535)   */
     UH  raw_over;   /*           of them over SWIM_PROBE_TMO_MS (v1 drops those) */
+    UW  rtt_win[SWIM_RTT_WIN];   /* N5-REGION-VIEW: the last samples, raw */
+    UB  rtt_win_n, rtt_win_i;
     UB  fp[8];     /* N2c stage 3: the key heard from it (fp_ok)  */
     UB  fp_ok;
     UB  fp_was[8];  /* the key before the last change              */
@@ -2146,6 +2182,10 @@ static void swim_wide_rtt_sample(pk_node_t id, UH seq, UW now)
         SWIM_WIDE *e = &wide_st[s];
         UW rtt = (UW)(now - e->ping_ms);
         if (rtt < 0x80000000UL) {          /* not an ACK from before its PING */
+            if (!e->rtt_ok) e->rtt_win_n = e->rtt_win_i = 0;   /* N5-REGION-VIEW */
+            e->rtt_win[e->rtt_win_i] = rtt;
+            e->rtt_win_i = (UB)((e->rtt_win_i + 1) % SWIM_RTT_WIN);
+            if (e->rtt_win_n < SWIM_RTT_WIN) e->rtt_win_n++;
             e->rtt_ms = e->rtt_ok ? (e->rtt_ms * 3 + rtt + 2) / 4 : rtt;
             e->rtt_ok = 1;
             if (e->raw_n == 0) e->raw_first = rtt;   /* WIDE-RTT: what the EWMA hides */
@@ -2208,6 +2248,17 @@ UW swim_wide_rtt(pk_node_t id)
     PK_NOSW_ENTER();
     INT s = nodemap_find(&wide_map, id);
     UW r = (s != NODEMAP_NOSLOT && wide_st[s].rtt_ok) ? wide_st[s].rtt_ms : 0xFFFFFFFFUL;
+    PK_NOSW_LEAVE();
+    return r;
+}
+
+/* N5-REGION-VIEW: the floor of a wide peer's last samples (swim_rtt_floor_ms) */
+static UW swim_wide_rtt_floor(pk_node_t id)
+{
+    PK_NOSW_ENTER();
+    INT s = nodemap_find(&wide_map, id);
+    UW r = (s != NODEMAP_NOSLOT && wide_st[s].rtt_ok && wide_st[s].rtt_win_n)
+         ? rtt_win_floor(wide_st[s].rtt_win, wide_st[s].rtt_win_n) : 0xFFFFFFFFUL;
     PK_NOSW_LEAVE();
     return r;
 }
