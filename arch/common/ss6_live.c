@@ -89,6 +89,10 @@ static int       sl_bound   = 0;      /* SS6L_PORT bound                    */
 static int       sl_enabled = 0;      /* PKERNEL_REMOTE_EXPERTS=1           */
 static unsigned  sl_sent    = 0;      /* remote requests sent (requester)  */
 static unsigned  sl_served  = 0;      /* remote requests served (responder)*/
+/* N5-SS6MEM (research/n5-entry.md §6 ①): the responder task of a node without
+ * PKERNEL_REMOTE_EXPERTS sleeps here until the first request (sl_serve). */
+static ID        sl_lazy_tid   = 0;
+static int       sl_lazy_woken = 0;
 
 /* pending table (mirror drpc.c) — a forward fires experts one at a time, but
  * make room for a few in flight to be safe. Reply wakes the matching slot. */
@@ -130,6 +134,14 @@ static void sl_serve(UW src_ip, const SS6L_REQ *rq)
      * expert carries the ver pin; the DMOE bank responder (dmoe_bank.c) enforces
      * SS6L_REFUSE_VERSKEW on the requester's ver_lo/ver_hi (§2.3). The wire is
      * v2-ready; the bank-serve install is the production follow-up. */
+    /* N5-SS6MEM: a node that did not opt in has no model yet; the first
+     * request wakes its responder task to build it (this one is refused). */
+    if (!sl_model && sl_lazy_tid > 0 && !sl_lazy_woken) {
+        sl_lazy_woken = 1;
+#if !defined(SS6_NC_NEVER_BUILD)
+        tk_wup_tsk(sl_lazy_tid);
+#endif
+    }
     if (sl_model && rq->d > 0 && rq->d <= ST_D_MAX && rq->dst_node == drpc_my_node) {
         /* the owner runs the EXACT per-expert SwiGLU (one math) so its [D]
          * output is bit-identical to the requester's local MoE branch. Copy
@@ -306,6 +318,21 @@ void ss6_live_uninstall(void)
  * setter just records it. Off by default -> gate fail-closes -> single-node
  * byte-unchanged. */
 void ss6_live_set_enabled(int on) { sl_enabled = on ? 1 : 0; }
+int  ss6_live_enabled(void)       { return sl_enabled; }
+
+/* N5-SS6MEM: called by the responder task of a node that did not opt in,
+ * after ss6_live_install(NULL) bound the port. Sleeps until sl_serve sees the
+ * first request (a wakeup that came first is kept by tk_wup_tsk), then the
+ * caller builds the model and installs it. */
+void ss6_live_lazy_wait(void)
+{
+    sl_lazy_tid = tk_get_tid();
+    tk_slp_tsk(TMO_FEVR);
+}
+void ss6_live_lazy_built(void)
+{
+    sl_puts("[ss6-live] model built on the first request\r\n");
+}
 
 unsigned ss6_live_req_sent(void)   { return sl_sent;   }
 unsigned ss6_live_req_served(void) { return sl_served; }

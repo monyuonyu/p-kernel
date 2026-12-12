@@ -1771,6 +1771,9 @@ int student_chat_generate(const char *intext, int inlen,
 extern void ss6_live_install(void *m);
 extern void ss6_live_uninstall(void);
 extern void ss6_live_set_enabled(int on);
+extern int  ss6_live_enabled(void);
+extern void ss6_live_lazy_wait(void);
+extern void ss6_live_lazy_built(void);
 extern unsigned ss6_live_req_sent(void);
 extern unsigned ss6_live_req_served(void);
 
@@ -1814,16 +1817,24 @@ static void ss6live_warm_train(st_model *m, int steps)
  * cross-node byte-identity. */
 static st_model g_ss6live;
 static int      g_ss6live_have = 0;
+static volatile int g_ss6live_building = 0;   /* N5-SS6MEM: one builder at a time */
 
 static st_model *ss6live_model(emit_fn emit)
 {
     if (g_ss6live_have) return &g_ss6live;
+    if (g_ss6live_building) {            /* the responder task is building it */
+        if (emit) emit("[ss6-live] the model is being built (a request came first); try again\r\n");
+        return NULL;
+    }
+    g_ss6live_building = 1;
     if (st_init_tier(&g_ss6live, SS6LIVE_SEED, SS6LIVE_TIER) != ST_OK) {
+        g_ss6live_building = 0;
         if (emit) emit("[ss6-live] model init OOM\r\n");
         return NULL;
     }
     ss6live_warm_train(&g_ss6live, 1);   /* same 1-step warmup as the in-proc cert */
     g_ss6live_have = 1;
+    g_ss6live_building = 0;
     return &g_ss6live;
 }
 
@@ -1837,6 +1848,21 @@ static st_model *ss6live_model(emit_fn emit)
 void ss6live_responder_init(int stacd, void *exinf)
 {
     (void)stacd; (void)exinf;
+    /* N5-SS6MEM (research/n5-entry.md §6 ①): a node without
+     * PKERNEL_REMOTE_EXPERTS answers requests too (sl_serve does not look at
+     * the env), but most such nodes are never asked. Bind with no model (a
+     * request is refused ABSENT and the requester recomputes locally, the
+     * same hash), sleep until the first request, then build: 30.5 MB that a
+     * default node no longer holds from boot. An opted-in node builds now. */
+    if (!ss6_live_enabled()) {
+        ss6_live_install(NULL);
+        ss6_live_lazy_wait();
+        st_model *lm = ss6live_model(NULL);
+        if (!lm) return;
+        ss6_live_install(lm);
+        ss6_live_lazy_built();
+        return;
+    }
     st_model *m = ss6live_model(NULL);
     if (!m) return;
     ss6_live_install(m);   /* binds SS6L_PORT, installs the hook+gate.
