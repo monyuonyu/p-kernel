@@ -1811,6 +1811,17 @@ jobs:
           timeout 600 tests/host/run_stop_live.sh late | tee stop_live_late.log
           grep -aF '[stop-live] LATE RED as expected' stop_live_late.log
           make -C boot/linux_x86_64 >/dev/null
+      # N5-REDRIVE (30-module/swarm-stop.md "Trickle"): the re-drive is Trickle on hosted, 8 nodes
+      # send at most 8 copies in a quiet 48 s and a late joiner still takes the stop
+      # (~4 min per arm); -DSWARM_STOP_NC_FLAT_REDRIVE (the flat re-drive) turns T2 red.
+      - name: "the stop's re-drive does not grow with N ([stop-trickle], BLOCKING, N5)"
+        run: |
+          timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle.log || true
+          grep -aF '[stop-trickle] ALL PASS' stop_trickle.log
+          STT_CFLAGS=-DSWARM_STOP_NC_FLAT_REDRIVE STT_PORT=7462 timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle_nc.log || true
+          grep -aF '[stop-trickle] T2 FAIL' stop_trickle_nc.log
+          grep -aF '[stop-trickle] FAILED: T2' stop_trickle_nc.log
+          make -C boot/linux_x86_64 >/dev/null
       # 0-14 S2 persist: the stop, the epoch and the stop-key table come back
       # after a restart (one node, one PKERNEL_PFS_DIR, five runs), a changed
       # byte starts it stopped; the falsifier -DSWARM_STOP_NO_PERSIST runs
