@@ -691,7 +691,10 @@ static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, in
  * above (round only counts the pass; the pass content depends solely on w and
  * lr), so the update list is byte-identical whether run all-at-once or in
  * K-sized chunks across many pulses. Each pass is the SAME
- * zero_grad/forward/backward/adam triple; no cross-call buffer state beyond the
+ * zero_grad/forward/backward/adam triple (one exception, DNS-ADAM: a writer that
+ * comes in during the adam's breath stops it at a chunk bound, so that one pass
+ * leaves a prefix of its step and adam_t + 1; the writer drops the batch, as an
+ * aborted batch leaves a prefix of its passes — audit-284); no cross-call buffer state beyond the
  * model (logits is malloc/free'd per call as before). An OOM returns `start`
  * unchanged (no progress this tick; the next tick retries). budget<=0 means "run
  * to the end" (used by the human callers via sleep_rounds, and by the
