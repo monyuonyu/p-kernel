@@ -1898,6 +1898,24 @@ jobs:
           grep -aF '[dns-e1] ALL PASS' dns_e1.log
           timeout 300 tests/host/run_dns_e1.sh nc | tee dns_e1_nc.log
           grep -aF '[dns-e1] NC RED as expected' dns_e1_nc.log
+      # CRADLE-PROBE-STALL (dmn-netstall.md §11): `cradle probe` on the console
+      # (priority 1) held net_task (3) off for the whole read; it now drops under
+      # net_task and breathes. The DMN off (-DST_DMN_INTERVAL=1) so the only
+      # compute is the console's. Container: master 3.8-5.5 s gaps per probe,
+      # the fix 0 (2/2). PS_MAX=3 / PS_TAU=400 as [dmn-netstall] (GitHub not
+      # measured yet). -DPROBE_NC_NO_YIELD must turn p2 red. About 5 min. Leaves the plain kernel.
+      - name: the console's probe does not stall net_task ([probe-stall], BLOCKING)
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DST_DMN_INTERVAL=1 >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-ps
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 "EXTRA_CFLAGS=-DST_DMN_INTERVAL=1 -DPROBE_NC_NO_YIELD" >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-ps-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps timeout 300 tests/host/run_probe_stall.sh | tee probe_stall.log
+          grep -aF '[probe-stall] ALL PASS' probe_stall.log
+          PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps-nc timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_nc.log || true
+          grep -aF '[probe-stall] p2-longest FAIL' probe_stall_nc.log
+          grep -aF '[probe-stall] t0-idle PASS' probe_stall_nc.log
       - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null

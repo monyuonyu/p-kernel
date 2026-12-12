@@ -92,3 +92,21 @@
 - 監査者の壊し: adam_t を塊ごとに進める → adam-clean・adam-epoch 赤（全バイト一致に歯がある）
 - [dmn-netstall] を CI の設定（NS_MAX=3・NS_TAU=400）で master 688d3141 と同時に（load 14）: master は gap 84・最長 964 ms で赤、枝は 2・164 ms で ALL PASS。混んでいない所は無かった（B6 cert が走行中）。rowfull・突き p1 は取り直していない
 - 問い①（書き手が来た adam は前の塊だけ進む）: 戻さない。割り込むのは書き手（gen）だけで、書き手はバッチを捨てる。残るのは「各重みが古いか 1 歩進んだか」と adam_t + 1＝中断されたバッチがパスの前半を残すのと同じ性質。sleep_rounds_resume の注釈に書き足した（1222 行の注釈は呼び出しの境目の話で、正しいまま）
+
+## 11. CRADLE-PROBE-STALL: 卓の probe も止めない（12-13 03:05 の回、実装者。監査待ち）
+
+原因: `cradle probe`・`probe-canon` は卓（init task、優先度 1）で held の窓を読む。net_task は 3＝卓が計算している間は区間の有無に関係なく走れない（12-11 に見えた 1.4〜1.9 秒）。直し（student_shell.c だけ、hosted）: 2 つの probe の読みの間だけ卓を優先度 4（net_task のすぐ下、他の全タスクより上）に下げ（tk_chg_pri、弱い参照）、息継ぎの持ち主になる＝st_forward の息継ぎで net_task が入る。他のタスクは走れないので読みの間に重みは変わらない。息継ぎが別の forward か書き手を見たら（st_breath_broken）その窓を読み直す（最大 3 回）。終わりに初期優先度へ（tk_chg_pri の 0）。陰性 -DPROBE_NC_NO_YIELD。
+
+試験 run_probe_stall.sh（`[probe-stall]`）: 1 台・蒸留なし（-DST_DMN_INTERVAL=1）・新しい赤子、probe 4 回と probe-canon 1 回、印 PS-TAIL まで net_task の 100 ms 超えの gap を数える。t0 は終わりの印と PS-TAIL の間に swim の trace がある（卓が暇になった＝gap が報告された）こと。**私の誤り**: 最初の形は終わりの印で数えるのをやめ、すぐ exit したので、溜まった probe の後の gap が出る前に終わり master でも緑だった（3 腕×2 回）。
+
+測定（容器、3 腕を同時、load 4〜12。pk-scratch/cps）:
+
+| 腕 | 1 回目 | 2 回目 |
+|---|---|---|
+| master 07f5c7df＋試験 | 赤: gap 5 回 4,678〜5,485 ms | 赤: 3,840・25,317 ms |
+| 枝 feat/probe-yield | ALL PASS gap 0 | ALL PASS gap 0 |
+| 陰性 PROBE_NC_NO_YIELD | 赤: 5 回 1,709〜5,022 ms | 赤: 5,486・25,158 ms |
+
+probe の値は全腕で同じ（probe_loss 5.5270・canon_probe 5.5170）。12-11 の場面（蒸留あり、[dmn-netstall] NS_POKE=1、同時 2 腕）: master は IDLE の後の gap 11 回（2,059〜7,402 ms）、枝は 0 回（9 パス・捨てた 2）。
+
+限界: 他の重い卓の動詞（`student`・`student quant`・`baby merge` など）は今も net_task を止める（同じ形で直せるが、重みを書く動詞は読み直しでは済まない）。卓の優先度を初期値に戻すので、卓が別の優先度で動いていた場合は戻し先が違う（今はそういう道は無い）。
