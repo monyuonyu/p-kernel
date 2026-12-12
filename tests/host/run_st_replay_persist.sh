@@ -35,7 +35,7 @@ build() { make -C "$BOOT" clean >/dev/null 2>&1; make -C "$BOOT" EXTRA_CFLAGS="$
 run() {  # <tag> <log> <commands...>: one process on the PFS dir <tag>.dir
     local tag="$1" log="$2"; shift 2
     printf '%s\n' "$@" exit > "$WORK/in.txt"
-    timeout 180 env PKERNEL_PFS_DIR="$WORK/$tag.dir" "$BOOT/p-kernel" < "$WORK/in.txt" 2>&1 \
+    timeout "${RUN_TMO:-180}" env PKERNEL_PFS_DIR="$WORK/$tag.dir" "$BOOT/p-kernel" < "$WORK/in.txt" 2>&1 \
         | tr -d '\r' | sed 's/^\(p-kernel> \)*//' > "$log"
     echo "[exit-reached]" >> "$log"
 }
@@ -80,7 +80,11 @@ FAIL=0
 # under the PFS dir holds NETLESSON-0, and `cradle probe` is n=0.
 rm -rf "$WORK/p0.dir"; mkdir -p "$WORK/p0.dir"
 if build ""; then
-    run p0 "$WORK/p0-1.log" "student replayseed" "cradle probe"
+    # STRP-P0-SLOW (2026-12-13): without the hook `student replayseed` is the
+    # verb `student`, 8 rounds of distill (768 passes): 228 and 231 s in the
+    # container at load 8 (two at a time), over the 180 s cap, so no probe
+    # line and P0 red on master too. This run alone gets 900 s.
+    RUN_TMO=900 run p0 "$WORK/p0-1.log" "student replayseed" "cradle probe"
     p0=$(rep "$WORK/p0-1.log" 1)
     if ! grep -aqF '[st-replay-seed]' "$WORK/p0-1.log" && ! grep -rlaq 'NETLESSON-0' "$WORK/p0.dir" \
        && case "$p0" in *"n=0 "*) true ;; *) false ;; esac; then
