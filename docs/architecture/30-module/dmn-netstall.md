@@ -52,3 +52,19 @@
 ## 7. DNS-E1: 検出の歯（12-12 15:15 の回、実装者。監査待ち）
 
 偶然の重なりを待つのをやめ、単体の試験で決まった息継ぎに割り込む: `tests/host/run_dns_e1.sh`（dns_e1_test.c が preempt.c の代わりに pk_nosw_breathe を持ち、student.c を -DPK_NOSW_HOSTED・ASan で）。腕は clean（息継ぎ forward 3・backward 3、logits と grad は持ち主なしと全バイト同じ）・fwd-epoch（1 回目の息継ぎで別の st_forward＝cache を解放）・fwd-gen（書き手＝gen+1）・bwd-epoch・bwd-gen。master の木で ALL PASS、陰性 `-DDNS_NC_NO_DETECT`（新しい口: 息継ぎはするが 2 つの数を見ない）で epoch の 2 腕は heap-use-after-free、gen の 2 腕は FAIL、clean は PASS。試験を先に入れた時点（口が無い）では nc が NC FAIL＝試験先の赤。既定のビルドの student.o の .text は口を足す前と同じ（cmp）。CI は stop-student のジョブの [dmn-netstall] の後。限界: DMN の呼び手（sleep_rounds_resume の捨てる道・カーソル）は通らない＝それは [dmn-netstall] p1。
+
+## 8. 第 2 段: 層の中でも息継ぐ（12-12 15:15 の回、実装者。監査待ち）
+
+単体で区間を測ると（dns_e1_test の代役の息継ぎに時刻、M 段・n=32・ASan なし）、層 1 つ約 26 ms のうち attention は約 4 ms、**MoE が約 22 ms**。attention と MoE の間だけで割っても最長は 60→51 ms。そこで forward と backward の **MoE の token のループで 8 token ごと**（t>0）と、attention|MoE の境目でも息継ぐ（`ST_BREATHE_TOK`、既定 8）。1 パスの息継ぎは forward・backward とも 3→19 回、logits と grad は息継ぎなしと全バイト同じ。最長の区間は 70〜81→27〜28 ms（交互に 2 回ずつ、混んだ機体）。検出は同じ st_breathe_here＝run_dns_e1.sh の 5 腕が新しい点でも PASS、陰性 NO_DETECT で epoch は heap-use-after-free。adam は今どおり 1 区間（次の項目 DNS-ADAM）。
+
+測定（容器、s1＝master 2d4fdce6、s2＝枝、同時の腕。CI の自己ホストと B6 の cert が重なり load 6〜24。結果 pk-scratch/dh/out）:
+
+| 腕 | load | s1（第 1 段） | s2（第 2 段） |
+|---|---|---|---|
+| [dmn-netstall] g1（IDLE の後の 100 ms 超え）×2 | 6 | 6・13（最長 191・180） | 6・7（160・150） |
+| 同 ×2、対照 s3＝s2＋`-DST_DMN_INTERVAL=1`（蒸留なし）も同時 | 18 | 44・53（425・378） | 24・24（301・387）、s3 は 0・0 |
+| rowfull N3RF_PFS=1（12 台）gap の行 | 6 | 359（250 ms 超え 164） | 120（45） |
+| 同、台ごとの IDLE の後 | 6 | 24〜72 | 7〜25 |
+| rowfull 2 回目 | 19 | 448（259）、台ごと 46〜82 | 268（56）、台ごと 32〜57 |
+
+読み: 蒸留なしの対照は混んでも 0 回＝gap は蒸留から。第 2 段は数を約半分に、250 ms 超えを 3〜5 分の 1 にした。0 にはならない（混んだ機体では残る区間＝adam・出力の頭・8 token 分も 100 ms を超える）。台帳の行は閉じない。p1（突き）の 2〜3.5 秒の gap は cradle probe 自身（CRADLE-PROBE-STALL）。
