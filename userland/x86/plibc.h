@@ -53,8 +53,8 @@
 
 /* IP address construction helper (same byte layout as kernel IP4()) */
 #define SYS_IP4(a,b,c,d) \
-    ((unsigned int)(((unsigned char)(d)<<24) | ((unsigned char)(c)<<16) | \
-                    ((unsigned char)(b)<<8)  |  (unsigned char)(a)))
+    ((unsigned int)(((unsigned int)(unsigned char)(d)<<24) | ((unsigned int)(unsigned char)(c)<<16) | \
+                    ((unsigned int)(unsigned char)(b)<<8)  |  (unsigned int)(unsigned char)(a)))
 
 /* ================================================================= */
 /* Structures                                                         */

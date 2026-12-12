@@ -21,7 +21,7 @@
  * reading a network-order field as a little-endian UW on x86.
  * Packet bytes: [a][b][c][d]  →  UW = d<<24 | c<<16 | b<<8 | a
  */
-#define IP4(a,b,c,d)  ((UW)(((UB)(d)<<24)|((UB)(c)<<16)|((UB)(b)<<8)|(UB)(a)))
+#define IP4(a,b,c,d)  ((UW)(((UW)(UB)(d)<<24)|((UW)(UB)(c)<<16)|((UW)(UB)(b)<<8)|(UW)(UB)(a)))
 
 /* My IP — set at init time by drpc_init(); default = QEMU user-mode IP.
  * All code can use NET_MY_IP as before; it now resolves to the variable. */
