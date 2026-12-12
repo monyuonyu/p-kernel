@@ -6,12 +6,14 @@
 # refused ABSENT and the requester recomputes locally (honest degraded, the
 # same hash).
 #
-#   relay + node 1 (requester, PKERNEL_REMOTE_EXPERTS=1), nodes 2,3,4 (no env)
-#   and node 5 (PKERNEL_REMOTE_EXPERTS=1, builds at boot as before). One region
-#   (no zones). `stop now` on every node once it is up (no sleep work = no
-#   forward of the resident baby before L1).
-#   L1  before any request: the median Pss of nodes 2,3,4 is at least 20 MB
-#       below node 5's (master builds on every node: red)
+#   relay + nodes 2,3,4 (no env) first, alone: no node can ask them anything.
+#   Then node 1 (requester) and node 5, both PKERNEL_REMOTE_EXPERTS=1 (node 5
+#   builds at boot as before). One region (no zones), `stop now` on every node.
+#   (An opted-in node's own resident baby forward also opens the SS-6 gate and
+#   asks peers - seen 12-12: the lazy nodes built right after node 5 came up -
+#   so L1 is measured before any opted-in node exists.)
+#   L1  with only nodes 2,3,4 up: their median Pss is at least 20 MB below
+#       node 5's once it is up (master builds on every node: red)
 #   L2  node 1 runs `ss6live` twice, 20 s apart: the 2nd live line has
 #       wire_sent >= 1 and fallback=0 and both live hashes equal the single
 #       hash (-DSS6_NC_NEVER_BUILD: a lazy node never builds => fallback > 0, red)
@@ -61,29 +63,39 @@ med3() { printf '%s\n' "$@" | sort -n | sed -n 2p; }
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & PIDS="$!"
 sleep 1
 NPID=()
-for i in 1 2 3 4 5; do
-    mkfifo "$d/f$i"; mkdir -p "$d/p$i"
-    if [ "$i" = 1 ] || [ "$i" = 5 ]; then ENVX="PKERNEL_REMOTE_EXPERTS=1"; else ENVX="PKERNEL_SS6Z_NONE=1"; fi
-    env "$ENVX" PKERNEL_NODE_ID="$i" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/p$i" PKERNEL_RELAY="127.0.0.1:$PORT" \
-        "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
-    NPID[$i]=$!; PIDS="$PIDS $!"
-    eval "exec $((i + 10))<>\"\$d/f\$i\""
-done
+start() {  # <i> <env assignment>
+    mkfifo "$d/f$1"; mkdir -p "$d/p$1"
+    env "$2" PKERNEL_NODE_ID="$1" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/p$1" PKERNEL_RELAY="127.0.0.1:$PORT" \
+        "$KERNEL" < "$d/f$1" > "$d/l$1.log" 2>&1 &
+    NPID[$1]=$!; PIDS="$PIDS $!"
+    eval "exec $(($1 + 10))<>\"\$d/f$1\""
+}
 up=0
-for i in 1 2 3 4 5; do
+for i in 2 3 4; do start "$i" PKERNEL_SS6Z_NONE=1; done
+for i in 2 3 4; do
     wait_for "$d/l$i.log" 'mind_net_task up' 120 && up=$((up + 1))
     printf 'stop now\n' >&$((i + 10))
 done
-for i in 1 2 3 4 5; do wait_for "$d/l$i.log" 'bound port 7378' 120 || echo "[ss6-lazy] note: node$i never bound 7378"; done
-sleep 15     # SWIM: degrade FULL on node 1; node 5's eager build is done (bound after build)
+for i in 2 3 4; do wait_for "$d/l$i.log" 'bound port 7378' 120 || echo "[ss6-lazy] note: node$i never bound 7378"; done
+sleep 10
+P2=$(pss "${NPID[2]}"); P3=$(pss "${NPID[3]}"); P4=$(pss "${NPID[4]}")
+EARLY=$(grep -al 'model built on the first request' "$d"/l[234].log | wc -l)
 
-# L1: before any request
-P2=$(pss "${NPID[2]}"); P3=$(pss "${NPID[3]}"); P4=$(pss "${NPID[4]}"); P5=$(pss "${NPID[5]}")
+for i in 1 5; do start "$i" PKERNEL_REMOTE_EXPERTS=1; done
+for i in 1 5; do
+    wait_for "$d/l$i.log" 'mind_net_task up' 120 && up=$((up + 1))
+    printf 'stop now\n' >&$((i + 10))
+done
+for i in 1 5; do wait_for "$d/l$i.log" 'bound port 7378' 120 || echo "[ss6-lazy] note: node$i never bound 7378"; done
+sleep 15     # SWIM: degrade FULL on node 1; the eager build of node 5 is done (bound after build)
+P5=$(pss "${NPID[5]}")
+
+# L1: nodes 2,3,4 measured while no opted-in node existed
 M=$(med3 "$P2" "$P3" "$P4")
-if [ "$M" -gt 0 ] && [ "$P5" -gt 0 ] && [ "$M" -le $((P5 - 20480)) ]; then
+if [ "$EARLY" = 0 ] && [ "$M" -gt 0 ] && [ "$P5" -gt 0 ] && [ "$M" -le $((P5 - 20480)) ]; then
     res L1 PASS "no-env median Pss $M kB, opted-in $P5 kB (nodes 2,3,4: $P2 $P3 $P4)"
 else
-    res L1 FAIL "no-env median Pss $M kB not 20 MB below opted-in $P5 kB (nodes 2,3,4: $P2 $P3 $P4)"
+    res L1 FAIL "no-env median Pss $M kB not 20 MB below opted-in $P5 kB (nodes 2,3,4: $P2 $P3 $P4; built before any opted-in node: $EARLY)"
 fi
 
 # L2: two ss6live on node 1
