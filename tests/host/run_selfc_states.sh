@@ -13,12 +13,12 @@
 #   s4 a restart with the same PKERNEL_PFS_DIR keeps the active version
 #      (run takes v2 without an adopt) and the bad ones (adopt 4 refused)
 #   s5 self/lin has the state changes in order (kind 9, uv = ver | state<<10)
-#   s6 two nodes over a relay: node 2 holds node 1's replicated ust/01/u but
+#   s6 two nodes over a relay: node 2 holds node 1's replicated record but
 #      reads only its own records (node 1 adopted u, node 2 refuses to run it)
 #
 # Negative controls (build flags): -DSELFC_NC_SEQ_ROLLBACK (rollback to
 # seq-1) turns s2 red, -DSELFC_NC_FORGET (ust/ is never written) turns s4 red,
-# -DSELFC_NC_SHARED_UST (every node reads ust/01/) turns s6 red.
+# -DSELFC_NC_SHARED_UST (every node uses ust/01/) turns s6 red.
 # s1-s5: one node (hosted Linux x86_64, needs libtcc), two sessions on one
 # p-fs dir; s6: two more nodes and a relay (STATES_PORT, default 7671;
 # STATES_NO_S6=1 skips it).
@@ -113,9 +113,10 @@ want="v1 trial v1 bad v2 active v4 active v4 bad v2 active v1 active v1 retired"
     || res s5-history FAIL "[$hist] (want [$want])"
 
 # s6 (audit-275 note 2): two nodes over a relay. ust/ blocks replicate like
-# any block, so node 2 holds node 1's ust/01/u; it must read only its own
-# ust/02/u: node 1 adopted u, node 2 did not -> node 2 refuses to run u.
-# B first waits until node 1's record is in its p-fs (`pfs log ust/01/u`).
+# any block, so node 2 holds node 1's record (ust/00/u: PKERNEL_NODE_ID=1 is
+# drpc node 0); it must read only its own (ust/01/u): node 1 adopted u, node
+# 2 did not -> node 2 refuses to run u. Node 2 first waits until node 1's
+# record and unit/u are both readable there (`pfs cat`).
 if [ "${STATES_NO_S6:-0}" != 1 ]; then
     [ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay" >/dev/null || exit 1
     PORT="${STATES_PORT:-7671}"
@@ -135,10 +136,14 @@ if [ "${STATES_NO_S6:-0}" != 1 ]; then
     while [ "$t" -lt 120 ] && ! grep -aq 'size=2' "$LC"; do printf 'region\n' >&7; sleep 2; t=$((t + 2)); done
     printf 'selfc save u\n' >&7; sleep 2
     printf 'selfc adopt u\n' >&7; sleep 2
+    # node 1's record name (its node id as drpc_my_node: PKERNEL_NODE_ID=1 is 00)
+    N1=$(tr -d '\r' < "$LC" | grep -aoE "saved 'ust/[0-9a-f]{2}/u'" | head -1 | cut -d"'" -f2)
     t=0; got=0
-    while [ "$t" -lt 90 ]; do
-        printf 'pfs log ust/01/u\n' >&8; sleep 3; t=$((t + 3))
-        if tr -d '\r' < "$LD" | grep -aqE '(^| )seq=1  manifest='; then got=1; break; fi
+    while [ -n "$N1" ] && [ "$t" -lt 90 ]; do
+        printf 'pfs cat %s\n' "$N1" >&8; sleep 1
+        printf 'pfs cat unit/u\n' >&8; sleep 2; t=$((t + 3))
+        if tr -d '\r' < "$LD" | grep -aqF "[pfs] cat '$N1' seq=1" \
+           && tr -d '\r' < "$LD" | grep -aqF "[pfs] cat 'unit/u' seq=1"; then got=1; break; fi
     done
     printf 'selfc run u\n' >&8; sleep 5
     printf 'exit\n' >&7; printf 'exit\n' >&8; sleep 2
@@ -147,8 +152,8 @@ if [ "${STATES_NO_S6:-0}" != 1 ]; then
     run6=$(tr -d '\r' < "$LD" | grep -aoE "REFUSING to run 'u'|\[selfc\] run 'u' version [0-9]+ \([a-z]+\)" | head -1)
     adopted6=$(tr -d '\r' < "$LC" | grep -ac "ADOPTED 'u' version 1")
     if [ "$got" = 1 ] && [ "$adopted6" = 1 ] && [ "$run6" = "REFUSING to run 'u'" ]; then
-        res s6-own-records PASS "node 2 holds node 1's ust/01/u, run refused"
-    else res s6-own-records FAIL "record arrived $got, node 1 adopted $adopted6, node 2 run [$run6] (want refused)"; fi
+        res s6-own-records PASS "node 2 holds node 1's $N1 and unit/u, run refused"
+    else res s6-own-records FAIL "node 1 record [${N1:-none}] and unit/u on node 2: $got, node 1 adopted $adopted6, node 2 run [$run6] (want refused)"; fi
 fi
 
 if [ "$fail" = 0 ]; then echo "[selfc-states] ALL PASS"; else echo "[selfc-states] FAIL"; fi
