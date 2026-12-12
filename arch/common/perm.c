@@ -79,12 +79,12 @@ static const PERM_PATH perm_paths[] = {
     { 1, PW_NET, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 6822, "SWARM_STOP_NO_NET_OBEY", "mind/teach from a peer" },
     { 1, PW_NET, PG_STOP | PG_NET, "arch/common/cradle_net.c", 244, "swarm_stop_is_stopped", "a lesson into the student's ring" },
     { 1, PW_CON, 0, "arch/common/ark_rec.c", 892, "cradle_lesson_ingest", "ark rec teach (the record's learn consent)" },
-    { 1, PW_WEB, PG_STOP | PG_WEB, "arch/common/llm/student_shell.c", 1706, "an > 0 && st_stop_holds_learning()", "web chat: a verified winner into the DLB ring (the DMN learns it)" },
-    { 1, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 1706, "an > 0 && st_stop_holds_learning()", "student dlb ask / student dlb: the same chat mouth into the DLB ring" },
+    { 1, PW_WEB, PG_STOP | PG_WEB, "arch/common/llm/student_shell.c", 1738, "an > 0 && st_stop_holds_learning()", "web chat: a verified winner into the DLB ring (the DMN learns it)" },
+    { 1, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 1738, "an > 0 && st_stop_holds_learning()", "student dlb ask / student dlb: the same chat mouth into the DLB ring" },
     /* L2 learn */
     { 2, PW_SELF, PG_STOP, "arch/common/dmn.c", 288, "dmn_stopped", "the sleep rounds (r3, student, ga, lm)" },
-    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2555, "sleep_rounds", "student train at the console" },
-    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2238, "student_dmn_consolidate", "student dlb (the DMN distill at the console)" },
+    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2587, "sleep_rounds", "student train at the console" },
+    { 2, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2270, "student_dmn_consolidate", "student dlb (the DMN distill at the console)" },
     { 2, PW_CON, 0, "arch/common/dtr_train.c", 224, "cmd_train", "dtr train" },
     { 2, PW_CON, 0, "arch/common/gossip_learn.c", 2104, "gl_cmd_run_ex", "gl run" },
     /* L3 publish */
@@ -92,12 +92,12 @@ static const PERM_PATH perm_paths[] = {
     { 3, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7603, "swarm_stop_is_stopped", "mind_merge_task: the mind/w weights" },
     { 3, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7696, "swarm_stop_is_stopped", "student_region_task: the student's weights" },
     { 3, PW_SELF, PG_NET, "arch/common/pfs_repl.c", 1224, "pfs_repl_task", "every p-fs save is replicated to the region (no stop gate)" },
-    { 3, PW_CON, PG_STOP | PG_NET, "arch/common/llm/student_shell.c", 1924, "student_region_publish", "student region publish" },
+    { 3, PW_CON, PG_STOP | PG_NET, "arch/common/llm/student_shell.c", 1956, "student_region_publish", "student region publish" },
     { 3, PW_CON, PG_NET, "arch/common/cradle_net.c", 170, "cradle_teach_emit", "cradle emit" },
     /* L4 model own */
     { 4, PW_SELF, PG_STOP | PG_NET, "arch/common/r3_incontext.c", 7508, "mw_fold_region", "the fold in mind_merge_task (no signature)" },
     { 4, PW_CON, PG_STOP, "arch/common/r3_incontext.c", 7735, "refused: mind merge", "mind merge" },
-    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2355, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
+    { 4, PW_CON, PG_STOP, "arch/common/llm/student_shell.c", 2387, "st_merge_guarded(&g_student", "student merge (held-out loss)" },
     { 4, PW_SELF, PG_SPROUT | PG_NET, "arch/common/genome.c", 284, "sprout_weights", "at boot (signed only if a key is adopted)" },
     /* L5 author code */
     { 5, PW_CON, PG_TCC, "arch/linux/selfc.c", 1582, "\"save\"", "selfc save (a fixed source string from the console: demo, crash or long; writes only, 2-2)" },
