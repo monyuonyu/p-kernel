@@ -1876,6 +1876,12 @@ void ss6live_cmd(const char *args, emit_fn emit)
     char line[200];
     const char *p = args ? args : "";
     while (*p == ' ' || *p == '\t') p++;
+    if (p[0] == 'c') {                 /* "count": observation only, no model built */
+        snprintf(line, sizeof line, "[ss6-live] count sent=%u served=%u\r\n",
+                 ss6_live_req_sent(), ss6_live_req_served());
+        emit(line);
+        return;
+    }
     int want_single = (p[0]=='s');     /* "single" */
     int want_live   = (p[0]=='l');     /* "live"   */
     int want_both   = (!want_single && !want_live);
