@@ -508,6 +508,82 @@ static float heldout_loss(st_model *m, int seqlen, int train_end, int count)
     return got ? (float)(s / got) : 0.0f;
 }
 
+/* CRADLE-PROBE-STALL (30-module/dmn-netstall.md §11): `cradle probe` and
+ * `cradle probe-canon` run on the console, the init task (priority 1), above
+ * net_task (3). A held-out read of 10-odd windows is 1-2 s of compute, so the
+ * node did not poll the network for all of it (12-11: 1.4-1.9 s gaps), region
+ * or not: only a higher task can take the CPU. For those reads the console
+ * drops to PROBE_PRI, just under net_task and above the DMN and the region
+ * merge (13) and the rest (5-8); guard's supervisor shares 4 (audit-285: a
+ * short poll that restarts dead workers, never a weight writer; a drpc task a
+ * peer asks for at 1-4 can also run, as it could before), and becomes the breath
+ * owner, so st_forward's DMN-NETSTALL breaths let a waiting net_task in. No
+ * other task can run meanwhile, so the weights are not changed under the read;
+ * a breath that still saw another forward or a writer (st_breath_broken) reads
+ * the window again (at most PROBE_TRIES times, then the value of that try).
+ * The values are the same numbers as before. tk_chg_pri is a WEAK reference
+ * (the tests that #include this file have no kernel): absent = no change.
+ * -DPROBE_NC_NO_YIELD: never drop, never breathe (run_probe_stall.sh p1 red). */
+#ifndef PROBE_PRI
+#define PROBE_PRI   4
+#endif
+#define PROBE_TRIES 3
+#if PK_NOSW_CAN_BREATHE && !defined(PROBE_NC_NO_YIELD)
+extern int tk_chg_pri(int tskid, int tskpri) __attribute__((weak));
+static int probe_yield_begin(void)
+{
+    return tk_chg_pri && tk_chg_pri(0 /* TSK_SELF */, PROBE_PRI) == 0;
+}
+static void probe_yield_end(int on)
+{
+    if (on) (void)tk_chg_pri(0 /* TSK_SELF */, 0 /* back to the initial priority */);
+}
+#else
+static int  probe_yield_begin(void) { return 0; }
+static void probe_yield_end(int on) { (void)on; }
+#endif
+
+/* one held-out window for a probe: st_eval_loss, breathing when `on` */
+static float probe_eval(st_model *m, const uint8_t *buf, int seqlen, int *np, int on)
+{
+#if PK_NOSW_CAN_BREATHE
+    if (on) {
+        float l = 0.0f;
+        for (int k = 0; k < PROBE_TRIES; k++) {
+            PK_NOSW_ENTER();
+            int prev = st_breathe_owner;
+            st_breath_broken = 0;
+            st_breathe_owner = pk_nosw_self();
+            l = st_eval_loss(m, buf, seqlen, np);
+            int broken = st_breath_broken;
+            st_breath_broken = 0;
+            st_breathe_owner = prev;
+            PK_NOSW_LEAVE();
+            if (!broken) break;
+        }
+        return l;
+    }
+#endif
+    (void)on;
+    return st_eval_loss(m, buf, seqlen, np);
+}
+
+/* heldout_loss for the console probes (the same windows and sum) */
+static float heldout_loss_probe(st_model *m, int seqlen, int train_end, int count)
+{
+    uint8_t buf[ST_MAXSEQ];
+    double s = 0.0; int got = 0;
+    int on = probe_yield_begin();
+    for (int w = 0; w < count; w++) {
+        window(buf, train_end + w * seqlen, seqlen);
+        int np = 0;
+        float l = probe_eval(m, buf, seqlen, &np, on);
+        if (np) { s += l; got++; }
+    }
+    probe_yield_end(on);
+    return got ? (float)(s / got) : 0.0f;
+}
+
 /* K bounded sleep rounds over the train windows (real teacher bytes). */
 static void sleep_rounds(st_model *m, int seqlen, int train_windows,
                          int rounds, float lr)
@@ -1502,7 +1578,7 @@ void cradle_live_probe(emit_fn emit)
         int trainw    = sp.trainw;
         int heldw     = sp.heldw;
         int train_end = trainw * ST_DMN_SEQLEN;
-        probe = heldout_loss(&g_student, ST_DMN_SEQLEN, train_end, heldw);
+        probe = heldout_loss_probe(&g_student, ST_DMN_SEQLEN, train_end, heldw);
     }
     snprintf(line, sizeof line,
              "[cradle-live] ring_len=%d probe_loss=%.4f chance=%.4f\r\n",
@@ -1541,13 +1617,15 @@ void cradle_live_probe_canon(emit_fn emit)
         int train_end = trainw * ST_DMN_SEQLEN;
         uint8_t buf[ST_MAXSEQ];
         double s = 0.0; int got = 0;
+        int on = probe_yield_begin();                 /* CRADLE-PROBE-STALL */
         for (int w = 0; w < heldw; w++) {
             for (int i = 0; i < ST_DMN_SEQLEN; i++)
                 buf[i] = canon[(train_end + w * ST_DMN_SEQLEN + i) % n];
             int np = 0;
-            float l = st_eval_loss(&g_student, buf, ST_DMN_SEQLEN, &np);
+            float l = probe_eval(&g_student, buf, ST_DMN_SEQLEN, &np, on);
             if (np) { s += l; got++; }
         }
+        probe_yield_end(on);
         if (got) probe = (float)(s / got);
     }
     snprintf(line, sizeof line,

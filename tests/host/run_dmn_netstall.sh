@@ -18,7 +18,8 @@
 #      off: g1 g2 green, g3 red)
 # NS_POKE=1: `cradle probe` every 4 s during the distill (p1: the node lives
 # through the dropped passes; g1 g2 are not judged then).
-# Env: NS_KERNEL (binary), NS_SECS (idle seconds, 60), NS_LOGDIR, NS_PORT.
+# Env: NS_KERNEL (binary), NS_SECS (idle seconds, 60), NS_LOGDIR, NS_PORT,
+# NS_GAP_MS (the gap line threshold, 100; the CI negative arm reads 50).
 # ---------------------------------------------------------------------------
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,6 +32,7 @@ RELAY="$ROOT/relay/relay"
 PORT="${NS_PORT:-7781}"
 SECS="${NS_SECS:-60}"
 NS_MAX="${NS_MAX:-1}"; NS_TAU="${NS_TAU:-250}"; NS_MIN_TRIPLES="${NS_MIN_TRIPLES:-4}"
+NS_GAP_MS="${NS_GAP_MS:-100}"   # the gap line threshold (PKERNEL_WRTT_GAP_MS, DNS-NC-TEETH)
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_PFS_BACKEND PKERNEL_SUPERNODE \
       PKERNEL_NODE_SEED PKERNEL_NODE_WIDE PKERNEL_N2C_TEST_WIDE0
@@ -52,7 +54,7 @@ feed() {
     echo "echo NS-MARK-PROBE"; sleep 1; echo "cradle probe-canon"; sleep 15; echo "exit"
 }
 feed |
-  timeout $((SECS + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
+  timeout $((SECS + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 PKERNEL_WRTT_GAP_MS="$NS_GAP_MS" \
       PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" > "$L" 2>&1
 
 fail=0
@@ -67,8 +69,8 @@ tri=$(tr -d '\r' < "$L" | grep -ao 'triples=[0-9]*' | tail -1 | cut -d= -f2); tr
 drop=$(tr -d '\r' < "$L" | grep -ao 'dropped=[0-9]*' | tail -1 | cut -d= -f2); drop=${drop:--}
 [ "$idle" -ge 1 ] || res g0-idle FAIL "the DMN never went IDLE"
 grep -aq "NS-MARK-PROBE" "$L" || res g0-mark FAIL "no NS-MARK-PROBE in the log (the shell did not echo)"
-[ "$n" -le "$NS_MAX" ] && res g1-gaps PASS "$n gap(s) > 100 ms after IDLE (max $NS_MAX)" \
-    || res g1-gaps FAIL "$n gap(s) > 100 ms after IDLE (max $NS_MAX): $(echo $gaps | head -c 200)"
+[ "$n" -le "$NS_MAX" ] && res g1-gaps PASS "$n gap(s) > $NS_GAP_MS ms after IDLE (max $NS_MAX)" \
+    || res g1-gaps FAIL "$n gap(s) > $NS_GAP_MS ms after IDLE (max $NS_MAX): $(echo $gaps | head -c 200)"
 [ "$mx" -le "$NS_TAU" ] && res g2-longest PASS "longest $mx ms (tau $NS_TAU)" \
     || res g2-longest FAIL "longest $mx ms (tau $NS_TAU)"
 [ "$tri" -ge "$NS_MIN_TRIPLES" ] && res g3-trained PASS "the baby got $tri pass(es), $drop dropped after a breath" \
