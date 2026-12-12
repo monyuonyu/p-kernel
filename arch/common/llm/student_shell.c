@@ -437,6 +437,7 @@ static float g_consol_lr        = 0.0f;
 static int   g_consol_train_end = 0;  /* held-out boundary snapshot            */
 static int   g_consol_heldw     = 0;  /* held-out window count snapshot        */
 static unsigned long g_consol_triples = 0; /* lifetime DMN passes applied (observability) */
+static unsigned long g_consol_dropped = 0; /* DMN-NETSTALL: passes dropped after a breath */
 
 #define STUDENT_SEED 0x0BABEu          /* same seed distill_proof uses         */
 
@@ -709,7 +710,34 @@ static int sleep_rounds_resume(st_model *m, int seqlen, int train_windows,
     if (!logits) return start;             /* OOM: no progress, retry next tick */
     for (int i = start; i < end; i++) {
         (void)dmn_pass_window(buf, i, train_windows, seqlen);   /* [st-replay] */
+#if PK_NOSW_CAN_BREATHE
+        /* DMN-NETSTALL (30-module/dmn-netstall.md): the same four calls as
+         * ST_TRAIN_STEP in one region, but forward and backward breathe at
+         * their layer bounds so the hosted net_task is not held for a whole
+         * pass. A breath that let another forward (it frees the cache) or a
+         * writer (student_consol_abort) in drops this pass: grads zeroed, no
+         * adam, the cursor stays at i (the same window again next call). */
+        int dropped = 0;
+        unsigned g0 = st_breathe_gen;
+        PK_NOSW_ENTER();
+        st_zero_grad(m);
+        st_breath_broken = 0;
+        st_breathe_owner = pk_nosw_self();
+        int frc = st_forward(m, buf, seqlen, logits);
+        if (frc == ST_OK && !st_breath_broken)
+            (void)st_backward(m, buf, seqlen);
+        st_breathe_owner = 0;
+        if (frc != ST_OK || st_breath_broken || st_breathe_gen != g0) {
+            st_zero_grad(m);
+            dropped = 1;
+        } else {
+            st_adam_step(m, lr);
+        }
+        PK_NOSW_LEAVE();
+        if (dropped) { g_consol_dropped++; end = i; break; }
+#else
         ST_TRAIN_STEP(m, buf, seqlen, logits, lr);
+#endif
     }
     free(logits);
     return end;
@@ -726,6 +754,7 @@ static int sleep_rounds_resume(st_model *m, int seqlen, int train_windows,
 int student_consol_busy(void)  { return g_consol_active; }
 void student_consol_abort(void)
 {
+    st_breathe_gen++;          /* DMN-NETSTALL: a breathing pass in flight drops itself */
     cradle_lesson_freeze(0);   /* release the corpus: deferred lessons ingest next poll */
     g_consol_active = 0; g_consol_idx = 0;
     g_ema_have = 0;            /* the saved-copy EMA restarts from the new weights */
@@ -1521,6 +1550,9 @@ void cradle_live_probe_canon(emit_fn emit)
              "[cradle-live] canon_probe=%.4f ring_len=%d preempts=%u triples=%lu\r\n",
              (double)probe, cradle_lesson_len(), cradle_lesson_preempt_count(),
              g_consol_triples);
+    emit(line);
+    snprintf(line, sizeof line, "[dmn-netstall] dropped=%lu triples=%lu\r\n",
+             g_consol_dropped, g_consol_triples);
     emit(line);
 }
 

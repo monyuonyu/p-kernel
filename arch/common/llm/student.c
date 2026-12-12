@@ -627,9 +627,36 @@ PK_NOSW_FN(int, st_grow_experts, (st_model *m, int e_new), (m, e_new))
 }
 
 /* ensure cache is allocated for sequence length n. */
+/* DMN-NETSTALL (30-module/dmn-netstall.md). st_cache_epoch: +1 at every
+ * cache_get, which FREES and re-allocates the activation cache. st_breathe_gen:
+ * +1 when a writer aborts the DMN batch (student_consol_abort). The DMN pass
+ * sets st_breathe_owner to its task; only that task breathes, at the layer
+ * bounds of st_forward / st_backward, and if either number moved meanwhile it
+ * leaves at once without touching the cache again (st_breath_broken = 1).
+ * -DDNS_NC_NO_BREATHE: never breathe (the [dmn-netstall] g1 negative). */
+volatile unsigned st_cache_epoch = 0;
+volatile unsigned st_breathe_gen = 0;
+int st_breathe_owner = 0;
+volatile int st_breath_broken = 0;
+static int st_breathe_here(unsigned e_own, unsigned g_own)
+{
+#if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
+    if (!st_breathe_owner || st_breathe_owner != pk_nosw_self()) return 0;
+    pk_nosw_breathe();
+    if (st_cache_epoch != e_own || st_breathe_gen != g_own) {
+        st_breath_broken = 1;
+        return 1;
+    }
+#else
+    (void)e_own; (void)g_own;
+#endif
+    return 0;
+}
+
 static st_cache *cache_get(st_model *m, int n)
 {
     ST_DIMS(m);
+    st_cache_epoch++;                    /* DMN-NETSTALL: the old cache dies here */
     /* layout: a struct header followed by a float pool then an int pool. */
     size_t hdr   = sizeof(st_cache);
     size_t fpool = cache_floats(m, n) * sizeof(float);
@@ -936,6 +963,7 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
     if (n < 1 || n > ST_MAXSEQ) return ST_E_ARG;
     st_cache *c = cache_get(m, n);
     if (!c) return ST_E_OOM;
+    const unsigned br_e = st_cache_epoch, br_g = st_breathe_gen;   /* DMN-NETSTALL */
     /* topk_w needs L*n*E floats (E-slot per token; heap, no-VLA) in a separate
      * static-grown buffer so it survives the per-FD cache realloc in grad-check. */
     static float *tw_buf = NULL; static size_t tw_cap = 0;
@@ -968,6 +996,7 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
 
     float scale = st_rsqrtf((float)D);
     for (int l = 0; l < L; l++) {
+        if (l > 0 && st_breathe_here(br_e, br_g)) return ST_E_BREATH;  /* DMN-NETSTALL */
         float *rin  = c->resid + (size_t)l * n * D;       /* layer l input  */
         float *rout = c->resid + (size_t)(l + 1) * n * D; /* layer l output */
         const float *anorm = W + m->o_attn_norm + (size_t)l * D;
@@ -1841,6 +1870,7 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
     if (np < 1) return 0.0f;
     float invN = 1.0f / (float)np;
     float scale = st_rsqrtf((float)D);
+    const unsigned br_e = st_cache_epoch, br_g = st_breathe_gen;   /* DMN-NETSTALL */
 
     /* grad wrt the final residual stream, [n][D] */
     float *g_rfinal = (float *)calloc((size_t)n * D, sizeof(float));
@@ -1887,6 +1917,10 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
     float *g_r = g_rfinal;   /* alias; becomes grad wrt rout of layer L-1 */
 
     for (int l = L - 1; l >= 0; l--) {
+        if (l < L - 1 && st_breathe_here(br_e, br_g)) {      /* DMN-NETSTALL */
+            free(g_rfinal);                     /* the only buffer alive here */
+            return 0.0f;
+        }
         float *rin  = c->resid + (size_t)l * n * D;
         const float *anorm = W + m->o_attn_norm + (size_t)l * D;
         const float *fnorm = W + m->o_ffn_norm  + (size_t)l * D;

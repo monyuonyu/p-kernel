@@ -1836,6 +1836,20 @@ jobs:
       # -DSWARM_STOP_NO_STUDENT_OBEY and must turn c1 red; the plain kernel has no
       # winner and must turn c0 red (the switch is not in shipped builds).
       # One node, about a minute per arm. Leaves the plain kernel.
+      - name: the baby's distill does not stall net_task ([dmn-netstall], BLOCKING, gap-ledger DMN-NETSTALL)
+        # 30-module/dmn-netstall.md: one idle persistent node; net_task gaps
+        # > 100 ms after IDLE (locally 0-1 with the fix, 40-49 without), the
+        # longest vs tau 250, the baby's passes. NS_MAX=3 and NS_TAU=400 leave
+        # room for a slower runner (not measured on GitHub yet; locally 1 / 131 ms). -DDNS_NC_NO_BREATHE turns g1 red. About 3 min.
+        run: |
+          NS_MAX=3 NS_TAU=400 timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall.log
+          grep -aF '[dmn-netstall] ALL PASS' dmn_netstall.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DDNS_NC_NO_BREATHE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-dns-nc
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
+          NS_MAX=3 NS_TAU=400 NS_KERNEL=/tmp/pk-dns-nc timeout 300 tests/host/run_dmn_netstall.sh | tee dmn_netstall_nc.log || true
+          grep -aF '[dmn-netstall] g1-gaps FAIL' dmn_netstall_nc.log
+          grep -aF '[dmn-netstall] g3-trained PASS' dmn_netstall_nc.log
       - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null

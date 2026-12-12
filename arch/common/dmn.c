@@ -309,6 +309,9 @@ static INT dmn_paused(void)
 static void dmn_idle_work(void)
 {
     dmn_stats.idle_runs++;
+#if defined(DMN_DIAG_NO_IDLE_WORK)
+    return;   /* WIDE-RTT diag build only: the rest-time work off */
+#endif
 
     /* Phase 14: GA による重み自己改善 (GA_INTERVAL アイドルに 1 回) */
 #ifdef DMN_OBEYS_STOP
