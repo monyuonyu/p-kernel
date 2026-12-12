@@ -726,13 +726,14 @@ static int sleep_rounds_resume(st_model *m, int seqlen, int train_windows,
         int frc = st_forward(m, buf, seqlen, logits);
         if (frc == ST_OK && !st_breath_broken)
             (void)st_backward(m, buf, seqlen);
-        st_breathe_owner = 0;
         if (frc != ST_OK || st_breath_broken || st_breathe_gen != g0) {
             st_zero_grad(m);
             dropped = 1;
-        } else {
-            st_adam_step(m, lr);
+        } else if (!st_adam_step_breathing(m, lr)) {   /* DNS-ADAM: a writer came in */
+            st_zero_grad(m);                         /* mid-step: the batch is aborted anyway */
+            dropped = 1;
         }
+        st_breathe_owner = 0;
         PK_NOSW_LEAVE();
         if (dropped) { g_consol_dropped++; end = i; break; }
 #else

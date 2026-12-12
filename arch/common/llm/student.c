@@ -2203,6 +2203,63 @@ void st_adam_step(st_model *m, float lr)
     PK_NOSW_LEAVE();
 }
 
+/* DNS-ADAM (30-module/dmn-netstall.md §9): the DMN pass's adam, the same
+ * per-element math as st_adam_step, in chunks of ST_ADAM_CHUNK parameters. The
+ * breath owner breathes between chunks; if a writer came in meanwhile
+ * (st_breathe_gen moved; a reader's forward does not matter here, adam does not
+ * touch the cache) it stops at that chunk bound: the chunks before are
+ * stepped, the rest untouched, st_breath_broken = 1, returns 0 (the writer
+ * aborts the batch anyway). A reader during a breath sees each weight either
+ * before or after this step. Returns 1 when every parameter stepped. */
+/* the breath for adam: only a writer (gen) stops it, not a reader's forward */
+static int st_breathe_here_gen(unsigned g_own)
+{
+#if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
+    if (!st_breathe_owner || st_breathe_owner != pk_nosw_self()) return 0;
+    pk_nosw_breathe();
+#if !defined(DNS_NC_NO_DETECT)
+    if (st_breathe_gen != g_own) {
+        st_breath_broken = 1;
+        return 1;
+    }
+#else
+    (void)g_own;
+#endif
+#else
+    (void)g_own;
+#endif
+    return 0;
+}
+
+int st_adam_step_breathing(st_model *m, float lr)
+{
+    const unsigned br_g = st_breathe_gen;
+    PK_NOSW_ENTER();
+    m->adam_t++;
+    float b1 = ST_ADAM_B1, b2 = ST_ADAM_B2, eps = ST_ADAM_EPS;
+    float bc1 = 1.0f - st_expf((float)m->adam_t * st_logf(b1));
+    float bc2 = 1.0f - st_expf((float)m->adam_t * st_logf(b2));
+    if (bc1 < 1e-12f) bc1 = 1e-12f;
+    if (bc2 < 1e-12f) bc2 = 1e-12f;
+    for (int i0 = 0; i0 < m->n_params; i0 += ST_ADAM_CHUNK) {
+        if (i0 > 0 && st_breathe_here_gen(br_g)) {
+            PK_NOSW_LEAVE();
+            return 0;
+        }
+        int i1 = i0 + ST_ADAM_CHUNK < m->n_params ? i0 + ST_ADAM_CHUNK : m->n_params;
+        for (int i = i0; i < i1; i++) {
+            float g = m->g[i];
+            m->mu[i] = b1 * m->mu[i] + (1.0f - b1) * g;
+            m->vu[i] = b2 * m->vu[i] + (1.0f - b2) * g * g;
+            float mh = m->mu[i] / bc1;
+            float vh = m->vu[i] / bc2;
+            m->w[i] -= lr * mh / (st_sqrtf(vh) + eps);
+        }
+    }
+    PK_NOSW_LEAVE();
+    return 1;
+}
+
 /* ================================================================== */
 /* persistence — pure serialization into a caller buffer              */
 /* ================================================================== */
