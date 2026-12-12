@@ -1216,6 +1216,99 @@ UW swim_rtt_ms(pk_node_t node)
     return r;
 }
 
+#if defined(_TK_HOSTED_LIBC_)
+/* N5-REGION-VIEW (swim.h): the RTT region membership reads. */
+UW swim_rtt_floor_ms(pk_node_t node)
+{
+    return swim_rtt_ms(node);   /* test-first: still the EWMA */
+}
+
+/* forget a narrow peer's samples (the self-test only) */
+static void sw_rtt_forget(SWIM_PEER *p)
+{
+    p->rtt_valid = 0;
+    p->rtt_ewma_ms = 0;
+}
+
+/* [region-floor] (run by `region test`): the real rtt_observe and
+ * region_contains on one narrow peer X of SELF; each case starts unmeasured. */
+INT swim_rtt_floor_self_test(void (*emit)(const char *))
+{
+    SW_SELFTEST_ENTER();
+    INT fails = 0, cases = 0;
+    void (*say)(const char *) = emit ? emit : sw_puts;
+    const pk_node_t SELF = 0, X = 3;
+    pk_node_t saved_my = drpc_my_node;
+    UB  saved_inc = my_incarnation;
+    INT saved_gq  = gq_cnt;
+    UB  saved_zs  = sim_zone_size;
+    UW  saved_zp  = sim_zone_penalty;
+    UB  saved_st  = DROW(X).state;
+
+    drpc_my_node = SELF;
+    gq_cnt = 0;
+    sim_zone_size = 0; sim_zone_penalty = 0;
+    DROWW(SELF).state = DNODE_ALIVE;
+    {   /* X's own ALIVE rumour gives it a slot, as a live peer's packet does */
+        SWIM_PKT p = { 0 };
+        p.gossip_cnt            = 1;
+        p.gossip[0].node_id     = X;
+        p.gossip[0].state       = DNODE_ALIVE;
+        p.gossip[0].incarnation = (UB)(SWT_INC(X) + 1);
+        gossip_apply(&p);
+    }
+    DROWW(X).state = DNODE_ALIVE;
+    SWIM_PEER *px = sw_get(X);
+    if (!px) {
+        say("[region-floor] FAIL setup: the peer has no SWIM slot\r\n");
+        fails++;
+        goto out;
+    }
+
+#define RF_CASE(name, want, ...) do {                                        \
+        static const UW smp_[] = { __VA_ARGS__ };                             \
+        sw_rtt_forget(px);                                                    \
+        for (UW i_ = 0; i_ < sizeof smp_ / sizeof smp_[0]; i_++)              \
+            rtt_observe(X, smp_[i_]);                                         \
+        BOOL in_ = region_contains(X);                                        \
+        cases++;                                                              \
+        if (in_ != (want)) fails++;                                           \
+        say(in_ == (want) ? "[region-floor]   PASS " : "[region-floor]   FAIL "); \
+        say(name); say("\r\n");                                               \
+    } while (0)
+
+    {
+        sw_rtt_forget(px);
+        BOOL in0 = region_contains(X);
+        cases++;
+        if (in0) fails++;
+        say(!in0 ? "[region-floor]   PASS " : "[region-floor]   FAIL ");
+        say("F0 not measured -> not a member\r\n");
+    }
+    RF_CASE("F1 20,20,20 then one slow 200 -> a member (the floor is 20)", TRUE, 20, 20, 20, 200);
+    RF_CASE("F2 a slow first 200 then 20,20,20 -> a member", TRUE, 200, 20, 20, 20);
+    RF_CASE("F3 80,80,80,80 (a far peer) -> not a member", FALSE, 80, 80, 80, 80);
+    RF_CASE("F4 one old 10 then 80 x4 -> not a member (the window forgets)", FALSE, 10, 80, 80, 80, 80);
+    RF_CASE("F5 30,90,90,90 -> a member while 30 is in the window", TRUE, 30, 90, 90, 90);
+    sim_zone_size = 2; sim_zone_penalty = 200;   /* SELF zone 0, X zone 1 */
+    RF_CASE("F6 another sim zone: 5,5,5,5 + 200 -> not a member", FALSE, 5, 5, 5, 5);
+    sim_zone_size = 0; sim_zone_penalty = 0;
+#undef RF_CASE
+    sw_rtt_forget(px);
+
+out:
+    drpc_my_node = saved_my;
+    my_incarnation = saved_inc;
+    gq_cnt = saved_gq;
+    sim_zone_size = saved_zs; sim_zone_penalty = saved_zp;
+    DROWW(X).state = saved_st;
+    say("[region-floor] "); sw_putdec((UW)(cases - fails));
+    say(" PASS, "); sw_putdec((UW)fails); say(" FAIL\r\n");
+    SW_SELFTEST_LEAVE();
+    return fails;
+}
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
@@ -2561,6 +2654,7 @@ INT swim_wide_self_test(void (*emit)(const char *))
         e->ping_seq = 78; e->ping_ms = 6000;
         swim_wide_rtt_sample(299, 78, 6021);
         W2(e->rtt_ms == (9 * 3 + 21 + 2) / 4, "samples are smoothed as in v1");
+        W2(swim_rtt_floor_ms(299) == 9, "the region reads the floor 9 of 9 and 21 (N5-REGION-VIEW)");
         e->ping_seq = 79; e->ping_ms = 7000;
         swim_wide_rtt_sample(299, 79, 6990);
         W2(e->rtt_ms == (9 * 3 + 21 + 2) / 4, "an ACK before its PING is no sample");
