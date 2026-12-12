@@ -42,6 +42,7 @@ feat/selfc-split の監査 PASS と合流の後に枝 `feat/selfc-states`。s2 �
 - 監督役は `selfc_state_note_bad` と `selfc_state_rollback_target` を呼ぶ。戻り先は「有効の版（死んだのが試用なら）→ 前に有効だった版 → 無ければ DEAD」。**cert の名前（selfc_local、`selfc test` の gate）だけ従来の seq−1**（cert を変えないため）
 - 決めたこと: run も不良の版を拒む（帯。陰性で「不良の版を adopt したまま run が動く」形が見えた）。retire は前の有効の版を prev に残す。try は retire の名前にも効く（操作者の明示の動き、adopt と同じ）
 - 試験先 fb1229d9 で s1〜s5 全部赤 → 枝で ALL PASS。陰性 SEQ_ROLLBACK で s2 赤（連鎖で s4・s5 も赤）、FORGET で s4 赤（s5 も赤）。crown 不変
-- 限界: ① 2 台で ust が混ざらない試験は無い（名前に node を入れた形だけ）② 状態の表は shell と監督役の 2 つのタスクから触る（短い書き込み、錠なし）③ 不良の一覧は 8 つまで ④ 候補の状態は記録しない（unit/ の seq がそれ）
+- s6（監査-275 注②）: 2 台と relay。node 1 の記録（ust/00/u、PKERNEL_NODE_ID=1 は drpc の 0）と unit/u が node 2 に届いてから、node 2 の run は拒む。陰性 SHARED_UST（全台が ust/01/）で s6 だけ赤。s6 は master でも緑（何も残さないので混ざらない）＝歯は陰性だけ
+- 限界: ① ust の名前の node は下 8 ビット（256 台を越えると重なる）② 状態の表は shell と監督役の 2 つのタスクから触る（短い書き込み、錠なし）③ 不良の一覧は 8 つまで ④ 候補の状態は記録しない（unit/ の seq がそれ）
 
 監査-275（12-11）注つき PASS（事実の 315・517 行・種類 9 の空きはコードと一致）。作る回へ: ① uv は 20 ビット＝版は 10 ビットで 1023 まで、越えたら記録しない（黙って切らない）② `ust/<名>` は pfs_repl で仲間へ複製され、新しい seq が勝つ（台帳 SELF-REF-REGION-SHARED と同じ形）＝名前に node id を入れる（`ust/<node>/<名>`）か複製から外す。2 台で混ざらない試験を s4 に足す
