@@ -633,7 +633,9 @@ PK_NOSW_FN(int, st_grow_experts, (st_model *m, int e_new), (m, e_new))
  * sets st_breathe_owner to its task; only that task breathes, at the layer
  * bounds of st_forward / st_backward, and if either number moved meanwhile it
  * leaves at once without touching the cache again (st_breath_broken = 1).
- * -DDNS_NC_NO_BREATHE: never breathe (the [dmn-netstall] g1 negative). */
+ * -DDNS_NC_NO_BREATHE: never breathe (the [dmn-netstall] g1 negative).
+ * -DDNS_NC_NO_DETECT: breathe but never look at the two numbers (the
+ * run_dns_e1.sh negative: a freed cache is used = ASan heap-use-after-free). */
 volatile unsigned st_cache_epoch = 0;
 volatile unsigned st_breathe_gen = 0;
 int st_breathe_owner = 0;
@@ -643,10 +645,14 @@ static int st_breathe_here(unsigned e_own, unsigned g_own)
 #if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
     if (!st_breathe_owner || st_breathe_owner != pk_nosw_self()) return 0;
     pk_nosw_breathe();
+#if defined(DNS_NC_NO_DETECT)
+    (void)e_own; (void)g_own;
+#else
     if (st_cache_epoch != e_own || st_breathe_gen != g_own) {
         st_breath_broken = 1;
         return 1;
     }
+#endif
 #else
     (void)e_own; (void)g_own;
 #endif
