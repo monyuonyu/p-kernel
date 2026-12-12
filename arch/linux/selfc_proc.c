@@ -324,7 +324,14 @@ typedef struct {
      * task corrupts the shell's stdin). */
     int   want_spawn;
     U4    pending_seq;
+    int   stopping;       /* 2-3: `retire` killed it; the death is no rollback */
 } SELFC_SUP;
+
+/* ROADMAP 2-3 (research/selfc-unit-states.md): the unit states live in
+ * selfc.c (the shell side, kept in p-fs ust/). The supervisor tells it which
+ * version went bad and asks it where to go back to. */
+IMPORT void selfc_state_note_bad(const char *name, U4 seq);
+IMPORT int  selfc_state_rollback_target(const char *name, U4 from);
 
 static SELFC_SUP sup[SELFC_SUP_MAX];
 
@@ -358,6 +365,7 @@ static int seq_is_bad(SELFC_SUP *s, U4 seq)
 }
 static void mark_bad(SELFC_SUP *s, U4 seq)
 {
+    selfc_state_note_bad(s->name, seq);     /* 2-3: kept across restarts */
     if (seq_is_bad(s, seq)) return;
     if (s->nbad < (int)(sizeof s->bad / sizeof s->bad[0])) s->bad[s->nbad++] = seq;
 }
@@ -513,12 +521,22 @@ static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
  * helper exported from selfc.c (selfc_resolve_unit). Returns entry or NULL. */
 IMPORT void *selfc_resolve_unit(const char *name, U4 seq);
 
-/* roll back to seq-1 (skip BAD seqs); restart it. §1.4 rule 2/4. */
+/* roll back and restart. §1.4 rule 2/4; ROADMAP 2-3: the target is the
+ * version that was ACTIVE before (selfc.c's state), not seq-1 — seq-1 may be
+ * a candidate nobody adopted, or a retired one. Only the in-kernel certs'
+ * names (no state, cert-local) keep the old seq-1 walk (target -1). */
 static void sup_rollback(SELFC_SUP *s)
 {
     U4 from = s->running_seq;
     U4 seq  = (from > 0) ? from - 1 : 0;
     while (seq >= 1 && seq_is_bad(s, seq)) seq--;
+#if !defined(SELFC_NC_SEQ_ROLLBACK)
+    /* falsifier SELFC_NC_SEQ_ROLLBACK keeps seq-1 ([selfc-states] s2 red). */
+    {
+        int t = selfc_state_rollback_target(s->name, from);
+        if (t >= 0) seq = (U4)t;
+    }
+#endif
     if (seq < 1) {
         s->dead = 1;
         tm_printf((const UB *)"[selfc-proc] unit '%s' DEAD — no good version "
@@ -555,6 +573,15 @@ static void sup_on_death(SELFC_SUP *s, int status)
     selfc_last_signaled = signaled;
     selfc_last_termsig  = termsig;
     selfc_last_exitcode = exitcode;
+
+    /* 2-3: `retire` stopped it — not a fault of the version, no rollback. */
+    if (s->stopping) {
+        s->stopping = 0;
+        tm_printf((const UB *)"[selfc-proc] '%s'@%u stopped (retired)\n",
+                  (const UB *)s->name, (unsigned)s->running_seq);
+        sup_release_germ(s);
+        return;
+    }
 
     /* clean exit (returned / _exit(0)) is NOT a rollback trigger (§1.1):
      * the unit finished its work — mark it DONE, drain remaining frames. */
@@ -709,6 +736,20 @@ int selfc_sup_is_dead(const char *name)
 {
     SELFC_SUP *s = sup_find(name);
     return (s && s->dead) ? 1 : 0;
+}
+/* ROADMAP 2-3: `selfc retire` stops the running germ of <name> (and drops a
+ * pending launch). The supervisor reaps it and does not roll back. Returns 1
+ * if a germ was signalled. Called from the shell task; the kill is async. */
+int selfc_sup_stop(const char *name)
+{
+    if (selfc_in_child) _exit(0);
+    SELFC_SUP *s = sup_find(name);
+    if (!s) return 0;
+    s->want_spawn = 0;
+    if (s->pid <= 0) return 0;
+    s->stopping = 1;
+    kill(s->pid, SIGKILL);
+    return 1;
 }
 void selfc_sup_set_probation(UW ms) { selfc_probation_ms = ms; }
 void selfc_sup_set_cpu_budget(UW s) { selfc_rlimit_cpu_s = s ? s : SELFC_RLIMIT_CPU_S; }

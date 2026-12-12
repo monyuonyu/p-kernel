@@ -1,0 +1,36 @@
+start 2026-12-11T15:50:54+00:00 train 33a33d7bb3840c9b tree d39ab205 (feat/b6-step4; tests/llm same as 4f54627c)
+[build] b6-pair (student.c) ...
+[b6-pair] DET-P: solo and b6_curve_test M-1 at the B6_SMOKE points 2026-12-11T15:50:59+00:00
+[b6-pair] 4 arms, 4 at a time 2026-12-11T15:59:22+00:00
+[b6-pair] arm shard-2 rc=0 2026-12-12T01:46:50+00:00
+[b6-pair] arm same-2 rc=0 2026-12-12T01:47:04+00:00
+[b6-pair] arm shard-1 rc=0 2026-12-12T01:47:48+00:00
+[b6-pair] arm same-1 rc=0 2026-12-12T01:50:29+00:00
+[b6-pair] PASS ALL-ARMS shard and same, both seeds, both points, lr 0.0005, merges k/K, the heads' starts and builds
+[b6-pair] PASS G1 every point predicts every held window (331, skipped 0)
+[b6-pair] PASS COPY the copy is the step 3 M-1 and M-2 (sha256)
+[b6-pair] DET-P the pair tool alone equals b6_curve_test in all 3 point lines
+[b6-pair] PASS DET-P one node, no merge: the same [b6] point lines as b6_curve_test M-1 (B6_SMOKE)
+[b6-pair] table at 1.5 MB a node (b1_held / gen_held); alone and full from the copy
+[b6-pair] seed 1: shard 2.3664 same 2.4801 alone 2.4826 full 2.3882
+[b6-pair] W1 seed 1: shard - alone -0.1162 (line <= -0.03)
+[b6-pair] W2 seed 1: shard - same -0.1137 (line <= -0.02)
+[b6-pair] seed 2: shard 2.3597 same 2.4953 alone 2.4474 full 2.3728
+[b6-pair] W1 seed 2: shard - alone -0.0877 (line <= -0.03)
+[b6-pair] W2 seed 2: shard - same -0.1356 (line <= -0.02)
+[b6-pair] PASS W1 both seeds: shard <= alone - 0.03 at 1.5 MB a node
+[b6-pair] PASS W2 both seeds: shard <= same - 0.02 at 1.5 MB a node
+[b6-pair] PASS NC W2 with same handed in as shard is red on both seeds
+[b6-pair] readings (not gates)
+[b6-pair] read seed 1: shard - full -0.0218; shard got 123% of the ideal gain (alone - full 0.0944)
+[b6-pair] read seed 1: same - alone -0.0025 (the merge and Adam restart on one text)
+[b6-pair] read seed 1 gen_held: shard 2.1754 same 2.3298 alone 2.3179
+[b6-pair] read seed 1 at 0.75 MB a node: shard 2.4775 same 2.6641 (-0.1866)
+[b6-pair] read seed 2: shard - full -0.0131; shard got 118% of the ideal gain (alone - full 0.0746)
+[b6-pair] read seed 2: same - alone +0.0479 (the merge and Adam restart on one text)
+[b6-pair] read seed 2 gen_held: shard 2.1760 same 2.3032 alone 2.2712
+[b6-pair] read seed 2 at 0.75 MB a node: shard 2.4744 same 2.5464 (-0.0720)
+[b6-pair] read the two seeds of same at 1.5 MB: 2.4801 and 2.4953 (range 0.0152)
+[b6-pair] ALL PASS
+judge rc=0 2026-12-12T01:50:29+00:00
+CERT DONE
