@@ -5066,8 +5066,11 @@ jobs:
           grep -aq '^\[n4-hier\] H1 FAIL' n4_hier_flat.log
           N4H_CFLAGS=-DN4_NC_NO_DEDUP N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
           grep -aq '^\[n4-hier\] H2n FAIL' n4_hier_nodedup.log
-
-  distributed-samples-localhost:
+      # 2026-12-12 (ROADMAP N5, research/n5-entry.md §3): the judge of the
+      # per-node cost curve on records made in the test (seconds). The runs
+      # (run_n5_curve.sh, 64..256 nodes, 5-21 GB) are not in CI.
+      - name: "[n5c-self] N5 judge V1..V4 (flat / growing / missing / unmeasurable records)"
+        run: python3 tests/host/n5_curve_selftest.py
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
     # samples/19_dynamic_id/run_dynamic_id.sh) was referenced anywhere in CI.
     # These three are self-contained on localhost (p-kernel processes + ./relay
