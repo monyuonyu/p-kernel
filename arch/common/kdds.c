@@ -221,6 +221,12 @@ UW kdds_queue_dropped(W handle)
     if (handle < 0 || handle >= KDDS_HANDLE_MAX || !kdds_handles[handle].open) return 0;
     return kq_drop[kdds_handles[handle].topic_idx];
 }
+/* N5-REDRIVE: how many messages the handle's topic slot took (pub and rx) */
+UH kdds_topic_count(W handle)
+{
+    if (handle < 0 || handle >= KDDS_HANDLE_MAX || !kdds_handles[handle].open) return 0;
+    return kq_tseq[kdds_handles[handle].topic_idx];
+}
 #define KQ_SAVE(tidx) kq_save(tidx)
 #define KQ_OPEN(h)    (kq_on[(h)] = 0)
 #else

@@ -149,6 +149,20 @@ static UW  ss_ticks = 0;
 static U1  ss_rx[192];
 static U4  ss_refused_epoch = 0xFFFFFFFFu; /* say a refusal once per epoch  */
 
+#if defined(_TK_HOSTED_LIBC_)
+/* N5-REDRIVE (research/n5-entry.md §11): the re-drive counted on the node,
+ * `stop` prints "[stop] redrive sent S heard H resets R interval I". heard =
+ * messages the topic slot took that this node did not publish itself. */
+static UW ss_rd_sent = 0, ss_rd_heard = 0, ss_rd_resets = 0;
+static UH ss_rd_seq = 0;                  /* kdds_topic_count at the last tick */
+static UW ss_rd_own = 0;                  /* own publishes not yet seen in it  */
+static INT ss_rd_seq_ok = 0;
+#endif
+
+#if defined(_TK_HOSTED_LIBC_)
+static UW ss_rd_interval(void) { return SS_REDRIVE_TICKS; }
+#endif
+
 static void ss_forward(const U1 *cmd)
 {
     UW i;
@@ -495,6 +509,13 @@ static void ss_status(void)
     ss_out(" signed "); ss_dec(ss_stopped);
     ss_out(" epoch "); ss_udec(ss_epoch);
     ss_out(" keys "); ss_dec(ss_nkeys); ss_out("\r\n");
+#if defined(_TK_HOSTED_LIBC_)
+    ss_out("[stop] redrive sent "); ss_udec(ss_rd_sent);
+    ss_out(" heard "); ss_udec(ss_rd_heard);
+    ss_out(" resets "); ss_udec(ss_rd_resets);
+    ss_out(" interval "); ss_udec(ss_rd_interval());
+    ss_out("\r\n");
+#endif
 }
 
 /* a word at a[0..n) after skipping blanks; its length, *rest after it */
@@ -625,6 +646,15 @@ void swarm_stop_net_tick(void (*out)(const char *))
         ss_sub = kdds_open_poll_scoped(SWARM_STOP_TOPIC, KDDS_QOS_LATEST_ONLY, KDDS_SCOPE_GLOBAL);
     if (ss_pub < 0)
         ss_pub = kdds_open_poll_scoped(SWARM_STOP_TOPIC, KDDS_QOS_LATEST_ONLY, KDDS_SCOPE_GLOBAL);
+#if defined(_TK_HOSTED_LIBC_)
+    if (ss_sub >= 0) {                    /* N5-REDRIVE: what came in since */
+        UH sq = kdds_topic_count(ss_sub);
+        UW d = ss_rd_seq_ok ? (UW)(UH)(sq - ss_rd_seq) : 0;
+        ss_rd_seq = sq; ss_rd_seq_ok = 1;
+        if (d > ss_rd_own) { ss_rd_heard += d - ss_rd_own; ss_rd_own = 0; }
+        else ss_rd_own -= d;
+    }
+#endif
     if (ss_sub >= 0) {
         r = kdds_sub(ss_sub, ss_rx, (W)sizeof ss_rx, 0);
         if (r > 0) {
@@ -658,6 +688,9 @@ void swarm_stop_net_tick(void (*out)(const char *))
         ss_ticks = 0;
         PK_NOSW_ENTER();                  /* ss_fwd may be rewritten by apply */
         (void)kdds_pub(ss_pub, ss_fwd, (W)SWARM_STOP_CMD_LEN);
+#if defined(_TK_HOSTED_LIBC_)
+        ss_rd_sent++; ss_rd_own++;
+#endif
 #if defined(SWARM_STOP_SEND_ONCE)
         ss_have_fwd = 0;                  /* falsifier: [stop-live] L4 (late) */
 #endif
