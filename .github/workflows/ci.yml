@@ -1715,12 +1715,7 @@ jobs:
           grep -aF '[n2-mix] XQ PASS' n2_mix_xp.log
           grep -aF '[n2-mix] XW PASS' n2_mix_xp.log
           grep -aF '[n2-mix] ALL PASS' n2_mix_xp.log
-  # The N2 negative controls, out of ump-x86_64 (2026-11-08, inbox #40 item 2):
-  # they were its last step and its longest (14.4 of 107.2 min in CI
-  # 42363056840; the job limit is 120). Nothing after them used their builds.
-  # This job builds the same old binary (64b7c909) and relay for itself and runs
-  # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
-  # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
+
   stop-swarm:
     name: "the swarm obeying the stop (galaxy, net, cradle, sleep, Path W, outgoing, live, trickle, persist; x86_64, BLOCKING, 0-14 S2)"
     runs-on: ubuntu-latest
@@ -1901,6 +1896,12 @@ jobs:
           SCE_KERNEL=boot/linux_x86_64/p-kernel timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq_plain.log || true
           grep -aF '[sce] c0-setup FAIL' stop_chat_enq_plain.log
 
+  # The N2 negative controls, out of ump-x86_64 (2026-11-08, inbox #40 item 2):
+  # they were its last step and its longest (14.4 of 107.2 min in CI
+  # 42363056840; the job limit is 120). Nothing after them used their builds.
+  # This job builds the same old binary (64b7c909) and relay for itself and runs
+  # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
+  # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
   n2-negatives:
     name: "Negative controls (x86_64: the N2 wide-id falsifiers and R-KDDSQ, BLOCKING)"
     runs-on: ubuntu-latest
