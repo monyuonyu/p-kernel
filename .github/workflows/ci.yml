@@ -5109,6 +5109,15 @@ jobs:
       # gcc 13 until knl_dispatch_to_schedtsk realigned rsp (BACKLOG D5-f).
       - name: run_crash_recovery.sh (task dies, node lives, weights restored)
         run: timeout 300 bash samples/11_distributed/run_crash_recovery.sh
+      # 2026-12-12 (N5-SS6MEM, research/n5-entry.md section 6): a node without
+      # PKERNEL_REMOTE_EXPERTS builds the SS-6 cert model on the first request.
+      # Last in the job: the negative rebuilds boot/linux_x86_64 and cleans it.
+      - name: "run_ss6_lazy.sh ([ss6-lazy] L0..L3; -DSS6_NC_NEVER_BUILD turns L2 red)"
+        run: |
+          SS6Z_KERNEL=boot/linux_x86_64/p-kernel timeout 300 bash tests/host/run_ss6_lazy.sh | tee ss6z.log || true
+          grep -aq '^\[ss6-lazy\] ALL PASS' ss6z.log
+          SS6Z_CFLAGS=-DSS6_NC_NEVER_BUILD SS6Z_PORT=7433 timeout 420 bash tests/host/run_ss6_lazy.sh | tee ss6z_nc.log || true
+          grep -aq '^\[ss6-lazy\] L2 FAIL' ss6z_nc.log
 
   windows-pe-build:
     # Windows arch P1 build gate (arch/windows/x86_64, boot/windows/x86_64).
