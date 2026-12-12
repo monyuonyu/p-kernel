@@ -93,6 +93,8 @@ static unsigned  sl_served  = 0;      /* remote requests served (responder)*/
  * PKERNEL_REMOTE_EXPERTS sleeps here until the first request (sl_serve). */
 static ID        sl_lazy_tid   = 0;
 static int       sl_lazy_woken = 0;
+/* SS6-ANY-MODEL: the task whose forward is the cert's (0 = none armed) */
+static ID        sl_armed_tid  = 0;
 
 /* pending table (mirror drpc.c) — a forward fires experts one at a time, but
  * make room for a few in flight to be safe. Reply wakes the matching slot. */
@@ -276,6 +278,12 @@ static int ss6_live_gate(int layer, int j, int kmin, int expert_id, void *ctx)
 {
     (void)layer; (void)ctx;
     if (!sl_enabled) return 0;
+#if !defined(SS6_NC_ANY_MODEL)
+    /* SS6-ANY-MODEL: peers answer with their g_ss6live (the cert model), so
+     * only the cert forward (`ss6live`, armed for its own task) may ask. The
+     * hook is global in student.c and also sees the resident baby's forward. */
+    if (sl_armed_tid <= 0 || tk_get_tid() != sl_armed_tid) return 0;
+#endif
     if (j < kmin) return 0;                       /* never the floor experts */
     if (degrade_level() != DEGRADE_FULL) return 0;
     if (region_size_narrow() < 2) return 0;
@@ -319,6 +327,9 @@ void ss6_live_uninstall(void)
  * byte-unchanged. */
 void ss6_live_set_enabled(int on) { sl_enabled = on ? 1 : 0; }
 int  ss6_live_enabled(void)       { return sl_enabled; }
+/* SS6-ANY-MODEL: ss6live_cmd arms the gate around its own cert forward (1)
+ * and disarms it after (0); only that task's forward may ask a peer. */
+void ss6_live_arm(int on)         { sl_armed_tid = on ? tk_get_tid() : 0; }
 
 /* N5-SS6MEM: called by the responder task of a node that did not opt in,
  * after ss6_live_install(NULL) bound the port. Sleeps until sl_serve sees the

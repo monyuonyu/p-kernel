@@ -1774,6 +1774,7 @@ extern void ss6_live_set_enabled(int on);
 extern int  ss6_live_enabled(void);
 extern void ss6_live_lazy_wait(void);
 extern void ss6_live_lazy_built(void);
+extern void ss6_live_arm(int on);
 extern unsigned ss6_live_req_sent(void);
 extern unsigned ss6_live_req_served(void);
 
@@ -1915,7 +1916,9 @@ void ss6live_cmd(const char *args, emit_fn emit)
         /* LIVE: the WIDE peer-owned experts fire over the wire (SS-5 placement)
          * and student.c sums them in the canonical ascending-slot order. */
         unsigned sent0 = ss6_live_req_sent();
+        ss6_live_arm(1);                 /* SS6-ANY-MODEL: only this forward asks */
         st_forward(m, SS6LIVE_CORPUS, win, logits);
+        ss6_live_arm(0);
         uint64_t h = ss6live_logit_hash(logits, win);
         int fired    = st_last_remote_fired();
         int fallback = st_last_remote_fallback();

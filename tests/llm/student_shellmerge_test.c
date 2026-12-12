@@ -43,6 +43,7 @@ unsigned ss6_live_req_served(void)   { return 0; }
 int      ss6_live_enabled(void)      { return 0; }
 void     ss6_live_lazy_wait(void)    { }
 void     ss6_live_lazy_built(void)   { }
+void     ss6_live_arm(int on)        { (void)on; }
 
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, msg) do { \

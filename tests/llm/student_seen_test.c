@@ -39,6 +39,7 @@ unsigned ss6_live_req_served(void)   { return 0; }
 int      ss6_live_enabled(void)      { return 0; }
 void     ss6_live_lazy_wait(void)    { }
 void     ss6_live_lazy_built(void)   { }
+void     ss6_live_arm(int on)        { (void)on; }
 /* conscience / frontier link stubs: held_seen_stubs.c (their types differ
  * from student_shell.c's declarations, so they live in their own TU) */
 
