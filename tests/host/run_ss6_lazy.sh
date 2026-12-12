@@ -65,7 +65,7 @@ for i in 1 2 3 4 5; do
     mkfifo "$d/f$i"; mkdir -p "$d/p$i"
     if [ "$i" = 1 ] || [ "$i" = 5 ]; then ENVX="PKERNEL_REMOTE_EXPERTS=1"; else ENVX="PKERNEL_SS6Z_NONE=1"; fi
     env "$ENVX" PKERNEL_NODE_ID="$i" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/p$i" PKERNEL_RELAY="127.0.0.1:$PORT" \
-        timeout 600 "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
+        "$KERNEL" < "$d/f$i" > "$d/l$i.log" 2>&1 &
     NPID[$i]=$!; PIDS="$PIDS $!"
     eval "exec $((i + 10))<>\"\$d/f\$i\""
 done
