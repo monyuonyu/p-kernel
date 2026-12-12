@@ -1239,6 +1239,14 @@ jobs:
           grep -aF '[ed25519-ubsan] ALL PASS' ed25519_ubsan.log
           timeout 120 tests/host/run_ed25519_ubsan.sh nc | tee ed25519_ubsan_nc.log
           grep -aF '[ed25519-ubsan] NC RED as expected' ed25519_ubsan_nc.log
+      # 2026-12-12 (SWIM-IP4-UB): IP4()/SYS_IP4() shift unsigned (d >= 128 << 24
+      # in int stopped a UBSan node at swim's beacon). Seconds; nc = the old macro.
+      - name: IP4 macros under UBSan (SWIM-IP4-UB)
+        run: |
+          timeout 120 tests/host/run_ip4_ubsan.sh | tee ip4_ubsan.log
+          grep -aF '[ip4-ubsan] ALL PASS' ip4_ubsan.log
+          timeout 120 tests/host/run_ip4_ubsan.sh nc | tee ip4_ubsan_nc.log
+          grep -aF '[ip4-ubsan] NC RED as expected' ip4_ubsan_nc.log
 
       # ark-entry.md 3b, stage 1: ChaCha20, Poly1305 and the AEAD against the
       # RFC 8439 vectors (generated from the RFC text), ASan+UBSan, and a bit of

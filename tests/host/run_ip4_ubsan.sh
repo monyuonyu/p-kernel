@@ -8,23 +8,27 @@
 # with -O1 -fsanitize=undefined -fno-sanitize-recover=all, and run on every
 # d (0..255) with a, b, c from volatile values: exit 0 and every value equal
 # to the unsigned reference d<<24|c<<16|b<<8|a.
+# Falsifier "nc": IP4() put back to the old int shift ((UB)(d)<<24) must stop
+# with "left shift"; prints "NC RED as expected" (exit 0) or NC FAIL (1).
 # Output: "[ip4-ubsan] ALL PASS" (exit 0) or RED (1).
 set -u
+MODE="${1:-plain}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 CC="${CC:-cc}"
 W="$(mktemp -d /tmp/ip4ubsan.XXXXXX)"
 trap 'rm -rf "$W"' EXIT
-python3 - "$ROOT" "$W/ip4.h" <<'EOF' || { echo "[ip4-ubsan] RED (the macros are not where they were)"; exit 1; }
+python3 - "$ROOT" "$W/ip4.h" "$MODE" <<'EOF' || { echo "[ip4-ubsan] RED (the macros are not where they were)"; exit 1; }
 import re, sys
-root, out = sys.argv[1], sys.argv[2]
+root, out, mode = sys.argv[1], sys.argv[2], sys.argv[3]
 def grab(path, name):
     s = open(path).read()
     m = re.search(r"^#define %s\(a,b,c,d\)(?:[^\n]*\\\n)*[^\n]*$" % name, s, re.M)
     assert m, name
     return m.group(0)
 open(out, "w").write("typedef unsigned char UB;\ntypedef unsigned int UW;\n"
-    + grab(root + "/arch/common/include/netstack.h", "IP4") + "\n"
+    + (grab(root + "/arch/common/include/netstack.h", "IP4") if mode != "nc" else
+       "#define IP4(a,b,c,d)  ((UW)(((UB)(d)<<24)|((UB)(c)<<16)|((UB)(b)<<8)|(UB)(a)))") + "\n"
     + grab(root + "/userland/x86/plibc.h", "SYS_IP4") + "\n")
 EOF
 cat > "$W/t.c" <<'EOF'
@@ -51,6 +55,10 @@ fi
 "$W/t" > "$W/out.txt" 2>&1
 rc=$?
 cat "$W/out.txt"
+if [ "$MODE" = nc ]; then
+    if [ "$rc" -ne 0 ] && grep -q 'left shift' "$W/out.txt"; then echo "[ip4-ubsan] NC RED as expected"; exit 0; fi
+    echo "[ip4-ubsan] NC FAIL (rc $rc)"; exit 1
+fi
 if [ "$rc" -ne 0 ] || ! grep -q '^\[ip4-ubsan\] bad=0$' "$W/out.txt"; then
     echo "[ip4-ubsan] RED (rc $rc)"; exit 1
 fi
