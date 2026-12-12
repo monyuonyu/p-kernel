@@ -66,3 +66,4 @@ hosted で止まりに従わせた口（2a〜2g・[live]）は全部 `_TK_HOSTED
 - 聞いた数は話題の通し番号（kdds_topic_count）の差から自分の送りを引く。`stop` が「[stop] redrive sent S heard H resets R interval I」を出す
 - 試験 run_stop_trickle.sh（8 台）: 静かな 48 秒の送りの合計が N 以下（平らだと 189）・遅れて来た台が 60 秒で止まる。陰性 -DSWARM_STOP_NC_FLAT_REDRIVE で T2 赤
 - 代償: 遅れて来た台が聞くまで最大 16 秒（前は 2 秒）。ベアは平らなまま（呼び手がまだ無い、crown）
+- 監査-284（2026-12-13）PASS: 試験先 bbfc37aa は T2 赤（送り 192・聞いた 1,279）→ 枝 ALL PASS（8 台 4・25、16 台 5・68）、陰性 -DSWARM_STOP_NC_FLAT_REDRIVE は T2 赤（193）。監査者の壊し b2（聞いた数を数えない）は T2 赤（24）。**限界（穴）**: 壊し b3（最大の間隔 16 秒→約 17 分）は ALL PASS＝T3 は「遅れて来た台が 60 秒以内」しか見ず、16 秒の約束は試験されていない（害が出るのは遅れて来た台の止まりが遅れること。新しい枝は作らない）

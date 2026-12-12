@@ -85,3 +85,10 @@
 | 突き p1 ×2 | 赤・赤（IDLE に入らない、0 パス） | 緑・赤 |
 
 読み: adam が残りの大きな区間だった。突きの腕は混んだ機体では第 2 段でも IDLE に入れない（4 秒ごとの突きと閾値 5 秒、1 本ずつの s4 も同じ）＝この変更の害ではないと読むが、混んでいない所で取り直すのは監査で。
+
+## 10. 監査-284（2026-12-13）: 第 2 段・DNS-ADAM とも PASS
+
+- run_dns_e1.sh: 第 2 段の試験先 31efdb15 は clean・bwd-epoch・bwd-gen 赤 → 枝 ALL PASS・nc NC RED。DNS-ADAM の試験先 fc16e4c5 はビルド赤 → 枝 8 腕 ALL PASS・nc は adam-gen FAIL で NC RED
+- 監査者の壊し: adam_t を塊ごとに進める → adam-clean・adam-epoch 赤（全バイト一致に歯がある）
+- [dmn-netstall] を CI の設定（NS_MAX=3・NS_TAU=400）で master 688d3141 と同時に（load 14）: master は gap 84・最長 964 ms で赤、枝は 2・164 ms で ALL PASS。混んでいない所は無かった（B6 cert が走行中）。rowfull・突き p1 は取り直していない
+- 問い①（書き手が来た adam は前の塊だけ進む）: 戻さない。割り込むのは書き手（gen）だけで、書き手はバッチを捨てる。残るのは「各重みが古いか 1 歩進んだか」と adam_t + 1＝中断されたバッチがパスの前半を残すのと同じ性質。sleep_rounds_resume の注釈に書き足した（1222 行の注釈は呼び出しの境目の話で、正しいまま）
