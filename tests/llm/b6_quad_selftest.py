@@ -97,8 +97,10 @@ def arm_log(path, seed, last, size, mode="shard4", starts=None, build="plain", l
         fh.write("\n".join(lines) + "\n")
 
 
-def det_log(path, name, seed, bump=0.0, as_name=None):
+def det_log(path, name, seed, bump=0.0, as_name=None, starts_as=None):
     mode, starts, w, build, vals = DET[as_name or name]
+    if starts_as:
+        starts = starts_as
     lines = ["[b6p] arm mode=%s seed=%d starts=%s windows=%d K=3 lr=0.0005 build=%s held_windows=331"
              % (mode, seed, starts, w, build)]
     for i, u in enumerate(SMOKE["pts"]):
@@ -146,7 +148,11 @@ def write(d, brk=None, size=CERT, same4=False):
             bump = 0.0001 if (brk == "DETDIG" and n == "shard2" and s == 1) or \
                              (brk == "DETSAME" and n == "same4" and s == 2) else 0.0
             as_name = "shard" if brk == "DETCOPY" and n == "shard2" and s == 1 else None
-            det_log(p, n, s, bump, as_name)
+            # DETSEED: every det-*-2 is det-*-1 copied (audit-282: seed 1's
+            # evidence stood for seed 2); DETSTART: det-same4-1 sharded
+            ds = 1 if brk == "DETSEED" and s == 2 else s
+            st = starts4(DET["same4"][2]) if brk == "DETSTART" and n == "same4" and s == 1 else None
+            det_log(p, n, ds, bump, as_name, st)
 
 
 def judge(d, copy4=COPY4, copy3=COPY3, smoke=False):
@@ -204,6 +210,8 @@ def main():
     case("Q8b", "DET-4: det-same4-2 differs in one digit", "DETSAME", ("DET-4", "V2", "NC"))
     case("Q8c", "DET-4: det-shard2-1 is det-shard-1 copied", "DETCOPY", ("DET-4",))
     case("Q8d", "DET-4: det-shard2-2 missing", "DETMISS", ("DET-4",))
+    case("Q8e", "DET-4: every det-*-2 is det-*-1 copied (seed 1 for seed 2)", "DETSEED", ("DET-4", "V2", "NC"))
+    case("Q8f", "DET-4: det-same4-1 sharded (starts 0,W/4,W/2,3W/4)", "DETSTART", ("DET-4", "V2", "NC"))
     case("Q9", "shard4-2 without its 1.5 MB point", "MISS", ("ALL-ARMS", "G1", "V1", "V2"))
     case("Q10", "shard4-1 not sharded (starts=0,0,0,0)", "NOSHARD", ("ALL-ARMS", "G1"))
     case("Q11", "shard4-1 is two nodes (mode=shard)", "MODE2", ("ALL-ARMS", "G1"))

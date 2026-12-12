@@ -17,7 +17,9 @@ docs/architecture/30-module/research/b6-step5.md section 3:
             nodes (det-shard2) prints the same [b6p] point lines as step 4's
             shard (det-shard), and same4 (det-same4) the same as step 4's same
             (det-same): the reason the step 4 copy's shard2 and same may be
-            compared with this run
+            compared with this run. Each det log's head must say its own
+            seed and the starts of its tool (shard, shard2 0,W/2; same 0,0;
+            same4 0,0,0,0), or that seed's DET-4 is red (audit-282)
   V1        both seeds: shard4 <= shard2 - 0.02 at 1.5 MB a node
   V2        both seeds: shard4 <= same4 - 0.02 at 1.5 MB a node. same4 is the
             dir's same4-N.log if there, else the step 4 copy's same-N.log
@@ -178,7 +180,19 @@ def check_arm(a, name, seed, size, same):
     return why
 
 
-def det_lines(path, name):
+def det_starts(name):
+    """the starts a det log's head must print at the smoke sizes: the two-node
+    tools shard and shard2 cut the windows (SMOKE windows / 2) in halves, same
+    and same4 start every node at 0 (audit-282: the seed and the starts were
+    not read, so seed 1's det logs copied to seed 2's names passed)"""
+    if name == "same4":
+        return "0,0,0,0"
+    if name == "same":
+        return "0,0"
+    return "0,%d" % (SMOKE["windows"] // 4)
+
+
+def det_lines(path, name, seed):
     """(point lines, why) of a det log; why is empty when the head is right"""
     if not os.path.exists(path):
         return None, "missing"
@@ -196,6 +210,8 @@ def det_lines(path, name):
         return pts, "no head"
     if (head[0], head[6]) != (mode, build) or int(head[4]) != SMOKE["K"]:
         return pts, "head mode=%s build=%s K=%s (want %s %s %d)" % (head[0], head[6], head[4], mode, build, SMOKE["K"])
+    if head[1] != seed or head[2] != det_starts(name):
+        return pts, "head seed=%s starts=%s (want %s %s)" % (head[1], head[2], seed, det_starts(name))
     if len(pts) != len(SMOKE["pts"]):
         return pts, "%d point lines" % len(pts)
     return pts, ""
@@ -258,8 +274,8 @@ def main():
     det_same = {}
     for s in ("1", "2"):
         for a, b in (("shard2", "shard"), ("same4", "same")):
-            la, wa = det_lines(os.path.join(d, "det-%s-%s.log" % (a, s)), a)
-            lb, wb = det_lines(os.path.join(d, "det-%s-%s.log" % (b, s)), b)
+            la, wa = det_lines(os.path.join(d, "det-%s-%s.log" % (a, s)), a, s)
+            lb, wb = det_lines(os.path.join(d, "det-%s-%s.log" % (b, s)), b, s)
             ok = not wa and not wb and la == lb
             if wa or wb:
                 print("[b6-quad] DET-4 seed %s: det-%s %s; det-%s %s" % (s, a, wa or "ok", b, wb or "ok"))
