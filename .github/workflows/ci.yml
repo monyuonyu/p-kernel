@@ -290,6 +290,8 @@ jobs:
     # the ark-app step went 306 -> 524 s with the LOCK arms and the runner was
     # ~10% slower on most steps (~124 min expected). Not a hang. The job is
     # near its budget: the next long step belongs in a job of its own.
+    # 2026-12-12: 149.4 and 149.9 min (CI 48939449709, 48959433067); [stop-galaxy]
+    # .. [stop-persist] (36 min) moved to the job stop-swarm.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -1604,6 +1606,133 @@ jobs:
           timeout 900 tests/host/run_n2c_identity.sh | tee n2c_identity.log
           grep -aF '[n2c-id] ALL PASS' n2c_identity.log
           make -C boot/linux_x86_64 >/dev/null
+      # N2b (research/n2-wire16.md): a node id is 16 bits on hosted and nothing
+      # cuts one to a byte without saying so. The compiler is the reader; the
+      # script's own negative control runs first. Leaves the tree clean.
+      - name: "no node id cut to a byte ([n2-narrow], BLOCKING, N2)"
+        run: |
+          timeout 400 tests/host/run_n2_narrow.sh | tee n2_narrow.log
+          grep -aF '[n2-narrow] PASS' n2_narrow.log
+      # Old binaries and new in one swarm. 64b7c909 is the last master before the
+      # wire changes of N2; a shallow fetch is enough, and GitHub serves it by sha.
+      - name: "wide ids in SWIM's membership ([n2-mix], BLOCKING, N2)"
+        run: |
+          make -C boot/linux_x86_64 -j4 >/dev/null
+          make -s -C relay
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide.log || true
+          grep -aF '[swim-wide] PASS' nodes_wide.log
+          # capability bit 2 = reads v2 (N2 (ii)(a)): sent, adopted under the LWW gate, relayed
+          (printf 'nodes v2cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_v2cap.log || true
+          grep -aF '[v2cap] PASS' nodes_v2cap.log
+          # SUPER-CAP-RACE: a peer first seen by a direct packet takes its own same-incarnation
+          # capability (bits 0 and 1), a third party cannot set it ([cap-gossip-rxfirst])
+          (printf 'nodes cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_cap.log || true
+          grep -aF '[cap-gossip] PASS' nodes_cap.log
+          # CAP-RELAY: a peer with a SWIM slot and no row (a full ring) is relayed
+          # with its slot's capability bits, not 0 ([cap-relay])
+          (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay.log || true
+          grep -aF '[cap-relay] PASS' nodes_caprelay.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DSWIM_NC_CAPRELAY_ROWONLY >/dev/null
+          (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay_nc.log || true
+          grep -aF '[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte' nodes_caprelay_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
+          # N4 (research/n4-hier.md §6): capability bit 3 (speaks N4) is adopted under the
+          # LWW gate and relayed ([n4cap]); a build that does not relay it is red
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap.log || true
+          grep -aF '[n4cap] PASS' nodes_n4cap.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN4_NC_NOBIT3RELAY >/dev/null
+          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap_nc.log || true
+          grep -aF '[n4cap] FAIL relay: cap_byte(X) lacks bit 3' nodes_n4cap_nc.log
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
+          # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
+          (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
+          grep -aF '[pmv2] PASS' nodes_pmv2.log
+          # region test: the selectors and the narrow-reachable count (N2 (iii)(i))
+          (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_test.log || true
+          grep -aF '[region-super] 8 PASS, 0 FAIL' region_test.log
+          grep -aF '[region-teacher] 6 PASS, 0 FAIL' region_test.log
+          grep -aF '[region-narrow] 6 PASS, 0 FAIL' region_test.log
+          # N5-REGION-VIEW: membership reads the floor of the last 4 RTT samples, not the EWMA
+          grep -aF '[region-floor] 7 PASS, 0 FAIL' region_test.log
+          # the mind/teach wide origin (N2 (c)(3)): 2 bytes after the 53, own seq row
+          (printf 'nodes mtwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mtwide.log || true
+          grep -aF '[mtwide] PASS' nodes_mtwide.log
+          # the mind/want wide asker (N2 (c)(3)): 2 bytes after the 24, own answer row
+          (printf 'nodes mqwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mqwide.log || true
+          grep -aF '[mqwide] PASS' nodes_mqwide.log
+          # the mind/have wide ids (N2 (c)(3)): sender and teachers, 2 bytes each after the 112
+          (printf 'nodes mhwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mhwide.log || true
+          grep -aF '[mhwide] PASS' nodes_mhwide.log
+          # X3H (CI 42656744519): mind/have reads every summary of a tick, not the last one only
+          (printf 'nodes mhq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mhq.log || true
+          grep -aF '[mhq] PASS' nodes_mhq.log
+          # X3F: mind/teach and mind/want read every packet of a tick (oldest unread first, then the slot)
+          (printf 'nodes mtq\nnodes mqq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_x3fq.log || true
+          grep -aF '[mtq] PASS' nodes_x3fq.log
+          grep -aF '[mqq] PASS' nodes_x3fq.log
+          # X3F step 2: three wants in one tick, each asker is answered (the answer table)
+          grep -aF '[mqa] PASS' nodes_x3fq.log
+          # the snf/ss6 address of a node (N2): pk_node_ip on 10.1/16 (a wide self too), the old form on a LAN
+          (printf 'nodes ipw\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_ipw.log || true
+          grep -aF '[ipw] PASS' nodes_ipw.log
+          # a wide id is refused on the LAN transport (it took node 1's place), like TCP (N2)
+          timeout 60 tests/host/run_n2_lan.sh | tee n2_lan.log
+          grep -aF '[n2-lan] ALL PASS' n2_lan.log
+          # which wide peers a kdds broadcast goes to (N2 (c)(1)): a REGION topic only to region members
+          (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide.log || true
+          grep -aF '[kdds-wide] PASS' kdds_wide.log
+          # R-KDDSQ stage 1: kdds_sub_next keeps unread messages, oldest first (kdds-queue.md; its
+          # negatives are in the step "kdds queue and the pfs announce reader go red ...")
+          (printf 'kdds queue\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_queue.log || true
+          grep -aF '[kdds-queue] PASS' kdds_queue.log
+          # R-KDDSQ stage 2: the pfs announce reader takes every announce of the tick (kdds_sub_next)
+          (printf 'kdds ann\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_ann.log || true
+          grep -aF '[kdds-ann] PASS' kdds_ann.log
+          # N2 "まだ" 7: pfs_repl's wide tails (frames, reading, the dedup row), one node
+          (printf 'nodes pfwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pfwide.log || true
+          grep -aF '[pfwide] PASS' nodes_pfwide.log
+          # next_hop: 10.1/16 is on-link (a wide address uses the third byte; the /24 dropped wide<->narrow unicast)
+          (printf 'nodes onlink\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_onlink.log || true
+          grep -aF '[onlink] PASS' nodes_onlink.log
+          git fetch -q --depth=1 origin 64b7c909eec599c6fc59da10d20ba3b94c17c07e
+          git worktree add -q /tmp/n2old FETCH_HEAD
+          make -C /tmp/n2old/boot/linux_x86_64 -j4 >/dev/null
+          N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 300 tests/host/run_n2_mix.sh | tee n2_mix.log
+          grep -aF '[n2-mix] ALL PASS' n2_mix.log
+          # An old relay: the wide nodes stay out and disturb nobody.
+          make -s -C /tmp/n2old/relay
+          N2_RELAY_OLD=1 N2_RELAY_BIN=/tmp/n2old/relay/relay N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel \
+            timeout 300 tests/host/run_n2_mix.sh | tee n2_mix_old.log
+          grep -aF '[n2-mix] ALL PASS' n2_mix_old.log
+          # X3: wide 300's teach reaches 4, 44 and 260 from 299 and no old node (kdds to wide peers, N2 (c)(1)),
+          # and old 0's fire reaches 260 and 300 (a new node answers the wide asker's want, N2 (c)(3) want);
+          # X3H: wide 300's mind/have summary raises a want on a new node, and sky arrives from 299 by the pull
+          N2_X3=1 N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 300 tests/host/run_n2_mix.sh | tee n2_mix_x3.log
+          grep -aF '[n2-mix] X3 PASS' n2_mix_x3.log
+          grep -aF '[n2-mix] ALL PASS' n2_mix_x3.log
+          # XP: p-fs blocks cross between wide and narrow (pfs_repl's wide tails, N2 "まだ" 7);
+          # XQ: protect counts and pushes to wide holders (N2 7c 1); XW: the mind's weight merge folds a wide peer (N2 7c 2)
+          N2_XP=1 N2_XQ=1 N2_XW=1 N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 600 tests/host/run_n2_mix.sh | tee n2_mix_xp.log
+          grep -aF '[n2-mix] XP PASS' n2_mix_xp.log
+          grep -aF '[n2-mix] XQ PASS' n2_mix_xp.log
+          grep -aF '[n2-mix] XW PASS' n2_mix_xp.log
+          grep -aF '[n2-mix] ALL PASS' n2_mix_xp.log
+
+  stop-swarm:
+    name: "the swarm obeying the stop (galaxy, net, cradle, sleep, Path W, outgoing, live, trickle, persist; x86_64, BLOCKING, 0-14 S2)"
+    runs-on: ubuntu-latest
+    # Moved out of ump-x86_64 (2026-12-12): that job ran 149.4 and 149.9 min of its
+    # 150 in CI 48939449709 and 48959433067. These steps took 36 min there;
+    # [stop-trickle] (N5-REDRIVE) adds ~8.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo tests/ci/apt_update.sh
+          sudo tests/ci/apt_install.sh gcc make libtcc-dev
+      - name: build the hosted kernel
+        run: make -C boot/linux_x86_64 -j4 >/dev/null
       # 0-14 S2 stage 2b: galaxy's POST /teach refuses while stopped; the
       # falsifier -DGALAXY_NO_STOP_GATE runs inside the script.
       - name: galaxy POST /teach obeying the stop ([stop-galaxy], BLOCKING, 0-14 S2)
@@ -1682,6 +1811,17 @@ jobs:
           timeout 600 tests/host/run_stop_live.sh late | tee stop_live_late.log
           grep -aF '[stop-live] LATE RED as expected' stop_live_late.log
           make -C boot/linux_x86_64 >/dev/null
+      # N5-REDRIVE (30-module/swarm-stop.md "Trickle"): the re-drive is Trickle on hosted, 8 nodes
+      # send at most 8 copies in a quiet 48 s and a late joiner still takes the stop
+      # (~4 min per arm); -DSWARM_STOP_NC_FLAT_REDRIVE (the flat re-drive) turns T2 red.
+      - name: "the stop's re-drive does not grow with N ([stop-trickle], BLOCKING, N5)"
+        run: |
+          timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle.log || true
+          grep -aF '[stop-trickle] ALL PASS' stop_trickle.log
+          STT_CFLAGS=-DSWARM_STOP_NC_FLAT_REDRIVE STT_PORT=7462 timeout 900 tests/host/run_stop_trickle.sh | tee stop_trickle_nc.log || true
+          grep -aF '[stop-trickle] T2 FAIL' stop_trickle_nc.log
+          grep -aF '[stop-trickle] FAILED: T2' stop_trickle_nc.log
+          make -C boot/linux_x86_64 >/dev/null
       # 0-14 S2 persist: the stop, the epoch and the stop-key table come back
       # after a restart (one node, one PKERNEL_PFS_DIR, five runs), a changed
       # byte starts it stopped; the falsifier -DSWARM_STOP_NO_PERSIST runs
@@ -1691,121 +1831,7 @@ jobs:
           timeout 900 tests/host/run_stop_persist.sh | tee stop_persist.log
           grep -aF '[stop-persist] ALL PASS' stop_persist.log
           make -C boot/linux_x86_64 >/dev/null
-      # N2b (research/n2-wire16.md): a node id is 16 bits on hosted and nothing
-      # cuts one to a byte without saying so. The compiler is the reader; the
-      # script's own negative control runs first. Leaves the tree clean.
-      - name: "no node id cut to a byte ([n2-narrow], BLOCKING, N2)"
-        run: |
-          timeout 400 tests/host/run_n2_narrow.sh | tee n2_narrow.log
-          grep -aF '[n2-narrow] PASS' n2_narrow.log
-      # Old binaries and new in one swarm. 64b7c909 is the last master before the
-      # wire changes of N2; a shallow fetch is enough, and GitHub serves it by sha.
-      - name: "wide ids in SWIM's membership ([n2-mix], BLOCKING, N2)"
-        run: |
-          make -C boot/linux_x86_64 -j4 >/dev/null
-          make -s -C relay
-          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide.log || true
-          grep -aF '[swim-wide] PASS' nodes_wide.log
-          # capability bit 2 = reads v2 (N2 (ii)(a)): sent, adopted under the LWW gate, relayed
-          (printf 'nodes v2cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_v2cap.log || true
-          grep -aF '[v2cap] PASS' nodes_v2cap.log
-          # SUPER-CAP-RACE: a peer first seen by a direct packet takes its own same-incarnation
-          # capability (bits 0 and 1), a third party cannot set it ([cap-gossip-rxfirst])
-          (printf 'nodes cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_cap.log || true
-          grep -aF '[cap-gossip] PASS' nodes_cap.log
-          # CAP-RELAY: a peer with a SWIM slot and no row (a full ring) is relayed
-          # with its slot's capability bits, not 0 ([cap-relay])
-          (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay.log || true
-          grep -aF '[cap-relay] PASS' nodes_caprelay.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DSWIM_NC_CAPRELAY_ROWONLY >/dev/null
-          (printf 'nodes caprelay\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_caprelay_nc.log || true
-          grep -aF '[cap-relay] FAIL: slot bit 0 (supernode) not in the relayed byte' nodes_caprelay_nc.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
-          # N4 (research/n4-hier.md §6): capability bit 3 (speaks N4) is adopted under the
-          # LWW gate and relayed ([n4cap]); a build that does not relay it is red
-          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap.log || true
-          grep -aF '[n4cap] PASS' nodes_n4cap.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN4_NC_NOBIT3RELAY >/dev/null
-          (printf 'nodes n4cap\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_n4cap_nc.log || true
-          grep -aF '[n4cap] FAIL relay: cap_byte(X) lacks bit 3' nodes_n4cap_nc.log
-          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j4 >/dev/null
-          # the one-node PMESH DATA frame v2 (N2 (ii)(b)): only when wide, only to a reader, straight
-          (printf 'nodes pmv2\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pmv2.log || true
-          grep -aF '[pmv2] PASS' nodes_pmv2.log
-          # region test: the selectors and the narrow-reachable count (N2 (iii)(i))
-          (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_test.log || true
-          grep -aF '[region-super] 8 PASS, 0 FAIL' region_test.log
-          grep -aF '[region-teacher] 6 PASS, 0 FAIL' region_test.log
-          grep -aF '[region-narrow] 6 PASS, 0 FAIL' region_test.log
-          # the mind/teach wide origin (N2 (c)(3)): 2 bytes after the 53, own seq row
-          (printf 'nodes mtwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mtwide.log || true
-          grep -aF '[mtwide] PASS' nodes_mtwide.log
-          # the mind/want wide asker (N2 (c)(3)): 2 bytes after the 24, own answer row
-          (printf 'nodes mqwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mqwide.log || true
-          grep -aF '[mqwide] PASS' nodes_mqwide.log
-          # the mind/have wide ids (N2 (c)(3)): sender and teachers, 2 bytes each after the 112
-          (printf 'nodes mhwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mhwide.log || true
-          grep -aF '[mhwide] PASS' nodes_mhwide.log
-          # X3H (CI 42656744519): mind/have reads every summary of a tick, not the last one only
-          (printf 'nodes mhq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mhq.log || true
-          grep -aF '[mhq] PASS' nodes_mhq.log
-          # X3F: mind/teach and mind/want read every packet of a tick (oldest unread first, then the slot)
-          (printf 'nodes mtq\nnodes mqq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_x3fq.log || true
-          grep -aF '[mtq] PASS' nodes_x3fq.log
-          grep -aF '[mqq] PASS' nodes_x3fq.log
-          # X3F step 2: three wants in one tick, each asker is answered (the answer table)
-          grep -aF '[mqa] PASS' nodes_x3fq.log
-          # the snf/ss6 address of a node (N2): pk_node_ip on 10.1/16 (a wide self too), the old form on a LAN
-          (printf 'nodes ipw\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_ipw.log || true
-          grep -aF '[ipw] PASS' nodes_ipw.log
-          # a wide id is refused on the LAN transport (it took node 1's place), like TCP (N2)
-          timeout 60 tests/host/run_n2_lan.sh | tee n2_lan.log
-          grep -aF '[n2-lan] ALL PASS' n2_lan.log
-          # which wide peers a kdds broadcast goes to (N2 (c)(1)): a REGION topic only to region members
-          (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide.log || true
-          grep -aF '[kdds-wide] PASS' kdds_wide.log
-          # R-KDDSQ stage 1: kdds_sub_next keeps unread messages, oldest first (kdds-queue.md; its
-          # negatives are in the step "kdds queue and the pfs announce reader go red ...")
-          (printf 'kdds queue\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_queue.log || true
-          grep -aF '[kdds-queue] PASS' kdds_queue.log
-          # R-KDDSQ stage 2: the pfs announce reader takes every announce of the tick (kdds_sub_next)
-          (printf 'kdds ann\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_ann.log || true
-          grep -aF '[kdds-ann] PASS' kdds_ann.log
-          # N2 "まだ" 7: pfs_repl's wide tails (frames, reading, the dedup row), one node
-          (printf 'nodes pfwide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_pfwide.log || true
-          grep -aF '[pfwide] PASS' nodes_pfwide.log
-          # next_hop: 10.1/16 is on-link (a wide address uses the third byte; the /24 dropped wide<->narrow unicast)
-          (printf 'nodes onlink\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_onlink.log || true
-          grep -aF '[onlink] PASS' nodes_onlink.log
-          git fetch -q --depth=1 origin 64b7c909eec599c6fc59da10d20ba3b94c17c07e
-          git worktree add -q /tmp/n2old FETCH_HEAD
-          make -C /tmp/n2old/boot/linux_x86_64 -j4 >/dev/null
-          N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 300 tests/host/run_n2_mix.sh | tee n2_mix.log
-          grep -aF '[n2-mix] ALL PASS' n2_mix.log
-          # An old relay: the wide nodes stay out and disturb nobody.
-          make -s -C /tmp/n2old/relay
-          N2_RELAY_OLD=1 N2_RELAY_BIN=/tmp/n2old/relay/relay N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel \
-            timeout 300 tests/host/run_n2_mix.sh | tee n2_mix_old.log
-          grep -aF '[n2-mix] ALL PASS' n2_mix_old.log
-          # X3: wide 300's teach reaches 4, 44 and 260 from 299 and no old node (kdds to wide peers, N2 (c)(1)),
-          # and old 0's fire reaches 260 and 300 (a new node answers the wide asker's want, N2 (c)(3) want);
-          # X3H: wide 300's mind/have summary raises a want on a new node, and sky arrives from 299 by the pull
-          N2_X3=1 N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 300 tests/host/run_n2_mix.sh | tee n2_mix_x3.log
-          grep -aF '[n2-mix] X3 PASS' n2_mix_x3.log
-          grep -aF '[n2-mix] ALL PASS' n2_mix_x3.log
-          # XP: p-fs blocks cross between wide and narrow (pfs_repl's wide tails, N2 "まだ" 7);
-          # XQ: protect counts and pushes to wide holders (N2 7c 1); XW: the mind's weight merge folds a wide peer (N2 7c 2)
-          N2_XP=1 N2_XQ=1 N2_XW=1 N2_OLD_BIN=/tmp/n2old/boot/linux_x86_64/p-kernel timeout 600 tests/host/run_n2_mix.sh | tee n2_mix_xp.log
-          grep -aF '[n2-mix] XP PASS' n2_mix_xp.log
-          grep -aF '[n2-mix] XQ PASS' n2_mix_xp.log
-          grep -aF '[n2-mix] XW PASS' n2_mix_xp.log
-          grep -aF '[n2-mix] ALL PASS' n2_mix_xp.log
-  # The N2 negative controls, out of ump-x86_64 (2026-11-08, inbox #40 item 2):
-  # they were its last step and its longest (14.4 of 107.2 min in CI
-  # 42363056840; the job limit is 120). Nothing after them used their builds.
-  # This job builds the same old binary (64b7c909) and relay for itself and runs
-  # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
-  # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
+
   stop-student:
     name: "the console's student verbs and the chat mouth obeying the stop (x86_64, BLOCKING, 0-14 S2)"
     runs-on: ubuntu-latest
@@ -1883,6 +1909,12 @@ jobs:
           SCE_KERNEL=boot/linux_x86_64/p-kernel timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq_plain.log || true
           grep -aF '[sce] c0-setup FAIL' stop_chat_enq_plain.log
 
+  # The N2 negative controls, out of ump-x86_64 (2026-11-08, inbox #40 item 2):
+  # they were its last step and its longest (14.4 of 107.2 min in CI
+  # 42363056840; the job limit is 120). Nothing after them used their builds.
+  # This job builds the same old binary (64b7c909) and relay for itself and runs
+  # beside ump-x86_64 on another GitHub runner (the ThinkPad queue is not used).
+  # R-KDDSQ stage 2 put its negatives (kdds queue, kdds ann) here too (audit-158, ~1.5 min).
   n2-negatives:
     name: "Negative controls (x86_64: the N2 wide-id falsifiers and R-KDDSQ, BLOCKING)"
     runs-on: ubuntu-latest
@@ -2027,6 +2059,13 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_NARROW_SIZE_WIDE >/dev/null
           (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_test_nc.log || true
           grep -aF '[region-narrow] 2 PASS, 4 FAIL' region_test_nc.log
+          # [region-floor] F1 F2 F5 and the [swim-wide] floor go red when the region reads the EWMA (-DRGV_NC_EWMA)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DRGV_NC_EWMA >/dev/null
+          (printf 'region test\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee region_floor_nc.log || true
+          grep -aF '[region-floor] 4 PASS, 3 FAIL' region_floor_nc.log
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide_nc.log || true
+          grep -aF '[swim-wide] FAIL the region reads the floor' nodes_wide_nc.log
           # [onlink] goes red when next_hop keeps the /24 inside 10.1/16 (-DN2_NC_ONLINK24)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_ONLINK24 >/dev/null

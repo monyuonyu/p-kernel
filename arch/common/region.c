@@ -57,8 +57,12 @@ void region_set_tau_ms(UW tau_ms)
 
 UW region_tau_ms(void) { return region_tau; }
 #define REGION_TAU region_tau
+/* N5-REGION-VIEW: membership reads the floor of the last SWIM_RTT_WIN samples
+ * (swim.h), not the EWMA. Bare metal keeps swim_rtt_ms (crown). */
+#define RG_RTT(n) swim_rtt_floor_ms(n)
 #else
 #define REGION_TAU REGION_TAU_MS
+#define RG_RTT(n) swim_rtt_ms(n)
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -176,7 +180,7 @@ void region_recompute(void)
     for (pk_node_t n = 0; n < DNODE_MAX; n++) {
         if (n == me) continue;
         if (dnode_state(n) != DNODE_ALIVE) continue;
-        UW rtt = swim_rtt_ms(n);
+        UW rtt = RG_RTT(n);
         if (rtt == 0xFFFFFFFFUL) continue;   /* 未実測は判定保留 */
         if (rtt <= REGION_TAU) {
 #if defined(_TK_HOSTED_LIBC_) && !defined(N3R_NC_REGION_IDX)
@@ -220,7 +224,7 @@ void region_recompute(void)
         INT nw = swim_wide_alive(w, DREGION_MAX);
         for (INT i = 0; i < nw; i++) {
             if (w[i] == me) continue;
-            UW rtt = swim_rtt_ms(w[i]);
+            UW rtt = RG_RTT(w[i]);
             if (rtt == 0xFFFFFFFFUL || rtt > REGION_TAU) continue;
             INT r = pk_node_row(w[i]);
 #ifndef N3R_NC_REGION_ROWLESS
@@ -449,7 +453,7 @@ INT region_left_out(pk_node_t *ids, UB *states, UW *rtts, INT max)
     for (pk_node_t n = 0; n < DNODE_MAX && k < max; n++) {
         if (n == me || dnode_state(n) == 0) continue;
         if (region_is_member(n)) continue;
-        ids[k] = n; states[k] = dnode_state(n); rtts[k] = swim_rtt_ms(n); k++;
+        ids[k] = n; states[k] = dnode_state(n); rtts[k] = RG_RTT(n); k++;
     }
     return k;
 }
@@ -551,7 +555,7 @@ void region_print(void)
         if (n == drpc_my_node) {
             rg_puts("(self)");
         } else {
-            UW rtt = swim_rtt_ms(n);
+            UW rtt = RG_RTT(n);
             rg_puts("(rtt="); rg_putdec(rtt); rg_puts("ms)");
         }
     }
@@ -740,5 +744,6 @@ void region_supernode_test(void)
     }
 #ifdef _TK_HOSTED_LIBC_
     region_narrow_size_test();
+    swim_rtt_floor_self_test(rg_puts);   /* [region-floor] N5-REGION-VIEW */
 #endif
 }

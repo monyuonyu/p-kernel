@@ -52,3 +52,43 @@
 ## 7. DNS-E1: 検出の歯（12-12 15:15 の回、実装者。監査-282 PASS: 試験先 49679a95 の nc は NC FAIL・合わせた木 ALL PASS 2/2・nc は epoch 2 腕 UAF と gen 2 腕 FAIL・監査者の壊し 3 つ（gen を見ない／forward が判定を無視／backward が無視）は狙いの 2 腕が赤）
 
 偶然の重なりを待つのをやめ、単体の試験で決まった息継ぎに割り込む: `tests/host/run_dns_e1.sh`（dns_e1_test.c が preempt.c の代わりに pk_nosw_breathe を持ち、student.c を -DPK_NOSW_HOSTED・ASan で）。腕は clean（息継ぎ forward 3・backward 3、logits と grad は持ち主なしと全バイト同じ）・fwd-epoch（1 回目の息継ぎで別の st_forward＝cache を解放）・fwd-gen（書き手＝gen+1）・bwd-epoch・bwd-gen。master の木で ALL PASS、陰性 `-DDNS_NC_NO_DETECT`（新しい口: 息継ぎはするが 2 つの数を見ない）で epoch の 2 腕は heap-use-after-free、gen の 2 腕は FAIL、clean は PASS。試験を先に入れた時点（口が無い）では nc が NC FAIL＝試験先の赤。既定のビルドの student.o の .text は口を足す前と同じ（cmp）。CI は stop-student のジョブの [dmn-netstall] の後。限界: DMN の呼び手（sleep_rounds_resume の捨てる道・カーソル）は通らない＝それは [dmn-netstall] p1。
+
+## 8. 第 2 段: 層の中でも息継ぐ（12-12 15:15 の回、実装者。監査待ち）
+
+単体で区間を測ると（dns_e1_test の代役の息継ぎに時刻、M 段・n=32・ASan なし）、層 1 つ約 26 ms のうち attention は約 4 ms、**MoE が約 22 ms**。attention と MoE の間だけで割っても最長は 60→51 ms。そこで forward と backward の **MoE の token のループで 8 token ごと**（t>0）と、attention|MoE の境目でも息継ぐ（`ST_BREATHE_TOK`、既定 8）。1 パスの息継ぎは forward・backward とも 3→19 回、logits と grad は息継ぎなしと全バイト同じ。最長の区間は 70〜81→27〜28 ms（交互に 2 回ずつ、混んだ機体）。検出は同じ st_breathe_here＝run_dns_e1.sh の 5 腕が新しい点でも PASS、陰性 NO_DETECT で epoch は heap-use-after-free。adam は今どおり 1 区間（次の項目 DNS-ADAM）。
+
+測定（容器、s1＝master 2d4fdce6、s2＝枝、同時の腕。CI の自己ホストと B6 の cert が重なり load 6〜24。結果 pk-scratch/dh/out）:
+
+| 腕 | load | s1（第 1 段） | s2（第 2 段） |
+|---|---|---|---|
+| [dmn-netstall] g1（IDLE の後の 100 ms 超え）×2 | 6 | 6・13（最長 191・180） | 6・7（160・150） |
+| 同 ×2、対照 s3＝s2＋`-DST_DMN_INTERVAL=1`（蒸留なし）も同時 | 18 | 44・53（425・378） | 24・24（301・387）、s3 は 0・0 |
+| rowfull N3RF_PFS=1（12 台）gap の行 | 6 | 359（250 ms 超え 164） | 120（45） |
+| 同、台ごとの IDLE の後 | 6 | 24〜72 | 7〜25 |
+| rowfull 2 回目 | 19 | 448（259）、台ごと 46〜82 | 268（56）、台ごと 32〜57 |
+
+読み: 蒸留なしの対照は混んでも 0 回＝gap は蒸留から。第 2 段は数を約半分に、250 ms 超えを 3〜5 分の 1 にした。0 にはならない（混んだ機体では残る区間＝adam・出力の頭・8 token 分も 100 ms を超える）。台帳の行は閉じない。p1（突き）の 2〜3.5 秒の gap は cradle probe 自身（CRADLE-PROBE-STALL）。
+
+## 9. DNS-ADAM: adam も塊ごとに（12-12 15:15 の回、実装者。監査待ち）
+
+第 2 段の後に残る最大の区間は adam（n_params 190 万を 1 区間、混んだ機体で 140〜530 ms を測った）。DMN のパスだけ `st_adam_step_breathing`（同じ要素ごとの式を 65,536 個の塊で、`ST_ADAM_CHUNK`）に替え、塊の境で息継ぐ。**止まるのは書き手（gen）だけ**: adam は cache を使わないので読み手の forward（epoch）では止まらない。止まったら前の塊は進んだまま・残りは触らない・dropped（書き手がバッチを捨てる）。決めたこと: 息継ぎの間の読み手（chat の kv_step）は**各重みが古いか新しいかの混ざり**を見る（新しい種類の見え方。1 歩は小さい）。他の案: 影の重みに書いて最後に入れ替え（メモリ倍）。st_adam_step 本体（他の呼び手）は変えない。
+
+試験（run_dns_e1.sh に 3 腕）: adam-clean（29 回息継ぎ、w・mu・vu・adam_t が st_adam_step と全バイト同じ）・adam-epoch（読み手が来ても最後まで、同じバイト）・adam-gen（1 回目の境で止まる、最初の塊だけ進む）。**私の誤り**: 最初の版は epoch も渡していて読み手で止まった＝adam-epoch で赤を見てから直した。陰性 NO_DETECT で adam-gen FAIL。
+
+測定（容器、s2＝第 2 段 756759e6、s4＝この枝、同時の腕、load 10〜22。pk-scratch/da/out）:
+
+| 腕 | s2 | s4 |
+|---|---|---|
+| [dmn-netstall] g1 ×2（load 15〜17） | 25・31（最長 224・283） | **0・0** |
+| rowfull gap の行（250 ms 超え）×2 | 264（48）・80（29） | 217（16）・7（6） |
+| rowfull 台ごとの IDLE の後 | 36〜54・5〜15 | 26〜49・0〜1 |
+| 突き p1 ×2 | 赤・赤（IDLE に入らない、0 パス） | 緑・赤 |
+
+読み: adam が残りの大きな区間だった。突きの腕は混んだ機体では第 2 段でも IDLE に入れない（4 秒ごとの突きと閾値 5 秒、1 本ずつの s4 も同じ）＝この変更の害ではないと読むが、混んでいない所で取り直すのは監査で。
+
+## 10. 監査-284（2026-12-13）: 第 2 段・DNS-ADAM とも PASS
+
+- run_dns_e1.sh: 第 2 段の試験先 31efdb15 は clean・bwd-epoch・bwd-gen 赤 → 枝 ALL PASS・nc NC RED。DNS-ADAM の試験先 fc16e4c5 はビルド赤 → 枝 8 腕 ALL PASS・nc は adam-gen FAIL で NC RED
+- 監査者の壊し: adam_t を塊ごとに進める → adam-clean・adam-epoch 赤（全バイト一致に歯がある）
+- [dmn-netstall] を CI の設定（NS_MAX=3・NS_TAU=400）で master 688d3141 と同時に（load 14）: master は gap 84・最長 964 ms で赤、枝は 2・164 ms で ALL PASS。混んでいない所は無かった（B6 cert が走行中）。rowfull・突き p1 は取り直していない
+- 問い①（書き手が来た adam は前の塊だけ進む）: 戻さない。割り込むのは書き手（gen）だけで、書き手はバッチを捨てる。残るのは「各重みが古いか 1 歩進んだか」と adam_t + 1＝中断されたバッチがパスの前半を残すのと同じ性質。sleep_rounds_resume の注釈に書き足した（1222 行の注釈は呼び出しの境目の話で、正しいまま）

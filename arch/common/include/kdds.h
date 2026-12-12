@@ -304,4 +304,7 @@ INT kdds_wide_self_test(void (*emit)(const char *));
  * ("[kdds-queue] PASS" or FAIL ...). */
 W   kdds_sub_next(W handle, void *buf, W buflen);
 UW  kdds_queue_dropped(W handle);
+/* N5-REDRIVE (swarm_stop.c): the messages the topic's slot has taken so far,
+ * published here and received both (wraps at 65536) */
+UH  kdds_topic_count(W handle);
 INT kdds_queue_self_test(void (*emit)(const char *));

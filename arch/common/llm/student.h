@@ -279,6 +279,12 @@ float st_backward(st_model *m, const uint8_t *bytes, int n);
 
 /* One Adam step using the accumulated m->g, then zero m->g. */
 void st_adam_step(st_model *m, float lr);
+/* DNS-ADAM: the same step in chunks; the breath owner breathes between them and
+ * stops (returns 0, st_breath_broken = 1) when a writer came in. 1 = all stepped. */
+#ifndef ST_ADAM_CHUNK
+#define ST_ADAM_CHUNK 65536
+#endif
+int  st_adam_step_breathing(st_model *m, float lr);
 
 /* Zero the gradient accumulator. */
 void st_zero_grad(st_model *m);

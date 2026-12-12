@@ -188,6 +188,18 @@ UW swim_rtt_ms(pk_node_t node);
  * ([n3-rowfull] F6). 0 = no slot or not capable. */
 void swim_cap_note(pk_node_t n, UB bit, BOOL yes);
 UB   swim_cap_of(pk_node_t n);
+
+/* N5-REGION-VIEW (research/n5-entry.md §10): the RTT region membership reads,
+ * the lowest of the last SWIM_RTT_WIN samples (+ the sim-zone penalty), not the
+ * EWMA. Queueing and scheduling delay only ever add to a sample, so the floor
+ * of a short window estimates the path; the EWMA kept one slow sample (one per
+ * ~N s of round-robin probing) above tau for minutes (64 nodes: 21 of 21 missing
+ * same-zone pairs were ALIVE at 51..371 ms). 0xFFFFFFFF = not measured.
+ * -DRGV_NC_EWMA: the floor is the EWMA (the negative control of [region-floor]).
+ * swim_rtt_floor_self_test drives it through region_contains ([region-floor]). */
+#define SWIM_RTT_WIN 4
+UW   swim_rtt_floor_ms(pk_node_t node);
+INT  swim_rtt_floor_self_test(void (*emit)(const char *));
 #endif
 
 /* RTT シミュレーション注入 (テスト専用)。zone = node_id / zone_size とし、

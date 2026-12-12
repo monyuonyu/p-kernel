@@ -640,6 +640,12 @@ volatile unsigned st_cache_epoch = 0;
 volatile unsigned st_breathe_gen = 0;
 int st_breathe_owner = 0;
 volatile int st_breath_broken = 0;
+/* DMN-NETSTALL step 2: inside a layer the MoE dominates (about 22 of 26 ms a
+ * layer on the M tier, n=32, this machine), so the MoE token loops of forward
+ * and backward also breathe every ST_BREATHE_TOK tokens (at t > 0). */
+#ifndef ST_BREATHE_TOK
+#define ST_BREATHE_TOK 8
+#endif
 static int st_breathe_here(unsigned e_own, unsigned g_own)
 {
 #if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
@@ -1061,12 +1067,16 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
             float *y = rout + (size_t)t * D;
             for (int i = 0; i < D; i++) y[i] = x[i] + tmp[i];
         }
+        /* DMN-NETSTALL step 2: also between attention and MoE (half a layer) */
+        if (st_breathe_here(br_e, br_g)) return ST_E_BREATH;
 
         /* ---- MoE FFN ---- (reads rout_pre, then adds moe to rout in place) */
         float *f_in = c->f_in + (size_t)l * n * D;
         float *attn_resid = c->attn_resid + (size_t)l * n * D;
         float *gateL = c->gate + (size_t)l * n * E;
         for (int t = 0; t < n; t++) {
+            if (t > 0 && t % ST_BREATHE_TOK == 0 && st_breathe_here(br_e, br_g))
+                return ST_E_BREATH;                       /* DMN-NETSTALL step 2 */
             float *x = rout + (size_t)t * D;
             /* snapshot rout_pre (the x ffn-rmsnorm reads) before moe overwrites */
             float *arp = attn_resid + (size_t)t * D;
@@ -1955,6 +1965,10 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
         /* ===== MoE backward ===== */
         /* grads wrt f_in[t] and (via residual) accumulate back into g_rout. */
         for (int t = 0; t < n; t++) {
+            if (t > 0 && t % ST_BREATHE_TOK == 0 && st_breathe_here(br_e, br_g)) {
+                free(g_rfinal);                 /* DMN-NETSTALL step 2: the only buffer */
+                return 0.0f;
+            }
             float *grout = g_r + (size_t)t * D;     /* dL/d(rout_t) */
             /* residual: rout = (rin+Wo a) + moe. moe path: */
             float *fin = f_in + (size_t)t * D;
@@ -2050,6 +2064,12 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
                         c->f_rstd[(size_t)l * n + t],
                         g_fin, grout, gFnorm, D);
             /* (grout already holds the direct residual grad from moe -> rout) */
+        }
+
+        /* DMN-NETSTALL step 2: also between MoE and attention backward */
+        if (st_breathe_here(br_e, br_g)) {
+            free(g_rfinal);                     /* still the only buffer alive */
+            return 0.0f;
         }
 
         /* ===== attention backward ===== */
@@ -2181,6 +2201,63 @@ void st_adam_step(st_model *m, float lr)
         m->w[i] -= lr * mh / (st_sqrtf(vh) + eps);
     }
     PK_NOSW_LEAVE();
+}
+
+/* DNS-ADAM (30-module/dmn-netstall.md §9): the DMN pass's adam, the same
+ * per-element math as st_adam_step, in chunks of ST_ADAM_CHUNK parameters. The
+ * breath owner breathes between chunks; if a writer came in meanwhile
+ * (st_breathe_gen moved; a reader's forward does not matter here, adam does not
+ * touch the cache) it stops at that chunk bound: the chunks before are
+ * stepped, the rest untouched, st_breath_broken = 1, returns 0 (the writer
+ * aborts the batch anyway). A reader during a breath sees each weight either
+ * before or after this step. Returns 1 when every parameter stepped. */
+/* the breath for adam: only a writer (gen) stops it, not a reader's forward */
+static int st_breathe_here_gen(unsigned g_own)
+{
+#if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
+    if (!st_breathe_owner || st_breathe_owner != pk_nosw_self()) return 0;
+    pk_nosw_breathe();
+#if !defined(DNS_NC_NO_DETECT)
+    if (st_breathe_gen != g_own) {
+        st_breath_broken = 1;
+        return 1;
+    }
+#else
+    (void)g_own;
+#endif
+#else
+    (void)g_own;
+#endif
+    return 0;
+}
+
+int st_adam_step_breathing(st_model *m, float lr)
+{
+    const unsigned br_g = st_breathe_gen;
+    PK_NOSW_ENTER();
+    m->adam_t++;
+    float b1 = ST_ADAM_B1, b2 = ST_ADAM_B2, eps = ST_ADAM_EPS;
+    float bc1 = 1.0f - st_expf((float)m->adam_t * st_logf(b1));
+    float bc2 = 1.0f - st_expf((float)m->adam_t * st_logf(b2));
+    if (bc1 < 1e-12f) bc1 = 1e-12f;
+    if (bc2 < 1e-12f) bc2 = 1e-12f;
+    for (int i0 = 0; i0 < m->n_params; i0 += ST_ADAM_CHUNK) {
+        if (i0 > 0 && st_breathe_here_gen(br_g)) {
+            PK_NOSW_LEAVE();
+            return 0;
+        }
+        int i1 = i0 + ST_ADAM_CHUNK < m->n_params ? i0 + ST_ADAM_CHUNK : m->n_params;
+        for (int i = i0; i < i1; i++) {
+            float g = m->g[i];
+            m->mu[i] = b1 * m->mu[i] + (1.0f - b1) * g;
+            m->vu[i] = b2 * m->vu[i] + (1.0f - b2) * g * g;
+            float mh = m->mu[i] / bc1;
+            float vh = m->vu[i] / bc2;
+            m->w[i] -= lr * mh / (st_sqrtf(vh) + eps);
+        }
+    }
+    PK_NOSW_LEAVE();
+    return 1;
 }
 
 /* ================================================================== */
