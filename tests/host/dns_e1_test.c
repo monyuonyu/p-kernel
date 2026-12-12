@@ -12,7 +12,8 @@
  *   bwd-epoch  forward clean, then at the 1st breath of st_backward another
  *              st_forward
  *   bwd-gen    the same with a writer
- *   clean      no intrusion: breaths happen (counted), and logits and grads
+ *   clean      no intrusion: 2L-1 breaths in forward and in backward (layer
+ *              bounds and attention|MoE), and logits and grads
  *              are the same bytes as with no owner (no breathing at all)
  *
  * Each case prints "[dns-e1] PASS <case>" when the pass left at once
@@ -23,10 +24,12 @@
  *
  *   dns_e1_test <case>     exit 0 = PASS
  */
+#define _POSIX_C_SOURCE 199309L
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "student.h"
 
 /* ---- the stand-in for preempt.c's no-switch calls ---- */
@@ -41,9 +44,20 @@ static int poke_at;          /* intrude at this breath (1-based), 0 = never */
 static int poke_kind;        /* 1 = another forward, 2 = a writer */
 static uint8_t other[32];
 static float *other_logits;
+static double t_last, gap_max;   /* ms between breaths (the longest no-switch stretch) */
+
+static double now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
 
 void pk_nosw_breathe(void)
 {
+    double t = now_ms();
+    if (t - t_last > gap_max) gap_max = t - t_last;
+    t_last = t;
     breaths++;
     if (breaths != poke_at) return;
     if (poke_kind == 1) {
@@ -57,6 +71,9 @@ void pk_nosw_breathe(void)
 }
 
 static uint8_t text[32];
+/* breaths in one st_forward (and one st_backward): at the layer bounds and,
+ * since DMN-NETSTALL's second step, between attention and MoE in each layer */
+#define BREATHS(L) (2 * (L) - 1)
 
 static int run(const char *cs)
 {
@@ -80,16 +97,21 @@ static int run(const char *cs)
         /* owner: breaths, nobody comes in */
         st_breathe_owner = pk_nosw_self(); st_breath_broken = 0; poke_at = 0; breaths = 0;
         st_zero_grad(&M);
+        double t0 = now_ms();
+        t_last = t0; gap_max = 0;
         int frc = st_forward(&M, text, 32, lg);
         int bf = breaths;
         (void)st_backward(&M, text, 32);
+        double t1 = now_ms();
+        if (t1 - t_last > gap_max) gap_max = t1 - t_last;
         int bb = breaths - bf;
         st_breathe_owner = 0;
         int same_l = memcmp(lg, lg2, (size_t)32 * ST_VOCAB * sizeof(float)) == 0;
         int same_g = memcmp(g0, M.g, (size_t)M.n_params * sizeof(float)) == 0;
-        printf("[dns-e1] clean: layers %d, breaths forward %d backward %d, logits %s, grads %s, broken %d\n",
-               M.nlayer, bf, bb, same_l ? "same" : "DIFFER", same_g ? "same" : "DIFFER", (int)st_breath_broken);
-        ok = frc == ST_OK && bf == M.nlayer - 1 && bb == M.nlayer - 1 && same_l && same_g && !st_breath_broken;
+        printf("[dns-e1] clean: layers %d, breaths forward %d backward %d (want %d each), logits %s, grads %s, broken %d\n",
+               M.nlayer, bf, bb, BREATHS(M.nlayer), same_l ? "same" : "DIFFER", same_g ? "same" : "DIFFER", (int)st_breath_broken);
+        printf("[dns-e1] clean: pass %.2f ms, the longest stretch between breaths %.2f ms\n", t1 - t0, gap_max);
+        ok = frc == ST_OK && bf == BREATHS(M.nlayer) && bb == BREATHS(M.nlayer) && same_l && same_g && !st_breath_broken;
         free(g0);
     } else if (!strcmp(cs, "fwd-epoch") || !strcmp(cs, "fwd-gen")) {
         poke_kind = strstr(cs, "epoch") ? 1 : 2;
@@ -103,7 +125,7 @@ static int run(const char *cs)
     } else if (!strcmp(cs, "bwd-epoch") || !strcmp(cs, "bwd-gen")) {
         poke_kind = strstr(cs, "epoch") ? 1 : 2;
         st_breathe_owner = pk_nosw_self(); st_breath_broken = 0; breaths = 0;
-        poke_at = M.nlayer;      /* forward breathes nlayer-1 times: the next is backward's 1st */
+        poke_at = BREATHS(M.nlayer) + 1;   /* after forward's breaths: backward's 1st */
         st_zero_grad(&M);
         int frc = st_forward(&M, text, 32, lg);
         int bf = breaths;
@@ -111,7 +133,7 @@ static int run(const char *cs)
         st_breathe_owner = 0;
         printf("[dns-e1] %s: forward rc %d (breaths %d), backward broken %d, breaths %d\n", cs, frc, bf,
                (int)st_breath_broken, breaths);
-        ok = frc == ST_OK && bf == M.nlayer - 1 && st_breath_broken && breaths == M.nlayer;
+        ok = frc == ST_OK && bf == BREATHS(M.nlayer) && st_breath_broken && breaths == BREATHS(M.nlayer) + 1;
     } else {
         printf("[dns-e1] FAIL case %s\n", cs);
         return 2;
