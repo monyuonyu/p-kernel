@@ -12,6 +12,10 @@
  *   bwd-epoch  forward clean, then at the 1st breath of st_backward another
  *              st_forward
  *   bwd-gen    the same with a writer
+ *   adam-clean the DMN's adam (st_adam_step_breathing) breathes between chunks
+ *              and leaves w, mu, vu, adam_t the same bytes as st_adam_step
+ *   adam-gen   a writer at its 1st breath: it stops there (the first chunk
+ *              stepped, the rest untouched, st_breath_broken)
  *   clean      no intrusion: 5L-1 breaths in forward and in backward (layer
  *              bounds, attention|MoE, every 8 MoE tokens), and logits and grads
  *              are the same bytes as with no owner (no breathing at all)
@@ -135,6 +139,42 @@ static int run(const char *cs)
         printf("[dns-e1] %s: forward rc %d (breaths %d), backward broken %d, breaths %d\n", cs, frc, bf,
                (int)st_breath_broken, breaths);
         ok = frc == ST_OK && bf == BREATHS(M.nlayer) && st_breath_broken && breaths == BREATHS(M.nlayer) + 1;
+    } else if (!strcmp(cs, "adam-clean") || !strcmp(cs, "adam-gen")) {
+        /* DNS-ADAM: the DMN's adam breathes between chunks of ST_ADAM_CHUNK
+         * parameters and stops at a chunk bound when a writer came in (gen). */
+        static st_model A;
+        if (st_init_tier(&A, 1, ST_TIER_M) != 0) { printf("[dns-e1] FAIL init A\n"); return 2; }
+        st_breathe_owner = 0;
+        st_zero_grad(&M); st_zero_grad(&A);
+        (void)st_forward(&M, text, 32, lg); (void)st_backward(&M, text, 32);
+        (void)st_forward(&A, text, 32, lg); (void)st_backward(&A, text, 32);
+        size_t nb = (size_t)M.n_params * sizeof(float);
+        float *w0 = (float *)malloc(nb);
+        if (!w0) return 2;
+        memcpy(w0, M.w, nb);
+        st_adam_step(&A, 5e-4f);                      /* the reference: one region */
+        poke_kind = 2; poke_at = !strcmp(cs, "adam-gen") ? 1 : 0;
+        st_breathe_owner = pk_nosw_self(); st_breath_broken = 0; breaths = 0;
+        int all = st_adam_step_breathing(&M, 5e-4f);
+        st_breathe_owner = 0;
+        int want_b = (M.n_params + ST_ADAM_CHUNK - 1) / ST_ADAM_CHUNK - 1;
+        if (poke_at == 0) {
+            int same = !memcmp(M.w, A.w, nb) && !memcmp(M.mu, A.mu, nb) && !memcmp(M.vu, A.vu, nb)
+                       && M.adam_t == A.adam_t;
+            printf("[dns-e1] %s: params %d, breaths %d (want %d), all %d, w mu vu adam_t %s\n", cs,
+                   M.n_params, breaths, want_b, all, same ? "same as st_adam_step" : "DIFFER");
+            ok = all == 1 && breaths == want_b && want_b > 0 && same && !st_breath_broken;
+        } else {
+            /* stopped at the 1st chunk bound: the first chunk stepped, the rest untouched */
+            int head = memcmp(M.w, A.w, (size_t)ST_ADAM_CHUNK * sizeof(float)) == 0;
+            int tail = memcmp(M.w + ST_ADAM_CHUNK, w0 + ST_ADAM_CHUNK,
+                              nb - (size_t)ST_ADAM_CHUNK * sizeof(float)) == 0;
+            printf("[dns-e1] %s: all %d, broken %d, breaths %d, first chunk stepped %d, the rest untouched %d\n",
+                   cs, all, (int)st_breath_broken, breaths, head, tail);
+            ok = all == 0 && st_breath_broken && breaths == 1 && head && tail;
+        }
+        free(w0);
+        st_free(&A);
     } else {
         printf("[dns-e1] FAIL case %s\n", cs);
         return 2;
@@ -147,6 +187,6 @@ static int run(const char *cs)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) { fprintf(stderr, "usage: %s clean|fwd-epoch|fwd-gen|bwd-epoch|bwd-gen\n", argv[0]); return 2; }
+    if (argc != 2) { fprintf(stderr, "usage: %s clean|fwd-epoch|fwd-gen|bwd-epoch|bwd-gen|adam-clean|adam-gen\n", argv[0]); return 2; }
     return run(argv[1]);
 }
