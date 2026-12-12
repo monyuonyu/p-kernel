@@ -640,6 +640,12 @@ volatile unsigned st_cache_epoch = 0;
 volatile unsigned st_breathe_gen = 0;
 int st_breathe_owner = 0;
 volatile int st_breath_broken = 0;
+/* DMN-NETSTALL step 2: inside a layer the MoE dominates (about 22 of 26 ms a
+ * layer on the M tier, n=32, this machine), so the MoE token loops of forward
+ * and backward also breathe every ST_BREATHE_TOK tokens (at t > 0). */
+#ifndef ST_BREATHE_TOK
+#define ST_BREATHE_TOK 8
+#endif
 static int st_breathe_here(unsigned e_own, unsigned g_own)
 {
 #if PK_NOSW_CAN_BREATHE && !defined(DNS_NC_NO_BREATHE)
@@ -1061,12 +1067,16 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
             float *y = rout + (size_t)t * D;
             for (int i = 0; i < D; i++) y[i] = x[i] + tmp[i];
         }
+        /* DMN-NETSTALL step 2: also between attention and MoE (half a layer) */
+        if (st_breathe_here(br_e, br_g)) return ST_E_BREATH;
 
         /* ---- MoE FFN ---- (reads rout_pre, then adds moe to rout in place) */
         float *f_in = c->f_in + (size_t)l * n * D;
         float *attn_resid = c->attn_resid + (size_t)l * n * D;
         float *gateL = c->gate + (size_t)l * n * E;
         for (int t = 0; t < n; t++) {
+            if (t > 0 && t % ST_BREATHE_TOK == 0 && st_breathe_here(br_e, br_g))
+                return ST_E_BREATH;                       /* DMN-NETSTALL step 2 */
             float *x = rout + (size_t)t * D;
             /* snapshot rout_pre (the x ffn-rmsnorm reads) before moe overwrites */
             float *arp = attn_resid + (size_t)t * D;
@@ -1955,6 +1965,10 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
         /* ===== MoE backward ===== */
         /* grads wrt f_in[t] and (via residual) accumulate back into g_rout. */
         for (int t = 0; t < n; t++) {
+            if (t > 0 && t % ST_BREATHE_TOK == 0 && st_breathe_here(br_e, br_g)) {
+                free(g_rfinal);                 /* DMN-NETSTALL step 2: the only buffer */
+                return 0.0f;
+            }
             float *grout = g_r + (size_t)t * D;     /* dL/d(rout_t) */
             /* residual: rout = (rin+Wo a) + moe. moe path: */
             float *fin = f_in + (size_t)t * D;
@@ -2050,6 +2064,12 @@ static float st_backward_q(st_model *m, const uint8_t *bytes, int n,
                         c->f_rstd[(size_t)l * n + t],
                         g_fin, grout, gFnorm, D);
             /* (grout already holds the direct residual grad from moe -> rout) */
+        }
+
+        /* DMN-NETSTALL step 2: also between MoE and attention backward */
+        if (st_breathe_here(br_e, br_g)) {
+            free(g_rfinal);                     /* still the only buffer alive */
+            return 0.0f;
         }
 
         /* ===== attention backward ===== */

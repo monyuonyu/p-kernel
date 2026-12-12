@@ -12,8 +12,8 @@
  *   bwd-epoch  forward clean, then at the 1st breath of st_backward another
  *              st_forward
  *   bwd-gen    the same with a writer
- *   clean      no intrusion: 2L-1 breaths in forward and in backward (layer
- *              bounds and attention|MoE), and logits and grads
+ *   clean      no intrusion: 5L-1 breaths in forward and in backward (layer
+ *              bounds, attention|MoE, every 8 MoE tokens), and logits and grads
  *              are the same bytes as with no owner (no breathing at all)
  *
  * Each case prints "[dns-e1] PASS <case>" when the pass left at once
@@ -71,9 +71,10 @@ void pk_nosw_breathe(void)
 }
 
 static uint8_t text[32];
-/* breaths in one st_forward (and one st_backward): at the layer bounds and,
- * since DMN-NETSTALL's second step, between attention and MoE in each layer */
-#define BREATHS(L) (2 * (L) - 1)
+/* breaths in one st_forward (and one st_backward) of 32 bytes: at the layer
+ * bounds (L-1) and, since DMN-NETSTALL's second step, between attention and
+ * MoE in each layer (L) and every 8 tokens in the MoE loop (3 a layer) */
+#define BREATHS(L) (2 * (L) - 1 + 3 * (L))
 
 static int run(const char *cs)
 {
