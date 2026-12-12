@@ -5126,11 +5126,13 @@ jobs:
       # 2026-12-12 (SS6-ANY-MODEL): on an opted-in node only the ss6live cert
       # forward may ask a peer (peers answer with the cert model). Builds and
       # cleans its own kernel (after the step above cleaned boot/linux_x86_64).
-      - name: "run_ss6_arm.sh ([ss6-arm] A0..A2; -DSS6_NC_ANY_MODEL turns A1 red)"
+      # audit-283: A3 (one more student loss after the cert) made the negative
+      # 420 s in the container (each forward asks the peers there), so 600.
+      - name: "run_ss6_arm.sh ([ss6-arm] A0..A3; -DSS6_NC_ANY_MODEL turns A1 red)"
         run: |
           timeout 420 bash tests/host/run_ss6_arm.sh | tee ss6a.log || true
           grep -aq '^\[ss6-arm\] ALL PASS' ss6a.log
-          SS6A_CFLAGS=-DSS6_NC_ANY_MODEL SS6A_PORT=7453 timeout 420 bash tests/host/run_ss6_arm.sh | tee ss6a_nc.log || true
+          SS6A_CFLAGS=-DSS6_NC_ANY_MODEL SS6A_PORT=7453 timeout 600 bash tests/host/run_ss6_arm.sh | tee ss6a_nc.log || true
           grep -aq '^\[ss6-arm\] A1 FAIL' ss6a_nc.log
 
   windows-pe-build:
