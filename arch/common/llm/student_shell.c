@@ -854,7 +854,7 @@ static void shelf_load(void)
     int ok = n >= 24;
     if (ok) memcpy(h, b, 16);
     ok = ok && h[0] == B6S6_MAGIC && h[1] == 1u && h[2] <= B6S6_SEGS && h[3] <= B6S6_CAP &&
-         (long)n == 16 + 8L * h[2] + h[3] + 8;
+         (long long)n == 16LL + 8LL * h[2] + (long long)h[3] + 8;
     long tot = 0;
     for (uint32_t k = 0; ok && k < h[2]; k++) {
         uint32_t lt[2];
