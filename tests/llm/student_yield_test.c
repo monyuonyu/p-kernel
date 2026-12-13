@@ -347,6 +347,12 @@ int main(void)
      * pre-empt seam byte for byte, not the store: start it with the store
      * empty, as a fresh node is. (CI 46479227888, b28098d3, was red here.) */
     st_replay_init(&g_replay, 0x5EEDu); g_replay_ready = 1;
+    /* [b6s6] (since the shelf, 2026-12-13): the same for the corpus shelf --
+     * the lessons Cert C replaced went there too, and the DMN pass draws from a
+     * shelf of 2 windows or more. Empty it, as on a fresh node (feat/next
+     * 1c2effd8, CI 49106572144, was red here). */
+    shelf_ready();
+    g_shelf.n = 0; g_shelf.len = 0; g_shelf_cur = 0; g_shelf_unsaved = 0;
     int cnF = cradle_corpus_len();                  /* ring empty -> fixture */
     int twF = (cnF / ST_DMN_SEQLEN) * 3 / 4; if (twF < 2) twF = 2;
     int cnL = (int)sizeof L1;
