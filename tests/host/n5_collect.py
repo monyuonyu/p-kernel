@@ -13,6 +13,10 @@ Per node, from its log (CR and prompts stripped):
             and the end of the window) / window seconds
   cpu       utime+stime ticks over the window / HZ / window * 100
   pss       Pss of /proc/<pid>/smaps_rollup in kB at the end
+Per node and topic (UDP destination port; 0 = everything else), after the
+node lines (the judge reads only run/node lines; N5-SWIM-WIDE groundwork):
+  "[n5] topic id cls port rxb txb rxf txf" from the [net-io-t] lines of the
+            two `rx` outputs, per second over the window
 Run line:
   drop_pct  UDP drops on the whole box over the window / frames the nodes
             sent and received in it (node-side counters) * 100
@@ -82,6 +86,28 @@ def nio(line):
     return dict((m.group(1), int(m.group(2))) for m in re.finditer(r'(\w+)=(\d+)', line))
 
 
+def topics(lines, win):
+    """per port: the [net-io-t] lines after the last [net-io] minus those between
+    the last two (a port first seen in the window counts from 0); rates / win"""
+    at = [k for k, ln in enumerate(lines) if ln.startswith('[net-io] ')]
+    if len(at) < 2:
+        return []
+    def block(lo, hi):
+        b = {}
+        for ln in lines[lo:hi]:
+            if ln.startswith('[net-io-t] port='):
+                c = nio(ln)
+                b[str(c.get('port'))] = c
+        return b
+    a, b = block(at[-2] + 1, at[-1]), block(at[-1] + 1, len(lines))
+    out = []
+    for port in sorted(b, key=int):
+        z = a.get(port, {})
+        out.append((port, dict((k, (b[port].get(k, 0) - z.get(k, 0)) / win)
+                               for k in ('rxb', 'txb', 'rxf', 'txf'))))
+    return out
+
+
 def main(argv):
     if argv[1] == 'snap':
         snap, pids = argv[2], argv[3:]
@@ -107,6 +133,7 @@ def main(argv):
         nodes.append((int(i), nid, cls, pid))
 
     rows, frames, alive, stopped, rows_full, regions = [], 0, 0, 0, 0, {}
+    trows = []
     for i, nid, cls, pid in nodes:
         L = clean(os.path.join(logdir, 'l%d.log' % i))
         io = last(L, '[net-io] ', 2)
@@ -137,6 +164,9 @@ def main(argv):
         if io and ps is not None:
             rows.append('[n5] node id=%s cls=%s txb=%.1f rxb=%.1f cpu=%.2f pss=%d' % (
                 nid, cls, txb, rxb, cpu, ps))
+        for port, r in topics(L, win):
+            trows.append('[n5] topic id=%s cls=%s port=%s rxb=%.1f txb=%.1f rxf=%.1f txf=%.1f' % (
+                nid, cls, port, r['rxb'], r['txb'], r['rxf'], r['txf']))
     naming = {}
     for c, s in regions.values():
         naming[c] = naming.get(c, 0) + 1
@@ -149,6 +179,8 @@ def main(argv):
                drops1 - drops0, frames))
     with open(out, 'w') as f:
         f.write(run + '\n' + '\n'.join(rows) + '\n')
+        if trows:
+            f.write('\n'.join(trows) + '\n')
     print(run)
     return 0
 
