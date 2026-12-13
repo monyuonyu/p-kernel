@@ -15,12 +15,17 @@
 #   D3 (second slice, feat/b6s6-shard) the same 1.5 MB shelf on 4 members of a
 #      round: member r's first shelf window starts at st_shard_start(r, 4, W),
 #      the 4 starts differ; 1 member (no round) starts at 0
+#   DET6 (slice 2b) members 0..3 of 4 on the 1.5 MB shelf and on a shelf of
+#      W 387: member r's c-th shelf window is (st_shard_start(r,4,W)+c) mod W,
+#      b6_pair_test shardn's order, and the 4 walks cover every window once
+#      (the order only; the product's merge is not shardn's, b6-step6.md §6)
 #   D4 a withdrawn ark record: its bytes are 0 times in the shelf, in the file
 #      image (and in ns1_corpus.bin when persistence is on), and in the windows
 #      of 4,096 DMN passes after; the net records beside it stay
 # Falsifiers (each must turn its checks red; the plain build must be ALL PASS):
-#   -DB6S6_NC_NONE -> D2 D3     -DB6S6_NC_KEEP_ON_DROP -> D4 S2
-#   -DB6S6_NC_NO_SHARD -> D3 (every member from window 0)
+#   -DB6S6_NC_NONE -> D2 D3 DET6     -DB6S6_NC_KEEP_ON_DROP -> D4 S2
+#   -DB6S6_NC_NO_SHARD -> D3 DET6 (every member from window 0)
+#   -DB6S6_NC_CUR_ALL -> DET6 (a ring pass moves the shelf cursor too)
 # Output: "[b6s6] <build> <check> PASS|FAIL", then ALL PASS (exit 0) or RED (1).
 # Rebuilds boot/linux* with EXTRA_CFLAGS and cleans it afterwards.
 # Env: B6S6_ONLY=plain runs the plain build alone.
@@ -58,7 +63,7 @@ suite() {  # <tag> <cflags>
     s1=$(shelf "$L.log" 1); s2=$(shelf "$L.log" 2)
     case "$s1" in *" segs=1 "*" ark=1 "*) r S1 PASS ;; *) r S1 FAIL "[$s1]" ;; esac
     case "$s2" in *" ark=0 "*) r S2 PASS ;; *) r S2 FAIL "[$s2]" ;; esac
-    for d in D1 D2 D3 D4; do
+    for d in D1 D2 D3 DET6 D4; do
         if grep -aq "^\[b6s6\] $d PASS" "$L.log"; then r "$d" PASS
         else r "$d" FAIL "$(grep -a "^\[b6s6\] $d" "$L.log" | head -2 | tr '\n' ' ' | cut -c1-300)"; fi
     done
@@ -70,7 +75,8 @@ FAIL=0
 suite plain ""
 [ -z "$SUITE_REDS" ] || { echo "[b6s6] plain red:$SUITE_REDS"; FAIL=1; }
 if [ "${B6S6_ONLY:-}" != plain ]; then
-for nc in "B6S6_NC_NONE D2 D3" "B6S6_NC_KEEP_ON_DROP D4 S2" "B6S6_NC_NO_SHARD D3"; do
+for nc in "B6S6_NC_NONE D2 D3 DET6" "B6S6_NC_KEEP_ON_DROP D4 S2" "B6S6_NC_NO_SHARD D3 DET6" \
+          "B6S6_NC_CUR_ALL DET6"; do
     set -- $nc
     m="$1"; shift
     suite "$m" "-D$m"
