@@ -1,13 +1,15 @@
 /* ark_pub.h - 4a of 30-module/ark-handover.md §8: how a node learns a peer's
  * ark public key (the X25519 key its heir shares are wrapped to).
  *
- * The record put at the region-wide name arkpub/<node> (self/ stays on its own
- * node) is {magic, version, node, seq, ark public key, Ed25519 public key} and
- * an Ed25519 signature over all of it by that node's key (sign.h, one key per
- * NODE, never a person). The name takes the newest seq from anyone, so the
- * reader decides what to believe:
- *   - the body names the node of the name (a record of node 7 put at
- *     arkpub/9 is refused) and its signature verifies under its own Ed25519 key
+ * The record a node hands to whoever asks for its ark key (ark-handover.md §8:
+ * asked for directly at the hand-over, not spread as a p-fs name -- the name
+ * table is 16 refs and one name per peer would crowd out the node's own
+ * ark/rec) is {magic, version, node, seq, ark public key, Ed25519 public key}
+ * and an Ed25519 signature over all of it by that node's key (sign.h, one key
+ * per NODE, never a person). Anyone can answer for any node, so the reader
+ * decides what to believe:
+ *   - the body names the node of the name (a record of node 7 given as
+ *     node 9's is refused) and its signature verifies under its own Ed25519 key
  *   - the first such record pins that Ed25519 key for the node (TOFU, the trust
  *     model of signing.md §3: there is no directory of node keys to ask)
  *   - later records must verify under the pinned key; a higher seq replaces the
@@ -15,10 +17,10 @@
  *     node is refused until the person forgets the pin (a reinstalled node has
  *     a new key: as ssh's known_hosts)
  * Limit (TOFU): whoever is read first for a node is pinned; a forger that
- * writes arkpub/<n> before node n's own record is believed until forgotten.
+ * answers for node n before node n itself is believed until forgotten.
  *
  * Pure: the caller signs with the node's secret key (sign.h in the product) and
- * keeps the pin table (self/arkpins in the product, 4a wiring). Not yet called
+ * keeps the pin table (a node-local pfs_dur file in the product, 4a wiring). Not yet called
  * by the product. */
 #ifndef PKERNEL_ARK_PUB_H
 #define PKERNEL_ARK_PUB_H
@@ -56,7 +58,7 @@ typedef struct {
  * (seed || public, ed25519.h). ARKP_REC_LEN bytes, or ARKP_E_ARG */
 int arkp_make(uint8_t out[ARKP_REC_LEN], uint32_t node, uint32_t seq,
               const uint8_t ark_pub[32], const uint8_t ed_sk[64]);
-/* the record read at arkpub/<name_node> into the table: ARKP_NEW / NEWER /
+/* the record given as node name_node's, into the table: ARKP_NEW / NEWER /
  * STALE, or an error and the table unchanged */
 int arkp_accept(arkp_pins *t, uint32_t name_node, const uint8_t rec[ARKP_REC_LEN]);
 /* the ark key believed for the node, or NULL */

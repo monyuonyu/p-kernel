@@ -1,12 +1,12 @@
 /* tests/host/ark_pub_test.c - 4a of 30-module/ark-handover.md §8
  * (arch/common/ark_pub.c on ed25519.c). One line per check id:
- *   [arkp-make]   node 7's record (seq 1) is ARKP_REC_LEN bytes; read at
- *                 arkpub/7 into an empty table: NEW, its ark key is believed
+ *   [arkp-make]   node 7's record (seq 1) is ARKP_REC_LEN bytes; read as
+ *                 node 7's into an empty table: NEW, its ark key is believed
  *   [arkp-sig]    one bit flipped in each of the ark key, the seq, the Ed25519
  *                 key's byte and the signature: refused (E_SIG or, for the
  *                 Ed25519 key, E_SIG), the table unchanged; the node field
- *                 changed to 9 and read at arkpub/9: E_SIG (the node is signed)
- *   [arkp-node]   node 7's genuine record read at arkpub/9: E_NODE, no pin for 9
+ *                 changed to 9 and given as node 9's: E_SIG (the node is signed)
+ *   [arkp-node]   node 7's genuine record given as node 9's: E_NODE, no pin for 9
  *   [arkp-tofu]   a forger's validly self-signed record for node 7 (its own key,
  *                 seq 50, another ark key): E_OTHER, node 7's ark key unchanged
  *   [arkp-newer]  node 7 at seq 2 with a new ark key: NEWER, believed; seq 2
@@ -82,7 +82,7 @@ int main(void)
                 ok = 0; printf("    %s: %d\n", F[i].name, rc);
             }
         }
-        /* the node field: 7 -> 9 read at arkpub/9 */
+        /* the node field: 7 -> 9 given as node 9's */
         memcpy(x, r, sizeof r);
         x[8] = 9;
         int rc = arkp_accept(&T, 9, x);
@@ -94,7 +94,7 @@ int main(void)
     memset(&T, 0, sizeof T);
     (void)arkp_accept(&T, 7, r);
     a = arkp_accept(&T, 9, r);
-    snprintf(what, sizeof what, "[arkp-node] node 7's record at arkpub/9: %d (want E_NODE), no pin for 9", a);
+    snprintf(what, sizeof what, "[arkp-node] node 7's record as node 9's: %d (want E_NODE), no pin for 9", a);
     check(a == ARKP_E_NODE && arkp_ark_pub(&T, 9) == NULL && T.n == 1, what);
 
     /* tofu */

@@ -1,5 +1,5 @@
-/* ark_pub.c - 4a of 30-module/ark-handover.md §8: the signed record at
- * arkpub/<node> and the reader's pin table (see ark_pub.h).
+/* ark_pub.c - 4a of 30-module/ark-handover.md §8: the signed record
+ * a node hands over and the reader's pin table (see ark_pub.h).
  *
  * Record (little endian): magic u32 | version u32 | node u32 | seq u32 |
  * ark public key [32] | Ed25519 public key [32] | Ed25519 signature [64] over
