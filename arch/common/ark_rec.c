@@ -73,6 +73,7 @@ extern void  _exit(int);
 #define AKS_FRAG_MAGIC  0x46534B41UL   /* "AKSF" LE */
 #define AKS_IDX_MAGIC   0x49534B41UL   /* "AKSI" LE */
 #define AKS_DESC_MAGIC  0x44534B41UL   /* "AKSD" LE */
+#define AKS_HEIR_MAGIC  0x48534B41UL   /* "AKSH" LE: a link of the heir chain (ark-handover.md §8 4b-1) */
 #define AKS_INNER       32u
 #define AKS_REC_HDR     148u
 #define AKS_REC_AAD     132u                                              /* before the tag */
@@ -162,6 +163,12 @@ static U1       spath[ARK_DEPTH_MAX][PFS_ID_LEN];
 static U1       chain[ARK_CHAIN_MAX][PFS_ID_LEN];
 static U1       ark_priv[32], ark_pub[32];
 static INT      ark_key_ok;
+/* 4b-1: the heir key (ark.heir.key, apart from ark.key) and the box key of the version
+ * just sealed when it goes to the heir (vis heir / public) */
+static U1       heir_priv[32], heir_pub[32];
+static INT      heir_key_ok;
+static U1       hk_k[32];
+static INT      hk_have;
 
 /* ---- small helpers ------------------------------------------------------ */
 static void zero(void *p, UW n) { U1 *q = p; while (n--) *q++ = 0; }
@@ -303,33 +310,107 @@ static INT fetch(const U1 id[PFS_ID_LEN])
     return pfs_has(id) ? 0 : -1;
 }
 
-/* seal pt[0..len) under a new box wrapped to this node's key, put it; id out */
-static INT sblk_put(UW magic, UW level, const void *pt, UW len, U1 id[PFS_ID_LEN])
+/* seal pt[0..len) under a new box wrapped to `to` (this node's key, or the heir key), put it; id out */
+static INT sblk_put_to(const U1 to[32], UW magic, UW level, const void *pt, UW len, U1 id[PFS_ID_LEN])
 {
     arkc_box b;
     if (len > AKS_BLK_CT || arkc_box_new(&b) != 0) return -1;
     zero(&sblk, sizeof sblk);
     sblk.magic = magic; sblk.version = ARK_REC_VER; sblk.level = level; sblk.ctlen = len;
-    INT r = arkc_box_wrap(&b, ark_pub, sblk.wrap);
+    INT r = arkc_box_wrap(&b, to, sblk.wrap);
     cpy(sblk.ct, pt, len);
     if (r == 0) r = arkc_box_seal(&b, (const U1 *)&sblk, AKS_BLK_AAD, sblk.ct, len, sblk.ct, sblk.tag);
     arkc_box_wipe(&b);
     if (r != 0) return -1;
     return pfs_repl_put(&sblk, AKS_BLK_HDR + len, id) == PFS_OK ? 0 : -1;
 }
+static INT sblk_put(UW magic, UW level, const void *pt, UW len, U1 id[PFS_ID_LEN])
+{
+    return sblk_put_to(ark_pub, magic, level, pt, len, id);
+}
 
-/* fetch and open; the plaintext length, or -1 (missing, wrong form, cannot open) */
-static INT sblk_get(const U1 id[PFS_ID_LEN], UW magic, UW level, void *pt, UW maxlen)
+/* fetch and open with `priv`; the plaintext length, or -1 (missing, wrong form, cannot open) */
+static INT sblk_get_with(const U1 priv[32], const U1 id[PFS_ID_LEN], UW magic, UW level, void *pt, UW maxlen)
 {
     if (fetch(id) != 0) return -1;
     INT n = pfs_get(id, &sblk, sizeof sblk);
     if (n < (INT)AKS_BLK_HDR || sblk.magic != magic || sblk.version != ARK_REC_VER || sblk.level != level
         || sblk.ctlen > maxlen || n != (INT)(AKS_BLK_HDR + sblk.ctlen)) return -1;
     arkc_box b;
-    if (arkc_box_unwrap(&b, ark_priv, sblk.wrap) != 0) return -1;
+    if (arkc_box_unwrap(&b, priv, sblk.wrap) != 0) return -1;
     INT r = arkc_box_open(&b, (const U1 *)&sblk, AKS_BLK_AAD, sblk.ct, sblk.ctlen, sblk.tag, pt);
     arkc_box_wipe(&b);
     return r == 0 ? (INT)sblk.ctlen : -1;
+}
+static INT sblk_get(const U1 id[PFS_ID_LEN], UW magic, UW level, void *pt, UW maxlen)
+{
+    return sblk_get_with(ark_priv, id, magic, level, pt, maxlen);
+}
+
+/* ---- 4b-1 (ark-handover.md §8): the heir key and the AKSH chain ----------------
+ * One heir key per node (X25519, ark.heir.key next to ark.key, made once, never
+ * replaced here; a new one comes with the re-share, H5). A version written with vis
+ * heir or public gets one AKSH, sealed to the heir key: the previous AKSH, the record
+ * number and version, the AKSR id and that version's box key. The chain's head is the
+ * node-local file ark.heir.head (handed to the heir with the shares, 4c). A vis self
+ * version gets none, so k shares of the heir key never read it. AKS_REC is unchanged.
+ * -DARK_HEIR_NC_SELF_TOO: self versions get an AKSH too (K1, K2 red).
+ * -DARK_HEIR_NC_ARK_KEY: the heir key is ark.key (K2 red: tryself opens). */
+typedef struct __attribute__((packed)) {
+    U1 prev[PFS_ID_LEN];
+    UW rec_no, seq;
+    U1 srid[PFS_ID_LEN];
+    U1 k[32];
+} AKS_HPT;
+
+static INT heir_key(INT make)
+{
+    if (heir_key_ok) return 0;
+    U1 kb[33];
+    INT kn = pfs_dur_read("ark.heir.key", kb, 33);
+    if (kn == 32) { cpy(heir_priv, kb, 32); zero(kb, 33); }
+    else {
+        zero(kb, 33);
+        if (!make || kn >= 0 || pfs_dur_exists("ark.heir.key")) return -1;   /* never replaced */
+#ifdef ARK_HEIR_NC_ARK_KEY
+        if (ark_key() != 0) return -1;
+        cpy(heir_priv, ark_priv, 32);
+#else
+        arkc_box b;
+        if (arkc_box_new(&b) != 0) return -1;
+        cpy(heir_priv, b.k, 32); arkc_box_wipe(&b);
+#endif
+        if (pfs_dur_write("ark.heir.key", heir_priv, 32) != 0) { zero(heir_priv, 32); return -1; }
+    }
+    arkc_x25519_base(heir_pub, heir_priv);
+    heir_key_ok = 1;
+    return 0;
+}
+
+/* the head of the chain into out; 1 = there is one, 0 = none yet, -1 = unreadable */
+static INT heir_head(U1 out[PFS_ID_LEN])
+{
+    U1 hb[PFS_ID_LEN + 1];
+    INT hn = pfs_dur_read("ark.heir.head", hb, sizeof hb);
+    if (hn == PFS_ID_LEN) { cpy(out, hb, PFS_ID_LEN); return 1; }
+    zero(out, PFS_ID_LEN);
+    return (hn >= 0 || pfs_dur_exists("ark.heir.head")) ? -1 : 0;
+}
+
+/* the AKSH of the version just sealed (hk_k) */
+static INT heir_link(UW no, UW seq, const U1 srid[PFS_ID_LEN])
+{
+    if (heir_key(1) != 0) return -1;
+    static AKS_HPT h;
+    zero(&h, sizeof h);
+    if (heir_head(h.prev) < 0) return -1;            /* do not fork the chain on an unreadable head */
+    h.rec_no = no; h.seq = seq; cpy(h.srid, srid, PFS_ID_LEN); cpy(h.k, hk_k, 32);
+    U1 id[PFS_ID_LEN];
+    INT r = sblk_put_to(heir_pub, AKS_HEIR_MAGIC, 0, &h, sizeof h, id);
+    zero(&h, sizeof h);
+    if (r != 0 || pfs_dur_write("ark.heir.head", id, PFS_ID_LEN) != 0) return -1;
+    P("[ark-heir] link no="); pdec(no); P(" seq="); pdec(seq); P(" hid="); phex(id, 8); P("\r\n");
+    return 0;
 }
 
 static INT snode_get(const U1 id[PFS_ID_LEN], UW level, UW fanout)
@@ -580,6 +661,12 @@ static INT srec_write(const U1 prev_srid[PFS_ID_LEN], U1 srid[PFS_ID_LEN])
 #else
     if (r == 0) r = arkc_box_seal(&b, (const U1 *)&srec, AKS_REC_AAD, sbuf, tot, sbuf, srec.tag);
 #endif
+#ifndef ARK_HEIR_NC_SELF_TOO
+    hk_have = rec.vis != VIS_SELF;                        /* 4b-1: heir and public go to the heir */
+#else
+    hk_have = 1;
+#endif
+    if (hk_have) cpy(hk_k, b.k, 32);
     arkc_box_wipe(&b);
     if (r != 0) return -1;
 #ifdef ARK_REC_PLAIN
@@ -608,7 +695,10 @@ static INT srec_load(const U1 srid[PFS_ID_LEN])
 
 /* open the AKSR `srid`: rec's fields (not frag ids) and body. -1 = missing or cannot open;
  * then nothing of the plaintext is left in body/rec */
-static INT srec_read(const U1 srid[PFS_ID_LEN])
+static INT srec_read_key(const U1 srid[PFS_ID_LEN], const U1 *key);
+static INT srec_read(const U1 srid[PFS_ID_LEN]) { return srec_read_key(srid, 0); }
+/* key = the version's box key (from an AKSH), or 0: unwrap with ark.key */
+static INT srec_read_key(const U1 srid[PFS_ID_LEN], const U1 *key)
 {
     if (srec_load(srid) != 0) return -2;                  /* -2: a block is missing */
     UW off = 0;
@@ -624,7 +714,8 @@ static INT srec_read(const U1 srid[PFS_ID_LEN])
     if (t && t[0] == '1') sbuf[srec.ctlen - 1] ^= 1;
     if (t && t[0] == '2') srec.prev[0] ^= 1;              /* audit-172: a bit of the outer head (in the AAD) */
     arkc_box b;
-    if (arkc_box_unwrap(&b, ark_priv, srec.wrap) != 0) return -1;
+    if (key) { cpy(b.k, key, 32); b.live = 1; b.sealed = 1; }
+    else if (arkc_box_unwrap(&b, ark_priv, srec.wrap) != 0) return -1;
     INT r = arkc_box_open(&b, (const U1 *)&srec, AKS_REC_AAD, sbuf, srec.ctlen, srec.tag, sbuf);
     arkc_box_wipe(&b);
     if (r != 0) return -1;
@@ -710,7 +801,12 @@ static INT put_version(INT is_new, UW no, UW kind, UW len, INT vis)
     long t = time(0);
     rec.time_lo = (UW)t; rec.time_hi = (UW)((unsigned long)t >> 16 >> 16);
     /* 5: AKSF -> AKSR -> AKRF -> AKRR -> index leaf .. root (AKSI, AKRI) -> AKSD -> ark/rec */
-    if (srec_write(sprev, srid) != 0) { err("the sealed copy was not stored"); return -1; }
+    if (srec_write(sprev, srid) != 0) { hk_have = 0; zero(hk_k, 32); err("the sealed copy was not stored"); return -1; }
+    if (hk_have) {
+        INT hr = heir_link(no, rec.seq, srid);
+        hk_have = 0; zero(hk_k, 32);
+        if (hr != 0) { err("the heir's link was not stored (ark.heir.key / ark.heir.head)"); return -1; }
+    }
     if (rec_write(len, rid, 1) != 0) { err("a block was not stored"); return -1; }
     if (index_set(no, rid, srid) != 0) { err("the index was not saved"); return -1; }
     say_ver(is_new ? "new" : "set"); P(" id="); phex(rid, 8); P(" sid="); phex(srid, 8); P("\r\n");   /* run_ark_rec.sh local looks for it on the other node */
@@ -817,7 +913,18 @@ static void cmd_sync(void)
             cpy(cur, prev, PFS_ID_LEN);
         }
     }
-    P("[ark-rec] sync done records="); pdec(desc.nrec); P(" versions="); pdec(nver); P(" announced="); pdec(nsync_ann); P(" reached-no-peer="); pdec(nsync_lost); P("\r\n");
+    UW nh = 0;                                            /* 4b-1: the heir chain's links */
+    U1 hcur[PFS_ID_LEN];
+    if (heir_key(0) == 0 && heir_head(hcur) == 1) {
+        static AKS_HPT h;
+        for (UW g = 0; g < 4096 && !is0(hcur); g++) {
+            sync_one(hcur); nh++;
+            if (sblk_get_with(heir_priv, hcur, AKS_HEIR_MAGIC, 0, &h, sizeof h) != (INT)sizeof h) break;
+            cpy(hcur, h.prev, PFS_ID_LEN);
+        }
+        zero(&h, sizeof h);
+    }
+    P("[ark-rec] sync done records="); pdec(desc.nrec); P(" versions="); pdec(nver); P(" heir-links="); pdec(nh); P(" announced="); pdec(nsync_ann); P(" reached-no-peer="); pdec(nsync_lost); P("\r\n");
 }
 
 /* `ark rec teach` (ark-entry.md 6, E5): the latest version of every record whose
@@ -1072,8 +1179,57 @@ static void cmd_heir(const UB *a, UW al)
             else P(" cleared");
             P("\r\n");
         }
+    } else if (word_is(v, n, "key")) {                   /* 4b-1 */
+        if (heir_key(1) != 0) { P("[ark-heir] key: none (PKERNEL_PFS_DIR? an unreadable ark.heir.key is never replaced)\r\n"); return; }
+        P("[ark-heir] key "); phex(heir_pub, 32); P("\r\n");
+    } else if (word_is(v, n, "head")) {
+        U1 hd[PFS_ID_LEN];
+        INT h = heir_head(hd);
+        if (h == 1) { P("[ark-heir] head "); phex(hd, PFS_ID_LEN); P("\r\n"); }
+        else P(h == 0 ? "[ark-heir] head none\r\n" : "[ark-heir] head unreadable\r\n");
+    } else if (word_is(v, n, "restore") || word_is(v, n, "tryself")) {
+        INT rs = v[0] == 'r';
+        const char *vn = rs ? "restore" : "tryself";
+        U1 id[PFS_ID_LEN];
+        a = skip(a, &al);
+        INT okhex = wordlen(a, al) == 2 * PFS_ID_LEN;
+        for (UW i = 0; okhex && i < PFS_ID_LEN; i++) {
+            INT hh = hexv(a[2 * i]), ll = hexv(a[2 * i + 1]);
+            if (hh < 0 || ll < 0) okhex = 0; else id[i] = (U1)(hh * 16 + ll);
+        }
+        if (!okhex) { P("[ark-heir] "); P(vn); P(" error: usage ark heir "); P(vn); P(" <64 hex>\r\n"); return; }
+        if (heir_key(0) != 0) { P("[ark-heir] "); P(vn); P(" error: no ark.heir.key on this node\r\n"); return; }
+        if (!rs) {                                        /* the sealed index of ark.key: must not open */
+            static AKS_DPT dd;
+            INT g = sblk_get_with(heir_priv, id, AKS_DESC_MAGIC, 0, &dd, sizeof dd);
+            if (g < 0) P("[ark-heir] tryself: cannot open (the heir key does not open what is sealed to ark.key)\r\n");
+            else { P("[ark-heir] tryself: OPENED the sealed index, nrec="); pdec(dd.nrec); P("\r\n"); }
+            zero(&dd, sizeof dd);
+            return;
+        }
+        static AKS_HPT h;
+        UW got = 0;
+        for (UW g = 0; g < 4096 && !is0(id); g++) {
+            if (sblk_get_with(heir_priv, id, AKS_HEIR_MAGIC, 0, &h, sizeof h) != (INT)sizeof h) {
+                P("[ark-heir] restore error: link "); phex(id, 8); P(" missing or cannot open\r\n"); zero(&h, sizeof h); return;
+            }
+            INT rr = srec_read_key(h.srid, h.k);
+            if (rr != 0 || rec.rec_no != h.rec_no || rec.seq != h.seq) {
+                P("[ark-heir] restore error: the version of link "); phex(id, 8); P(rr == -2 ? " is missing\r\n" : " does not open or match\r\n");
+                zero(&h, sizeof h); zero(body, sizeof body); return;
+            }
+            U1 sh[PFS_ID_LEN];
+            pfs_id_compute(body, rec.len, sh);
+            P("[ark-heir] got no="); pdec(rec.rec_no); P(" seq="); pdec(rec.seq); P(" len="); pdec(rec.len);
+            P(" sha256="); phex(sh, PFS_ID_LEN); P(" vis="); P(visname(rec.vis)); P("\r\n");
+            zero(body, rec.len);
+            cpy(id, h.prev, PFS_ID_LEN);
+            got++;
+        }
+        zero(&h, sizeof h);
+        P("[ark-heir] restore done versions="); pdec(got); P("\r\n");
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex>]\r\n");
     }
 }
 

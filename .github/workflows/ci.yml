@@ -1316,6 +1316,15 @@ jobs:
           timeout 600 tests/host/run_ark_e3.sh | tee ark_e3.log
           grep -aF '[ark-e3] ALL PASS' ark_e3.log
 
+      # ark-handover.md §8 4b-1: the heir key (ark.heir.key) and the AKSH chain. K1 a link
+      # for heir and public, none for self; K2 a node with only the heir key gets those
+      # versions (A's sums) and cannot open ark.key's index; K3 no plaintext. ~1 min.
+      - name: ark heir key chain (K1-K3)
+        run: |
+          make -C boot/linux_x86_64 -j4 > /dev/null
+          timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk.log
+          grep -aF '[ark-hk] ALL PASS' ark_hk.log
+
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
       # -DARK_REC_LEARN_NOVER, -DARK_REC_NO_WITHDRAW) run inside the script. It rebuilds and cleans.
@@ -2027,6 +2036,15 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_REC_KEY_REPLACE >/dev/null
           ARK_E3_EXPECT_RED="e3x" timeout 600 tests/host/run_ark_e3.sh | tee ark_e3_ARK_REC_KEY_REPLACE.log || true
           grep -aF "[ark-e3] NC RED as expected" ark_e3_ARK_REC_KEY_REPLACE.log
+          # ARK-HEIR-KEY (4b-1): self versions chained too / the heir key is ark.key
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_SELF_TOO >/dev/null
+          ARK_HK_EXPECT_RED="K1 K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_SELF_TOO.log || true
+          grep -aF "[ark-hk] NC RED as expected" ark_hk_SELF_TOO.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_ARK_KEY >/dev/null
+          ARK_HK_EXPECT_RED="K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_ARK_KEY.log || true
+          grep -aF "[ark-hk] NC RED as expected" ark_hk_ARK_KEY.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
