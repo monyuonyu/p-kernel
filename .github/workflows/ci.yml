@@ -5132,6 +5132,11 @@ jobs:
       # (run_n5_curve.sh, 64..256 nodes, 5-21 GB) are not in CI.
       - name: "[n5c-self] N5 judge V1..V4 (flat / growing / missing / unmeasurable records)"
         run: python3 tests/host/n5_curve_selftest.py
+      # 2026-12-13 (N5-SWIM-WIDE groundwork): n5_collect.py also writes one
+      # "[n5] topic" line per node and UDP port from the [net-io-t] lines;
+      # the node/run lines (what the judge reads) do not move.
+      - name: "[n5t] N5 record per topic (T1 lines, T2 rates, T3 judge input unchanged)"
+        run: python3 tests/host/n5_collect_topic_test.py
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
