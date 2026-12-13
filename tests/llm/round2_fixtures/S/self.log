@@ -1,0 +1,11 @@
+[round2-self] Z0 PASS: want 'ALL PASS', got '[round2] ALL PASS' rc=0
+[round2-self] Z1 PASS: want 'RED (R2a)', got '[round2] RED (R2a)' rc=1
+[round2-self] Z2 PASS: want 'RED (R2b)', got '[round2] RED (R2b)' rc=1
+[round2-self] Z3 PASS: want 'RED (R2c)', got '[round2] RED (R2c)' rc=1
+[round2-self] Z4 PASS: want 'RED (NC)', got '[round2] RED (NC)' rc=1
+[round2-self] Z5 PASS: want 'RED (ALL-ARMS)', got '[round2] RED (ALL-ARMS)' rc=1
+[round2-self] Z6 PASS: want 'RED (ALL-ARMS)', got '[round2] RED (ALL-ARMS)' rc=1
+[round2-self] Z7 PASS: want 'RED (TEXT)', got '[round2] RED (TEXT)' rc=1
+[round2-self] Z8 PASS: want 'UNDECIDED (R2a)', got '[round2] UNDECIDED (R2a)' rc=3
+[round2-self] Z9 PASS: want 'RED (ALL-ARMS)', got '[round2] RED (ALL-ARMS)' rc=1
+[round2-self] 10/10 PASS
