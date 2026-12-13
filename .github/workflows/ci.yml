@@ -2151,6 +2151,17 @@ jobs:
           grep -aF '[region-floor] 4 PASS, 3 FAIL' region_floor_nc.log
           (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide_nc.log || true
           grep -aF '[swim-wide] FAIL the region reads the floor' nodes_wide_nc.log
+          # N5-SWIM-WIDE slice 1: v2 PING/ACK back to the broadcast (-DN5SW_NC_BCAST_PING) -> [n5sw-ack] [n5sw-ping];
+          # a narrow node's v2 beacon every round (-DN5SW_NC_NARROW_EVERY) -> [n5sw-beacon]
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_BCAST_PING >/dev/null
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_bcast.log || true
+          grep -aF '[swim-wide] FAIL [n5sw-ack]' n5sw_nc_bcast.log
+          grep -aF '[swim-wide] FAIL [n5sw-ping]' n5sw_nc_bcast.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_NARROW_EVERY >/dev/null
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_every.log || true
+          grep -aF '[swim-wide] FAIL [n5sw-beacon]' n5sw_nc_every.log
           # [onlink] goes red when next_hop keeps the /24 inside 10.1/16 (-DN2_NC_ONLINK24)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_ONLINK24 >/dev/null
