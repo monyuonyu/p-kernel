@@ -7,13 +7,15 @@ temporary directory, each case with the verdict the design fixes.
   L4  N-S passes V on both shelves -> RED (NC); on one shelf only -> GREEN
   L5  N-R passes V on both -> RED (NC)     L6  one node short of N -> UNMEASURABLE
   L7  a node's shelf windows 0.2 of its passes -> UNMEASURABLE
-  L8  A4 ranks distinct in 3 of 5 gens -> UNMEASURABLE; 4 of 5 -> GREEN
+  L8  A4 nodes with their own rank (node k: k-1 of 4) in 3 of 5 lines -> UNMEASURABLE; 4 of 5 -> GREEN
   L9  an A4 node log missing -> UNMEASURABLE
   L10 a node without the b1_held line -> UNMEASURABLE
   L11 A4 is the mean of its 4 (one good node does not carry it) -> RED (V)
   L12 a gen_held line does not count for V  L13 rank lines with n 3 are not distinct
   L14 V and NC both red -> RED (V NC)      L15 a held line of another file only -> UNMEASURABLE
   L16 --arms A1,A4 --shelves a (the smoke), PRE good -> SMOKE; L17 the same with a node short -> UNMEASURABLE
+  L18 the rank lines after a node's b1_held line do not count (only after -> UNMEASURABLE)
+  L19 a gen cut by the end of the session (one node merged it, three scored first) -> GREEN
 Exit 0 when every case gives its verdict ("[b6l-self] ALL PASS")."""
 import os
 import subprocess
@@ -120,6 +122,17 @@ def main():
     case("L13", l, "UNMEASURABLE")
     l = good(); set_arm(l, "A4", "a", 2.49); set_arm(l, "NR", "a", 2.40); set_arm(l, "NR", "b", 2.40); case("L14", l, "RED (V NC)")
     l = good(); l["NS-a-n1.log"] = node_log(2.50, held_file="other.txt", ranks=[(g, 0) for g in GENS]); case("L15", l, "UNMEASURABLE")
+    l = good()
+    t = node_log(2.45, ranks=[])
+    for g in GENS:
+        t += "[b6s6-rank] auto gen %d rank 1 n 4\n" % g
+    l["A4-b-n2.log"] = t
+    case("L18", l, "UNMEASURABLE")
+    l = good()   # the smoke of 12-14: two whole gens, the third merged by node 3 only
+    for k in range(4):
+        gs = [100, 101, 102] if k == 2 else [100, 101]
+        l["A4-a-n%d.log" % (k + 1)] = node_log(2.45, ranks=[(g, k) for g in gs])
+    case("L19", l, "GREEN")
     sm = {k: v for k, v in good().items() if k.startswith(("A1-a-", "A4-a-"))}
     case("L16", sm, "SMOKE", ("--arms", "A1,A4", "--shelves", "a"))
     sm["A4-a-n2.log"] = node_log(2.45, passes=N - 5, ranks=[(g, 1) for g in GENS])

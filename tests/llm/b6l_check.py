@@ -9,8 +9,11 @@ node prints "[b6l-held] file=b1_held.txt ... loss=L passes=P drawn=D" once at
 its N-th DMN pass (the B6L_TEST_HOOK build) and, in a round, "[b6s6-rank] auto
 gen G rank r n m" after each merge.
   PRE  every log there with its b1_held line, passes >= N, drawn >= passes/4;
-       in each A4, of the gens any node merged, at least 80% have all 4 nodes
-       with n 4 and ranks 0..3 (else UNMEASURABLE: no verdict)
+       each A4 node k: of its rank lines before its b1_held line (at least
+       one), 80% or more say n 4 and rank k-1 (its id's place among ids
+       0..3: the same 4 members seen = 4 distinct ranks). Per node, not per
+       gen: a gen cut by the end of the session (the 12-14 smoke) does not
+       count against it (else UNMEASURABLE: no verdict)
   V    both shelves: mean(A4) <= A1 - 0.02
   NC   NS and NR each must not pass V (both shelves inside the line)
 Verdict line "[b6l] VERDICT GREEN | RED (V) | RED (NC) | RED (V NC) |
@@ -33,7 +36,7 @@ MERGE = re.compile(r"^\[baby\] auto: gen (\d+) .*adopted (\d+) ")
 
 
 def read(path):
-    held, gen_held, ranks, merges = None, None, {}, []
+    held, gen_held, ranks, merges = None, None, [], []
     with open(path, errors="replace") as f:
         for raw in f:
             l = raw.rstrip("\r\n")
@@ -49,7 +52,8 @@ def read(path):
                 continue
             m = RANK.match(l)
             if m:
-                ranks[int(m.group(1))] = (int(m.group(2)), int(m.group(3)))
+                if held is None:      # only the ranks before this node's N-th pass count
+                    ranks.append((int(m.group(1)), int(m.group(2)), int(m.group(3))))
                 continue
             m = MERGE.match(l)
             if m:
@@ -92,16 +96,14 @@ def main():
         nodes = data.get(("A4", s), [])
         if len(nodes) != 4:
             continue
-        gens = sorted(set().union(*[set(n["ranks"]) for n in nodes]))
-        ok = 0
-        for g in gens:
-            rk = [n["ranks"].get(g) for n in nodes]
-            if all(x is not None and x[1] == 4 for x in rk) and sorted(x[0] for x in rk) == [0, 1, 2, 3]:
-                ok += 1
-        share = ok / len(gens) if gens else 0.0
-        print("[b6l] PRE-RANK shelf %s: %d of %d gens with 4 distinct ranks of 4 (%.2f)" % (s, ok, len(gens), share))
-        if share < RANK_SHARE:
-            pre.append("A4-%s: distinct ranks in %d of %d gens < %.0f%%" % (s, ok, len(gens), RANK_SHARE * 100))
+        for k, n in enumerate(nodes):
+            lines = n["ranks"]
+            ok = sum(1 for (_, r, m) in lines if m == 4 and r == k)
+            share = ok / len(lines) if lines else 0.0
+            print("[b6l] PRE-RANK A4-%s-n%d: %d of %d rank lines before its N-th pass say rank %d of 4 (%.2f)"
+                  % (s, k + 1, ok, len(lines), k, share))
+            if not lines or share < RANK_SHARE:
+                pre.append("A4-%s-n%d: own rank in %d of %d lines < %.0f%%" % (s, k + 1, ok, len(lines), RANK_SHARE * 100))
     if pre:
         for p in pre:
             print("[b6l] PRE FAIL %s" % p)
