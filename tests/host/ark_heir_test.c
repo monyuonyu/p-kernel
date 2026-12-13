@@ -9,6 +9,9 @@
  *                      of an older one, and a resend of the known self/heir, do not
  *                      drop it; a version newer than all, seen BEFORE the offer,
  *                      does not either: released at W
+ *   [arkh-h3-reoffer]  a dropped offer is gone: the same heir offering again later
+ *                      (the drop polled or not) waits W from the new arrival and is
+ *                      released; a resend of the new offer keeps its clock
  *   [arkh-h4-key]      an offer whose key is only in an older self/heir (the offer
  *                      points at that version and carries its list) is refused; a
  *                      key removed in the latest self/heir offering again is refused
@@ -21,7 +24,9 @@
  *   -DARKH_NC_NO_WAIT [arkh-h2]; -DARKH_NC_NO_NEWER [arkh-h3-rec] [arkh-h3-heir]
  *   [arkh-h4-removed]; -DARKH_NC_NO_KEY [arkh-h4-key]; -DARKH_NC_BY_TIME
  *   [arkh-h3-resend]; -DARKH_NC_OFFER_VER [arkh-h4-key]; -DARKH_NC_HEIR_NOT_NEWER
- *   [arkh-h3-heir] [arkh-h4-removed]. Output "SUMMARY: <n> FAIL". */
+ *   [arkh-h3-heir] [arkh-h4-removed]; NO_WAIT and NO_NEWER also redden
+ *   [arkh-h3-reoffer]. Two for the re-offer: -DARKH_NC_REOFFER_LOCK and
+ *   -DARKH_NC_RESEND_RESETS [arkh-h3-reoffer]. Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>
 #include "ark_heir.h"
@@ -121,6 +126,36 @@ int main(void)
                  k, s1, s2, s3, r, s4, k2, r2);
         check(k == ARKH_KEPT && s1 == ARKH_OLD && s2 == ARKH_OLD && s3 == ARKH_OLD && r == ARKH_RELEASE &&
               s4 == ARKH_NEWER && k2 == ARKH_KEPT && r2 == ARKH_RELEASE, line);
+    }
+
+    /* [arkh-h3-reoffer] (audit-286): a dropped offer is gone (§2 "捨てる"); the same
+     * heir offering again after the owner falls silent is a new offer that waits W
+     * from its own arrival. (a) the drop was seen by a poll, (b) nobody polled
+     * between the newer version and the new offer, (c) a resend of the new offer
+     * keeps the new offer's clock */
+    {
+        setup(&c);
+        int k = offer_a(&c, T0);
+        int s = arkh_see_rec(&c, 6, T0 + 5);
+        int d = arkh_poll(&c, K[0], T0 + 10);
+        int d0 = arkh_poll(&c, K[0], T0 + 400 * ARKH_DAY);   /* before the new offer */
+        uint64_t t2 = T0 + 400 * ARKH_DAY;
+        int k2 = offer_a(&c, t2);
+        int k3 = offer_a(&c, t2 + 100);                       /* (c) resend */
+        int w2 = arkh_poll(&c, K[0], t2 + W - 1);
+        int r2 = arkh_poll(&c, K[0], t2 + W);
+        /* (b) no poll between the newer self/rec and the new offer */
+        setup(&c);
+        int kb = offer_a(&c, T0);
+        int sb = arkh_see_rec(&c, 6, T0 + 5);
+        int kb2 = offer_a(&c, t2);
+        int wb = arkh_poll(&c, K[0], t2 + W - 1);
+        int rb = arkh_poll(&c, K[0], t2 + W);
+        snprintf(line, sizeof line, "[arkh-h3-reoffer] (a) offer %d, v6 %d, poll %d %d, again %d, resend %d, W-1 %d, W %d; "
+                 "(b) offer %d, v6 %d, again %d, W-1 %d, W %d", k, s, d, d0, k2, k3, w2, r2, kb, sb, kb2, wb, rb);
+        check(k == ARKH_KEPT && s == ARKH_NEWER && d == ARKH_DROPPED && d0 == ARKH_DROPPED &&
+              k2 == ARKH_KEPT && k3 == ARKH_KEPT && w2 == ARKH_WAIT && r2 == ARKH_RELEASE &&
+              kb == ARKH_KEPT && sb == ARKH_NEWER && kb2 == ARKH_KEPT && wb == ARKH_WAIT && rb == ARKH_RELEASE, line);
     }
 
     /* [arkh-h4-key] */
