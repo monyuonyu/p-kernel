@@ -727,6 +727,176 @@ static void replay_ready(void)
     }
 }
 
+/* [b6s6] B6 step 6, first slice (research/b6-step6.md): the corpus shelf.
+ * Every lesson leaving the ring (student_replay_offer) is also appended here,
+ * up to B6S6_CAP bytes, the oldest records pushed out first; a DMN pass that
+ * neither the store nor (below) the ring keeps takes the next window of the
+ * shelf in order. The split of a pass (§3, fixed before measuring): the store
+ * keeps its half (hash low 16 bits < 1/2, as before); of the other half, the
+ * high 16 bits < 3/4 go to the shelf = 3/8 of the passes, the ring keeps 1/8
+ * (with an empty store its half falls to the ring as before: ring 5/8). The
+ * store keeps its share so its tests and tallies do not move; the shelf's
+ * 3/8 is over D2's floor of 1/4. Active only with >= 2 windows: an empty
+ * shelf is today's product byte for byte (D1). Records keep their tag; a
+ * withdrawn ark consent drops every ark record (as the store does) and the
+ * file is written again at once. The file ns1_corpus.bin (pfs_dur_*) holds
+ * the net records only: an ark record is a person's record in clear and stays
+ * in RAM, as in the store (b-replay.md section 7; b6-step6.md section 2 said the
+ * file, section 6 says why not); after a restart `ark rec teach` brings the
+ * consented ones back. Written at a DMN batch start when 64 KB were added
+ * since the last write (audit-286 note 3; not from the offer, whose caller
+ * holds the cradle region), so a crash loses the records added since. The buffer is malloc'd at
+ * the first record (a node that never gets a lesson pays nothing).
+ * Falsifiers: -DB6S6_NC_NONE the shelf never gives a window (D2 red);
+ * -DB6S6_NC_KEEP_ON_DROP a withdrawal keeps the ark records (D4, S2 red). */
+#define B6S6_CAP      (1536 * 1024)
+#define B6S6_SEGS     1024
+#define B6S6_FILE     "ns1_corpus.bin"
+#define B6S6_MAGIC    0x53434B50u   /* "PKCS" */
+#define B6S6_SAVE_GAP 65536
+#define B6S6_F16      49152u        /* 3/4 of the store's other half */
+typedef struct {
+    uint8_t *buf;                    /* B6S6_CAP bytes, or NULL until the first record */
+    int      len, n;                 /* bytes, records */
+    int      seg_len[B6S6_SEGS];
+    uint32_t seg_tag[B6S6_SEGS];
+} b6s6_shelf;
+static b6s6_shelf    g_shelf;
+static int           g_shelf_ready, g_shelf_rejected, g_shelf_bypass;
+static unsigned      g_shelf_cur;          /* the next shelf window, in order */
+static unsigned long g_shelf_drawn;        /* DMN passes taken from the shelf */
+static long          g_shelf_unsaved;      /* bytes added since the last write */
+/* [b6s6] second slice a: this node's rank among the members of its last B5
+ * round (self and the latched peers, by id) and their number, set by
+ * student_region_merge; the shelf's windows start at st_shard_start(rank, n,
+ * W) (b6-step6.md §2), so the members of a round walk different parts of the
+ * same shelf. 0 of 1 (no round yet) = from window 0, as the first slice.
+ * -DB6S6_NC_NO_SHARD: every member from window 0 (D3 red). */
+static int           g_shelf_rank, g_shelf_n = 1;
+static unsigned char *g_shelf_img;         /* the file image (malloc'd with buf) */
+#define B6S6_IMG_MAX  (16 + B6S6_SEGS * 8 + B6S6_CAP + 8)
+
+static int shelf_alloc(void)
+{
+    if (g_shelf.buf) return 1;
+    g_shelf.buf = (uint8_t *)malloc(B6S6_CAP);
+    g_shelf_img = (unsigned char *)malloc(B6S6_IMG_MAX);
+    if (!g_shelf.buf || !g_shelf_img) {
+        free(g_shelf.buf); free(g_shelf_img);
+        g_shelf.buf = NULL; g_shelf_img = NULL;
+        return 0;
+    }
+    return 1;
+}
+/* drop record k (caller holds PK_NOSW) */
+static void shelf_cut(int k)
+{
+    int off = 0;
+    for (int j = 0; j < k; j++) off += g_shelf.seg_len[j];
+    int l = g_shelf.seg_len[k];
+    memmove(g_shelf.buf + off, g_shelf.buf + off + l, (size_t)(g_shelf.len - off - l));
+    memset(g_shelf.buf + g_shelf.len - l, 0, (size_t)l);
+    memmove(&g_shelf.seg_len[k], &g_shelf.seg_len[k + 1], (size_t)(g_shelf.n - k - 1) * sizeof(int));
+    memmove(&g_shelf.seg_tag[k], &g_shelf.seg_tag[k + 1], (size_t)(g_shelf.n - k - 1) * sizeof(uint32_t));
+    g_shelf.len -= l; g_shelf.n--;
+}
+/* append (caller holds PK_NOSW); returns 1 if taken */
+static int shelf_add(const uint8_t *bytes, int len, uint32_t tag)
+{
+    if (!bytes || len < 1 || len > B6S6_CAP || !shelf_alloc()) return 0;
+    while (g_shelf.n > 0 && (g_shelf.len + len > B6S6_CAP || g_shelf.n >= B6S6_SEGS)) shelf_cut(0);
+    memcpy(g_shelf.buf + g_shelf.len, bytes, (size_t)len);
+    g_shelf.seg_len[g_shelf.n] = len;
+    g_shelf.seg_tag[g_shelf.n] = tag;
+    g_shelf.n++; g_shelf.len += len;
+    return 1;
+}
+/* every ark record leaves (caller holds PK_NOSW); returns how many */
+static int shelf_drop_ark(void)
+{
+    int gone = 0;
+#ifndef B6S6_NC_KEEP_ON_DROP
+    for (int k = g_shelf.n - 1; k >= 0; k--)
+        if (g_shelf.seg_tag[k] & 0x80000000u) { shelf_cut(k); gone++; }
+#endif
+    return gone;
+}
+/* the file image of the net records only: "PKCS", version 1, n, len, n x (len,
+ * tag), the bytes, FNV-1a 64. An ark record (tag top bit) never reaches the disk,
+ * as in the store (b-replay.md section 7): a rewritten file may leave old sectors */
+static long shelf_image(void)
+{
+    unsigned char *b = g_shelf_img;
+    if (!b) return 0;
+    uint32_t h[4] = { B6S6_MAGIC, 1u, 0u, 0u };
+    for (int k = 0; k < g_shelf.n; k++)
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) { h[2]++; h[3] += (uint32_t)g_shelf.seg_len[k]; }
+    memcpy(b, h, 16);
+    long off = 16, src = 0;
+    for (int k = 0; k < g_shelf.n; k++)
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) {
+            uint32_t lt[2] = { (uint32_t)g_shelf.seg_len[k], g_shelf.seg_tag[k] };
+            memcpy(b + off, lt, 8); off += 8;
+        }
+    for (int k = 0; k < g_shelf.n; k++) {          /* a person's record stays off disk */
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) {
+            memcpy(b + off, g_shelf.buf + src, (size_t)g_shelf.seg_len[k]);
+            off += g_shelf.seg_len[k];
+        }
+        src += g_shelf.seg_len[k];
+    }
+    uint64_t sum = strp_fnv(b, (size_t)off);
+    memcpy(b + off, &sum, 8);
+    return off + 8;
+}
+static void shelf_save(void)
+{
+    if (!pfs_dur_active() || !g_shelf.buf) return;
+    PK_NOSW_ENTER();
+    long n = shelf_image();
+    g_shelf_unsaved = 0;
+    PK_NOSW_LEAVE();
+    if (n > 0) (void)pfs_dur_write(B6S6_FILE, g_shelf_img, (unsigned)n);
+}
+static void shelf_load(void)
+{
+    if (!pfs_dur_active() || !shelf_alloc()) return;
+    int n = pfs_dur_read(B6S6_FILE, g_shelf_img, (unsigned)B6S6_IMG_MAX);
+    if (n < 0) return;                                   /* absent */
+    const unsigned char *b = g_shelf_img;
+    uint32_t h[4];
+    int ok = n >= 24;
+    if (ok) memcpy(h, b, 16);
+    ok = ok && h[0] == B6S6_MAGIC && h[1] == 1u && h[2] <= B6S6_SEGS && h[3] <= B6S6_CAP &&
+         (long long)n == 16LL + 8LL * h[2] + (long long)h[3] + 8;
+    long tot = 0;
+    for (uint32_t k = 0; ok && k < h[2]; k++) {
+        uint32_t lt[2];
+        memcpy(lt, b + 16 + 8 * k, 8);
+        if (lt[0] < 1u) ok = 0;
+        tot += lt[0];
+    }
+    ok = ok && tot == (long)h[3];
+    if (ok) {
+        uint64_t sum;
+        memcpy(&sum, b + n - 8, 8);
+        ok = sum == strp_fnv(b, (size_t)(n - 8));
+    }
+    if (!ok) { g_shelf_rejected = 1; return; }
+    for (uint32_t k = 0; k < h[2]; k++) {
+        uint32_t lt[2];
+        memcpy(lt, b + 16 + 8 * k, 8);
+        g_shelf.seg_len[k] = (int)lt[0];
+        g_shelf.seg_tag[k] = lt[1];
+    }
+    memcpy(g_shelf.buf, b + 16 + 8 * h[2], h[3]);
+    g_shelf.n = (int)h[2]; g_shelf.len = (int)h[3];
+}
+static void shelf_ready(void)
+{
+    if (!g_shelf_ready) { g_shelf_ready = 1; shelf_load(); }
+}
+
 void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
 {
     PK_NOSW_ENTER();
@@ -734,6 +904,20 @@ void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
     (void)st_replay_add(&g_replay, bytes, len, tag);
     PK_NOSW_LEAVE();
     strp_save();
+    /* [b6s6] the caller (cradle_lesson_ingest) holds its PK_NOSW region here:
+     * the shelf is read once (the first lesson after a boot, if no DMN batch
+     * started before) but never written from here; the 1.5 MB write waits for
+     * the next DMN batch start (shelf_flush, outside any region) */
+    shelf_ready();
+    PK_NOSW_ENTER();
+    if (shelf_add(bytes, len, tag)) g_shelf_unsaved += len;
+    PK_NOSW_LEAVE();
+}
+/* at a DMN batch start (no region held): write the shelf when 64 KB waited */
+static void shelf_flush(void)
+{
+    shelf_ready();
+    if (g_shelf_unsaved >= B6S6_SAVE_GAP) shelf_save();
 }
 
 static uint32_t replay_mix(uint32_t batch, uint32_t i)
@@ -748,16 +932,42 @@ static uint32_t replay_mix(uint32_t batch, uint32_t i)
  * or window()'s train window i % train_windows (returns NULL). */
 static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, int seqlen)
 {
-    if (g_replay_ready && g_replay.n > 0 &&
 #ifndef STRP_NC_NOBATCH     /* negative control: every batch draws at the same passes */
-        (replay_mix(g_consol_batch, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
+    uint32_t mix = replay_mix(g_consol_batch, (uint32_t)i);
 #else
-        (replay_mix(0u, (uint32_t)i) & 0xFFFFu) < ST_DMN_REPLAY_F16) {
+    uint32_t mix = replay_mix(0u, (uint32_t)i);
 #endif
+    if (g_replay_ready && g_replay.n > 0 && (mix & 0xFFFFu) < ST_DMN_REPLAY_F16) {
 #ifndef STRP_NC_NONE
         PK_NOSW_ENTER();   /* the draw and the copy against a drop (student_replay_drop_ark) */
         const uint8_t *p = st_replay_window(&g_replay, seqlen);
         if (p) { memcpy(buf, p, (size_t)seqlen); g_replay_drawn++; }
+        PK_NOSW_LEAVE();
+        if (p) return p;
+#endif
+    }
+    /* [b6s6] the shelf: the passes the store did not keep, high bits < 3/4 */
+    if (!g_shelf_bypass && g_shelf.len >= 2 * seqlen &&
+        (mix & 0xFFFFu) >= ST_DMN_REPLAY_F16 && (mix >> 16) < B6S6_F16) {
+#ifndef B6S6_NC_NONE
+        const uint8_t *p = NULL;
+        PK_NOSW_ENTER();   /* the cursor and the copy against a withdrawal */
+        int nw = g_shelf.len / seqlen;
+        if (nw >= 2) {
+            unsigned base = 0;
+#ifndef B6S6_NC_NO_SHARD
+            /* st_shard_start up to ST_SHARD_MAX members; a larger round (up to
+             * ST_COHORT_MAX) by the same arithmetic, floor(rank*W/n) */
+            long long st = 0;
+            if (g_shelf_n >= 2 && g_shelf_n <= nw && g_shelf_rank < g_shelf_n)
+                st = g_shelf_n <= ST_SHARD_MAX ? st_shard_start(g_shelf_rank, g_shelf_n, nw)
+                                               : (long long)g_shelf_rank * nw / g_shelf_n;
+            if (st > 0) base = (unsigned)st;
+#endif
+            p = g_shelf.buf + (size_t)((base + g_shelf_cur++) % (unsigned)nw) * (size_t)seqlen;
+            memcpy(buf, p, (size_t)seqlen);
+            g_shelf_drawn++;
+        }
         PK_NOSW_LEAVE();
         if (p) return p;
 #endif
@@ -861,7 +1071,14 @@ int student_replay_drop_ark(void)
 {
     int gone = replay_drop_ark_mem();
     if (gone > 0) strp_save();   /* the disk follows RAM (no ark lesson there unless PERSIST_ARK) */
-    return gone;
+    /* [b6s6] the shelf too, and its file at once (it holds ark records) */
+    shelf_ready();
+    PK_NOSW_ENTER();
+    int sg = shelf_drop_ark();
+    if (sg > 0 && g_consol_active) student_consol_abort();
+    PK_NOSW_LEAVE();
+    if (sg > 0) shelf_save();
+    return gone;                 /* the store's count: ark_rec's line and C2 stay */
 }
 /* the RAM half (the self-test uses it on its fixture, which never goes to disk) */
 static int replay_drop_ark_mem(void)
@@ -918,6 +1135,7 @@ int student_replay_self_test(emit_fn emit)
         return 1;
     }
     replay_ready();
+    g_shelf_bypass = 1;          /* [b6s6]: the store alone here (the shelf has its own test) */
     memcpy(&g_replay_keep, &g_replay, sizeof g_replay);
     unsigned long drawn0 = g_replay_drawn;
     unsigned batch0 = g_consol_batch;
@@ -990,8 +1208,206 @@ int student_replay_self_test(emit_fn emit)
     memcpy(&g_replay, &g_replay_keep, sizeof g_replay);
     g_replay_drawn = drawn0;
     g_consol_batch = batch0;
+    g_shelf_bypass = 0;
     PK_NOSW_LEAVE();
     emit(bad ? "[st-replay-live] RED\r\n" : "[st-replay-live] PASS\r\n");
+    return bad;
+}
+
+/* `student shelftest` [b6s6] D1 D2 D4 (research/b6-step6.md §3), on the live
+ * shelf, store and DMN pass, everything put back (the shelf's file too):
+ *   D1 an empty shelf: the 4,096 pass windows equal those with the shelf
+ *      branch skipped (one stored lesson drawing too), no shelf draw
+ *   D2 a 1.5 MB shelf (made-up bytes, empty store): >= 1/4 of 4,096 passes
+ *      from the shelf, >= 1,000 distinct starts, each a slice of the shelf
+ *   D3 the same shelf on members 0..3 of a 4-member round: the first shelf
+ *      window of member r is st_shard_start(r, 4, W), all differ; 1 member: 0
+ *      (the rank is set here by hand; student_region_merge sets it live)
+ *   D4 net, ark, net records: the ark one is in RAM only (0 times in the image
+ *      and the written file); withdrawn: its bytes 0 times in the shelf, the
+ *      image and the file, 0 windows of 4,096 passes after; the net ones stay
+ * Limits: the live DMN loop is not run (sleep_rounds_resume calls the same
+ * dmn_pass_window); S1/S2 (run_b6s6_shelf.sh) see the product's offer and
+ * withdrawal paths. */
+#define B6S6_PASSES 4096
+static uint8_t       b6s6_d1[B6S6_PASSES][ST_DMN_SEQLEN];
+static unsigned char b6s6_seen[B6S6_CAP / ST_DMN_SEQLEN / 8 + 1];
+static int b6s6_count(const uint8_t *h, long n, const char *pat)
+{
+    size_t pl = strlen(pat);
+    int c = 0;
+    for (long i = 0; i + (long)pl <= n; i++) if (memcmp(h + i, pat, pl) == 0) c++;
+    return c;
+}
+static void b6s6_fill(uint8_t *d, int n, const char *pat)
+{
+    size_t pl = strlen(pat);
+    for (int i = 0; i < n; i++) d[i] = (uint8_t)pat[(size_t)i % pl];
+}
+int student_shelf_self_test(emit_fn emit)
+{
+    char line[240];
+    int bad = 0;
+    shelf_ready();
+    uint8_t *keep = (uint8_t *)malloc(B6S6_CAP);
+    uint8_t *tmp  = (uint8_t *)malloc(B6S6_IMG_MAX);
+    if (!shelf_alloc() || !keep || !tmp) {
+        free(keep); free(tmp);
+        emit("[b6s6] D1 FAIL: no memory for the test\r\n");
+        return 1;
+    }
+    PK_NOSW_ENTER();
+    if (g_consol_active) {
+        PK_NOSW_LEAVE();
+        free(keep); free(tmp);
+        emit("[b6s6] D1 FAIL: a DMN batch is draining (try again)\r\n");
+        return 1;
+    }
+    replay_ready();
+    b6s6_shelf ks = g_shelf;                       /* (the buf pointer is the same) */
+    memcpy(keep, g_shelf.buf, (size_t)g_shelf.len);
+    memcpy(&g_replay_keep, &g_replay, sizeof g_replay);
+    unsigned cur0 = g_shelf_cur, batch0 = g_consol_batch;
+    unsigned long sd0 = g_shelf_drawn, rd0 = g_replay_drawn;
+    long uns0 = g_shelf_unsaved;
+    const int sl = ST_DMN_SEQLEN;
+    st_split sp = st_held_split(cradle_corpus_len(), sl);
+    int tw = sp.trainw > 0 ? sp.trainw : 1;
+    uint8_t a[ST_MAXSEQ];
+
+    /* D1 */
+    g_shelf.n = 0; g_shelf.len = 0;
+    st_replay_init(&g_replay, 0x5EEDu);
+    static uint8_t L[ST_REPLAY_BYTES];
+    for (int i = 0; i < ST_REPLAY_BYTES; i++) L[i] = (uint8_t)(i * 7 + 3);
+    (void)st_replay_add(&g_replay, L, ST_REPLAY_BYTES, 0x00000077u);
+    uint64_t rng0 = g_replay.rng;
+    int sdraw = 0, rdraw = 0, diff = 0;
+    unsigned long s0 = g_shelf_drawn;
+    for (int i = 0; i < B6S6_PASSES; i++) {
+        if (dmn_pass_window(b6s6_d1[i], i, tw, sl)) rdraw++;
+    }
+    sdraw = (int)(g_shelf_drawn - s0);
+    g_replay.rng = rng0;
+    g_shelf_bypass = 1;
+    for (int i = 0; i < B6S6_PASSES; i++) {
+        (void)dmn_pass_window(a, i, tw, sl);
+        if (memcmp(a, b6s6_d1[i], (size_t)sl)) diff++;
+    }
+    g_shelf_bypass = 0;
+    snprintf(line, sizeof line, "[b6s6] D1 reading: %d of %d passes from the store, %d from the shelf, %d differ\r\n",
+             rdraw, B6S6_PASSES, sdraw, diff);
+    emit(line);
+    if (rdraw > 0 && sdraw == 0 && diff == 0) emit("[b6s6] D1 PASS\r\n");
+    else { emit("[b6s6] D1 FAIL: an empty shelf changed the DMN windows\r\n"); bad++; }
+
+    /* D2 */
+    st_replay_init(&g_replay, 0x5EEDu);
+    g_shelf.n = 0; g_shelf.len = 0;
+    {
+        uint32_t x = 12345u;
+        static uint8_t seg[6144];
+        while (g_shelf.len + (int)sizeof seg <= B6S6_CAP) {
+            for (size_t i = 0; i < sizeof seg; i++) { x = x * 1103515245u + 12345u; seg[i] = (uint8_t)(x >> 16); }
+            (void)shelf_add(seg, (int)sizeof seg, 0x00000123u);
+        }
+    }
+    memset(b6s6_seen, 0, sizeof b6s6_seen);
+    g_shelf_cur = 0;
+    int took = 0, inside = 0, distinct = 0;
+    for (int i = 0; i < B6S6_PASSES; i++) {
+        const uint8_t *p = dmn_pass_window(a, i, tw, sl);
+        if (!p || p < g_shelf.buf || p >= g_shelf.buf + g_shelf.len) continue;
+        took++;
+        long off = (long)(p - g_shelf.buf);
+        if (off % sl == 0 && off + sl <= g_shelf.len && memcmp(a, p, (size_t)sl) == 0) inside++;
+        long w = off / sl;
+        if (!(b6s6_seen[w >> 3] & (1u << (w & 7)))) { b6s6_seen[w >> 3] |= (unsigned char)(1u << (w & 7)); distinct++; }
+    }
+    snprintf(line, sizeof line, "[b6s6] D2 reading: shelf %d B, %d of %d passes from it, %d distinct starts, %d slices\r\n",
+             g_shelf.len, took, B6S6_PASSES, distinct, inside);
+    emit(line);
+    if (took * 4 >= B6S6_PASSES && distinct >= 1000 && inside == took) emit("[b6s6] D2 PASS\r\n");
+    else { emit("[b6s6] D2 FAIL: the shelf does not reach the DMN passes\r\n"); bad++; }
+
+    /* D3: the same shelf on members 0..3 of a 4-member round, and on 1 member */
+    {
+        int rk0 = g_shelf_rank, n0 = g_shelf_n, nw = g_shelf.len / sl, ok3 = 1, k = 0;
+        long first[5];
+        char at[96];
+        for (int r = 0; r <= 4; r++) {
+            g_shelf_rank = r < 4 ? r : 0; g_shelf_n = r < 4 ? 4 : 1;
+            g_shelf_cur = 0; first[r] = -1;
+            for (int i = 0; i < B6S6_PASSES && first[r] < 0; i++) {
+                const uint8_t *p = dmn_pass_window(a, i, tw, sl);
+                if (p && p >= g_shelf.buf && p < g_shelf.buf + g_shelf.len) first[r] = (long)(p - g_shelf.buf) / sl;
+            }
+            k += snprintf(at + k, sizeof at - (size_t)k, "%s%ld", r ? "," : "", first[r]);
+        }
+        for (int r = 0; r < 4; r++) {
+            if (first[r] != st_shard_start(r, 4, nw)) ok3 = 0;
+            for (int q = 0; q < r; q++) if (first[q] == first[r]) ok3 = 0;
+        }
+        if (first[4] != 0) ok3 = 0;
+        g_shelf_rank = rk0; g_shelf_n = n0;
+        snprintf(line, sizeof line, "[b6s6] D3 reading: first shelf window of members 0..3 of 4 and of 1 member: %s (W %d)\r\n",
+                 at, nw);
+        emit(line);
+        if (ok3) emit("[b6s6] D3 PASS\r\n");
+        else { emit("[b6s6] D3 FAIL: the members do not start where st_shard_start says\r\n"); bad++; }
+    }
+
+    /* D4 (the file writes outside the region) */
+    g_shelf.n = 0; g_shelf.len = 0;
+    {
+        static uint8_t seg[40000];
+        b6s6_fill(seg, 30000, "NETREC-ONE ");      (void)shelf_add(seg, 30000, 0x00000011u);
+        b6s6_fill(seg, 40000, "ARKSECRET-B6S6 ");  (void)shelf_add(seg, 40000, 0x80000022u);
+        b6s6_fill(seg, 30000, "NETREC-TWO ");      (void)shelf_add(seg, 30000, 0x00000033u);
+    }
+    int before = b6s6_count(g_shelf.buf, g_shelf.len, "ARKSECRET");
+    long in0 = shelf_image();
+    int img0 = b6s6_count(g_shelf_img, in0, "ARKSECRET");
+    PK_NOSW_LEAVE();
+    shelf_save();                                  /* the file with the ark record in RAM */
+    int fn0 = pfs_dur_active() ? pfs_dur_read(B6S6_FILE, tmp, (unsigned)B6S6_IMG_MAX) : 0;
+    int file0 = fn0 > 0 ? b6s6_count(tmp, fn0, "ARKSECRET") : -1;
+    PK_NOSW_ENTER();
+    int dropped = shelf_drop_ark();
+    PK_NOSW_LEAVE();
+    shelf_save();
+    int active = pfs_dur_active();
+    int fn = active ? pfs_dur_read(B6S6_FILE, tmp, (unsigned)B6S6_IMG_MAX) : 0;
+    PK_NOSW_ENTER();
+    int in_buf = b6s6_count(g_shelf.buf, g_shelf.len, "ARKSECRET");
+    long in1 = shelf_image();
+    int in_img = b6s6_count(g_shelf_img, in1, "ARKSECRET");
+    int in_file = fn > 0 ? b6s6_count(tmp, fn, "ARKSECRET") : -1;
+    int win = 0;
+    g_shelf_cur = 0;
+    for (int i = 0; i < B6S6_PASSES; i++) {
+        (void)dmn_pass_window(a, i, tw, sl);
+        if (b6s6_count(a, sl, "KSEC")) win++;
+    }
+    snprintf(line, sizeof line, "[b6s6] D4 reading: ark bytes in RAM %d (image %d, file %d of %d B), dropped %d, after: shelf %d image %d file %d (persist %d, %d B), "
+             "windows %d, left %d records %d B\r\n", before, img0, file0, fn0, dropped, in_buf, in_img, in_file, active, fn, win, g_shelf.n, g_shelf.len);
+    emit(line);
+    if (before > 0 && img0 == 0 && (!active || (fn0 > 0 && file0 == 0)) &&
+        in_buf == 0 && in_img == 0 && (!active || (fn > 0 && in_file == 0)) && win == 0 &&
+        g_shelf.n == 2 && g_shelf.len == 60000) emit("[b6s6] D4 PASS\r\n");
+    else { emit("[b6s6] D4 FAIL: the withdrawn record outlived its consent\r\n"); bad++; }
+
+    /* put everything back */
+    g_shelf = ks;
+    memcpy(g_shelf.buf, keep, (size_t)ks.len);
+    memcpy(&g_replay, &g_replay_keep, sizeof g_replay);
+    g_shelf_cur = cur0; g_consol_batch = batch0;
+    g_shelf_drawn = sd0; g_replay_drawn = rd0;
+    PK_NOSW_LEAVE();
+    shelf_save();                                  /* the file as it was (the kept records) */
+    g_shelf_unsaved = uns0;
+    free(keep); free(tmp);
+    emit(bad ? "[b6s6] RED\r\n" : "[b6s6] PASS\r\n");
     return bad;
 }
 
@@ -1010,6 +1426,16 @@ static void replay_say(emit_fn emit)
     snprintf(line, sizeof line, "[cradle-replay] n=%d seen=%u ark=%d drawn=%lu\r\n",
              g_replay_ready ? g_replay.n : 0, g_replay_ready ? (unsigned)g_replay.seen : 0u,
              ark, g_replay_drawn);
+    emit(line);
+    /* [b6s6] the shelf: records, bytes, ark records, DMN passes drawn */
+    shelf_ready();
+    if (g_shelf_rejected) emit("[b6s6-shelf] persisted shelf rejected (bad file) -> empty shelf\r\n");
+    int sark = 0;
+    PK_NOSW_ENTER();
+    for (int k = 0; k < g_shelf.n; k++) if (g_shelf.seg_tag[k] & 0x80000000u) sark++;
+    snprintf(line, sizeof line, "[b6s6-shelf] segs=%d bytes=%d ark=%d drawn=%lu\r\n",
+             g_shelf.n, g_shelf.len, sark, g_shelf_drawn);
+    PK_NOSW_LEAVE();
     emit(line);
 }
 
@@ -1340,6 +1766,7 @@ int student_dmn_consolidate(void)
         /* the held-out split tracks the LIVE corpus source (lesson ring or
          * fixture) — exactly what the [cradle-teach] cert computes train_end
          * from. Snapshotted into the cursor for the whole batch. */
+        shelf_flush();                       /* [b6s6]: read back after a restart; the deferred write */
         int corpus_n = cradle_corpus_len();
         st_split sp = st_held_split(corpus_n, ST_DMN_SEQLEN);
         int trainw   = sp.trainw;
@@ -2170,6 +2597,14 @@ int student_region_merge(uint32_t gen, emit_fn emit, const char *tag)
             mem[m++] = id;
             if (!((now_m >> id) & 1u)) latched++;
         }
+    /* [b6s6] the shelf's start for this node: its rank among the members by id */
+    {
+        int rank = 0;
+        for (int k = 1; k < m; k++) if (mem[k] < self) rank++;
+        PK_NOSW_ENTER();
+        g_shelf_rank = rank; g_shelf_n = m;
+        PK_NOSW_LEAVE();
+    }
     /* D6a: who the region leaves out NOW (the start), said after the merge line */
     unsigned short lo_ids[16]; unsigned char lo_sts[16]; unsigned int lo_rtts[16];
     int lo_k = region_left_out ? region_left_out(lo_ids, lo_sts, lo_rtts, 16) : -1;
@@ -2297,6 +2732,11 @@ int student_shell_cmd(const char *args, emit_fn emit)
     /* `student replaytest` [st-replay-live]: no resident baby needed */
     if (strncmp(p, "replaytest", 10) == 0) {
         (void)student_replay_self_test(emit);
+        return 0;
+    }
+    /* `student shelftest` [b6s6] D1 D2 D4 (run_b6s6_shelf.sh): no resident baby needed */
+    if (strncmp(p, "shelftest", 9) == 0) {
+        (void)student_shelf_self_test(emit);
         return 0;
     }
 

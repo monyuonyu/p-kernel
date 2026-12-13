@@ -4829,6 +4829,15 @@ jobs:
         run: |
           timeout 1200 tests/host/run_st_replay_persist.sh | tee st_replay_persist.log
           grep -aF '[st-replay-persist] ALL PASS' st_replay_persist.log
+      # [b6s6] B6 step 6 first slice (research/b6-step6.md): the corpus shelf on the
+      # product DMN path. S1 lessons reach it, S2 a withdrawal empties it of ark
+      # records, D1 an empty shelf changes no window, D2 a 1.5 MB shelf gives >= 1/4
+      # of 4096 passes, D4 a withdrawn record is gone from the shelf, file and
+      # windows. Negatives NONE (D2) and KEEP_ON_DROP (D4 S2) inside. Rebuilds, cleans.
+      - name: the corpus shelf on the DMN path (b6s6) and its negatives
+        run: |
+          timeout 1500 tests/host/run_b6s6_shelf.sh | tee b6s6_shelf.log
+          grep -aF '[b6s6] ALL PASS' b6s6_shelf.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
