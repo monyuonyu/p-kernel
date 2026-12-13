@@ -1261,26 +1261,35 @@ static void depo_custody(const UB *a, UW al)
     zero(sh, sizeof sh);
 }
 
-static void depo_join(const UB *a, UW al)
+/* The shell line is ~128 bytes, so two shares do not fit on one line: `share <x> <64 hex>`
+ * adds one share to a pool, `join` combines the pool and empties it. */
+static U1 g_jx[ARKR_N_MAX], g_jsh[ARKR_N_MAX][32];
+static int g_jm;
+
+static void depo_share(const UB *a, UW al)
 {
-    U1 xs[ARKR_N_MAX], sh[ARKR_N_MAX][32];
+    a = skip(a, &al);
+    UW n = wordlen(a, al);
+    if (g_jm >= ARKR_N_MAX || n != 1 || a[0] < '1' || a[0] > '5') { P("[ark-depo] usage: ark heir share <x> <64 hex>\r\n"); return; }
+    U1 x = (U1)(a[0] - '0'); a += 1; al -= 1;
+    a = skip(a, &al);
+    if (hex_in(a, al, g_jsh[g_jm], 32) != 0) { P("[ark-depo] usage: ark heir share <x> <64 hex>\r\n"); return; }
+    g_jx[g_jm++] = x;
+    P("[ark-depo] share pooled="); pdec((UW)g_jm); P("\r\n");
+}
+
+static void depo_join(void)
+{
     const uint8_t *ps[ARKR_N_MAX];
-    int m = 0;
-    for (;;) {
-        a = skip(a, &al);
-        UW n = wordlen(a, al);
-        if (n == 0) break;
-        if (m >= ARKR_N_MAX || n != 1 || a[0] < '1' || a[0] > '5') { P("[ark-depo] usage: ark heir join <x> <64 hex> ...\r\n"); return; }
-        xs[m] = (U1)(a[0] - '0'); a += 1; al -= 1;
-        a = skip(a, &al);
-        if (hex_in(a, al, sh[m], 32) != 0) { P("[ark-depo] usage: ark heir join <x> <64 hex> ...\r\n"); return; }
-        ps[m] = sh[m]; a += 64; al -= 64; m++;
-    }
+    int m = g_jm;
+    for (int i = 0; i < m; i++) ps[i] = g_jsh[i];
     U1 sk[32], pk[32];
-    if (m < 1 || ark_shamir_combine(xs, ps, m, 32, sk) != ARKS_OK) { P("[ark-depo] join: error\r\n"); return; }
+    int rc = (m < 1) ? -1 : ark_shamir_combine(g_jx, ps, m, 32, sk);
+    g_jm = 0;
+    if (rc != ARKS_OK) { P("[ark-depo] join: error\r\n"); zero(g_jsh, sizeof g_jsh); return; }
     arkc_x25519_base(pk, sk);
     P("[ark-depo] join shares="); pdec((UW)m); P(" heir="); phex(pk, 32); P("\r\n");
-    zero(sk, sizeof sk); zero(sh, sizeof sh);
+    zero(sk, sizeof sk); zero(g_jsh, sizeof g_jsh);
 }
 #endif
 
@@ -1371,8 +1380,10 @@ static void cmd_heir(const UB *a, UW al)
 #ifdef ARK_DEPO_TEST_HOOK
     } else if (word_is(v, n, "custody")) {
         depo_custody(a, al);
+    } else if (word_is(v, n, "share")) {
+        depo_share(a, al);
     } else if (word_is(v, n, "join")) {
-        depo_join(a, al);
+        depo_join();
 #endif
     } else {
         P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo]\r\n");

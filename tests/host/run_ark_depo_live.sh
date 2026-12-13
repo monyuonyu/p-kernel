@@ -99,10 +99,15 @@ if echo "$L2" | grep -q "deposited n=3 k=2 epoch=1 heir=${HK:0:16}" && [ -n "$IB
 else red W2 "line='$L2' ids=${IB:0:8}/${IC:0:8}/${ID:0:8} shares=${SB:0:8}/${SC:0:8}/${SD:0:8} key=${HK:0:16}"; fi
 
 # W3: two shares give A's heir key, one does not
-echo "ark heir join 1 $SB 3 $SD" >&8
+# (the shell line is ~128 bytes: shares go in one per line with `share`, then `join`)
+echo "ark heir share 1 $SB" >&8; sleep 1
+echo "ark heir share 3 $SD" >&8; sleep 1
+echo "ark heir join" >&8
 wait_for "$d/lb.log" '\[ark-depo\] join shares=2 ' 20
-echo "ark heir join 2 $SC" >&8
+echo "ark heir share 2 $SC" >&8; sleep 1
+echo "ark heir join" >&8
 wait_for "$d/lb.log" '\[ark-depo\] join shares=1 ' 20
+N3=$(clean "$d/lb.log" | grep -ac '\[ark-depo\] join shares=2 ')
 J2=$(clean "$d/lb.log" | grep -a '\[ark-depo\] join shares=2 ' | tail -1)
 J1=$(clean "$d/lb.log" | grep -a '\[ark-depo\] join shares=1 ' | tail -1)
 if [ -n "$HK" ] && echo "$J2" | grep -q "heir=$HK" && [ -n "$J1" ] && ! echo "$J1" | grep -q "heir=$HK"; then ok W3 "2 shares -> A's heir key, 1 share -> not"
@@ -123,9 +128,12 @@ D4=$(clean "$d/la2.log" | grep -a '\[ark-depo\] depo ' | sed -n 1p)
 echo "ark heir deposit" >&7
 wait_for "$d/la2.log" '\[ark-depo\] (block x=3 |refused|error)' 60
 L4=$(clean "$d/la2.log" | grep -a '\[ark-depo\] deposited' | tail -1)
-echo "ark heir join 1 $SB 2 $SC" >&8
-sleep 2; wait_for "$d/lb.log" "\[ark-depo\] join shares=2 .*" 20
-J4=$(clean "$d/lb.log" | grep -a '\[ark-depo\] join shares=2 ' | tail -1)
+echo "ark heir share 1 $SB" >&8; sleep 1
+echo "ark heir share 2 $SC" >&8; sleep 1
+echo "ark heir join" >&8
+sleep 3
+# only a join line newer than W3's counts (W3's line also carries the old key)
+J4=$(clean "$d/lb.log" | grep -a '\[ark-depo\] join shares=2 ' | tail -n +"$((N3 + 1))" | tail -1)
 if [ -n "$HK2" ] && [ "$HK2" != "$HK" ] && echo "$D4" | grep -q 'epoch=1 .*stale=1' \
    && echo "$L4" | grep -q "deposited n=3 k=2 epoch=2 heir=${HK2:0:16}" && echo "$J4" | grep -q "heir=$HK" && ! echo "$J4" | grep -q "heir=$HK2"; then
     ok W4 "new heir key, stale=1, epoch 2 with the new key; old shares give the old key"
