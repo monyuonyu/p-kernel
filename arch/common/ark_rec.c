@@ -1072,8 +1072,12 @@ static void cmd_heir(const UB *a, UW al)
             else P(" cleared");
             P("\r\n");
         }
+    } else if (word_is(v, n, "key") || word_is(v, n, "head") || word_is(v, n, "restore") || word_is(v, n, "tryself")) {
+        /* ark-handover.md §8 4b-1 (the heir key and the AKSH chain): TEST TARGET, not yet */
+        P("[ark-heir] "); P(v[0] == 'k' ? "key" : v[0] == 'h' ? "head" : v[0] == 'r' ? "restore error" : "tryself");
+        P(": not yet (4b-1)\r\n");
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex>]\r\n");
     }
 }
 
