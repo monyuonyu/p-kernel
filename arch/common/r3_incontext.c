@@ -6223,6 +6223,18 @@ static W x3f_read_one(W h, void *buf, W len, INT latest_only)
 #endif
 static W mt_rx_read(W h, void *buf, W len) { return x3f_read_one(h, buf, len, MT_RX_LATEST_ONLY); }
 static W mq_rx_read(W h, void *buf, W len) { return x3f_read_one(h, buf, len, MQ_RX_LATEST_ONLY); }
+/* N2MIX-XW (promote 5d6da543 and 1d2a4b97, [n2-mix] XW red): the mind/w announce
+ * reader read only the region slot, so of the peers that announce every 4 s only
+ * the last before each poll was ever seen; in phase, wide 260 never saw 299 next
+ * to 3 and 43 (no "peer 299" line in 300 s). It reads every announce of a poll,
+ * oldest first, then the slot as before. -DMW_NC_ANN_LATEST: the old read
+ * (negative of `nodes mwq`). Bare metal reads kdds_sub as before (crown). */
+#ifdef MW_NC_ANN_LATEST
+#define MW_RX_LATEST_ONLY 1
+#else
+#define MW_RX_LATEST_ONLY 0
+#endif
+static W mw_ann_read(W h, void *buf, W len) { return x3f_read_one(h, buf, len, MW_RX_LATEST_ONLY); }
 #endif
 
 #ifdef _TK_HOSTED_LIBC_
@@ -7124,7 +7136,11 @@ static void mw_ann_poll(void)
     if (mw_ann_sub_h() < 0) return;
     INT superseded = 0;
     for (INT guard = 0; guard < 8; guard++) {
+#ifdef _TK_HOSTED_LIBC_
+        W r = mw_ann_read(mw_ann_sub, &mw_ann, (W)sizeof mw_ann);
+#else
         W r = kdds_sub(mw_ann_sub, &mw_ann, (W)sizeof mw_ann, 0);
+#endif
         if (r < (W)sizeof mw_ann || mw_ann.magic != MW_MAGIC) break;
 #ifdef _TK_HOSTED_LIBC_
         pk_node_t oid = mw_org_of(mw_ann.origin, mw_ann._pad[0], mw_ann._pad[1]);
@@ -10739,5 +10755,11 @@ INT mq_queue_self_test(void (*emit)(const char *))
 {
     INT f = x3fq_test(emit, "test/mqq", "[mqq]", mq_rx_read);
     return f + mqa_test(emit);
+}
+/* `nodes mwq`: the mind/w announce reader (mw_ann_read) sees every announce of a
+ * poll (N2MIX-XW). Limit: the reader, not mw_ann_poll (check_callsites mw-ann-read). */
+INT mw_queue_self_test(void (*emit)(const char *))
+{
+    return x3fq_test(emit, "test/mwq", "[mwq]", mw_ann_read);
 }
 #endif /* _TK_HOSTED_LIBC_ */

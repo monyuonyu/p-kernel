@@ -82,6 +82,7 @@ IMPORT INT  protect_row_clear_self_test(void (*emit)(const char *)); /* N3 4b se
 IMPORT INT  protect_row_push_self_test(void (*emit)(const char *));  /* N3 4b seventh slice */
 IMPORT INT  pfs_repl_row_clear_self_test(void (*emit)(const char *)); /* N3 4b third slice, and pfs_repl's dedup marks */
 IMPORT INT  mq_queue_self_test(void (*emit)(const char *));   /* X3F, mind/want reads every packet, r3_incontext.c */
+IMPORT INT  mw_queue_self_test(void (*emit)(const char *));   /* N2MIX-XW, mind/w reads every announce, r3_incontext.c */
 IMPORT INT  net_onlink_self_test(void (*emit)(const char *));   /* N2, netstack.c */
 IMPORT void kdds_list(void);
 IMPORT void dtr_init(void);
@@ -1114,6 +1115,7 @@ EXPORT INT usermain(void)
             /* X3F: `nodes mtq` / `nodes mqq` check that mind/teach / mind/want read every packet of a tick (r3). */
             else if (al >= 3 && a[0]=='m'&&a[1]=='t'&&a[2]=='q') mt_queue_self_test(print);
             else if (al >= 3 && a[0]=='m'&&a[1]=='q'&&a[2]=='q') mq_queue_self_test(print);
+            else if (al >= 3 && a[0]=='m'&&a[1]=='w'&&a[2]=='q') mw_queue_self_test(print);
             /* N2 (c)(3): `nodes mtwide` checks the mind/teach wide origin (r3). */
             else if (al >= 2 && a[0]=='m'&&a[1]=='t') mt_wide_self_test(print);
             /* N2 (c)(3): `nodes mqwide` checks the mind/want wide asker (r3). */
