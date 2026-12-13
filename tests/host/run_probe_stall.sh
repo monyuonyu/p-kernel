@@ -36,6 +36,7 @@ PS_N="${PS_N:-4}"; PS_MAX="${PS_MAX:-1}"; PS_TAU="${PS_TAU:-250}"
 # (two held-out reads each, the resident and an int8 copy) and one `student loss`
 # instead of the probes; p0 counts their lines. Default: probe.
 PS_VERB="${PS_VERB:-probe}"
+PAUSE=6; [ "$PS_VERB" = quant ] && PAUSE=14
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_PFS_BACKEND PKERNEL_SUPERNODE \
       PKERNEL_NODE_SEED PKERNEL_NODE_WIDE PKERNEL_N2C_TEST_WIDE0
@@ -53,8 +54,10 @@ feed() {
     echo "echo PS-PROBE-BEGIN"
     local k=0
     if [ "$PS_VERB" = quant ]; then
-        while [ "$k" -lt "$PS_N" ]; do echo "student quant 8 row"; sleep 6; k=$((k + 1)); done
-        echo "student loss"; sleep 6
+        # two held-out reads a verb (2-10 s in the box): a longer pause, or the lines queue
+        # past the tail and t0 cannot see the console go idle
+        while [ "$k" -lt "$PS_N" ]; do echo "student quant 8 row"; sleep "$PAUSE"; k=$((k + 1)); done
+        echo "student loss"; sleep "$PAUSE"
     else
         while [ "$k" -lt "$PS_N" ]; do echo "cradle probe"; sleep 6; k=$((k + 1)); done
         echo "cradle probe-canon"; sleep 6
@@ -65,7 +68,7 @@ feed() {
     echo "echo PS-PROBE-END"; sleep 15; echo "echo PS-TAIL"; sleep 2; echo "exit"
 }
 feed |
-  timeout $((70 + PS_N * 6 + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
+  timeout $((70 + (PS_N + 1) * PAUSE + 60)) env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$d/pfs" PKERNEL_WRTT_TRACE=1 \
       PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" > "$L" 2>&1
 
 fail=0

@@ -568,20 +568,26 @@ static float probe_eval(st_model *m, const uint8_t *buf, int seqlen, int *np, in
     return st_eval_loss(m, buf, seqlen, np);
 }
 
-/* heldout_loss for the console probes (the same windows and sum) */
-static float heldout_loss_probe(st_model *m, int seqlen, int train_end, int count)
+/* heldout_loss for the console probes (the same windows and sum), under a
+ * probe_yield_begin the caller already holds (`on`) */
+static float heldout_loss_probe_on(st_model *m, int seqlen, int train_end, int count, int on)
 {
     uint8_t buf[ST_MAXSEQ];
     double s = 0.0; int got = 0;
-    int on = probe_yield_begin();
     for (int w = 0; w < count; w++) {
         window(buf, train_end + w * seqlen, seqlen);
         int np = 0;
         float l = probe_eval(m, buf, seqlen, &np, on);
         if (np) { s += l; got++; }
     }
-    probe_yield_end(on);
     return got ? (float)(s / got) : 0.0f;
+}
+static float heldout_loss_probe(st_model *m, int seqlen, int train_end, int count)
+{
+    int on = probe_yield_begin();
+    float l = heldout_loss_probe_on(m, seqlen, train_end, count, on);
+    probe_yield_end(on);
+    return l;
 }
 
 /* K bounded sleep rounds over the train windows (real teacher bytes). */
@@ -2571,13 +2577,18 @@ int student_shell_cmd(const char *args, emit_fn emit)
             return -1;
         }
 
+        /* CONSOLE-VERB-STALL: the whole verb (the copy, the rounding and both
+         * reads) under net_task, like the probes; the reads breathe */
+        int on = probe_yield_begin();
         st_model qm;
         if (st_init_tier(&qm, 1, g_student.tier) != ST_OK) {
+            probe_yield_end(on);
             emit("[st-quant] copy init OOM\r\n"); return -1;
         }
         size_t bq = 0;
         int rc = st_quant_fake(&g_student, &qm, (int)bits, gran, &bq);
         if (rc != ST_OK) {
+            probe_yield_end(on);
             st_free(&qm);
             snprintf(line, sizeof line, "[st-quant] refused rc=%d (bits must be "
                      "8/4/2; a grown baby is not supported yet)\r\n", rc);
@@ -2587,9 +2598,9 @@ int student_shell_cmd(const char *args, emit_fn emit)
         int cn = cradle_corpus_len();
         st_split sp = st_held_split(cn, ST_DMN_SEQLEN);
         int hw = sp.heldw, te = sp.train_end;
-        /* CONSOLE-VERB-STALL: read like the probes (console under net_task, breathing) */
-        float f32 = heldout_loss_probe(&g_student, ST_DMN_SEQLEN, te, hw);
-        float ql  = heldout_loss_probe(&qm, ST_DMN_SEQLEN, te, hw);
+        float f32 = heldout_loss_probe_on(&g_student, ST_DMN_SEQLEN, te, hw, on);
+        float ql  = heldout_loss_probe_on(&qm, ST_DMN_SEQLEN, te, hw, on);
+        probe_yield_end(on);
         snprintf(line, sizeof line,
                  "[st-quant] bits=%ld gran=%s fp32=%.4f q=%.4f delta=%+.4f "
                  "bytes_q=%lu bytes_fp32=%lu held=%dwin\r\n",
