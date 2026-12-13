@@ -2349,7 +2349,11 @@ static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target, UW d
     b.magic = SWIM_MAGIC; b.version = SWIM2_VERSION; b.type = type;
     b.seq = seq; b.src_node = me; b.probe_target = target;
     UW to = IP4(255, 255, 255, 255);
-    (void)dst;                                   /* TEST TARGET: always the broadcast */
+#ifndef N5SW_NC_BCAST_PING   /* falsifier: [n5sw-ack] [n5sw-ping] (every PING and ACK to everyone, as before) */
+    if (dst) to = dst;
+#else
+    (void)dst;
+#endif
     if (swim_wide_tap && tk_get_tid() == swim_wide_tap_tid) { *swim_wide_tap = b; swim_wide_tap_ip = to; return; }
     if (seq) wrtt_note("tx", type, seq, target);
     udp_send(to, SWIM_PORT, SWIM_PORT, (const UB *)&b, (UH)sizeof(b));
@@ -2470,8 +2474,14 @@ static UH swim_wide_ping_next(pk_node_t me);
 #define SWIM_WIDE_NARROW_EVERY 4
 static INT swim_wide_narrow_due(UB *ctr)
 {
+#ifdef N5SW_NC_NARROW_EVERY  /* falsifier: [n5sw-beacon] (every round, as before) */
     (void)ctr;
-    return 1;                                    /* TEST TARGET: every round */
+    return 1;
+#else
+    UB c = *ctr;
+    *ctr = (UB)((c + 1) % SWIM_WIDE_NARROW_EVERY);
+    return c == 0;
+#endif
 }
 
 static void swim_wide_tick(void)

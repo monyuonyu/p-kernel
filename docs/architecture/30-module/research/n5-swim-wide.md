@@ -31,3 +31,7 @@
 - 単体: swim の自己試験で、番地を知る広い台への PING が udp の宛先＝その番地（tap に宛先を足す）
 - 重いので木〜日に（#51 (b)）。比べる腕は同時に
 - 注: いまは広い台の PING・ACK も全台でその台を ALIVE にしている（direct）。(a) の後は beacon の毎秒だけ＝SUSPECT 6 秒の内。同じ番号に 2 つの鍵の場面（relay の席は最後に話した方）は 1 対 1 だと片方にしか届かない＝idpin の試験も回す
+
+## 4. 実装の記録
+
+- **第 1 切れ（12-14 00:45 の回、feat/n5-swim-wide、監査待ち）**: (a) swim_wide_send に宛先（PING は wide_st の聞こえた番地、ACK は PING が来た番地、狭い台への PING は pk_node_ip、0 ならブロードキャスト）(b) swim_wide_narrow_due（狭い台の v2 beacon は 4 回に 1 回）。`nodes wide` に [n5sw-ack]・[n5sw-ping]・[n5sw-zero]・[n5sw-beacon]: 試験先 d1d03dd0 で ack・ping・beacon が赤（zero は緑）→ 枝で PASS、陰性 BCAST_PING は ack・ping だけ、NARROW_EVERY は beacon だけ赤、idpin ALL PASS。4 台（狭い 2＋広い 2）を master と同時に 50 秒: 広い台の RTT の標本 19〜20・38〜39 で master と同じ、SUSPECT・DEAD 0＝1 対 1 でも relay を通って届く。**限界**: 狭い台への PING の宛先は単体では見ていない（式 pk_node_ip）・受けの枠の数（W1〜W3）は未測定（木〜日）
