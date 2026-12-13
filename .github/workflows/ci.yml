@@ -1282,6 +1282,12 @@ jobs:
           grep -aF '[ark-reshare] ALL PASS' ark_reshare.log
           timeout 60 tests/host/run_ark_reshare.sh nc | tee ark_reshare_nc.log
           grep -aF '[ark-reshare] NC RED as expected' ark_reshare_nc.log
+          # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
+          # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
+          timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
+          grep -aF '[ark-pub] ALL PASS' ark_pub.log
+          timeout 60 tests/host/run_ark_pub.sh nc | tee ark_pub_nc.log
+          grep -aF '[ark-pub] NC RED as expected' ark_pub_nc.log
           # the same parts inside the kernel: the shell verb `ark crypto` (5 lines; locally
           # -DARKC_NC_NO_CLAMP reddens x25519 and wrap, -DARKC_NC_TAG_NOCHECK tamper).
           # Build the plain kernel first: run_mind_record_pull.sh (two steps up) cleans
