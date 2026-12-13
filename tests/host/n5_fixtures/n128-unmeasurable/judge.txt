@@ -1,0 +1,21 @@
+[n5c] UNMEASURABLE N=128 S0 rep 1: drop 3.74% > 1%
+[n5c] UNMEASURABLE N=128 S0 rep 2: drop 2.80% > 1%
+[n5c] UNMEASURABLE N=128 S1 rep 1: drop 8.04% > 1%
+[n5c] UNMEASURABLE N=128 S1 rep 2: drop 11.28% > 1%
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 1 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] V4 S0 N=128 rep 1 FAIL: region_ok 57/128
+[n5c] V4 S0 N=128 rep 2 FAIL: region_ok 64/128
+[n5c] V1 S0 N=128 narrow PASS: med 15539 B/s base 14958 ratio 1.04 line 1.20 (p90 16040 / 14965)
+[n5c] V2 S0 N=128 narrow FAIL: med 66357 B/s base 23890 ratio 2.78 line 1.20 (p90 67028 / 23909)
+[n5c] V3 S0 N=128 narrow PASS: med 53102 kB base 53120 line 55168 (p90 53123 / 53141)
+[n5c] rec CPU S0 N=128 narrow med 1.79% p90 1.85% (not a gate)
+[n5c] V4 S1 N=128 rep 1 FAIL: region_ok 12/128, stopped 123/128
+[n5c] V4 S1 N=128 rep 2 FAIL: region_ok 5/128, stopped 119/128
+[n5c] V1 S1 N=128 narrow PASS: med 12096 B/s base 14959 ratio 0.81 line 1.20 (p90 178386 / 14965)
+[n5c] V2 S1 N=128 narrow FAIL: med 41226 B/s base 23904 ratio 1.72 line 1.20 (p90 41697 / 23913)
+[n5c] V3 S1 N=128 narrow PASS: med 53120 kB base 53133 line 55181 (p90 53141 / 53151)
+[n5c] rec CPU S1 N=128 narrow med 3.12% p90 3.78% (not a gate)
+[n5c] UNMEASURABLE: 4 run(s) broke the validity rule
