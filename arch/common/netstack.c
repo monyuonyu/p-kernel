@@ -111,7 +111,9 @@ static UB my_mac[6];
  *   2. if it ever fills anyway, evict round-robin, not always slot 0,
  *      so no fixed subset of peers is permanently starved.
  */
+#ifndef ARP_TABLE_SIZE   /* N5-ARP probe (n5-entry.md §16): -DARP_TABLE_SIZE=8 on 16 nodes */
 #define ARP_TABLE_SIZE  (DNODE_MAX + 8)
+#endif
 
 typedef struct {
     UW  ip;
