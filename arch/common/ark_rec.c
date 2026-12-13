@@ -1230,6 +1230,7 @@ static void depo_status(void)
     P(" heir="); phex(depo.rec.heir_pub, 8); P(" stale="); pdec((UW)st); P("\r\n");
 }
 
+#ifdef ARK_DEPO_TEST_HOOK
 static INT hex_in(const UB *a, UW al, U1 *out, UW len)
 {
     if (wordlen(a, al) != 2 * len) return -1;
@@ -1241,7 +1242,6 @@ static INT hex_in(const UB *a, UW al, U1 *out, UW len)
     return 0;
 }
 
-#ifdef ARK_DEPO_TEST_HOOK
 static void depo_custody(const UB *a, UW al)
 {
     U1 id[PFS_ID_LEN];
