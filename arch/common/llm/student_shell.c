@@ -568,20 +568,26 @@ static float probe_eval(st_model *m, const uint8_t *buf, int seqlen, int *np, in
     return st_eval_loss(m, buf, seqlen, np);
 }
 
-/* heldout_loss for the console probes (the same windows and sum) */
-static float heldout_loss_probe(st_model *m, int seqlen, int train_end, int count)
+/* heldout_loss for the console probes (the same windows and sum), under a
+ * probe_yield_begin the caller already holds (`on`) */
+static float heldout_loss_probe_on(st_model *m, int seqlen, int train_end, int count, int on)
 {
     uint8_t buf[ST_MAXSEQ];
     double s = 0.0; int got = 0;
-    int on = probe_yield_begin();
     for (int w = 0; w < count; w++) {
         window(buf, train_end + w * seqlen, seqlen);
         int np = 0;
         float l = probe_eval(m, buf, seqlen, &np, on);
         if (np) { s += l; got++; }
     }
-    probe_yield_end(on);
     return got ? (float)(s / got) : 0.0f;
+}
+static float heldout_loss_probe(st_model *m, int seqlen, int train_end, int count)
+{
+    int on = probe_yield_begin();
+    float l = heldout_loss_probe_on(m, seqlen, train_end, count, on);
+    probe_yield_end(on);
+    return l;
 }
 
 /* K bounded sleep rounds over the train windows (real teacher bytes). */
@@ -2571,13 +2577,18 @@ int student_shell_cmd(const char *args, emit_fn emit)
             return -1;
         }
 
+        /* CONSOLE-VERB-STALL: the whole verb (the copy, the rounding and both
+         * reads) under net_task, like the probes; the reads breathe */
+        int on = probe_yield_begin();
         st_model qm;
         if (st_init_tier(&qm, 1, g_student.tier) != ST_OK) {
+            probe_yield_end(on);
             emit("[st-quant] copy init OOM\r\n"); return -1;
         }
         size_t bq = 0;
         int rc = st_quant_fake(&g_student, &qm, (int)bits, gran, &bq);
         if (rc != ST_OK) {
+            probe_yield_end(on);
             st_free(&qm);
             snprintf(line, sizeof line, "[st-quant] refused rc=%d (bits must be "
                      "8/4/2; a grown baby is not supported yet)\r\n", rc);
@@ -2587,8 +2598,9 @@ int student_shell_cmd(const char *args, emit_fn emit)
         int cn = cradle_corpus_len();
         st_split sp = st_held_split(cn, ST_DMN_SEQLEN);
         int hw = sp.heldw, te = sp.train_end;
-        float f32 = heldout_loss(&g_student, ST_DMN_SEQLEN, te, hw);
-        float ql  = heldout_loss(&qm, ST_DMN_SEQLEN, te, hw);
+        float f32 = heldout_loss_probe_on(&g_student, ST_DMN_SEQLEN, te, hw, on);
+        float ql  = heldout_loss_probe_on(&qm, ST_DMN_SEQLEN, te, hw, on);
+        probe_yield_end(on);
         snprintf(line, sizeof line,
                  "[st-quant] bits=%ld gran=%s fp32=%.4f q=%.4f delta=%+.4f "
                  "bytes_q=%lu bytes_fp32=%lu held=%dwin\r\n",
@@ -2652,7 +2664,12 @@ int student_shell_cmd(const char *args, emit_fn emit)
     {
         int cn; const uint8_t *cc = cradle_corpus(&cn);
         st_held_report hr;
-        if (st_held_check(cc, cn, seqlen, trainw, heldw, ST_HELD_K, &hr) >= 0)
+        /* CONSOLE-VERB-STALL: the two held-indep scans (no weights read) also
+         * run under net_task, so it can cut in; nothing to breathe */
+        int hon = probe_yield_begin();
+        int hrc = st_held_check(cc, cn, seqlen, trainw, heldw, ST_HELD_K, &hr);
+        probe_yield_end(hon);
+        if (hrc >= 0)
             snprintf(line, sizeof line,
                      "[held-indep] shared=%d/%d held %d-byte runs also in train, "
                      "wrapped=%d%s\r\n", hr.shared, hr.held_kgrams, ST_HELD_K,
@@ -2662,7 +2679,10 @@ int student_shell_cmd(const char *args, emit_fn emit)
                      "[held-indep] not checked (seqlen %d < %d)\r\n", seqlen, ST_HELD_K);
         emit(line);
         /* step 4: and against every corpus trained since boot (the record) */
-        if (st_held_check_record(cc, cn, seqlen, trainw, heldw, &g_seen, ST_HELD_K, &hr) >= 0) {
+        hon = probe_yield_begin();
+        hrc = st_held_check_record(cc, cn, seqlen, trainw, heldw, &g_seen, ST_HELD_K, &hr);
+        probe_yield_end(hon);
+        if (hrc >= 0) {
             snprintf(line, sizeof line,
                      "[held-indep] seen=%d/%d held runs in what this baby trained since "
                      "boot (record %u runs; may over-count)%s\r\n", hr.shared,
@@ -2672,7 +2692,8 @@ int student_shell_cmd(const char *args, emit_fn emit)
         }
     }
 
-    float pre = heldout_loss(&g_student, seqlen, train_end, heldw);
+    /* CONSOLE-VERB-STALL: the reads of `student` / `student loss` like the probes */
+    float pre = heldout_loss_probe(&g_student, seqlen, train_end, heldw);
     snprintf(line, sizeof line, "[baby] held-out loss (before) = %.4f nats\r\n",
              (double)pre);
     emit(line);
@@ -2707,7 +2728,7 @@ int student_shell_cmd(const char *args, emit_fn emit)
         student_seen_note(cc, cn, train_end);
     }
 
-    float post = heldout_loss(&g_student, seqlen, train_end, heldw);
+    float post = heldout_loss_probe(&g_student, seqlen, train_end, heldw);
     snprintf(line, sizeof line,
              "[baby] held-out loss (after)  = %.4f nats  (drop %.4f, %.1f%% of chance)\r\n",
              (double)post, (double)(pre - post),
