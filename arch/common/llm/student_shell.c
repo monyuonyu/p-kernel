@@ -754,7 +754,7 @@ static void replay_ready(void)
 #define B6S6_FILE     "ns1_corpus.bin"
 #define B6S6_MAGIC    0x53434B50u   /* "PKCS" */
 #define B6S6_SAVE_GAP 65536
-#define B6S6_F16      49152u        /* 3/4 of the store's other half */
+#define B6S6_F16      49152u        /* three quarters of the store's other half */
 typedef struct {
     uint8_t *buf;                    /* B6S6_CAP bytes, or NULL until the first record */
     int      len, n;                 /* bytes, records */
@@ -972,6 +972,9 @@ static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, in
         if (p) return p;
 #endif
     }
+#ifdef B6S6_NC_CUR_ALL   /* falsifier: a ring pass moves the shelf cursor too (DET-6 red) */
+    g_shelf_cur++;
+#endif
     window(buf, (i % train_windows) * seqlen, seqlen);
     return NULL;
 }
@@ -1223,6 +1226,13 @@ int student_replay_self_test(emit_fn emit)
  *   D3 the same shelf on members 0..3 of a 4-member round: the first shelf
  *      window of member r is st_shard_start(r, 4, W), all differ; 1 member: 0
  *      (the rank is set here by hand; student_region_merge sets it live)
+ *   DET6 (second slice 2b) members 0..3 of 4, on the 1.5 MB shelf (W 49152)
+ *      and on a shelf of W 387 (not a multiple of 4): member r's c-th shelf
+ *      window is (st_shard_start(r, 4, W) + c) mod W -- b6_pair_test shardn's
+ *      window order -- for c below the next member's start, and the four walks
+ *      cover every window exactly once. Only the order: the product merges by
+ *      st_region_round (held-gated), not shardn's st_round_merge, so step 5's
+ *      cert numbers are not carried over (research/b6-step6.md §6)
  *   D4 net, ark, net records: the ark one is in RAM only (0 times in the image
  *      and the written file); withdrawn: its bytes 0 times in the shelf, the
  *      image and the file, 0 windows of 4,096 passes after; the net ones stay
@@ -1355,6 +1365,47 @@ int student_shelf_self_test(emit_fn emit)
         emit(line);
         if (ok3) emit("[b6s6] D3 PASS\r\n");
         else { emit("[b6s6] D3 FAIL: the members do not start where st_shard_start says\r\n"); bad++; }
+    }
+
+    /* DET6: shardn's window order and an exact cover, at W 49152 and W 387 */
+    {
+        int rk0 = g_shelf_rank, n0 = g_shelf_n, ok6 = 1, k = 0;
+        static uint8_t seg6[387 * ST_DMN_SEQLEN];
+        char at[200];
+        for (int t = 0; t < 2; t++) {
+            if (t == 1) {                              /* the shelf D2 left, then W 387 */
+                b6s6_fill(seg6, (int)sizeof seg6, "DET6 ");
+                g_shelf.n = 0; g_shelf.len = 0;
+                (void)shelf_add(seg6, (int)sizeof seg6, 0x00000066u);
+            }
+            long nw = g_shelf.len / sl, wrong = 0, twice = 0, unc = 0, shortf = 0;
+            memset(b6s6_seen, 0, sizeof b6s6_seen);
+            for (int r = 0; r < 4 && nw >= 4; r++) {
+                long s = st_shard_start(r, 4, (int)nw);
+                long e = r < 3 ? st_shard_start(r + 1, 4, (int)nw) : nw;
+                g_shelf_rank = r; g_shelf_n = 4; g_shelf_cur = 0;
+                long c = 0;
+                for (long i = 0; c < e - s && i < 16L * nw; i++) {
+                    const uint8_t *p = dmn_pass_window(a, (int)i, tw, sl);
+                    if (!p || p < g_shelf.buf || p >= g_shelf.buf + g_shelf.len) continue;
+                    long w = (long)(p - g_shelf.buf) / sl;
+                    if (w != (s + c) % nw) wrong++;
+                    if (b6s6_seen[w >> 3] & (1u << (w & 7))) twice++;
+                    else b6s6_seen[w >> 3] |= (unsigned char)(1u << (w & 7));
+                    c++;
+                }
+                shortf += (e - s) - c;
+            }
+            for (long w = 0; w < nw; w++) if (!(b6s6_seen[w >> 3] & (1u << (w & 7)))) unc++;
+            k += snprintf(at + k, sizeof at - (size_t)k, "%sW %ld: wrong %ld twice %ld uncovered %ld short %ld",
+                          t ? "; " : "", nw, wrong, twice, unc, shortf);
+            if (nw < 4 || wrong || twice || unc || shortf) ok6 = 0;
+        }
+        g_shelf_rank = rk0; g_shelf_n = n0;
+        snprintf(line, sizeof line, "[b6s6] DET6 reading: %s\r\n", at);
+        emit(line);
+        if (ok6) emit("[b6s6] DET6 PASS\r\n");
+        else { emit("[b6s6] DET6 FAIL: the members' shelf windows are not shardn's order and cover\r\n"); bad++; }
     }
 
     /* D4 (the file writes outside the region) */
