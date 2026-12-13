@@ -734,9 +734,11 @@ static void replay_ready(void)
  * shelf is today's product byte for byte (D1). Records keep their tag; a
  * withdrawn ark consent drops every ark record (as the store does) and the
  * file is written again at once. The file ns1_corpus.bin (pfs_dur_*) holds
- * the ark records too (unlike the store: §2; a withdrawal rewrites it) and is
- * written when 64 KB were added since the last write (audit-286 note ③), so a
- * crash loses at most 64 KB of the newest records. The buffer is malloc'd at
+ * the net records only: an ark record is a person's record in clear and stays
+ * in RAM, as in the store (b-replay.md section 7; b6-step6.md section 2 said the
+ * file, section 6 says why not); after a restart `ark rec teach` brings the
+ * consented ones back. Written when 64 KB were added since the last write
+ * (audit-286 note 3), so a crash loses at most 64 KB of the newest records. The buffer is malloc'd at
  * the first record (a node that never gets a lesson pays nothing).
  * Falsifiers: -DB6S6_NC_NONE the shelf never gives a window (D2 red);
  * -DB6S6_NC_KEEP_ON_DROP a withdrawal keeps the ark records (D4, S2 red). */
@@ -805,19 +807,30 @@ static int shelf_drop_ark(void)
 #endif
     return gone;
 }
-/* the file image: "PKCS", version 1, n, len, n x (len, tag), the bytes, FNV-1a 64 */
+/* the file image of the net records only: "PKCS", version 1, n, len, n x (len,
+ * tag), the bytes, FNV-1a 64. An ark record (tag top bit) never reaches the disk,
+ * as in the store (b-replay.md section 7): a rewritten file may leave old sectors */
 static long shelf_image(void)
 {
     unsigned char *b = g_shelf_img;
     if (!b) return 0;
-    uint32_t h[4] = { B6S6_MAGIC, 1u, (uint32_t)g_shelf.n, (uint32_t)g_shelf.len };
+    uint32_t h[4] = { B6S6_MAGIC, 1u, 0u, 0u };
+    for (int k = 0; k < g_shelf.n; k++)
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) { h[2]++; h[3] += (uint32_t)g_shelf.seg_len[k]; }
     memcpy(b, h, 16);
-    long off = 16;
-    for (int k = 0; k < g_shelf.n; k++) {
-        uint32_t lt[2] = { (uint32_t)g_shelf.seg_len[k], g_shelf.seg_tag[k] };
-        memcpy(b + off, lt, 8); off += 8;
+    long off = 16, src = 0;
+    for (int k = 0; k < g_shelf.n; k++)
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) {
+            uint32_t lt[2] = { (uint32_t)g_shelf.seg_len[k], g_shelf.seg_tag[k] };
+            memcpy(b + off, lt, 8); off += 8;
+        }
+    for (int k = 0; k < g_shelf.n; k++) {          /* a person's record stays off disk */
+        if (!(g_shelf.seg_tag[k] & 0x80000000u)) {
+            memcpy(b + off, g_shelf.buf + src, (size_t)g_shelf.seg_len[k]);
+            off += g_shelf.seg_len[k];
+        }
+        src += g_shelf.seg_len[k];
     }
-    memcpy(b + off, g_shelf.buf, (size_t)g_shelf.len); off += g_shelf.len;
     uint64_t sum = strp_fnv(b, (size_t)off);
     memcpy(b + off, &sum, 8);
     return off + 8;
@@ -1178,9 +1191,9 @@ int student_replay_self_test(emit_fn emit)
  *      branch skipped (one stored lesson drawing too), no shelf draw
  *   D2 a 1.5 MB shelf (made-up bytes, empty store): >= 1/4 of 4,096 passes
  *      from the shelf, >= 1,000 distinct starts, each a slice of the shelf
- *   D4 net, ark, net records; the ark one withdrawn: its bytes 0 times in the
- *      shelf, the image and the file (written; persistence on), 0 windows of
- *      4,096 passes after; the two net records stay
+ *   D4 net, ark, net records: the ark one is in RAM only (0 times in the image
+ *      and the written file); withdrawn: its bytes 0 times in the shelf, the
+ *      image and the file, 0 windows of 4,096 passes after; the net ones stay
  * Limits: the live DMN loop is not run (sleep_rounds_resume calls the same
  * dmn_pass_window); S1/S2 (run_b6s6_shelf.sh) see the product's offer and
  * withdrawal paths. */
@@ -1293,9 +1306,13 @@ int student_shelf_self_test(emit_fn emit)
         b6s6_fill(seg, 40000, "ARKSECRET-B6S6 ");  (void)shelf_add(seg, 40000, 0x80000022u);
         b6s6_fill(seg, 30000, "NETREC-TWO ");      (void)shelf_add(seg, 30000, 0x00000033u);
     }
+    int before = b6s6_count(g_shelf.buf, g_shelf.len, "ARKSECRET");
     long in0 = shelf_image();
-    int before = b6s6_count(g_shelf_img, in0, "ARKSECRET");
+    int img0 = b6s6_count(g_shelf_img, in0, "ARKSECRET");
     PK_NOSW_LEAVE();
+    shelf_save();                                  /* the file with the ark record in RAM */
+    int fn0 = pfs_dur_active() ? pfs_dur_read(B6S6_FILE, tmp, (unsigned)B6S6_IMG_MAX) : 0;
+    int file0 = fn0 > 0 ? b6s6_count(tmp, fn0, "ARKSECRET") : -1;
     PK_NOSW_ENTER();
     int dropped = shelf_drop_ark();
     PK_NOSW_LEAVE();
@@ -1313,10 +1330,11 @@ int student_shelf_self_test(emit_fn emit)
         (void)dmn_pass_window(a, i, tw, sl);
         if (b6s6_count(a, sl, "KSEC")) win++;
     }
-    snprintf(line, sizeof line, "[b6s6] D4 reading: ark bytes before %d, dropped %d, after: shelf %d image %d file %d (persist %d, %d B), "
-             "windows %d, left %d records %d B\r\n", before, dropped, in_buf, in_img, in_file, active, fn, win, g_shelf.n, g_shelf.len);
+    snprintf(line, sizeof line, "[b6s6] D4 reading: ark bytes in RAM %d (image %d, file %d of %d B), dropped %d, after: shelf %d image %d file %d (persist %d, %d B), "
+             "windows %d, left %d records %d B\r\n", before, img0, file0, fn0, dropped, in_buf, in_img, in_file, active, fn, win, g_shelf.n, g_shelf.len);
     emit(line);
-    if (before > 0 && in_buf == 0 && in_img == 0 && (!active || (fn > 0 && in_file == 0)) && win == 0 &&
+    if (before > 0 && img0 == 0 && (!active || (fn0 > 0 && file0 == 0)) &&
+        in_buf == 0 && in_img == 0 && (!active || (fn > 0 && in_file == 0)) && win == 0 &&
         g_shelf.n == 2 && g_shelf.len == 60000) emit("[b6s6] D4 PASS\r\n");
     else { emit("[b6s6] D4 FAIL: the withdrawn record outlived its consent\r\n"); bad++; }
 
