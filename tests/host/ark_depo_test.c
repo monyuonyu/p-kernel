@@ -19,7 +19,9 @@
  *                A back, not B, and the new ones give B
  *   [arkd-args]  NULLs, a short coef, arkd_coef_len agrees with arkd_make
  * Falsifiers (run_ark_depo.sh nc):
- *   -DARKD_NC_TWO         (2 peers allowed, n2 k2)  [arkd-few]
+ *   -DARKD_NC_TWO         (2 peers allowed, n2 k2)  [arkd-few] [arkd-args]
+ *                         (args: arkd_coef_len is 0 for two peers; first written
+ *                         as few alone, the run said both)
  *   -DARKD_NC_CLEAR       (the share in clear)      [arkd-own] [arkd-plain]
  *   -DARKD_NC_ONECOEF     (one coefficient for all bytes) [arkd-coef]
  *   -DARKD_NC_STALE_NEVER (a deposit never goes stale)    [arkd-stale]

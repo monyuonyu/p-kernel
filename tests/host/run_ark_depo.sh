@@ -4,7 +4,7 @@
 # wrapped to a pinned peer's ark key), built with ASan and UBSan.
 #   plain: "[ark-depo] ALL PASS" (exit 0, 8 PASS lines) or RED (1)
 #   nc:    each falsifier reddens exactly its check(s):
-#          -DARKD_NC_TWO [arkd-few], -DARKD_NC_CLEAR [arkd-own] [arkd-plain],
+#          -DARKD_NC_TWO [arkd-few] [arkd-args] (args: coef_len 0 for two peers), -DARKD_NC_CLEAR [arkd-own] [arkd-plain],
 #          -DARKD_NC_ONECOEF [arkd-coef], -DARKD_NC_STALE_NEVER [arkd-stale];
 #          "[ark-depo] NC RED as expected" (0) or NC FAIL (1). ~5 s.
 set -u
@@ -35,7 +35,7 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
     if [ "$got" = "$2" ]; then echo "[ark-depo] nc $1 red on: $got"; else
         echo "[ark-depo] nc $1 WRONG: red on '$got', want '$2'"; bad=1; fi
 }
-nc ARKD_NC_TWO "[arkd-few] "
+nc ARKD_NC_TWO "[arkd-args] [arkd-few] "
 nc ARKD_NC_CLEAR "[arkd-own] [arkd-plain] "
 nc ARKD_NC_ONECOEF "[arkd-coef] "
 nc ARKD_NC_STALE_NEVER "[arkd-stale] "

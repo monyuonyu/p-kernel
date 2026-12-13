@@ -1282,6 +1282,13 @@ jobs:
           grep -aF '[ark-reshare] ALL PASS' ark_reshare.log
           timeout 60 tests/host/run_ark_reshare.sh nc | tee ark_reshare_nc.log
           grep -aF '[ark-reshare] NC RED as expected' ark_reshare_nc.log
+          # ark-handover.md section 8 4b-2 (first slice): the heir key split and each share
+          # wrapped to a pinned peer's ark key, the custodian's open, deposit again when the
+          # heir key changed; nc: TWO, CLEAR, ONECOEF, STALE_NEVER red on their checks. ~5 s.
+          timeout 60 tests/host/run_ark_depo.sh | tee ark_depo.log
+          grep -aF '[ark-depo] ALL PASS' ark_depo.log
+          timeout 60 tests/host/run_ark_depo.sh nc | tee ark_depo_nc.log
+          grep -aF '[ark-depo] NC RED as expected' ark_depo_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
