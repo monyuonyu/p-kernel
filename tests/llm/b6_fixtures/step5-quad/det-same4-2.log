@@ -1,0 +1,4 @@
+[b6p] arm mode=shard4 seed=2 starts=0,0,0,0 windows=384 K=3 lr=0.0005 build=nc_zero held_windows=331
+[b6p] point U=1536 k=48 merges=16 bpb=4.5353 held_a=4.5203 held_b=4.5503 gen=4.6612 wins=331 skipped=0
+[b6p] point U=3072 k=96 merges=32 bpb=4.2165 held_a=4.2087 held_b=4.2243 gen=4.4036 wins=331 skipped=0
+[b6p] done

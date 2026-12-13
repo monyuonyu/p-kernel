@@ -1,0 +1,27 @@
+[b6-quad] PASS ALL-ARMS shard4, both seeds, both points, lr 0.0005, merges k/K, the heads' modes, starts and builds
+[b6-quad] PASS G1 every point predicts every held window (331, skipped 0)
+[b6-quad] PASS COPY the step 4 copy (shard, same) and the step 3 copy (M-1, M-2) by sha256
+[b6-quad] DET-4 seed 1: shard2 = shard in all 2 point lines
+[b6-quad] DET-4 seed 1: same4 = same in all 2 point lines
+[b6-quad] DET-4 seed 2: shard2 = shard in all 2 point lines
+[b6-quad] DET-4 seed 2: same4 = same in all 2 point lines
+[b6-quad] PASS DET-4 B6_SMOKE, both seeds: shard2 = shard and same4 = same ([b6p] point lines)
+[b6-quad] table at 1.5 MB a node (b1_held); shard2, same from the step 4 copy, alone, full6 from the step 3 copy
+[b6-quad] seed 1: shard4 2.3164 shard2 2.3664 same4 2.4801 (copy) alone 2.4826 full6 2.3611
+[b6-quad] V1 seed 1: shard4 - shard2 -0.0500 (line <= -0.02); shard4 - full6 -0.0447
+[b6-quad] V2 seed 1: shard4 - same4 -0.1637 (line <= -0.02)
+[b6-quad] seed 2: shard4 2.3194 shard2 2.3597 same4 2.4953 (copy) alone 2.4474 full6 2.3236
+[b6-quad] V1 seed 2: shard4 - shard2 -0.0403 (line <= -0.02); shard4 - full6 -0.0042
+[b6-quad] V2 seed 2: shard4 - same4 -0.1759 (line <= -0.02)
+[b6-quad] PASS V1 both seeds: shard4 <= shard2 - 0.02 at 1.5 MB a node
+[b6-quad] PASS V2 both seeds: shard4 <= same4 - 0.02 at 1.5 MB a node
+[b6-quad] PASS NC V2 with same4 handed in as shard4 is red on both seeds
+[b6-quad] readings (not gates)
+[b6-quad] read seed 1: shard4 - full6 -0.0447; shard4 - alone -0.1662; 137% of the ideal gain (alone - full6 0.1215)
+[b6-quad] read seed 1 gen_held: shard4 2.1041 alone 2.3179 full6 2.1231
+[b6-quad] read seed 1 at 0.75 MB a node: shard4 2.4159
+[b6-quad] read seed 2: shard4 - full6 -0.0042; shard4 - alone -0.1280; 103% of the ideal gain (alone - full6 0.1238)
+[b6-quad] read seed 2 gen_held: shard4 2.1081 alone 2.2712 full6 2.0849
+[b6-quad] read seed 2 at 0.75 MB a node: shard4 2.4093
+[b6-quad] ALL PASS
+rc=0

@@ -47,3 +47,17 @@
 監査-280（12-12）注つき PASS（設計と道具、cert はまだ）: 道具の差分は shardn だけ（全台の写しを先に取る・他の台を番号順）。監査者が煙を取り直した（B6_SMOKE、種 1・2）: shard2＝shard、**same4＝same を直接比べて全桁一致**（実装者の煙の台本は same と same2 を比べていた＝§7 の主張は正しいが、比べていなかった）、shard4≠shard（比べに歯がある）。注: ① **V1 の線は種 1 で full6 より下**（shard2−0.02＝2.3464、full6＝2.3611）＝種 1 の V1 緑は「4 台が 1 台で 6 MB を 4 倍の歩数で学んだ所を 0.015 越える」こと。種 2 は線 2.3397 が full6 2.3236 より上。§4 の「V1 赤→2 台で頭打ち」は、shard4 が full6 に届いていれば頭打ちではなく「届いた」と読むこと（読みに shard4−full6 を必ず並べる）。線を変えるなら測る前に（作る回が決める）② same4 を省くなら DET として same4＝same を cert の煙で確かめる段を run_b6_quad.sh に入れる
 
 監査-282（12-12）道具 FAIL: DET-4 が det のログの頭の seed を見ない＝種 1 の det を種 2 の名に写すと SMOKE PASS（V2 の種 2 が種 1 の証拠で第 4 歩の same を使えた）。**直し（12-12 18:55 の回、監査待ち）**: det_lines が頭の seed と starts（shard・shard2 は 0,W/2、same は 0,0、same4 は 0,0,0,0）も見る。自己試験に Q8e（det-*-2 が種 1 の写し）・Q8f（det-same4-1 が分割の starts）を足し、直す前の判定で 2 件とも赤 → 直して 27/27 PASS。実物の煙（pk-scratch/b6q/smoke/with-same4）は SMOKE PASS のまま、監査者の壊しの dir（pk-scratch/a282/b6brk）は直す前 SMOKE PASS → 直して RED (DET-4)。cert（/build/b6q）は直す前の判定の写しで走る＝CERT DONE の後、直した判定で取り直す
+
+## 8. 結果（cert、2026-12-12 23:08 UTC、道具は feat/b6-step5 d715c162、判定は master 5d6da543 の b6_quad_check.py）
+
+**緑（ALL PASS）**。ALL-ARMS・G1・COPY・DET-4（直した判定で 2 種とも shard2＝shard・same4＝same）・V1・V2・NC。ログ `tests/llm/b6_fixtures/step5-quad/`（腕 2 本・det 8 本・judge.txt。写しで判定し直しても ALL PASS）。sha256: shard4-1 8f6a9b6f…、shard4-2 45641c67…
+
+| 種 | shard4 | shard2 | same4（写し） | alone | full6 | V1 −shard2 | V2 −same4 | shard4−full6 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2.3164 | 2.3664 | 2.4801 | 2.4826 | 2.3611 | −0.0500 | −0.1637 | −0.0447 |
+| 2 | 2.3194 | 2.3597 | 2.4953 | 2.4474 | 2.3236 | −0.0403 | −0.1759 | −0.0042 |
+
+- 読み: 台を 2→4 に足すと −0.04〜−0.05 伸びた（V1、種の幅 0.015 より上）＝2 台で頭打ちではない。shard4−full6 は −0.045・−0.004＝4 台（各 1.5 MB）は 1 台が 6 MB を 4 倍の歩数で学んだ所に届いた。種 1 は越えたが種 2 は同じ＝**「1 台を越えた」とは言わない**（2 種で符号は揃うが大きさが揃わない）
+- gen_held: shard4 2.1041・2.1081 対 full6 2.1231・2.0849（種 2 は full6 が良い）。0.75 MB の点 2.4159・2.4093
+- 限界: 2 種だけ・K は 1 つ・4 台は同じ初期値から。same4 は走らせず第 4 歩の same の写し（DET-4 の same4＝same を根拠に）。det のログは直す前の道具で取ったもの（頭に seed と starts があり、直した判定が読めた）
+- §4 により次は §5（同意した記録を MB で DMN の窓へ）＝第 6 歩の設計 `b6-step6.md`
