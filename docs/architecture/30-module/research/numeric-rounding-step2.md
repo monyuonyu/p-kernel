@@ -31,3 +31,10 @@ R1（`numeric-rounding-results.md`）は RED (R1a)。ただし 3 KB を 8〜16 �
 S 8 種 × 4 ビルド＝32 本は短い。M は 6,144 歩で 1 本 約 40 分、4 種 × 4＝16 本を 4 本ずつで約 3 時間。CI の自己ホストと重ねない
 
 監査-275 注つき PASS（R1 の赤は墓に残り、線は動いていない）。作る回へ（測る前に足す）: ① M の 4 種では d の平均の標準誤差が 0.01 を超えうる＝R2a の赤が偏りか散りかを分けられない。平均 ± 2 標準誤差を読みに出し、R2a 赤でも |平均| < 2 標準誤差なら「判定不能」と書く（線は変えない）② 文 `/build/b6c/full6/train.txt` はリポジトリの外＝sha256 を設計に書き、判定で確かめる
+
+## 6. 道具（12-13 12:30 の回、feat/round-step2、監査待ち）
+
+- `tests/llm/round_curve_test.c`（b6_curve_test の plain の写し、点 48/96/192 KB、bpb は 6 桁、頭に build 名）・`run_round2.sh`（4 ビルド、S 種 1〜8＋off2、M 種 1〜4、R2_TIERS で S だけ先に）・判定 `round2_check.py`
+- 文の sha256 を判定に固定: 33a33d7bb3840c9bceae51abfe65a931d407510caae38d264525127de0d59cea（`/build/b6c/full6/train.txt`、6,690,863 B）＝注②
+- 注①: R2a だけが赤で、その全部が |平均| < 2 標準誤差なら UNDECIDED (R2a)、exit 3（線は動かさない）
+- 自己試験 `round2_selftest.py` Z0〜Z9: 中身の無い判定で 9/10 赤 → 判定ありで 10/10
