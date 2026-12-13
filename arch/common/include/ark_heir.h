@@ -10,7 +10,9 @@
  * W seconds after it arrived, by this custodian's clock, unless before that
  * the custodian saw a self/rec or self/heir version NEWER than the largest it
  * knew when the offer arrived (newer = a larger version number, never a time;
- * fixing the heirs is a sign of life too, so it drops every waiting offer). */
+ * fixing the heirs is a sign of life too, so it drops every waiting offer).
+ * A dropped offer is gone: the same key offering again later is a new offer
+ * that waits W from its own arrival (a resend of a waiting one keeps its clock). */
 #ifndef PKERNEL_ARK_HEIR_H
 #define PKERNEL_ARK_HEIR_H
 

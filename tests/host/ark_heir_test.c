@@ -24,7 +24,9 @@
  *   -DARKH_NC_NO_WAIT [arkh-h2]; -DARKH_NC_NO_NEWER [arkh-h3-rec] [arkh-h3-heir]
  *   [arkh-h4-removed]; -DARKH_NC_NO_KEY [arkh-h4-key]; -DARKH_NC_BY_TIME
  *   [arkh-h3-resend]; -DARKH_NC_OFFER_VER [arkh-h4-key]; -DARKH_NC_HEIR_NOT_NEWER
- *   [arkh-h3-heir] [arkh-h4-removed]. Output "SUMMARY: <n> FAIL". */
+ *   [arkh-h3-heir] [arkh-h4-removed]; NO_WAIT and NO_NEWER also redden
+ *   [arkh-h3-reoffer]. Two for the re-offer: -DARKH_NC_REOFFER_LOCK and
+ *   -DARKH_NC_RESEND_RESETS [arkh-h3-reoffer]. Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>
 #include "ark_heir.h"

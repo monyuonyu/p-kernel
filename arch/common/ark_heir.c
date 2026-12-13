@@ -6,7 +6,10 @@
  *   -DARKH_NC_BY_TIME         newness by arrival time: any version seen after
  *                             the offer arrived drops it (a resend too)
  *   -DARKH_NC_OFFER_VER       offer checks the key in the list it carries
- *   -DARKH_NC_HEIR_NOT_NEWER  a newer self/heir is not a sign of life */
+ *   -DARKH_NC_HEIR_NOT_NEWER  a newer self/heir is not a sign of life
+ * and two for the re-offer (audit-286):
+ *   -DARKH_NC_REOFFER_LOCK    a new offer after a drop is a "resend" (locked out)
+ *   -DARKH_NC_RESEND_RESETS   every resend restarts the wait */
 #include "ark_heir.h"
 #include <string.h>
 
@@ -35,6 +38,30 @@ static arkh_offer_t *find_offer(arkh_custody_t *c, const uint8_t *key)
         if (c->offers[i].used && memcmp(c->offers[i].key, key, ARKH_KEY_LEN) == 0)
             return &c->offers[i];
     return NULL;
+}
+
+#define ARKH_GONE 0xFFFFFFFFu             /* rec_at/heir_at of a dropped offer */
+
+/* did the owner show a newer version since o arrived (§2, by numbers) */
+static int newer_since(const arkh_custody_t *c, const arkh_offer_t *o)
+{
+    int newer = 0;
+    (void)c; (void)o;
+#ifndef ARKH_NC_NO_NEWER
+    if (c->max_rec > o->rec_at) newer = 1;
+#ifndef ARKH_NC_HEIR_NOT_NEWER
+    if (c->max_heir > o->heir_at) newer = 1;
+#endif
+#endif
+#ifdef ARKH_NC_BY_TIME
+    newer = g_last_seen_t > o->t_recv;
+#endif
+    return newer;
+}
+/* dropped already (marked by a poll), or would be at the next poll */
+static int offer_gone(const arkh_custody_t *c, const arkh_offer_t *o)
+{
+    return o->rec_at == ARKH_GONE || newer_since(c, o);
 }
 
 int arkh_see_heir(arkh_custody_t *c, uint32_t ver, const uint8_t (*heirs)[ARKH_KEY_LEN],
@@ -82,9 +109,19 @@ int arkh_offer(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint32_t poin
 #endif
     if (c->wait_s < ARKH_W_MIN) return ARKH_DROP;  /* no self/heir known yet */
     arkh_offer_t *o = find_offer(c, key);
-    if (o) return ARKH_KEPT;              /* the first arrival's clock counts */
-    for (int i = 0; i < ARKH_OFFERS_MAX; i++)
-        if (!c->offers[i].used) { o = &c->offers[i]; break; }
+#if defined(ARKH_NC_REOFFER_LOCK)
+    (void)offer_gone;
+    if (o) return ARKH_KEPT;              /* falsifier: dbbb0a1b's lock-out */
+#elif defined(ARKH_NC_RESEND_RESETS)
+    (void)offer_gone;                     /* falsifier: every resend restarts the clock */
+#else
+    if (o && !offer_gone(c, o)) return ARKH_KEPT;  /* a resend: the first arrival's clock counts */
+#endif
+    /* a dropped offer is gone (§2): this one is new and waits W from now, in the
+     * same row (audit-286: the old row's marker locked the heir out for good) */
+    if (!o)
+        for (int i = 0; i < ARKH_OFFERS_MAX; i++)
+            if (!c->offers[i].used) { o = &c->offers[i]; break; }
     if (!o) return ARKH_DROP;
     memcpy(o->key, key, ARKH_KEY_LEN);
     o->t_recv = now;
@@ -99,22 +136,12 @@ int arkh_poll(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint64_t now)
     if (!c || !key) return ARKH_E_ARG;
     arkh_offer_t *o = find_offer(c, key);
     if (!o) return ARKH_NONE;
-    int newer = 0;
-#ifndef ARKH_NC_NO_NEWER
-    if (c->max_rec > o->rec_at) newer = 1;
-#ifndef ARKH_NC_HEIR_NOT_NEWER
-    if (c->max_heir > o->heir_at) newer = 1;
-#endif
-#endif
-#ifdef ARKH_NC_BY_TIME
-    newer = g_last_seen_t > o->t_recv;
-#endif
-    if (newer) {
-        o->rec_at = 0xFFFFFFFFu;          /* dropped for good: keep the row as a marker */
-        o->heir_at = 0xFFFFFFFFu;
+    if (newer_since(c, o)) {
+        o->rec_at = ARKH_GONE;          /* dropped: the row stays as a marker until a new offer */
+        o->heir_at = ARKH_GONE;
         return ARKH_DROPPED;
     }
-    if (o->rec_at == 0xFFFFFFFFu) return ARKH_DROPPED;
+    if (o->rec_at == ARKH_GONE) return ARKH_DROPPED;
 #ifndef ARKH_NC_NO_WAIT
     if (now < o->t_recv || now - o->t_recv < c->wait_s) return ARKH_WAIT;
 #else
