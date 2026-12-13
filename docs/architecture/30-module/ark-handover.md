@@ -44,3 +44,7 @@
 ## 6. 順番
 
 v1 の E3 → Shamir の部品と H1 → 申し出と待ち（H2〜H4）→ 分け直し（H5）→ 画面（W と限界を見せる）
+
+## 7. 実装の記録
+
+- **第 1 切れ（2026-12-13、feat/ark-shamir、監査待ち）**: `arch/common/ark_shamir.c`（GF(2^8) は 0x11B、表なしの掛け算、係数は呼び手が渡す＝試験は決定的）。試験 `tests/host/run_ark_shamir.sh`（ASan＋UBSan）: [arks-gf] FIPS-197 の積と逆元の一意、[arks-h1-k] n=3〜5・k=2〜n の全部の k 個の組 164 通りが戻る（順を逆にしても）、[arks-h1-km1] k−1 個の組 200 通りはどれも戻らない、[arks-len1]、[arks-args]。試験先＝中身の無い部品で 5 件とも赤。陰性: LOW_DEGREE→h1-km1、X_BY_INDEX→h1-k と len1、GF_NO_REDUCE→gf・h1-k・len1。製品からはまだ呼ばない＝crown 不変。次は申し出と待ち（H2〜H4）

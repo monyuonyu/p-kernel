@@ -1264,6 +1264,12 @@ jobs:
           grep -aF '[ark-crypto] ALL PASS' ark_crypto.log
           timeout 120 tests/host/run_ark_crypto.sh nc | tee ark_crypto_nc.log
           grep -aF '[ark-crypto] NC RED as expected' ark_crypto_nc.log
+          # ark-handover.md H1: Shamir over GF(2^8) (k shares give K, k-1 do not); nc:
+          # LOW_DEGREE, X_BY_INDEX, GF_NO_REDUCE redden their checks only. ~2 s.
+          timeout 60 tests/host/run_ark_shamir.sh | tee ark_shamir.log
+          grep -aF '[ark-shamir] ALL PASS' ark_shamir.log
+          timeout 60 tests/host/run_ark_shamir.sh nc | tee ark_shamir_nc.log
+          grep -aF '[ark-shamir] NC RED as expected' ark_shamir_nc.log
           # the same parts inside the kernel: the shell verb `ark crypto` (5 lines; locally
           # -DARKC_NC_NO_CLAMP reddens x25519 and wrap, -DARKC_NC_TAG_NOCHECK tamper).
           # Build the plain kernel first: run_mind_record_pull.sh (two steps up) cleans
