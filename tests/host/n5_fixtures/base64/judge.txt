@@ -1,0 +1,7 @@
+[n5c] MISSING run N=128 S0
+[n5c] MISSING run N=128 S1
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 1 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] INCOMPLETE: N=128 S0; N=128 S1
