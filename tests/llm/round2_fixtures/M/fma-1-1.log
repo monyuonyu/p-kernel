@@ -1,0 +1,5 @@
+[r2] arm build=fma tier=M seed=1 lr=0.001 held_windows=331
+[r2] point U=49152 k=1536 bpb=3.355159 wins=331 skipped=0
+[r2] point U=98304 k=3072 bpb=3.263689 wins=331 skipped=0
+[r2] point U=196608 k=6144 bpb=3.081543 wins=331 skipped=0
+[r2] done

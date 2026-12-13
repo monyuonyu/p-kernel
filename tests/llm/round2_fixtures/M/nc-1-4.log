@@ -1,0 +1,5 @@
+[r2] arm build=nc tier=M seed=4 lr=0.0005 held_windows=331
+[r2] point U=49152 k=1536 bpb=3.254828 wins=331 skipped=0
+[r2] point U=98304 k=3072 bpb=3.106398 wins=331 skipped=0
+[r2] point U=196608 k=6144 bpb=2.950416 wins=331 skipped=0
+[r2] done

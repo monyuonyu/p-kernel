@@ -1,0 +1,52 @@
+[round2] judge self-test ok
+[round2] built off fma fm nc; fma 77 fm 85 
+[round2] fm tier 1 seed 1 rc=0
+[round2] fma tier 1 seed 1 rc=0
+[round2] nc tier 1 seed 1 rc=0
+[round2] off tier 1 seed 1 rc=0
+[round2] fma tier 1 seed 2 rc=0
+[round2] fm tier 1 seed 2 rc=0
+[round2] off tier 1 seed 2 rc=0
+[round2] nc tier 1 seed 2 rc=0
+[round2] fm tier 1 seed 3 rc=0
+[round2] fma tier 1 seed 3 rc=0
+[round2] off tier 1 seed 3 rc=0
+[round2] nc tier 1 seed 3 rc=0
+[round2] fm tier 1 seed 4 rc=0
+[round2] fma tier 1 seed 4 rc=0
+[round2] off tier 1 seed 4 rc=0
+[round2] nc tier 1 seed 4 rc=0
+[round2] PASS ALL-ARMS 4 builds x (S 8 + M 4 seeds) and off2, 3 points each
+[round2] PASS R2c the shipped S seed 1 twice: the same point lines
+[round2] R2a fma S U=49152: mean d +0.0033 +- 0.0105 (2 SE), max |d| 0.0241
+[round2] R2a fma S U=98304: mean d -0.0231 +- 0.0129 (2 SE), max |d| 0.0505
+[round2] R2a fma S U=196608: mean d -0.0037 +- 0.0200 (2 SE), max |d| 0.0508
+[round2] R2a fma M U=49152: mean d +0.0298 +- 0.0573 (2 SE), max |d| 0.0884
+[round2] R2a fma M U=98304: mean d +0.0217 +- 0.0560 (2 SE), max |d| 0.0984
+[round2] R2a fma M U=196608: mean d +0.0351 +- 0.0929 (2 SE), max |d| 0.1681
+[round2] R2a fm S U=49152: mean d +0.0064 +- 0.0059 (2 SE), max |d| 0.0174
+[round2] R2a fm S U=98304: mean d -0.0079 +- 0.0116 (2 SE), max |d| 0.0290
+[round2] R2a fm S U=196608: mean d +0.0005 +- 0.0146 (2 SE), max |d| 0.0374
+[round2] R2a fm M U=49152: mean d +0.0197 +- 0.0599 (2 SE), max |d| 0.0955
+[round2] R2a fm M U=98304: mean d +0.0432 +- 0.0512 (2 SE), max |d| 0.1150
+[round2] R2a fm M U=196608: mean d +0.0537 +- 0.1175 (2 SE), max |d| 0.2268
+[round2] RED R2a fma S U=98304 |mean d| 0.0231 > 0.01 (2 SE 0.0129)
+[round2] RED R2a fma M U=49152 |mean d| 0.0298 > 0.01 (2 SE 0.0573)
+[round2] RED R2a fma M U=98304 |mean d| 0.0217 > 0.01 (2 SE 0.0560)
+[round2] RED R2a fma M U=196608 |mean d| 0.0351 > 0.01 (2 SE 0.0929)
+[round2] RED R2a fm M U=49152 |mean d| 0.0197 > 0.01 (2 SE 0.0599)
+[round2] RED R2a fm M U=98304 |mean d| 0.0432 > 0.01 (2 SE 0.0512)
+[round2] RED R2a fm M U=196608 |mean d| 0.0537 > 0.01 (2 SE 0.1175)
+[round2] RED R2b fma M U=98304 max |d| 0.0984 > seed range 0.0563
+[round2] RED R2b fma M U=196608 max |d| 0.1681 > seed range 0.0598
+[round2] RED R2b fm M U=49152 max |d| 0.0955 > seed range 0.0887
+[round2] RED R2b fm M U=98304 max |d| 0.1150 > seed range 0.0563
+[round2] RED R2b fm M U=196608 max |d| 0.2268 > seed range 0.0598
+[round2] NC nc S U=49152: mean d +0.0138 +- 0.0224 (2 SE), max |d| 0.0640
+[round2] NC nc S U=98304: mean d -0.0640 +- 0.0288 (2 SE), max |d| 0.1160
+[round2] NC nc S U=196608: mean d -0.0720 +- 0.0341 (2 SE), max |d| 0.1322
+[round2] NC nc M U=49152: mean d -0.1244 +- 0.0639 (2 SE), max |d| 0.2087
+[round2] NC nc M U=98304: mean d -0.1765 +- 0.0309 (2 SE), max |d| 0.2072
+[round2] NC nc M U=196608: mean d -0.2282 +- 0.0683 (2 SE), max |d| 0.2974
+[round2] PASS NC half the rate is R2a red (6 of 6 points)
+[round2] RED (R2a R2b)
