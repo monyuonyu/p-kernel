@@ -27,3 +27,5 @@
 ## 5. 言わないこと
 
 棚の文の質（記録が日常の会話として良いか）は門にしない。Android の上限（1.5 MB のファイル）とベアメタルは別の項目。
+
+監査-286（12-13）注つき PASS（設計）: 名指した dmn_pass_window・st_shard_start・student_replay_drop_ark・st_region_round・pfs_dur_write（ローカルのファイル、長さの上限なし）は実在。注: ① §2 の「割合は D2 で固定」は D2 が下限（1/4 以上）しか決めていない＝実装の前に割合を 1 つ決めて §3 に書く ② D3 は st_shard_start の性質でほぼ自明、歯は陰性と DET-6 にある ③ 棚に足すたびに 1.5 MB を fsync で書き直すと重い＝追記か lazy の扉を検討。
