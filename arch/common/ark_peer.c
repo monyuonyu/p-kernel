@@ -1,15 +1,224 @@
 /* ark_peer.c - the carrier of ark_pub.c's record (see ark_peer.h).
- * TEST TARGET (2026-12-14): the verbs only, nothing goes on the wire. */
+ *
+ * Wire (pmesh, ARKPEER_PORT, little endian):
+ *   ask    magic APQ1 u32 | version u32                         (8 B)
+ *   answer magic APR1 u32 | the record ARKP_REC_LEN             (148 B)
+ * The answer is built once (ark key from ark_rec.c, which never replaces an
+ * ark.key; signed with the node key by sign.h, whose secret is not handed out)
+ * and kept; its seq is 1 (the ark key of a node key never changes: a new ark
+ * key comes only with a reinstalled node = a new node key = forget).
+ *
+ * The asker takes an answer only from the node it asked, while the ask is open
+ * (an unsolicited answer is counted and dropped), checks it with arkp_accept
+ * under the pmesh source as the name, and the shell side saves the pins to
+ * ark.pins (no file I/O on the net task).
+ * Falsifiers: ark_pub.c's -DARKP_NC_* (run_ark_peer.sh uses -DARKP_NC_NOPIN). */
 #include "ark_peer.h"
+#include "ark_pub.h"
+#include "pmesh.h"
+#include "drpc.h"
+#include "sign.h"
 
-void ark_peer_init(void) { }
+extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
+extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
+extern INT ark_rec_pub_try(U1 out[32]);
+IMPORT void sio_send_frame(const UB *buf, INT size);
+
+#define PINS_FILE  "ark.pins"
+#define PINS_MAGIC 0x31504B41u            /* "AKP1" */
+#define NO_ASK     0xFFFFFFFFu
+
+static arkp_pins pins;
+static INT       pins_loaded;
+static ID        pins_sem = -1;
+static U1        myrec[4 + ARKP_REC_LEN];
+static INT       myrec_ok, myrec_busy;
+static volatile UW  ask_node = NO_ASK;
+static volatile INT ask_done, ask_res;
+static UW        unsolicited;
+
+static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
+static void put32(U1 *p, UW v) { p[0] = (U1)v; p[1] = (U1)(v >> 8); p[2] = (U1)(v >> 16); p[3] = (U1)(v >> 24); }
+static UW   get32(const U1 *p) { return (UW)p[0] | (UW)p[1] << 8 | (UW)p[2] << 16 | (UW)p[3] << 24; }
+static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
+static void dec(char *b, UW v) { char t[12]; INT i = 0; do { t[i++] = (char)('0' + v % 10); v /= 10; } while (v); while (i) *b++ = t[--i]; *b = 0; }
+static void hex(char *b, const U1 *p, UW n)
+{
+    static const char h[] = "0123456789abcdef";
+    for (UW i = 0; i < n; i++) { b[2 * i] = h[p[i] >> 4]; b[2 * i + 1] = h[p[i] & 15]; }
+    b[2 * n] = 0;
+}
+static void lock(void)   { if (pins_sem >= 0) tk_wai_sem(pins_sem, 1, TMO_FEVR); }
+static void unlock(void) { if (pins_sem >= 0) tk_sig_sem(pins_sem, 1); }
+
+/* ---- the pin file (shell side only) ------------------------------------- */
+static void pins_load(void)
+{
+    if (pins_loaded) return;
+    static U1 b[8 + sizeof pins.p];
+    INT n = pfs_dur_read(PINS_FILE, b, sizeof b);
+    lock();
+    pins.n = 0;
+    if (n >= 8 && get32(b) == PINS_MAGIC) {
+        UW c = get32(b + 4);
+        if (c <= ARKP_PIN_MAX && (UW)n == 8 + c * sizeof pins.p[0]) {
+            cpy(pins.p, b + 8, c * sizeof pins.p[0]);
+            pins.n = (int)c;
+        }
+    }
+    pins_loaded = 1;
+    unlock();
+}
+static INT pins_save(void)
+{
+    static U1 b[8 + sizeof pins.p];
+    lock();
+    UW c = (UW)pins.n;
+    put32(b, PINS_MAGIC); put32(b + 4, c);
+    cpy(b + 8, pins.p, c * sizeof pins.p[0]);
+    unlock();
+    return pfs_dur_write(PINS_FILE, b, 8 + c * sizeof pins.p[0]);
+}
+
+/* ---- the net side --------------------------------------------------------- */
+/* the answer, built once; 0 ok, -1 no ark key, -2 busy */
+static INT myrec_get(void)
+{
+    if (myrec_ok) return 0;
+    if (__atomic_exchange_n(&myrec_busy, 1, __ATOMIC_ACQ_REL)) return -2;
+    INT r = -2;
+    U1 apub[32];
+    if (drpc_my_node != PK_NODE_NONE && sign_node_key_ensure()) {
+        r = ark_rec_pub_try(apub);
+        if (r == 0) {
+            put32(myrec, ARKPEER_REC_MAGIC);
+            arkp_body(myrec + 4, drpc_my_node, 1, apub, sign_node_pubkey());
+            if (sign_artifact(myrec + 4, ARKP_BODY_LEN, myrec + 4 + ARKP_BODY_LEN)) myrec_ok = 1;
+            else r = -2;
+        }
+    }
+    __atomic_store_n(&myrec_busy, 0, __ATOMIC_RELEASE);
+    return r;
+}
+
+static void rx(pk_node_t src, UH port, const UB *d, UH len)
+{
+    (void)port;
+    char n[12];
+    if (len == 8 && get32(d) == ARKPEER_ASK_MAGIC) {
+        INT r = myrec_get();
+        dec(n, src);
+        if (r == 0) {
+            pmesh_send(src, ARKPEER_PORT, myrec, sizeof myrec);
+            con("[ark-peer] asked by "); con(n); con(": answered\r\n");
+        } else {
+            con("[ark-peer] asked by "); con(n); con(r == -1 ? ": no ark key\r\n" : ": busy\r\n");
+        }
+        return;
+    }
+    if (len == sizeof myrec && get32(d) == ARKPEER_REC_MAGIC) {
+        if ((UW)src != ask_node || ask_done) { unsolicited++; return; }
+        lock();
+        INT r = arkp_accept(&pins, (uint32_t)src, d + 4);
+        unlock();
+        ask_res = r;
+        __atomic_store_n(&ask_done, 1, __ATOMIC_RELEASE);
+    }
+}
+
+void ark_peer_init(void)
+{
+    T_CSEM cs = { .exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 1, .maxsem = 1 };
+    pins_sem = tk_cre_sem(&cs);
+    if (pmesh_bind(ARKPEER_PORT, rx) != 0) con("[ark-peer] pmesh port not bound (table full)\r\n");
+}
+
+/* ---- the shell ----------------------------------------------------------- */
+static const UB *skip(const UB *a, UW *al) { while (*al && (*a == ' ' || *a == '\t')) { a++; (*al)--; } return a; }
+static UW wlen(const UB *a, UW al) { UW n = 0; while (n < al && a[n] != ' ' && a[n] != '\t') n++; return n; }
+static INT is(const UB *a, UW n, const char *w) { UW i = 0; while (w[i] && i < n && a[i] == (UB)w[i]) i++; return i == n && w[i] == 0; }
+static INT num(const UB *a, UW al, UW *v)
+{
+    a = skip(a, &al);
+    UW n = wlen(a, al), x = 0;
+    if (n == 0 || n > 5) return -1;
+    for (UW i = 0; i < n; i++) { if (a[i] < '0' || a[i] > '9') return -1; x = x * 10 + (UW)(a[i] - '0'); }
+    *v = x; return 0;
+}
+
+static void say_key(void (*pr)(const char *), const char *pre, UW node, const char *mid, const U1 *k)
+{
+    char n[12], h[65];
+    dec(n, node); hex(h, k, 32);
+    pr(pre); pr(n); pr(mid); pr(h); pr("\r\n");
+}
+
+static void cmd_ask(UW node, void (*pr)(const char *))
+{
+    char n[12]; dec(n, node);
+    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return; }
+    if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return; }
+    pins_load();
+    U1 q[8]; put32(q, ARKPEER_ASK_MAGIC); put32(q + 4, 1);
+    __atomic_store_n(&ask_done, 0, __ATOMIC_RELEASE);
+    ask_node = node;
+    for (UW t = 0; t < ARKPEER_ASK_MS / 100; t++) {
+        if (t % 10 == 0) pmesh_send((pk_node_t)node, ARKPEER_PORT, q, sizeof q);
+        tk_dly_tsk(100);
+        if (__atomic_load_n(&ask_done, __ATOMIC_ACQUIRE)) break;
+    }
+    INT done = __atomic_load_n(&ask_done, __ATOMIC_ACQUIRE);
+    ask_node = NO_ASK;
+    if (!done) { pr("[ark-peer] ask "); pr(n); pr(": no answer\r\n"); return; }
+    INT r = ask_res;
+    U1 k[32]; INT have = 0;
+    lock();
+    const U1 *p = arkp_ark_pub(&pins, node);
+    if (p) { cpy(k, p, 32); have = 1; }
+    unlock();
+    if ((r == ARKP_NEW || r == ARKP_NEWER) && have) {
+        INT w = pins_save();
+        say_key(pr, "[ark-peer] ask ", node, r == ARKP_NEW ? ": NEW ark " : ": NEWER ark ", k);
+        if (w != 0) pr("[ark-peer] warning: ark.pins not written (PKERNEL_PFS_DIR?)\r\n");
+    } else if (r == ARKP_STALE && have) {
+        say_key(pr, "[ark-peer] ask ", node, ": STALE ark ", k);
+    } else if (r == ARKP_E_OTHER) {
+        pr("[ark-peer] ask "); pr(n); pr(": refused (another node key; `ark peer forget "); pr(n); pr("` to take it)\r\n");
+    } else {
+        char c[12]; dec(c, (UW)(-r));
+        pr("[ark-peer] ask "); pr(n); pr(": refused (bad record, -"); pr(c); pr(")\r\n");
+    }
+}
 
 void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
 {
-    while (al && (*a == ' ' || *a == '\t')) { a++; al--; }
-    if (al >= 4 && a[0] == 's' && a[1] == 'e' && a[2] == 'l' && a[3] == 'f') { pr("[ark-peer] self: no ark key\r\n"); return; }
-    if (al >= 3 && a[0] == 'a' && a[1] == 's' && a[2] == 'k') { pr("[ark-peer] ask ?: no answer\r\n"); return; }
-    if (al >= 4 && a[0] == 'l' && a[1] == 'i' && a[2] == 's' && a[3] == 't') { pr("[ark-peer] pins: 0\r\n"); return; }
-    if (al >= 6 && a[0] == 'f') { pr("[ark-peer] no pin\r\n"); return; }
-    pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
+    a = skip(a, &al);
+    UW n = wlen(a, al), v;
+    if (is(a, n, "self")) {
+        U1 k[32];
+        INT r = ark_rec_pub_try(k);
+        if (r == 0) say_key(pr, "[ark-peer] self node ", drpc_my_node, " ark ", k);
+        else pr(r == -1 ? "[ark-peer] self: no ark key\r\n" : "[ark-peer] self: busy, try again\r\n");
+    } else if (is(a, n, "ask") && num(a + n, al - n, &v) == 0) {
+        cmd_ask(v, pr);
+    } else if (is(a, n, "list")) {
+        pins_load();
+        static arkp_pins c;
+        lock(); c = pins; unlock();
+        char s[12], q[12], h[65];
+        for (int i = 0; i < c.n; i++) {
+            dec(q, c.p[i].node); dec(s, c.p[i].seq); hex(h, c.p[i].ark_pub, 32);
+            pr("[ark-peer] pin "); pr(q); pr(" seq "); pr(s); pr(" ark "); pr(h); pr("\r\n");
+        }
+        dec(s, (UW)c.n); dec(q, unsolicited);
+        pr("[ark-peer] pins: "); pr(s); pr(" (unsolicited answers dropped: "); pr(q); pr(")\r\n");
+    } else if (is(a, n, "forget") && num(a + n, al - n, &v) == 0) {
+        pins_load();
+        lock(); INT f = arkp_forget(&pins, v); unlock();
+        char s[12]; dec(s, v);
+        if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
+        else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
+    } else {
+        pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
+    }
 }

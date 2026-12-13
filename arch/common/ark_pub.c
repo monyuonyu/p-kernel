@@ -20,16 +20,24 @@ static uint32_t get32(const uint8_t *p)
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-int arkp_make(uint8_t out[ARKP_REC_LEN], uint32_t node, uint32_t seq,
-              const uint8_t ark_pub[32], const uint8_t ed_sk[64])
+int arkp_body(uint8_t out[ARKP_BODY_LEN], uint32_t node, uint32_t seq,
+              const uint8_t ark_pub[32], const uint8_t ed_pub[32])
 {
-    if (!out || !ark_pub || !ed_sk) return ARKP_E_ARG;
+    if (!out || !ark_pub || !ed_pub) return ARKP_E_ARG;
     put32(out, ARKP_MAGIC);
     put32(out + 4, ARKP_VERSION);
     put32(out + 8, node);
     put32(out + 12, seq);
     memcpy(out + 16, ark_pub, 32);
-    memcpy(out + 48, ed_sk + 32, 32);          /* sk = seed || public */
+    memcpy(out + 48, ed_pub, 32);
+    return ARKP_BODY_LEN;
+}
+
+int arkp_make(uint8_t out[ARKP_REC_LEN], uint32_t node, uint32_t seq,
+              const uint8_t ark_pub[32], const uint8_t ed_sk[64])
+{
+    if (!out || !ark_pub || !ed_sk) return ARKP_E_ARG;
+    arkp_body(out, node, seq, ark_pub, ed_sk + 32);   /* sk = seed || public */
     if (!ed25519_sign(out + ARKP_BODY_LEN, out, ARKP_BODY_LEN, ed_sk)) return ARKP_E_ARG;
     return ARKP_REC_LEN;
 }

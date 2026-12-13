@@ -1316,6 +1316,17 @@ jobs:
           timeout 600 tests/host/run_ark_e3.sh | tee ark_e3.log
           grep -aF '[ark-e3] ALL PASS' ark_e3.log
 
+      # ark-handover.md section 8 4a slice 2 (ARK-PUB-CARRIER): a node asks a peer for its
+      # signed ark key record over its own pmesh port (relay + 3 nodes): the key equals the
+      # peer's self, a second ask is STALE, a node with no ark.key does not answer (and gets
+      # none), the pins survive a restart, a reinstalled node is refused until forget. The
+      # negative build (-DARKP_NC_NOPIN, p3 only) is in n2-negatives. ~2.5 min.
+      - name: ark peer key records (p1-p5)
+        run: |
+          make -C boot/linux_x86_64 -j4 > /dev/null
+          timeout 600 tests/host/run_ark_peer.sh | tee ark_peer.log
+          grep -aF '[ark-peer] ALL PASS' ark_peer.log
+
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
       # -DARK_REC_LEARN_NOVER, -DARK_REC_NO_WITHDRAW) run inside the script. It rebuilds and cleans.
@@ -2027,6 +2038,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_REC_KEY_REPLACE >/dev/null
           ARK_E3_EXPECT_RED="e3x" timeout 600 tests/host/run_ark_e3.sh | tee ark_e3_ARK_REC_KEY_REPLACE.log || true
           grep -aF "[ark-e3] NC RED as expected" ark_e3_ARK_REC_KEY_REPLACE.log
+          # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
+          ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
+          grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null

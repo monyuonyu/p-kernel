@@ -54,6 +54,12 @@ typedef struct {
     int      n;
 } arkp_pins;
 
+/* the signed body only (the first ARKP_BODY_LEN bytes of the record), for a
+ * caller that signs with a key it does not hand out (the product: sign.h's
+ * sign_artifact over these bytes into out + ARKP_BODY_LEN). ARKP_BODY_LEN or
+ * ARKP_E_ARG */
+int arkp_body(uint8_t out[ARKP_BODY_LEN], uint32_t node, uint32_t seq,
+              const uint8_t ark_pub[32], const uint8_t ed_pub[32]);
 /* the record of `node` at `seq`; ed_sk is the node's Ed25519 secret key
  * (seed || public, ed25519.h). ARKP_REC_LEN bytes, or ARKP_E_ARG */
 int arkp_make(uint8_t out[ARKP_REC_LEN], uint32_t node, uint32_t seq,
