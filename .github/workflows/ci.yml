@@ -1903,7 +1903,7 @@ jobs:
       # net_task and breathes. The DMN off (-DST_DMN_INTERVAL=1) so the only
       # compute is the console's. Container: master 3.8-5.5 s gaps per probe,
       # the fix 0 (2/2). PS_MAX=3 / PS_TAU=400 as [dmn-netstall] (GitHub not
-      # measured yet). -DPROBE_NC_NO_YIELD must turn p2 red. About 5 min. Leaves the plain kernel.
+      # measured yet). -DPROBE_NC_NO_YIELD must turn p2 red. About 10 min with the quant arms. Leaves the plain kernel.
       - name: the console's probe does not stall net_task ([probe-stall], BLOCKING)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DST_DMN_INTERVAL=1 >/dev/null
@@ -1916,6 +1916,12 @@ jobs:
           PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps-nc timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_nc.log || true
           grep -aF '[probe-stall] p2-longest FAIL' probe_stall_nc.log
           grep -aF '[probe-stall] t0-idle PASS' probe_stall_nc.log
+          # CONSOLE-VERB-STALL slice 1: `student quant` and `student loss` the same way (PS_VERB=quant)
+          PS_VERB=quant PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_q.log
+          grep -aF '[probe-stall] ALL PASS' probe_stall_q.log
+          PS_VERB=quant PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps-nc timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_q_nc.log || true
+          grep -aF '[probe-stall] p2-longest FAIL' probe_stall_q_nc.log
+          grep -aF '[probe-stall] t0-idle PASS' probe_stall_q_nc.log
       - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null
