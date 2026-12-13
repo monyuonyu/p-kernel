@@ -2587,8 +2587,9 @@ int student_shell_cmd(const char *args, emit_fn emit)
         int cn = cradle_corpus_len();
         st_split sp = st_held_split(cn, ST_DMN_SEQLEN);
         int hw = sp.heldw, te = sp.train_end;
-        float f32 = heldout_loss(&g_student, ST_DMN_SEQLEN, te, hw);
-        float ql  = heldout_loss(&qm, ST_DMN_SEQLEN, te, hw);
+        /* CONSOLE-VERB-STALL: read like the probes (console under net_task, breathing) */
+        float f32 = heldout_loss_probe(&g_student, ST_DMN_SEQLEN, te, hw);
+        float ql  = heldout_loss_probe(&qm, ST_DMN_SEQLEN, te, hw);
         snprintf(line, sizeof line,
                  "[st-quant] bits=%ld gran=%s fp32=%.4f q=%.4f delta=%+.4f "
                  "bytes_q=%lu bytes_fp32=%lu held=%dwin\r\n",
@@ -2672,7 +2673,8 @@ int student_shell_cmd(const char *args, emit_fn emit)
         }
     }
 
-    float pre = heldout_loss(&g_student, seqlen, train_end, heldw);
+    /* CONSOLE-VERB-STALL: the reads of `student` / `student loss` like the probes */
+    float pre = heldout_loss_probe(&g_student, seqlen, train_end, heldw);
     snprintf(line, sizeof line, "[baby] held-out loss (before) = %.4f nats\r\n",
              (double)pre);
     emit(line);
@@ -2707,7 +2709,7 @@ int student_shell_cmd(const char *args, emit_fn emit)
         student_seen_note(cc, cn, train_end);
     }
 
-    float post = heldout_loss(&g_student, seqlen, train_end, heldw);
+    float post = heldout_loss_probe(&g_student, seqlen, train_end, heldw);
     snprintf(line, sizeof line,
              "[baby] held-out loss (after)  = %.4f nats  (drop %.4f, %.1f%% of chance)\r\n",
              (double)post, (double)(pre - post),
