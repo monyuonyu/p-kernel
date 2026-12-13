@@ -737,8 +737,9 @@ static void replay_ready(void)
  * the net records only: an ark record is a person's record in clear and stays
  * in RAM, as in the store (b-replay.md section 7; b6-step6.md section 2 said the
  * file, section 6 says why not); after a restart `ark rec teach` brings the
- * consented ones back. Written when 64 KB were added since the last write
- * (audit-286 note 3), so a crash loses at most 64 KB of the newest records. The buffer is malloc'd at
+ * consented ones back. Written at a DMN batch start when 64 KB were added
+ * since the last write (audit-286 note 3; not from the offer, whose caller
+ * holds the cradle region), so a crash loses the records added since. The buffer is malloc'd at
  * the first record (a node that never gets a lesson pays nothing).
  * Falsifiers: -DB6S6_NC_NONE the shelf never gives a window (D2 red);
  * -DB6S6_NC_KEEP_ON_DROP a withdrawal keeps the ark records (D4, S2 red). */
@@ -885,20 +886,25 @@ static void shelf_ready(void)
 
 void student_replay_offer(const uint8_t *bytes, int len, uint32_t tag)
 {
-    int save = 0;
     PK_NOSW_ENTER();
     replay_ready();
     (void)st_replay_add(&g_replay, bytes, len, tag);
     PK_NOSW_LEAVE();
     strp_save();
-    shelf_ready();                      /* file I/O outside the region */
+    /* [b6s6] the caller (cradle_lesson_ingest) holds its PK_NOSW region here:
+     * the shelf is read once (the first lesson after a boot, if no DMN batch
+     * started before) but never written from here; the 1.5 MB write waits for
+     * the next DMN batch start (shelf_flush, outside any region) */
+    shelf_ready();
     PK_NOSW_ENTER();
-    if (shelf_add(bytes, len, tag)) {
-        g_shelf_unsaved += len;
-        save = g_shelf_unsaved >= B6S6_SAVE_GAP;
-    }
+    if (shelf_add(bytes, len, tag)) g_shelf_unsaved += len;
     PK_NOSW_LEAVE();
-    if (save) shelf_save();
+}
+/* at a DMN batch start (no region held): write the shelf when 64 KB waited */
+static void shelf_flush(void)
+{
+    shelf_ready();
+    if (g_shelf_unsaved >= B6S6_SAVE_GAP) shelf_save();
 }
 
 static uint32_t replay_mix(uint32_t batch, uint32_t i)
@@ -1707,7 +1713,7 @@ int student_dmn_consolidate(void)
         /* the held-out split tracks the LIVE corpus source (lesson ring or
          * fixture) — exactly what the [cradle-teach] cert computes train_end
          * from. Snapshotted into the cursor for the whole batch. */
-        shelf_ready();                       /* [b6s6]: a restart reads the shelf back */
+        shelf_flush();                       /* [b6s6]: read back after a restart; the deferred write */
         int corpus_n = cradle_corpus_len();
         st_split sp = st_held_split(corpus_n, ST_DMN_SEQLEN);
         int trainw   = sp.trainw;
