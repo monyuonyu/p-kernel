@@ -90,7 +90,9 @@ int main(void)
         check(ok, "[arkp-sig] a flipped bit in seq, ark key, Ed25519 key, signature, or the node -> E_SIG, table unchanged");
     }
 
-    /* node */
+    /* node (a fresh table: under NOSIG the sig check's forged node 9 got in) */
+    memset(&T, 0, sizeof T);
+    (void)arkp_accept(&T, 7, r);
     a = arkp_accept(&T, 9, r);
     snprintf(what, sizeof what, "[arkp-node] node 7's record at arkpub/9: %d (want E_NODE), no pin for 9", a);
     check(a == ARKP_E_NODE && arkp_ark_pub(&T, 9) == NULL && T.n == 1, what);
