@@ -338,6 +338,26 @@ static UW next_hop(UW dst_ip)
     return NET_GW_IP;           /* default gateway */
 }
 
+#if defined(_TK_HOSTED_LIBC_) && !defined(N5ARP_NC_ARP)
+/* N5-ARP-OVERFLOW (research/n5-entry.md §16): on hosted, node v's MAC is
+ * 52:54:00:00:(v>>8):(v&255) (rtl8139.c) and its address 10.1.(v>>8).(v&255)
+ * (pk_node_ip), one to one, so a 10.1/16 peer needs no ARP. With ARP the
+ * table (DNODE_MAX+8 = 72) overflowed past 72 peers and the re-ARP broadcasts
+ * were 65-68% of a 96-node member's receive (udp_send drops on a miss, so the
+ * regions fell apart too). Only when this node is on 10.1/16 as well (the
+ * relay / loopback cluster); a LAN keeps ARP. Bare metal (a real NIC) keeps
+ * ARP. -DN5ARP_NC_ARP: ARP as before (the negative control). */
+static INT hosted_node_mac(UW ip, UB mac[6])
+{
+    if ((ip & IP4(255,255,0,0)) != IP4(10,1,0,0) ||
+        (NET_MY_IP & IP4(255,255,0,0)) != IP4(10,1,0,0)) return 0;
+    UB hi = (UB)(ip >> 16), lo = (UB)(ip >> 24);
+    if ((!hi && !lo) || (hi == 0xFF && lo == 0xFF)) return 0;
+    mac[0] = 0x52; mac[1] = 0x54; mac[2] = 0x00; mac[3] = 0x00; mac[4] = hi; mac[5] = lo;
+    return 1;
+}
+#endif
+
 /*
  * ip_send - build and send an IP packet
  *   dst_ip   : destination (IP4 format)
@@ -364,7 +384,11 @@ static INT ip_send(UW dst_ip, UB proto, const UB *payload, UH plen)
         for (INT i = 0; i < 6; i++) dst_mac[i] = 0xFF;
     } else {
         UW  hop = next_hop(dst_ip);
-        if (!arp_lookup(hop, dst_mac)) {
+        INT have = 0;
+#if defined(_TK_HOSTED_LIBC_) && !defined(N5ARP_NC_ARP)
+        have = hosted_node_mac(hop, dst_mac);
+#endif
+        if (!have && !arp_lookup(hop, dst_mac)) {
             arp_request(hop);
             return -1;          /* ARP pending — caller should retry */
         }
