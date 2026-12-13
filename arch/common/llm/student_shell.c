@@ -2664,7 +2664,12 @@ int student_shell_cmd(const char *args, emit_fn emit)
     {
         int cn; const uint8_t *cc = cradle_corpus(&cn);
         st_held_report hr;
-        if (st_held_check(cc, cn, seqlen, trainw, heldw, ST_HELD_K, &hr) >= 0)
+        /* CONSOLE-VERB-STALL: the two held-indep scans (no weights read) also
+         * run under net_task, so it can cut in; nothing to breathe */
+        int hon = probe_yield_begin();
+        int hrc = st_held_check(cc, cn, seqlen, trainw, heldw, ST_HELD_K, &hr);
+        probe_yield_end(hon);
+        if (hrc >= 0)
             snprintf(line, sizeof line,
                      "[held-indep] shared=%d/%d held %d-byte runs also in train, "
                      "wrapped=%d%s\r\n", hr.shared, hr.held_kgrams, ST_HELD_K,
@@ -2674,7 +2679,10 @@ int student_shell_cmd(const char *args, emit_fn emit)
                      "[held-indep] not checked (seqlen %d < %d)\r\n", seqlen, ST_HELD_K);
         emit(line);
         /* step 4: and against every corpus trained since boot (the record) */
-        if (st_held_check_record(cc, cn, seqlen, trainw, heldw, &g_seen, ST_HELD_K, &hr) >= 0) {
+        hon = probe_yield_begin();
+        hrc = st_held_check_record(cc, cn, seqlen, trainw, heldw, &g_seen, ST_HELD_K, &hr);
+        probe_yield_end(hon);
+        if (hrc >= 0) {
             snprintf(line, sizeof line,
                      "[held-indep] seen=%d/%d held runs in what this baby trained since "
                      "boot (record %u runs; may over-count)%s\r\n", hr.shared,
