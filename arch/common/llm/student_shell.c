@@ -754,7 +754,7 @@ static void replay_ready(void)
 #define B6S6_FILE     "ns1_corpus.bin"
 #define B6S6_MAGIC    0x53434B50u   /* "PKCS" */
 #define B6S6_SAVE_GAP 65536
-#define B6S6_F16      49152u        /* 3/4 of the store's other half */
+#define B6S6_F16      49152u        /* three quarters of the store's other half */
 typedef struct {
     uint8_t *buf;                    /* B6S6_CAP bytes, or NULL until the first record */
     int      len, n;                 /* bytes, records */
