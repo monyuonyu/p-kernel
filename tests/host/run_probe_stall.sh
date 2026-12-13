@@ -19,7 +19,8 @@
 #   p1 from the first probe to the tail, gaps > 100 ms <= PS_MAX (1)
 #   p2 the longest of them <= PS_TAU (250 ms, the region tau)
 # The probe values are printed (PS-VALUES) so two kernels can be compared.
-# Env: PS_KERNEL (binary), PS_N, PS_MAX, PS_TAU, PS_LOGDIR, PS_PORT.
+# Env: PS_KERNEL (binary), PS_N, PS_MAX, PS_TAU, PS_LOGDIR, PS_PORT,
+#      PS_VERB (probe | quant: `student quant` and `student loss`, CONSOLE-VERB-STALL).
 # ---------------------------------------------------------------------------
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,6 +32,10 @@ RELAY="$ROOT/relay/relay"
 [ -x "$RELAY" ] || { echo "[probe-stall] FATAL: no relay"; exit 1; }
 PORT="${PS_PORT:-7783}"
 PS_N="${PS_N:-4}"; PS_MAX="${PS_MAX:-1}"; PS_TAU="${PS_TAU:-250}"
+# PS_VERB=quant (CONSOLE-VERB-STALL): the console verbs are PS_N `student quant 8 row`
+# (two held-out reads each, the resident and an int8 copy) and one `student loss`
+# instead of the probes; p0 counts their lines. Default: probe.
+PS_VERB="${PS_VERB:-probe}"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_PFS_BACKEND PKERNEL_SUPERNODE \
       PKERNEL_NODE_SEED PKERNEL_NODE_WIDE PKERNEL_N2C_TEST_WIDE0
@@ -47,8 +52,13 @@ feed() {
     echo "echo PS-QUIET-BEGIN"; sleep 12; echo "echo PS-QUIET-END"; sleep 1
     echo "echo PS-PROBE-BEGIN"
     local k=0
-    while [ "$k" -lt "$PS_N" ]; do echo "cradle probe"; sleep 6; k=$((k + 1)); done
-    echo "cradle probe-canon"; sleep 6
+    if [ "$PS_VERB" = quant ]; then
+        while [ "$k" -lt "$PS_N" ]; do echo "student quant 8 row"; sleep 6; k=$((k + 1)); done
+        echo "student loss"; sleep 6
+    else
+        while [ "$k" -lt "$PS_N" ]; do echo "cradle probe"; sleep 6; k=$((k + 1)); done
+        echo "cradle probe-canon"; sleep 6
+    fi
     # a probe can take longer than the pause: the lines queue, and net_task
     # only prints its gap when it polls again. So idle 15 s after the mark
     # (t0 below checks that the node did run its other tasks there)
@@ -78,8 +88,15 @@ tw=$(tr -d '\r' < "$L" | awk 'index($0, "PS-TAIL") { on = 0 } on && /\[wrtt\] (t
 qn=$(echo "$qg" | grep -c '[0-9]')
 pn=$(echo "$pg" | grep -c '[0-9]')
 pmx=$(echo "$pg" | sort -n | tail -1); pmx=${pmx:-0}
-np=$(grep -ac 'probe_loss=' "$L")
-nc=$(grep -ac 'canon_probe=' "$L")
+if [ "$PS_VERB" = quant ]; then
+    np=$(grep -ac '\[st-quant\] bits=' "$L")
+    nc=$(grep -ac 'held-out loss (before)' "$L")
+    VALRE='fp32=[0-9.]* q=[0-9.]*\|held=[0-9]*win\|loss (before) = [0-9.]*'
+else
+    np=$(grep -ac 'probe_loss=' "$L")
+    nc=$(grep -ac 'canon_probe=' "$L")
+    VALRE='probe_loss=[0-9.]*\|canon_probe=[0-9.]*'
+fi
 grep -aq '\[baby\] resident student' "$L" || res p0-baby FAIL "the baby was never made resident"
 [ "$qn" -le "$PS_MAX" ] && res q0-quiet PASS "$qn gap(s) > 100 ms in the quiet window (max $PS_MAX)" \
     || res q0-quiet FAIL "$qn gap(s) > 100 ms in the quiet window (max $PS_MAX): $(echo $qg | head -c 200)"
@@ -89,6 +106,6 @@ grep -aq '\[baby\] resident student' "$L" || res p0-baby FAIL "the baby was neve
     || res p1-gaps FAIL "$pn gap(s) > 100 ms while probing (max $PS_MAX): $(echo $pg | head -c 200)"
 [ "$pmx" -le "$PS_TAU" ] && res p2-longest PASS "longest $pmx ms (tau $PS_TAU)" \
     || res p2-longest FAIL "longest $pmx ms (tau $PS_TAU)"
-echo "[probe-stall] PS-VALUES $(tr -d '\r' < "$L" | grep -ao 'probe_loss=[0-9.]*\|canon_probe=[0-9.]*' | tr '\n' ' ')"
+echo "[probe-stall] PS-VALUES $(tr -d '\r' < "$L" | grep -ao "$VALRE" | tr '\n' ' ')"
 if [ "$fail" = 0 ]; then echo "[probe-stall] ALL PASS"; else echo "[probe-stall] FAIL"; fi
 exit "$fail"
