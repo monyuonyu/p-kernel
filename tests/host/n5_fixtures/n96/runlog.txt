@@ -1,0 +1,11 @@
+PRE avail_MB=10151 2026-12-13T04:55:20+00:00 load 9.70 15.87 14.49 1/3577 488259
+START rep 1 2026-12-13T04:55:20+00:00 load 9.70 15.87 14.49 1/3577 488261 avail_MB=10150
+rc=0 2026-12-13T05:06:12+00:00 min_avail_seen=10157
+[n5] run N=96 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=16 stopped=0 rows_full=0 region_ok=65 zone=32 regions=4 drops=0 frames=11079791
+[n5] run N=96 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.70 registered=96 alive=96 relay_tcp=16 stopped=96 rows_full=0 region_ok=50 zone=32 regions=4 drops=64066 frames=9180687
+START rep 2 2026-12-13T05:06:12+00:00 load 18.59 11.14 11.86 1/3578 490369 avail_MB=10156
+rc=0 2026-12-13T05:17:17+00:00 min_avail_seen=10159
+[n5] run N=96 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=16 stopped=0 rows_full=0 region_ok=41 zone=32 regions=4 drops=0 frames=11087483
+[n5] run N=96 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=0.67 registered=96 alive=96 relay_tcp=16 stopped=96 rows_full=0 region_ok=32 zone=32 regions=4 drops=61392 frames=9183099
+judge rc=2
+DONE 2026-12-13T05:17:17+00:00 load 16.85 11.62 11.19 2/3580 492528
