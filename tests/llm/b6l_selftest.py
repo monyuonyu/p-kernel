@@ -13,6 +13,7 @@ temporary directory, each case with the verdict the design fixes.
   L11 A4 is the mean of its 4 (one good node does not carry it) -> RED (V)
   L12 a gen_held line does not count for V  L13 rank lines with n 3 are not distinct
   L14 V and NC both red -> RED (V NC)      L15 a held line of another file only -> UNMEASURABLE
+  L16 --arms A1,A4 --shelves a (the smoke), PRE good -> SMOKE; L17 the same with a node short -> UNMEASURABLE
 Exit 0 when every case gives its verdict ("[b6l-self] ALL PASS")."""
 import os
 import subprocess
@@ -52,16 +53,16 @@ def good():
     return logs
 
 
-def run(logs):
+def run(logs, extra=()):
     with tempfile.TemporaryDirectory() as d:
         for name, text in logs.items():
             with open(os.path.join(d, name), "w") as f:
                 f.write(text)
         if not os.path.exists(JUDGE):
             return "NO JUDGE"
-        p = subprocess.run([sys.executable, JUDGE, d, "--passes", str(N)], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, JUDGE, d, "--passes", str(N)] + list(extra), capture_output=True, text=True)
         last = [l for l in p.stdout.splitlines() if l.startswith("[b6l] VERDICT ")]
-        return last[-1][len("[b6l] VERDICT "):].strip() if last else "NO VERDICT (rc %d) %s" % (p.returncode, p.stderr[-200:])
+        return last[-1][len("[b6l] VERDICT "):].split(" (PRE only")[0].strip() if last else "NO VERDICT (rc %d) %s" % (p.returncode, p.stderr[-200:])
 
 
 def set_arm(logs, arm, shelf, loss):
@@ -73,9 +74,9 @@ def set_arm(logs, arm, shelf, loss):
 fails = 0
 
 
-def case(cid, logs, want):
+def case(cid, logs, want, extra=()):
     global fails
-    got = run(logs)
+    got = run(logs, extra)
     ok = got == want
     fails += not ok
     print("  %s  %s want %s got %s" % ("PASS" if ok else "FAIL", cid, want, got))
@@ -119,6 +120,10 @@ def main():
     case("L13", l, "UNMEASURABLE")
     l = good(); set_arm(l, "A4", "a", 2.49); set_arm(l, "NR", "a", 2.40); set_arm(l, "NR", "b", 2.40); case("L14", l, "RED (V NC)")
     l = good(); l["NS-a-n1.log"] = node_log(2.50, held_file="other.txt", ranks=[(g, 0) for g in GENS]); case("L15", l, "UNMEASURABLE")
+    sm = {k: v for k, v in good().items() if k.startswith(("A1-a-", "A4-a-"))}
+    case("L16", sm, "SMOKE", ("--arms", "A1,A4", "--shelves", "a"))
+    sm["A4-a-n2.log"] = node_log(2.45, passes=N - 5, ranks=[(g, 1) for g in GENS])
+    case("L17", sm, "UNMEASURABLE", ("--arms", "A1,A4", "--shelves", "a"))
     print("[b6l-self] %s" % ("ALL PASS" if fails == 0 else "RED (%d)" % fails))
     return 0 if fails == 0 else 1
 

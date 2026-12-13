@@ -14,7 +14,8 @@ gen G rank r n m" after each merge.
   V    both shelves: mean(A4) <= A1 - 0.02
   NC   NS and NR each must not pass V (both shelves inside the line)
 Verdict line "[b6l] VERDICT GREEN | RED (V) | RED (NC) | RED (V NC) |
-UNMEASURABLE"; exit 0, 1, 1, 1, 2. Readings (not gates): the adopted share of
+UNMEASURABLE"; exit 0, 1, 1, 1, 2. --arms/--shelves (the smoke: a subset
+without NS and NR or one shelf) judge PRE only: "VERDICT SMOKE" (exit 0). Readings (not gates): the adopted share of
 the merge lines, restores and rests, gen_held when present, the worst A4 node."""
 import argparse
 import os
@@ -60,12 +61,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
     ap.add_argument("--passes", type=int, required=True)
+    ap.add_argument("--arms", default=",".join(ARMS))
+    ap.add_argument("--shelves", default=",".join(SHELVES))
     a = ap.parse_args()
     N = a.passes
+    arms = {k: ARMS[k] for k in a.arms.split(",") if k in ARMS}
+    shelves = tuple(x for x in a.shelves.split(",") if x in SHELVES)
+    full = set(arms) == set(ARMS) and shelves == SHELVES
     pre = []
     data = {}
-    for arm, cnt in ARMS.items():
-        for s in SHELVES:
+    for arm, cnt in arms.items():
+        for s in shelves:
             nodes = []
             for k in range(1, cnt + 1):
                 p = os.path.join(a.dir, "%s-%s-n%d.log" % (arm, s, k))
@@ -82,8 +88,8 @@ def main():
                     pre.append("%s-%s-n%d: shelf windows %d of %d passes < 1/4" % (arm, s, k, h["drawn"], h["passes"]))
                 nodes.append(r)
             data[(arm, s)] = nodes
-    for s in SHELVES:
-        nodes = data[("A4", s)]
+    for s in shelves:
+        nodes = data.get(("A4", s), [])
         if len(nodes) != 4:
             continue
         gens = sorted(set().union(*[set(n["ranks"]) for n in nodes]))
@@ -102,6 +108,9 @@ def main():
         print("[b6l] VERDICT UNMEASURABLE")
         return 2
     print("[b6l] PRE PASS")
+    if not full:
+        print("[b6l] VERDICT SMOKE (PRE only: arms %s, shelves %s)" % (",".join(arms), ",".join(shelves)))
+        return 0
 
     def mean(arm, s):
         v = [n["held"]["loss"] for n in data[(arm, s)]]
