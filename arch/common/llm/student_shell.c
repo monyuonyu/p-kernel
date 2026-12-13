@@ -759,6 +759,13 @@ static int           g_shelf_ready, g_shelf_rejected, g_shelf_bypass;
 static unsigned      g_shelf_cur;          /* the next shelf window, in order */
 static unsigned long g_shelf_drawn;        /* DMN passes taken from the shelf */
 static long          g_shelf_unsaved;      /* bytes added since the last write */
+/* [b6s6] second slice a: this node's rank among the members of its last B5
+ * round (self and the latched peers, by id) and their number, set by
+ * student_region_merge; the shelf's windows start at st_shard_start(rank, n,
+ * W) (b6-step6.md §2), so the members of a round walk different parts of the
+ * same shelf. 0 of 1 (no round yet) = from window 0, as the first slice.
+ * -DB6S6_NC_NO_SHARD: every member from window 0 (D3 red). */
+static int           g_shelf_rank, g_shelf_n = 1;
 static unsigned char *g_shelf_img;         /* the file image (malloc'd with buf) */
 #define B6S6_IMG_MAX  (16 + B6S6_SEGS * 8 + B6S6_CAP + 8)
 
@@ -935,7 +942,17 @@ static const uint8_t *dmn_pass_window(uint8_t *buf, int i, int train_windows, in
         PK_NOSW_ENTER();   /* the cursor and the copy against a withdrawal */
         int nw = g_shelf.len / seqlen;
         if (nw >= 2) {
-            p = g_shelf.buf + (size_t)(g_shelf_cur++ % (unsigned)nw) * (size_t)seqlen;
+            unsigned base = 0;
+#ifndef B6S6_NC_NO_SHARD
+            /* st_shard_start up to ST_SHARD_MAX members; a larger round (up to
+             * ST_COHORT_MAX) by the same arithmetic, floor(rank*W/n) */
+            long long st = 0;
+            if (g_shelf_n >= 2 && g_shelf_n <= nw && g_shelf_rank < g_shelf_n)
+                st = g_shelf_n <= ST_SHARD_MAX ? st_shard_start(g_shelf_rank, g_shelf_n, nw)
+                                               : (long long)g_shelf_rank * nw / g_shelf_n;
+            if (st > 0) base = (unsigned)st;
+#endif
+            p = g_shelf.buf + (size_t)((base + g_shelf_cur++) % (unsigned)nw) * (size_t)seqlen;
             memcpy(buf, p, (size_t)seqlen);
             g_shelf_drawn++;
         }
@@ -1191,6 +1208,9 @@ int student_replay_self_test(emit_fn emit)
  *      branch skipped (one stored lesson drawing too), no shelf draw
  *   D2 a 1.5 MB shelf (made-up bytes, empty store): >= 1/4 of 4,096 passes
  *      from the shelf, >= 1,000 distinct starts, each a slice of the shelf
+ *   D3 the same shelf on members 0..3 of a 4-member round: the first shelf
+ *      window of member r is st_shard_start(r, 4, W), all differ; 1 member: 0
+ *      (the rank is set here by hand; student_region_merge sets it live)
  *   D4 net, ark, net records: the ark one is in RAM only (0 times in the image
  *      and the written file); withdrawn: its bytes 0 times in the shelf, the
  *      image and the file, 0 windows of 4,096 passes after; the net ones stay
@@ -1297,6 +1317,33 @@ int student_shelf_self_test(emit_fn emit)
     emit(line);
     if (took * 4 >= B6S6_PASSES && distinct >= 1000 && inside == took) emit("[b6s6] D2 PASS\r\n");
     else { emit("[b6s6] D2 FAIL: the shelf does not reach the DMN passes\r\n"); bad++; }
+
+    /* D3: the same shelf on members 0..3 of a 4-member round, and on 1 member */
+    {
+        int rk0 = g_shelf_rank, n0 = g_shelf_n, nw = g_shelf.len / sl, ok3 = 1, k = 0;
+        long first[5];
+        char at[96];
+        for (int r = 0; r <= 4; r++) {
+            g_shelf_rank = r < 4 ? r : 0; g_shelf_n = r < 4 ? 4 : 1;
+            g_shelf_cur = 0; first[r] = -1;
+            for (int i = 0; i < B6S6_PASSES && first[r] < 0; i++) {
+                const uint8_t *p = dmn_pass_window(a, i, tw, sl);
+                if (p && p >= g_shelf.buf && p < g_shelf.buf + g_shelf.len) first[r] = (long)(p - g_shelf.buf) / sl;
+            }
+            k += snprintf(at + k, sizeof at - (size_t)k, "%s%ld", r ? "," : "", first[r]);
+        }
+        for (int r = 0; r < 4; r++) {
+            if (first[r] != st_shard_start(r, 4, nw)) ok3 = 0;
+            for (int q = 0; q < r; q++) if (first[q] == first[r]) ok3 = 0;
+        }
+        if (first[4] != 0) ok3 = 0;
+        g_shelf_rank = rk0; g_shelf_n = n0;
+        snprintf(line, sizeof line, "[b6s6] D3 reading: first shelf window of members 0..3 of 4 and of 1 member: %s (W %d)\r\n",
+                 at, nw);
+        emit(line);
+        if (ok3) emit("[b6s6] D3 PASS\r\n");
+        else { emit("[b6s6] D3 FAIL: the members do not start where st_shard_start says\r\n"); bad++; }
+    }
 
     /* D4 (the file writes outside the region) */
     g_shelf.n = 0; g_shelf.len = 0;
@@ -2538,6 +2585,14 @@ int student_region_merge(uint32_t gen, emit_fn emit, const char *tag)
             mem[m++] = id;
             if (!((now_m >> id) & 1u)) latched++;
         }
+    /* [b6s6] the shelf's start for this node: its rank among the members by id */
+    {
+        int rank = 0;
+        for (int k = 1; k < m; k++) if (mem[k] < self) rank++;
+        PK_NOSW_ENTER();
+        g_shelf_rank = rank; g_shelf_n = m;
+        PK_NOSW_LEAVE();
+    }
     /* D6a: who the region leaves out NOW (the start), said after the merge line */
     unsigned short lo_ids[16]; unsigned char lo_sts[16]; unsigned int lo_rtts[16];
     int lo_k = region_left_out ? region_left_out(lo_ids, lo_sts, lo_rtts, 16) : -1;
