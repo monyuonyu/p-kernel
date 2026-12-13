@@ -16,7 +16,7 @@
  * Falsifiers (run_ark_reshare.sh nc):
  *   -DARKR_NC_REUSE_KEY (split again keeps K) [arkr-h5] [arkr-same]
  *   -DARKR_NC_NEED_AT_K (alive < k)            [arkr-need]
- *   -DARKR_NC_K_HALF    (k = n/2)              [arkr-plan]
+ *   -DARKR_NC_K_HALF    (k = n/2)              [arkr-plan] [arkr-h5] (h5 checks k 3)
  * Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>

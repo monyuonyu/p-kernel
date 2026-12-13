@@ -5,7 +5,7 @@
 #   plain: "[ark-reshare] ALL PASS" (exit 0, 5 PASS lines) or RED (1)
 #   nc:    each falsifier reddens exactly its check(s):
 #          -DARKR_NC_REUSE_KEY [arkr-h5] [arkr-same], -DARKR_NC_NEED_AT_K [arkr-need],
-#          -DARKR_NC_K_HALF [arkr-plan];
+#          -DARKR_NC_K_HALF [arkr-plan] [arkr-h5] (h5 checks the set's k);
 #          "[ark-reshare] NC RED as expected" (0) or NC FAIL (1). ~3 s.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,6 +37,6 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
 }
 nc ARKR_NC_REUSE_KEY "[arkr-h5] [arkr-same] "
 nc ARKR_NC_NEED_AT_K "[arkr-need] "
-nc ARKR_NC_K_HALF "[arkr-plan] "
+nc ARKR_NC_K_HALF "[arkr-h5] [arkr-plan] "
 if [ "$bad" = 0 ]; then echo "[ark-reshare] NC RED as expected"; exit 0; fi
 echo "[ark-reshare] NC FAIL"; exit 1

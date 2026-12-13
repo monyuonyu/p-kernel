@@ -1276,6 +1276,12 @@ jobs:
           grep -aF '[ark-heir] ALL PASS' ark_heir.log
           timeout 60 tests/host/run_ark_heir.sh nc | tee ark_heir_nc.log
           grep -aF '[ark-heir] NC RED as expected' ark_heir_nc.log
+          # ark-handover.md H5 and sections 1/3: the owner's split again (n, k, when, a NEW
+          # key); nc: REUSE_KEY, NEED_AT_K, K_HALF red on their checks only. ~3 s.
+          timeout 60 tests/host/run_ark_reshare.sh | tee ark_reshare.log
+          grep -aF '[ark-reshare] ALL PASS' ark_reshare.log
+          timeout 60 tests/host/run_ark_reshare.sh nc | tee ark_reshare_nc.log
+          grep -aF '[ark-reshare] NC RED as expected' ark_reshare_nc.log
           # the same parts inside the kernel: the shell verb `ark crypto` (5 lines; locally
           # -DARKC_NC_NO_CLAMP reddens x25519 and wrap, -DARKC_NC_TAG_NOCHECK tamper).
           # Build the plain kernel first: run_mind_record_pull.sh (two steps up) cleans
