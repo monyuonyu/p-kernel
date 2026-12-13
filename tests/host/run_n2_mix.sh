@@ -413,6 +413,30 @@ if [ "${N2_XW:-0}" = 1 ] && [ -n "$WIDE" ] && [ "${N2_RELAY_OLD:-0}" != 1 ]; the
     a="$(folded 260 299 && echo yes || echo no)"; b="$(folded 4 '259|299' && echo yes || echo no)"
     [ "$ok" = 1 ] && res XW PASS "260 folded 299's weights, 4 folded a wide peer's (after ${t} s)" \
                   || res XW FAIL "260 folded 299: $a, 4 folded 259 or 299: $b (in ${XWW} s)"
+    # On a red XW, say why (CI keeps no node logs; promote 5d6da543 was red here once in four
+    # runs, 20-215 s on the others): each node's lazy pretrain time, its last Path W lines and
+    # its p-fs table (64 blocks; one weight set is 23 of them). Printing only, no gate.
+    if [ "$ok" != 1 ]; then
+        # the console runs one verb at a time: a node still in its first learning answers
+        # `pfs ls` only after it (no table line after 60 s = still busy, itself a finding)
+        for i in 260 300 4; do send "$i" "pfs ls"; done
+        k=0
+        while [ "$k" -lt 20 ]; do
+            sleep 3; k=$((k + 1))
+            n=0
+            for i in 260 300 4; do tr -d '\r' < "$LOGDIR/node$i.log" | grep -aqE '^  table [0-9]+/' && n=$((n + 1)); done
+            [ "$n" = 3 ] && break
+        done
+        for i in 260 300 4; do
+            echo "[n2-mix] XW-DIAG node $i:"
+            tr -d '\r' < "$LOGDIR/node$i.log" \
+                | grep -aE '^\[mind\] substrate pretrained|^\[onemind\] |^  table [0-9]+/' \
+                | grep -av 'mind_merge_task up' | tail -8 | cut -c1-200 | sed 's/^/[n2-mix]   /'
+        done
+        # the peer XW waits for: never named (no announce seen) or chunks still in flight
+        echo "[n2-mix] XW-DIAG 260 on 299: $(tr -d '\r' < "$LOGDIR/node260.log" | grep -ac '^\[onemind\] peer 299 ') line(s), last: $(tr -d '\r' < "$LOGDIR/node260.log" | grep -a '^\[onemind\] peer 299 ' | tail -1 | cut -c1-160)"
+        echo "[n2-mix] XW-DIAG 4 on 259/299: $(tr -d '\r' < "$LOGDIR/node4.log" | grep -acE '^\[onemind\] peer (259|299) ') line(s), last: $(tr -d '\r' < "$LOGDIR/node4.log" | grep -aE '^\[onemind\] peer (259|299) ' | tail -1 | cut -c1-160)"
+    fi
 fi
 
 if [ -z "$REDS" ]; then echo "[n2-mix] ALL PASS"; exit 0; fi
