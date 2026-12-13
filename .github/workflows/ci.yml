@@ -1316,6 +1316,25 @@ jobs:
           timeout 600 tests/host/run_ark_e3.sh | tee ark_e3.log
           grep -aF '[ark-e3] ALL PASS' ark_e3.log
 
+      # ark-handover.md §8 4b-1: the heir key (ark.heir.key) and the AKSH chain. K1 a link
+      # for heir and public, none for self; K2 a node with only the heir key gets those
+      # versions (A's sums) and cannot open ark.key's index; K3 no plaintext. ~1 min.
+      - name: ark heir key chain (K1-K3)
+        run: |
+          make -C boot/linux_x86_64 -j4 > /dev/null
+          timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk.log
+          grep -aF '[ark-hk] ALL PASS' ark_hk.log
+      # ark-handover.md section 8 4a slice 2 (ARK-PUB-CARRIER): a node asks a peer for its
+      # signed ark key record over its own pmesh port (relay + 3 nodes): the key equals the
+      # peer's self, a second ask is STALE, a node with no ark.key does not answer (and gets
+      # none), the pins survive a restart, a reinstalled node is refused until forget. The
+      # negative build (-DARKP_NC_NOPIN, p3 only) is in n2-negatives. ~2.5 min.
+      - name: ark peer key records (p1-p5)
+        run: |
+          make -C boot/linux_x86_64 -j4 > /dev/null
+          timeout 600 tests/host/run_ark_peer.sh | tee ark_peer.log
+          grep -aF '[ark-peer] ALL PASS' ark_peer.log
+
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
       # -DARK_REC_LEARN_NOVER, -DARK_REC_NO_WITHDRAW) run inside the script. It rebuilds and cleans.
@@ -2027,6 +2046,20 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_REC_KEY_REPLACE >/dev/null
           ARK_E3_EXPECT_RED="e3x" timeout 600 tests/host/run_ark_e3.sh | tee ark_e3_ARK_REC_KEY_REPLACE.log || true
           grep -aF "[ark-e3] NC RED as expected" ark_e3_ARK_REC_KEY_REPLACE.log
+          # ARK-HEIR-KEY (4b-1): self versions chained too / the heir key is ark.key
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_SELF_TOO >/dev/null
+          ARK_HK_EXPECT_RED="K1 K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_SELF_TOO.log || true
+          grep -aF "[ark-hk] NC RED as expected" ark_hk_SELF_TOO.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_ARK_KEY >/dev/null
+          ARK_HK_EXPECT_RED="K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_ARK_KEY.log || true
+          grep -aF "[ark-hk] NC RED as expected" ark_hk_ARK_KEY.log
+          # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
+          ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
+          grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
@@ -2118,6 +2151,17 @@ jobs:
           grep -aF '[region-floor] 4 PASS, 3 FAIL' region_floor_nc.log
           (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_wide_nc.log || true
           grep -aF '[swim-wide] FAIL the region reads the floor' nodes_wide_nc.log
+          # N5-SWIM-WIDE slice 1: v2 PING/ACK back to the broadcast (-DN5SW_NC_BCAST_PING) -> [n5sw-ack] [n5sw-ping];
+          # a narrow node's v2 beacon every round (-DN5SW_NC_NARROW_EVERY) -> [n5sw-beacon]
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_BCAST_PING >/dev/null
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_bcast.log || true
+          grep -aF '[swim-wide] FAIL [n5sw-ack]' n5sw_nc_bcast.log
+          grep -aF '[swim-wide] FAIL [n5sw-ping]' n5sw_nc_bcast.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_NARROW_EVERY >/dev/null
+          (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_every.log || true
+          grep -aF '[swim-wide] FAIL [n5sw-beacon]' n5sw_nc_every.log
           # [onlink] goes red when next_hop keeps the /24 inside 10.1/16 (-DN2_NC_ONLINK24)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_ONLINK24 >/dev/null

@@ -2203,7 +2203,7 @@ static void swim_wide_rtt_sample(pk_node_t id, UH seq, UW now)
  * ACK path above), an old one cannot, so it stays unmeasured. The sample goes to
  * the v1 table (rtt_observe), which region_recompute reads for a narrow id.
  * -DN2_NC_WIDE_NO_NARROW_PING is the negative control of [n2-mix] XG. */
-static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target);
+static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target, UW dst);
 /* N3 step 1: SWIM_PEER.nping_seq / nping_ms (seq of the v2 PING in flight,
  * 0 = none, and when it went out); swim_nping_cur walks the slots */
 static INT swim_nping_cur;
@@ -2238,7 +2238,7 @@ static UH swim_wide_ping_narrow(pk_node_t me)
         break;
     }
     PK_NOSW_LEAVE();
-    if (seq) swim_wide_send(SWIM_PING, seq, me, target);
+    if (seq) swim_wide_send(SWIM_PING, seq, me, target, pk_node_ip(target));
     return seq;
 }
 
@@ -2312,6 +2312,7 @@ static pk_node_t swim_wide_self_id(void)
  * would otherwise be swallowed). */
 static SWIM2_PKT *swim_wide_tap;
 static ID         swim_wide_tap_tid;
+static UW         swim_wide_tap_ip;    /* N5-SWIM-WIDE: where the caught packet would go */
 
 /* WIDE-RTT: PKERNEL_WRTT_TRACE=1 prints every v2 PING/ACK this node sends or
  * takes as "[wrtt] <tx|rx> <P|A> seq=S peer=N t=<us>", t = the host's wall
@@ -2338,17 +2339,24 @@ static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer)
     sw_puts(" t="); sw_putdec(us); sw_puts("\r\n");
 }
 
-static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target)
+/* N5-SWIM-WIDE (research/n5-swim-wide.md §2 (a)): dst = the address the peer
+ * was heard from (a PING) or the PING came from (an ACK); 0 = not known. */
+static void swim_wide_send(UB type, UH seq, pk_node_t me, pk_node_t target, UW dst)
 {
     SWIM2_PKT b;
     UB *pb = (UB *)&b;
     for (INT i = 0; i < (INT)sizeof b; i++) pb[i] = 0;
     b.magic = SWIM_MAGIC; b.version = SWIM2_VERSION; b.type = type;
     b.seq = seq; b.src_node = me; b.probe_target = target;
-    if (swim_wide_tap && tk_get_tid() == swim_wide_tap_tid) { *swim_wide_tap = b; return; }
+    UW to = IP4(255, 255, 255, 255);
+#ifndef N5SW_NC_BCAST_PING   /* falsifier: [n5sw-ack] [n5sw-ping] (every PING and ACK to everyone, as before) */
+    if (dst) to = dst;
+#else
+    (void)dst;
+#endif
+    if (swim_wide_tap && tk_get_tid() == swim_wide_tap_tid) { *swim_wide_tap = b; swim_wide_tap_ip = to; return; }
     if (seq) wrtt_note("tx", type, seq, target);
-    udp_send(IP4(255, 255, 255, 255), SWIM_PORT, SWIM_PORT,
-             (const UB *)&b, (UH)sizeof(b));
+    udp_send(to, SWIM_PORT, SWIM_PORT, (const UB *)&b, (UH)sizeof(b));
 }
 
 /* 1 = this was a v2 packet (used or dropped), 0 = not ours. */
@@ -2390,7 +2398,7 @@ static INT swim_wide_rx(UW src_ip, const UB *data, UH len)
     pk_node_t me = swim_wide_self_id();
     if (me != 0xFF && p->seq != 0 && p->probe_target == me) {
         wrtt_note("rx", p->type, p->seq, p->src_node);
-        if (p->type == SWIM_PING)     swim_wide_send(SWIM_ACK, p->seq, me, p->src_node);
+        if (p->type == SWIM_PING)     swim_wide_send(SWIM_ACK, p->seq, me, p->src_node, src_ip);
         else if (p->type == SWIM_ACK) {
             if (p->src_node < DNODE_MAX) swim_wide_narrow_sample(p->src_node, p->seq, now);
             else                         swim_wide_rtt_sample(p->src_node, p->seq, now);
@@ -2460,6 +2468,22 @@ static void swim_wide_age(UW now)
 
 static UH swim_wide_ping_next(pk_node_t me);
 
+/* N5-SWIM-WIDE (research/n5-swim-wide.md §2 (b)): 1 if a narrow node's v2
+ * beacon goes out this round. A rumour never keeps a wide id alive (only the
+ * id's own packets do, swim_wide_heard), so a narrow node's news is spaced. */
+#define SWIM_WIDE_NARROW_EVERY 4
+static INT swim_wide_narrow_due(UB *ctr)
+{
+#ifdef N5SW_NC_NARROW_EVERY  /* falsifier: [n5sw-beacon] (every round, as before) */
+    (void)ctr;
+    return 1;
+#else
+    UB c = *ctr;
+    *ctr = (UB)((c + 1) % SWIM_WIDE_NARROW_EVERY);
+    return c == 0;
+#endif
+}
+
 static void swim_wide_tick(void)
 {
     swim_wide_age(swim_wide_now());
@@ -2475,6 +2499,8 @@ static void swim_wide_tick(void)
     PK_NOSW_LEAVE();
     /* A node that knows no wide id sends no v2 packet at all. */
     if (swim_wide_me == 0 && (n == 0 || drpc_my_node == 0xFF)) return;
+    static UB narrow_ctr;                        /* swim_task only */
+    INT beacon = swim_wide_me ? 1 : swim_wide_narrow_due(&narrow_ctr);
     b.magic        = SWIM_MAGIC;
     b.version      = SWIM2_VERSION;
     b.type         = SWIM_ACK;     /* seq 0: a beacon, as in v1 */
@@ -2490,8 +2516,9 @@ static void swim_wide_tick(void)
     }
     for (UW i = 0; i < sizeof b; i++) out[i] = ((const UB *)&b)[i];
     for (UW i = 0; i < 4 + 8u * (UW)(1 + n); i++) out[sizeof b + i] = ((const UB *)&fx)[i];
-    udp_send(IP4(255, 255, 255, 255), SWIM_PORT, SWIM_PORT,
-             out, (UH)(sizeof(b) + 4 + 8 * (1 + n)));
+    if (beacon)
+        udp_send(IP4(255, 255, 255, 255), SWIM_PORT, SWIM_PORT,
+                 out, (UH)(sizeof(b) + 4 + 8 * (1 + n)));
 
     /* one v2 PING per round, to the next live wide peer */
     pk_node_t me = swim_wide_self_id();
@@ -2508,7 +2535,7 @@ static void swim_wide_tick(void)
 static UH swim_wide_ping_next(pk_node_t me)
 {
     PK_NOSW_ENTER();
-    pk_node_t target = 0xFF; UH seq = 0;
+    pk_node_t target = 0xFF; UH seq = 0; UW dst = 0;
     for (INT k = 0; k < DREGION_MAX; k++) {
         swim_wide_pcur = (swim_wide_pcur + 1) % DREGION_MAX;
         SWIM_WIDE *e = &wide_st[swim_wide_pcur];
@@ -2517,10 +2544,11 @@ static UH swim_wide_ping_next(pk_node_t me)
         seq = swim_wide_seq;
         e->ping_seq = seq; e->ping_ms = swim_wide_now();
         target = (pk_node_t)wide_map.id[swim_wide_pcur];
+        dst = e->ip;
         break;
     }
     PK_NOSW_LEAVE();
-    if (seq) swim_wide_send(SWIM_PING, seq, me, target);
+    if (seq) swim_wide_send(SWIM_PING, seq, me, target, dst);
     return seq;
 }
 
@@ -2795,6 +2823,31 @@ INT swim_wide_self_test(void (*emit)(const char *))
             W2(sw2_find(43) < 0, "and 43 is still not a wide peer");
             r43->rtt_valid = kv; r43->rtt_ewma_ms = ke;
             r43->nping_seq = ks; r43->nping_ms = km;
+        }
+        /* N5-SWIM-WIDE first slice (research/n5-swim-wide.md §2 (a)(b), §3 単体) */
+        {
+            UW at = ((UW)77 << 24) | 0x0000010AUL;   /* where the PING comes from */
+            swim_wide_tap_tid = tk_get_tid();
+            swim_wide_tap = &got;
+            for (INT i = 0; i < (INT)sizeof got; i++) gb[i] = 0;
+            swim_wide_tap_ip = 0;
+            sw2_build(&p, 299, 0xFFFF, DNODE_ALIVE, 0);
+            p.type = SWIM_PING; p.seq = 95; p.probe_target = 810;
+            swim_wide_rx(at, (const UB *)&p, sizeof p);
+            W2(got.type == SWIM_ACK && got.seq == 95 && swim_wide_tap_ip == at,
+               "[n5sw-ack] the ACK goes back to the address the PING came from");
+            e->ip = ip; e->state = DNODE_ALIVE; swim_wide_tap_ip = 0;
+            UH q = swim_wide_ping_next(810);
+            W2(q != 0 && swim_wide_tap_ip == ip, "[n5sw-ping] the round's PING goes to the peer's heard address");
+            e->ip = 0; swim_wide_tap_ip = 0;
+            q = swim_wide_ping_next(810);
+            W2(q != 0 && swim_wide_tap_ip == IP4(255, 255, 255, 255),
+               "[n5sw-zero] a peer with no address gets the PING by the broadcast");
+            e->ip = ip;
+            swim_wide_tap = NULL;
+            UB c0 = 0, c3 = 3; INT d0 = 0, d3 = 0;
+            for (INT k = 0; k < 8; k++) { d0 += swim_wide_narrow_due(&c0); d3 += swim_wide_narrow_due(&c3); }
+            W2(d0 == 2 && d3 == 2, "[n5sw-beacon] a narrow node's v2 beacon goes every 4th round (2 of 8)");
         }
         swim_wide_me = me_keep;
     }
