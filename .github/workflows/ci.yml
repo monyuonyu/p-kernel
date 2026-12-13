@@ -1264,6 +1264,24 @@ jobs:
           grep -aF '[ark-crypto] ALL PASS' ark_crypto.log
           timeout 120 tests/host/run_ark_crypto.sh nc | tee ark_crypto_nc.log
           grep -aF '[ark-crypto] NC RED as expected' ark_crypto_nc.log
+          # ark-handover.md H1: Shamir over GF(2^8) (k shares give K, k-1 do not); nc:
+          # LOW_DEGREE, X_BY_INDEX, GF_NO_REDUCE redden their checks only. ~2 s.
+          timeout 60 tests/host/run_ark_shamir.sh | tee ark_shamir.log
+          grep -aF '[ark-shamir] ALL PASS' ark_shamir.log
+          timeout 60 tests/host/run_ark_shamir.sh nc | tee ark_shamir_nc.log
+          grep -aF '[ark-shamir] NC RED as expected' ark_shamir_nc.log
+          # ark-handover.md H2-H4: one custodian's offer, wait and drop (the test's clock); nc:
+          # section 5's six builds red on their checks only. ~3 s.
+          timeout 60 tests/host/run_ark_heir.sh | tee ark_heir.log
+          grep -aF '[ark-heir] ALL PASS' ark_heir.log
+          timeout 60 tests/host/run_ark_heir.sh nc | tee ark_heir_nc.log
+          grep -aF '[ark-heir] NC RED as expected' ark_heir_nc.log
+          # ark-handover.md H5 and sections 1/3: the owner's split again (n, k, when, a NEW
+          # key); nc: REUSE_KEY, NEED_AT_K, K_HALF red on their checks only. ~3 s.
+          timeout 60 tests/host/run_ark_reshare.sh | tee ark_reshare.log
+          grep -aF '[ark-reshare] ALL PASS' ark_reshare.log
+          timeout 60 tests/host/run_ark_reshare.sh nc | tee ark_reshare_nc.log
+          grep -aF '[ark-reshare] NC RED as expected' ark_reshare_nc.log
           # the same parts inside the kernel: the shell verb `ark crypto` (5 lines; locally
           # -DARKC_NC_NO_CLAMP reddens x25519 and wrap, -DARKC_NC_TAG_NOCHECK tamper).
           # Build the plain kernel first: run_mind_record_pull.sh (two steps up) cleans
@@ -1903,7 +1921,7 @@ jobs:
       # net_task and breathes. The DMN off (-DST_DMN_INTERVAL=1) so the only
       # compute is the console's. Container: master 3.8-5.5 s gaps per probe,
       # the fix 0 (2/2). PS_MAX=3 / PS_TAU=400 as [dmn-netstall] (GitHub not
-      # measured yet). -DPROBE_NC_NO_YIELD must turn p2 red. About 5 min. Leaves the plain kernel.
+      # measured yet). -DPROBE_NC_NO_YIELD must turn p2 red. About 10 min with the quant arms. Leaves the plain kernel.
       - name: the console's probe does not stall net_task ([probe-stall], BLOCKING)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DST_DMN_INTERVAL=1 >/dev/null
@@ -1916,6 +1934,12 @@ jobs:
           PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps-nc timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_nc.log || true
           grep -aF '[probe-stall] p2-longest FAIL' probe_stall_nc.log
           grep -aF '[probe-stall] t0-idle PASS' probe_stall_nc.log
+          # CONSOLE-VERB-STALL slice 1: `student quant` and `student loss` the same way (PS_VERB=quant)
+          PS_VERB=quant PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_q.log
+          grep -aF '[probe-stall] ALL PASS' probe_stall_q.log
+          PS_VERB=quant PS_MAX=3 PS_TAU=400 PS_KERNEL=/tmp/pk-ps-nc timeout 300 tests/host/run_probe_stall.sh | tee probe_stall_q_nc.log || true
+          grep -aF '[probe-stall] p2-longest FAIL' probe_stall_q_nc.log
+          grep -aF '[probe-stall] t0-idle PASS' probe_stall_q_nc.log
       - name: the chat mouth holding back learning while stopped ([stop-chat-enq], BLOCKING, 0-14 S2)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSTUDENT_TEST_DLB_WIN >/dev/null
@@ -4805,6 +4829,15 @@ jobs:
         run: |
           timeout 1200 tests/host/run_st_replay_persist.sh | tee st_replay_persist.log
           grep -aF '[st-replay-persist] ALL PASS' st_replay_persist.log
+      # [b6s6] B6 step 6 first slice (research/b6-step6.md): the corpus shelf on the
+      # product DMN path. S1 lessons reach it, S2 a withdrawal empties it of ark
+      # records, D1 an empty shelf changes no window, D2 a 1.5 MB shelf gives >= 1/4
+      # of 4096 passes, D4 a withdrawn record is gone from the shelf, file and
+      # windows. Negatives NONE (D2) and KEEP_ON_DROP (D4 S2) inside. Rebuilds, cleans.
+      - name: the corpus shelf on the DMN path (b6s6) and its negatives
+        run: |
+          timeout 1500 tests/host/run_b6s6_shelf.sh | tee b6s6_shelf.log
+          grep -aF '[b6s6] ALL PASS' b6s6_shelf.log
       - name: "[generation-survives] cure — identity+knowledge cross the arch gap"
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
@@ -5132,6 +5165,11 @@ jobs:
       # (run_n5_curve.sh, 64..256 nodes, 5-21 GB) are not in CI.
       - name: "[n5c-self] N5 judge V1..V4 (flat / growing / missing / unmeasurable records)"
         run: python3 tests/host/n5_curve_selftest.py
+      # 2026-12-13 (N5-SWIM-WIDE groundwork): n5_collect.py also writes one
+      # "[n5] topic" line per node and UDP port from the [net-io-t] lines;
+      # the node/run lines (what the judge reads) do not move.
+      - name: "[n5t] N5 record per topic (T1 lines, T2 rates, T3 judge input unchanged)"
+        run: python3 tests/host/n5_collect_topic_test.py
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
