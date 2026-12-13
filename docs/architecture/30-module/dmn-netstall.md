@@ -120,3 +120,4 @@ probe の値は全腕で同じ（probe_loss 5.5270・canon_probe 5.5170）。12-
 - 試験 `[probe-stall]` に `PS_VERB=quant`（`student quant 8 row` を 4 回と `student loss`、間 14 秒）。同時 4 腕×2 回（load 1〜5）: master のカーネル＋枝の試験 赤（5,037〜5,617 ms が 5 回）／枝 ALL PASS（最長 191・212 ms が 1 回）／陰性 `-DPROBE_NC_NO_YIELD` 赤（4,806〜5,960 ms）／probe の腕 緑（gap 0）。値は全腕で fp32 5.5270・q 5.5270
 - 最初の形（間 6 秒）は load 7 で命令が溜まり t0 が 3 腕とも測れなかった＝間を 14 秒に
 - 限界: `student loss` の held-indep の照合（読みの前）は優先度 1 のまま＝枝の 191〜212 ms の 1 回はそこ。新しい切れにはしない（線の内側）
+- **監査-286 FAIL → 直し（12-13 17:20 の回）**: 監査の同時 5 腕×2 回で枝が 1/2 赤（261・522 ms、どちらも held-indep の照合の直後）＝上の限界は線の内側ではなかった。2 つの照合（st_held_check・st_held_check_record、重みは読まない）も優先度 4 の区間に入れた（7d66a8bf）。同時 4 腕×3 回（load 5.2〜6.4、/build/a287/cvy2.sh）: master 赤 3/3（最長 7,416〜10,974 ms）・前の枝 7400f082 は最長 457・248・360 ms（100 ms 超が毎回 1 回、1/3 赤）・**直した枝 ALL PASS 3/3（100 ms 超 0 回、最長 0 ms）**・陰性 赤 3/3。値は全腕 fp32=q=5.5270
