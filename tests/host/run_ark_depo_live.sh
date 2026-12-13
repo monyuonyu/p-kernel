@@ -11,9 +11,9 @@
 #      B cannot open C's block
 #  W3  two custodians' shares join back to A's heir public key, one does not
 #  W4  A's ark.heir.key lost (deleted, A restarted on its dir): a new heir key,
-#      depo stale=1; deposit again: epoch=2 and the new key; the old shares
+#      depo stale=1; deposit again: W2 epoch + 1 and the new key; the old shares
 #      still join to the old key, not the new one
-# Build with -DARK_DEPO_TEST_HOOK (custody and join). Negatives (each must
+# Build with -DARK_DEPO_TEST_HOOK (custody, share, join). Negatives (each must
 # redden its line): -DARKD_NC_TWO -> W1, -DARKD_NC_STALE_NEVER -> W4
 # (ARK_DEPO_EXPECT_RED="W1" or "W4").
 # Usage: tests/host/run_ark_depo_live.sh (ARK_DEPO_BIN: default boot/linux_x86_64/p-kernel)
@@ -93,9 +93,12 @@ echo "ark heir custody $IC" >&8
 sleep 1; wait_for "$d/lb.log" '\[ark-depo\] custody: cannot open' 40
 cus() { clean "$d/l$1.log" | grep -a "\[ark-depo\] custody x=$2 k=2 heir=${HK:0:16} share=" | tail -1 | sed -n 's/.*share=\([0-9a-f]\{64\}\).*/\1/p'; }
 SB=$(cus b 1); SC=$(cus c 2); SD=$(cus d 3)
-if echo "$L2" | grep -q "deposited n=3 k=2 epoch=1 heir=${HK:0:16}" && [ -n "$IB" ] && [ -n "$IC" ] && [ -n "$ID" ] \
+# only W1 checks that nothing was deposited; W2 and W4 take the epoch from W2 line
+# (a fixed epoch=1 made one W1 failure also redden W2 and W4)
+E2=$(echo "$L2" | sed -n "s/.*deposited n=3 k=2 epoch=\([0-9]*\) .*/\1/p")
+if [ -n "$E2" ] && echo "$L2" | grep -q "deposited n=3 k=2 epoch=$E2 heir=${HK:0:16}" && [ -n "$IB" ] && [ -n "$IC" ] && [ -n "$ID" ] \
    && [ -n "$SB" ] && [ -n "$SC" ] && [ -n "$SD" ] && clean "$d/lb.log" | grep -aq '\[ark-depo\] custody: cannot open'; then
-    ok W2 "n3 k2 epoch 1; B C D opened their own block; B could not open C's"
+    ok W2 "n3 k2 epoch $E2; B C D opened their own block; B could not open C's"
 else red W2 "line='$L2' ids=${IB:0:8}/${IC:0:8}/${ID:0:8} shares=${SB:0:8}/${SC:0:8}/${SD:0:8} key=${HK:0:16}"; fi
 
 # W3: two shares give A's heir key, one does not
@@ -134,9 +137,9 @@ echo "ark heir join" >&8
 sleep 3
 # only a join line newer than W3's counts (W3's line also carries the old key)
 J4=$(clean "$d/lb.log" | grep -a '\[ark-depo\] join shares=2 ' | tail -n +"$((N3 + 1))" | tail -1)
-if [ -n "$HK2" ] && [ "$HK2" != "$HK" ] && echo "$D4" | grep -q 'epoch=1 .*stale=1' \
-   && echo "$L4" | grep -q "deposited n=3 k=2 epoch=2 heir=${HK2:0:16}" && echo "$J4" | grep -q "heir=$HK" && ! echo "$J4" | grep -q "heir=$HK2"; then
-    ok W4 "new heir key, stale=1, epoch 2 with the new key; old shares give the old key"
+if [ -n "$HK2" ] && [ "$HK2" != "$HK" ] && echo "$D4" | grep -q "epoch=$E2 .*stale=1" \
+   && echo "$L4" | grep -q "deposited n=3 k=2 epoch=$((E2 + 1)) heir=${HK2:0:16}" && echo "$J4" | grep -q "heir=$HK" && ! echo "$J4" | grep -q "heir=$HK2"; then
+    ok W4 "new heir key, stale=1, epoch +1 with the new key; old shares give the old key"
 else red W4 "key2=${HK2:0:16} depo='$D4' line='$L4' oldjoin='${J4:0:60}'"; fi
 
 for f in 7 8 9 6; do echo "quit" >&$f 2>/dev/null; done

@@ -1160,8 +1160,8 @@ static INT hexv(UB c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <=
  * (not replicated). `ark heir depo`: the record and stale=0|1 (the heir key now is
  * not the one deposited: deposit again, H5). No automatic deposit (peers are needed;
  * the weekly re-share is 4d). Test builds (-DARK_DEPO_TEST_HOOK) add `custody <id>`
- * (open the block addressed to this node and print its share) and `join` (k shares
- * back to the heir public key): never in a shipped build (a share in the clear). */
+ * (open the block addressed to this node and print its share), `share <x> <hex>` (pool
+ * one share) and `join` (the pooled shares back to the heir public key): never in a shipped build (a share in the clear). */
 #define DEPO_FILE  "ark.heir.depo"
 #define DEPO_MAGIC 0x50444B41u                      /* "AKDP" */
 typedef struct {                                   /* node-local, never sent */
