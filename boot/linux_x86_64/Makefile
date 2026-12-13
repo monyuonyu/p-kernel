@@ -195,6 +195,8 @@ COMMON_C_SRCS = \
     ark_crypto.c \
     ark_crypto_selftest.c \
     ark_rec.c \
+    ark_pub.c \
+    ark_peer.c \
     sign.c \
     compat_ota.c \
     compat_arkfs_gap.c \

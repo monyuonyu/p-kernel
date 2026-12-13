@@ -47,6 +47,7 @@
 #include "pfs_dag.h"
 #include "pfs_repl.h"
 #include "ark_crypto.h"
+#include "ark_peer.h"
 
 extern char *getenv(const char *);
 extern int   pfs_dur_write(const char *fname, const void *data, unsigned len);
@@ -1291,11 +1292,26 @@ static INT  rec_take(void)    { return __atomic_exchange_n(&http_busy, 1, __ATOM
 static void rec_release(void) { __atomic_store_n(&http_busy, 0, __ATOMIC_RELEASE); }
 static INT  http_enter(void)  { if (rec_take() != 0) return -1; if (!P) P = con; return 0; }
 
+/* ark-handover.md §8 4a slice 2 (ark_peer.c answers a peer's ask): this node's ark
+ * public key, only if it has an ark.key (an ask never makes one). 0 = out filled,
+ * -1 = no ark key, -2 = the records are busy (the asker asks again). */
+INT ark_rec_pub_try(U1 out[32])
+{
+    if (rec_take() != 0) return -2;
+    INT r = -1;
+    if ((ark_key_ok || pfs_dur_exists("ark.key")) && ark_key() == 0) { cpy(out, ark_pub, 32); r = 0; }
+    rec_release();
+    return r;
+}
+
 INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
 {
     P = pr;
     a = skip(a, &al);
     UW n = wordlen(a, al);
+    /* ark-handover.md §8 4a slice 2: `ark peer` does not take the records' flag
+     * (an ask waits up to 10 s; the answer to a peer's ask takes it briefly) */
+    if (word_is(a, n, "peer")) { ark_peer_cmd(a + n, al - n, pr); return 1; }
     INT w = word_is(a, n, "rec") ? 1 : word_is(a, n, "heir") ? 2 : word_is(a, n, "key") ? 3 : 0;
     if (!w) return 0;
 #ifndef ARK_REC_SHELL_NO_FLAG

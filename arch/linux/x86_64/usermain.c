@@ -898,6 +898,10 @@ EXPORT INT usermain(void)
      * topics + chunk port and hooks pfs_put; must follow pmesh_init()
      * and kdds_init(). The poll task starts in cmd_net. */
     pfs_repl_init();
+#ifndef _WINDOWS_X86_64_
+    /* ark-handover.md §8 4a slice 2: the ark key record's pmesh port (ark_peer.c) */
+    { extern void ark_peer_init(void); ark_peer_init(); }
+#endif
     region_rows_init();   /* N3 4b fourth slice: region's row-clear hook, before any row is handed over */
     /* p-fs P2 — version DAG + ref gossip on "pfs/ref". Manifests ride
      * the P1 block replication; only refs are mutable. */

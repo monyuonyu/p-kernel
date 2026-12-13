@@ -1324,6 +1324,16 @@ jobs:
           make -C boot/linux_x86_64 -j4 > /dev/null
           timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk.log
           grep -aF '[ark-hk] ALL PASS' ark_hk.log
+      # ark-handover.md section 8 4a slice 2 (ARK-PUB-CARRIER): a node asks a peer for its
+      # signed ark key record over its own pmesh port (relay + 3 nodes): the key equals the
+      # peer's self, a second ask is STALE, a node with no ark.key does not answer (and gets
+      # none), the pins survive a restart, a reinstalled node is refused until forget. The
+      # negative build (-DARKP_NC_NOPIN, p3 only) is in n2-negatives. ~2.5 min.
+      - name: ark peer key records (p1-p5)
+        run: |
+          make -C boot/linux_x86_64 -j4 > /dev/null
+          timeout 600 tests/host/run_ark_peer.sh | tee ark_peer.log
+          grep -aF '[ark-peer] ALL PASS' ark_peer.log
 
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
@@ -2045,6 +2055,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_ARK_KEY >/dev/null
           ARK_HK_EXPECT_RED="K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_ARK_KEY.log || true
           grep -aF "[ark-hk] NC RED as expected" ark_hk_ARK_KEY.log
+          # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
+          ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
+          grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
