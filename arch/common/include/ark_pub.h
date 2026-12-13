@@ -2,7 +2,7 @@
  * ark public key (the X25519 key its heir shares are wrapped to).
  *
  * The record a node hands to whoever asks for its ark key (ark-handover.md §8:
- * asked for directly at the hand-over, not spread as a p-fs name -- the name
+ * asked for directly at the hand-over (the carrier is slice 2), not spread as a p-fs name -- the name
  * table is 16 refs and one name per peer would crowd out the node's own
  * ark/rec) is {magic, version, node, seq, ark public key, Ed25519 public key}
  * and an Ed25519 signature over all of it by that node's key (sign.h, one key
