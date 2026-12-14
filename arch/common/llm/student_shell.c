@@ -1760,6 +1760,65 @@ int student_boot_restore(emit_fn emit)
  * (ST_DMN_SEQLEN / ST_DMN_ROUNDS / ST_DMN_LR are defined near the top so
  * student_persist's throttle-baseline math can also see them.)
  * ------------------------------------------------------------------------- */
+#ifdef B6L_TEST_HOOK
+/* [b6l] B6S6-LIVE (research/b6s6-live.md §2), test builds only (never in a
+ * shipped build, like STRP_TEST_HOOK): when the DMN passes reach
+ * PKERNEL_B6L_PASSES, score the weights once on each file of PKERNEL_B6L_HELD
+ * (":"-separated): the mean st_eval_loss over its ST_DMN_SEQLEN windows. The
+ * weights are copied in one region and scored outside it (seconds of compute;
+ * a merge may replace g_student meanwhile, the score is of the N-th pass). */
+extern int tm_putstring(const unsigned char *buff) __attribute__((weak));
+static void b6l_say(const char *s) { if (tm_putstring) (void)tm_putstring((const unsigned char *)s); }
+static int b6l_done;
+static void b6l_at_passes(void)
+{
+    if (b6l_done) return;
+    const char *e = getenv("PKERNEL_B6L_PASSES"), *hf = getenv("PKERNEL_B6L_HELD");
+    if (!e || !hf || !*hf) { b6l_done = 1; return; }
+    unsigned long n = strtoul(e, NULL, 10);
+    if (n == 0 || g_consol_triples < n) return;
+    b6l_done = 1;
+    char line[256];
+    st_model c;
+    if (st_init_tier(&c, STUDENT_SEED, g_student.tier) != ST_OK) { b6l_say("[b6l-held] no copy (init)\r\n"); return; }
+    if (c.n_params != g_student.n_params) { st_free(&c); b6l_say("[b6l-held] no copy (size)\r\n"); return; }
+    PK_NOSW_ENTER();
+    memcpy(c.w, g_student.w, (size_t)c.n_params * sizeof(float));
+    unsigned long passes = g_consol_triples, drawn = g_shelf_drawn;
+    unsigned rs = g_dmn_restores, rd = g_dmn_rested;
+    PK_NOSW_LEAVE();
+    const int sl = ST_DMN_SEQLEN;
+    for (const char *p = hf; *p; ) {
+        size_t L = strcspn(p, ":");
+        char path[512];
+        if (L >= sizeof path) L = sizeof path - 1;
+        memcpy(path, p, L); path[L] = 0;
+        p += strcspn(p, ":"); if (*p == 0x3a) p++;
+        const char *base = strrchr(path, 0x2f); base = base ? base + 1 : path;
+        FILE *f = fopen(path, "rb");
+        uint8_t *buf = f ? (uint8_t *)malloc(1 << 20) : NULL;
+        long len = buf ? (long)fread(buf, 1, 1 << 20, f) : -1;
+        if (f) fclose(f);
+        if (len < sl) {
+            snprintf(line, sizeof line, "[b6l-held] file=%.200s unreadable\r\n", base);
+            b6l_say(line); free(buf); continue;
+        }
+        double sum = 0.0; int got = 0;
+        for (long o = 0; o + sl <= len; o += sl) {
+            int np = 0;
+            float l = st_eval_loss(&c, buf + o, sl, &np);
+            if (np) { sum += l; got++; }
+        }
+        free(buf);
+        snprintf(line, sizeof line,
+                 "[b6l-held] file=%.160s windows=%d loss=%.4f passes=%lu drawn=%lu restores=%u rested=%u\r\n",
+                 base, got, got ? sum / got : 0.0, passes, drawn, rs, rd);
+        b6l_say(line);
+    }
+    st_free(&c);
+}
+#endif
+
 int student_dmn_consolidate(void)
 {
     /* No persistence -> no save target -> nothing to do (and don't allocate). */
@@ -1859,6 +1918,9 @@ int student_dmn_consolidate(void)
                                        g_consol_trainw, g_consol_rounds,
                                        g_consol_lr, g_consol_idx, budget);
     if (g_consol_idx > idx0) g_consol_triples += (unsigned long)(g_consol_idx - idx0);
+#ifdef B6L_TEST_HOOK
+    b6l_at_passes();
+#endif
     student_ema_fold(&g_student, g_consol_idx - idx0);   /* reads w only */
 
     if (g_consol_idx < g_consol_total)
@@ -2649,13 +2711,11 @@ int student_region_merge(uint32_t gen, emit_fn emit, const char *tag)
             if (!((now_m >> id) & 1u)) latched++;
         }
     /* [b6s6] the shelf's start for this node: its rank among the members by id */
-    {
-        int rank = 0;
-        for (int k = 1; k < m; k++) if (mem[k] < self) rank++;
-        PK_NOSW_ENTER();
-        g_shelf_rank = rank; g_shelf_n = m;
-        PK_NOSW_LEAVE();
-    }
+    int shelf_rank = 0;
+    for (int k = 1; k < m; k++) if (mem[k] < self) shelf_rank++;
+    PK_NOSW_ENTER();
+    g_shelf_rank = shelf_rank; g_shelf_n = m;
+    PK_NOSW_LEAVE();
     /* D6a: who the region leaves out NOW (the start), said after the merge line */
     unsigned short lo_ids[16]; unsigned char lo_sts[16]; unsigned int lo_rtts[16];
     int lo_k = region_left_out ? region_left_out(lo_ids, lo_sts, lo_rtts, 16) : -1;
@@ -2699,6 +2759,10 @@ int student_region_merge(uint32_t gen, emit_fn emit, const char *tag)
                  latched, region_tau_ms ? region_tau_ms() : 0u);
         emit(line);
     }
+    /* B6S6-LIVE PRE (research/b6s6-live.md §3): the shelf rank this merge set,
+     * its own line after the merge line (the live tests read "<tag>: gen G ") */
+    snprintf(line, sizeof line, "[b6s6-rank] %s gen %u rank %d n %d\r\n", tag, (unsigned)gen, shelf_rank, m);
+    emit(line);
     return r < 0 ? -1 : r;
 }
 

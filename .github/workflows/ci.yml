@@ -5600,6 +5600,10 @@ jobs:
       # logs made in the test (seconds). The run (run_b6_quad.sh) is ~10-20 h: not in CI.
       - name: "[b6q-self] B6 step 5 judge V1 V2 DET-4 COPY (each gate reddens on its own break; NC = same4 as shard4)"
         run: python3 tests/llm/b6_quad_selftest.py
+      # 2026-12-14 (research/b6s6-live.md): the live judge PRE V NC on logs made in
+      # the test (seconds). The run (run_b6s6_live.sh, 13 nodes per shelf) is hours: not in CI.
+      - name: "[b6l-self] B6S6-LIVE judge PRE V NC (each line reddens on its own break; A4 is the mean of 4)"
+        run: python3 tests/llm/b6l_selftest.py
       # 2026-12-11 (ROADMAP 0-4 R1): the rounding judge on logs made in the
       # test (seconds). The run itself (run_round_robust.sh) is ~25 min: not in CI.
       - name: "[round-self] 0-4 R1 judge POINTS FMA R1a R1b NC (each line reddens on its own break)"
