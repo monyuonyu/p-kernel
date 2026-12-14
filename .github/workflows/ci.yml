@@ -1296,6 +1296,13 @@ jobs:
           grep -aF '[ark-claim] ALL PASS' ark_claim.log
           timeout 60 tests/host/run_ark_claim.sh nc | tee ark_claim_nc.log
           grep -aF '[ark-claim] NC RED as expected' ark_claim_nc.log
+          # 4c-2: the owner's signed sign of life (AKSL) checked under the pinned key, newer
+          # seq only, fed to ark_heir; an AKSS held only if it names the signed heir key;
+          # nc: NOSIG, NOSEQ, HOLD_ANY red on their checks. ~5 s.
+          timeout 60 tests/host/run_ark_life.sh | tee ark_life.log
+          grep -aF '[ark-life] ALL PASS' ark_life.log
+          timeout 60 tests/host/run_ark_life.sh nc | tee ark_life_nc.log
+          grep -aF '[ark-life] NC RED as expected' ark_life_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
