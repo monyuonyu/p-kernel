@@ -14,7 +14,8 @@
 #  Q3  F offers to B and C, their clocks +180 days, F offers again: recover gives
 #      A's new heir key and reads the heir record no=1 (A's sum)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
-#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2
+#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 (measured 12-15:
+#      the old deposit is k=3, two shares do not recover; the first guess said Q2)
 #  -DARK_RCK_NC_NO_ROTATE (deposits again with the same key)    -> Q2
 #  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3) -> Q2 Q3
 # Usage: tests/host/run_ark_recheck.sh (ARK_RCK_BIN: default boot/linux_x86_64/p-kernel)
@@ -76,7 +77,10 @@ wait_for "$d/la.log" '\[ark-rec\] sync (done|:)' 120
 S1=$(clean "$d/la.log" | grep -aoE '\[ark-rec\] sum no=1 seq=2 len=[0-9]+ sha256=[0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1)
 echo "ark heir deposit" >&3
 for t in b c d e; do wait_for "$d/l$t.log" '\[ark-cust\] kept owner=0 ' 60; done
-key() { echo "ark heir key" >&3; sleep 1; clean "$d/la.log" | grep -aoE '^\[ark-heir\] key [0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1; }
+key() {  # waits for its own answer (the first version read an older line while A was busy)
+    local c; c=$(count "$d/la.log" '^\[ark-heir\] key [0-9a-f]{64}'); echo "ark heir key" >&3
+    wait_more "$d/la.log" '^\[ark-heir\] key [0-9a-f]{64}' 30 "$c"
+    clean "$d/la.log" | grep -aoE '^\[ark-heir\] key [0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1; }
 
 # Q1
 K1=$(key)
