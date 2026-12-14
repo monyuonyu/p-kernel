@@ -208,6 +208,9 @@ set(COMMON_SRC
     ${ARCH_CO}/ark_rec.c
     ${ARCH_CO}/ark_pub.c
     ${ARCH_CO}/ark_peer.c
+    ${ARCH_CO}/ark_depo.c
+    ${ARCH_CO}/ark_shamir.c
+    ${ARCH_CO}/ark_reshare.c
     ${ARCH_CO}/sign.c
     ${ARCH_CO}/compat_ota.c
     ${ARCH_CO}/compat_arkfs_gap.c

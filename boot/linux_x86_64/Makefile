@@ -197,6 +197,9 @@ COMMON_C_SRCS = \
     ark_rec.c \
     ark_pub.c \
     ark_peer.c \
+    ark_depo.c \
+    ark_shamir.c \
+    ark_reshare.c \
     sign.c \
     compat_ota.c \
     compat_arkfs_gap.c \

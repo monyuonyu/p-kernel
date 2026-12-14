@@ -1282,6 +1282,13 @@ jobs:
           grep -aF '[ark-reshare] ALL PASS' ark_reshare.log
           timeout 60 tests/host/run_ark_reshare.sh nc | tee ark_reshare_nc.log
           grep -aF '[ark-reshare] NC RED as expected' ark_reshare_nc.log
+          # ark-handover.md section 8 4b-2 (first slice): the heir key split and each share
+          # wrapped to a pinned peer's ark key, the custodian's open, deposit again when the
+          # heir key changed; nc: TWO, CLEAR, ONECOEF, STALE_NEVER red on their checks. ~5 s.
+          timeout 60 tests/host/run_ark_depo.sh | tee ark_depo.log
+          grep -aF '[ark-depo] ALL PASS' ark_depo.log
+          timeout 60 tests/host/run_ark_depo.sh nc | tee ark_depo_nc.log
+          grep -aF '[ark-depo] NC RED as expected' ark_depo_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
@@ -1334,6 +1341,19 @@ jobs:
           make -C boot/linux_x86_64 -j4 > /dev/null
           timeout 600 tests/host/run_ark_peer.sh | tee ark_peer.log
           grep -aF '[ark-peer] ALL PASS' ark_peer.log
+      # ark-handover.md section 8 4b-2 slice 2: the heir key deposited with pinned peers
+      # (relay + 4 nodes): W1 refused with 2 pins, W2 n3 k2 blocks each opened by its own
+      # node only, W3 two shares give the heir key and one does not, W4 a lost heir key is
+      # stale and deposited again. Test verbs need -DARK_DEPO_TEST_HOOK (rebuilt plain after).
+      # The negatives (-DARKD_NC_TWO W1, -DARKD_NC_STALE_NEVER W4) are in n2-negatives. ~3 min.
+      - name: ark heir deposit with peers (W1-W4)
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_DEPO_TEST_HOOK >/dev/null
+          timeout 600 tests/host/run_ark_depo_live.sh | tee ark_depo_live.log
+          grep -aF '[ark-depo-live] ALL PASS' ark_depo_live.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 >/dev/null
 
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
@@ -2063,6 +2083,15 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
           ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
           grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
+          # ark-handover.md section 8 4b-2 slice 2: two pins taken (W1) / the stale mark never set (W4)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_TWO" >/dev/null
+          ARK_DEPO_EXPECT_RED="W1" timeout 600 tests/host/run_ark_depo_live.sh | tee ark_depo_live_NC_TWO.log || true
+          grep -aF "[ark-depo-live] NC RED as expected" ark_depo_live_NC_TWO.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_STALE_NEVER" >/dev/null
+          ARK_DEPO_EXPECT_RED="W4" timeout 600 tests/host/run_ark_depo_live.sh | tee ark_depo_live_NC_STALE_NEVER.log || true
+          grep -aF "[ark-depo-live] NC RED as expected" ark_depo_live_NC_STALE_NEVER.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
