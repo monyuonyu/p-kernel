@@ -1368,6 +1368,16 @@ jobs:
           grep -aF '[ark-depo-live] ALL PASS' ark_depo_live.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
+      # ark-handover.md section 8 4c-3a: the owner's signed sign of life (AKSL) sent to the
+      # custodians after a deposit (relay + 4 nodes): C1 B C D keep their block by themselves,
+      # C2 an unpinned owner is refused and a pinned custodian takes the newer seq, C3 a new
+      # epoch is kept and survives a restart. The negative (-DARK_CUST_NC_NOPIN, C2) is in
+      # n2-negatives. ~3 min.
+      - name: ark custodians keep the deposit (C1-C3)
+        run: |
+          make -C boot/linux_x86_64 -j4 >/dev/null
+          timeout 600 tests/host/run_ark_cust_live.sh | tee ark_cust_live.log
+          grep -aF '[ark-cust-live] ALL PASS' ark_cust_live.log
 
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
@@ -2106,6 +2116,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_STALE_NEVER" >/dev/null
           ARK_DEPO_EXPECT_RED="W4" timeout 600 tests/host/run_ark_depo_live.sh | tee ark_depo_live_NC_STALE_NEVER.log || true
           grep -aF "[ark-depo-live] NC RED as expected" ark_depo_live_NC_STALE_NEVER.log
+          # ark-handover.md section 8 4c-3a: an unpinned owner's claimed key believed (C2)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_NC_NOPIN >/dev/null
+          ARK_CUST_EXPECT_RED="C2" timeout 600 tests/host/run_ark_cust_live.sh | tee ark_cust_live_NC_NOPIN.log || true
+          grep -aF "[ark-cust-live] NC RED as expected" ark_cust_live_NC_NOPIN.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
