@@ -1680,6 +1680,9 @@ INT ark_heir_http_set(const char *hex)
     }
     if (r == 0 && pfs_dag_save((const UB *)"ark/heir", 8, heir, sizeof heir) != PFS_OK) r = -1;
     if (r == 0) { P(heir[0] ? "[ark-heir] set " : "[ark-heir] cleared"); if (heir[0]) phex(heir + 1, 4); P(" (http)\r\n"); }
+#ifndef ARK_CUST_NC_CLEAR_SILENT
+    if (r == 0) life_auto();                      /* 4c-5: the page's set/clear too (no live test) */
+#endif
     rec_release();
     return r;
 }
