@@ -17,6 +17,8 @@
  *                      key removed in the latest self/heir offering again is refused
  *   [arkh-h4-removed]  an heir removed while its offer waits is not given the share,
  *                      before or after W
+ *   [arkh-h4-none]     (4c-5) a self/heir with no heirs: the waiting offer is not
+ *                      released, the former heir offering again is refused
  *   [arkh-multi]       two heirs in one self/heir: both offers kept, both released
  *   [arkh-args]        W < 30 days refused (nothing changes), too many heirs, NULLs,
  *                      poll for a key without an offer = NONE
@@ -191,6 +193,22 @@ int main(void)
               d2 == ARKH_DROPPED, line);
     }
 
+    /* [arkh-h4-none] (4c-5): a self/heir with no heirs (`ark heir clear`) is taken; the
+     * waiting offer of A is not released (before or after W) and A offering again is refused */
+    {
+        setup(&c);
+        int k = offer_a(&c, T0);
+        uint8_t h0[1][ARKH_KEY_LEN];
+        memset(h0, 0, sizeof h0);
+        int s = arkh_see_heir(&c, 4, (const uint8_t (*)[ARKH_KEY_LEN])h0, 0, W, T0 + 5);
+        int d1 = arkh_poll(&c, K[0], T0 + W + 10);
+        int o2 = offer_a(&c, T0 + W + 20);
+        int d2 = arkh_poll(&c, K[0], T0 + 3 * W);
+        snprintf(line, sizeof line, "[arkh-h4-none] offer %d, v4 with no heirs %d, poll after W %d, offer again %d, poll %d",
+                 k, s, d1, o2, d2);
+        check(k == ARKH_KEPT && s == ARKH_NEWER && d1 != ARKH_RELEASE && o2 == ARKH_DROP && d2 != ARKH_RELEASE, line);
+    }
+
     /* [arkh-multi] */
     {
         arkh_init(&c);
@@ -214,7 +232,7 @@ int main(void)
         int ok = 1;
         ok &= arkh_see_heir(&c, 9, (const uint8_t (*)[ARKH_KEY_LEN])h5, 1, ARKH_W_MIN - 1, 50) == ARKH_E_ARG;
         ok &= arkh_see_heir(&c, 9, (const uint8_t (*)[ARKH_KEY_LEN])h5, 5, W, 50) == ARKH_E_ARG;
-        ok &= arkh_see_heir(&c, 9, (const uint8_t (*)[ARKH_KEY_LEN])h5, 0, W, 50) == ARKH_E_ARG;
+        ok &= arkh_see_heir(&c, 9, NULL, 0, W, 50) == ARKH_E_ARG;   /* 4c-5: 0 heirs is a clear, NULL is not */
         ok &= arkh_see_heir(&c, 9, NULL, 1, W, 50) == ARKH_E_ARG;
         ok &= arkh_see_heir(NULL, 9, (const uint8_t (*)[ARKH_KEY_LEN])h5, 1, W, 50) == ARKH_E_ARG;
         ok &= arkh_see_rec(NULL, 9, 50) == ARKH_E_ARG;
