@@ -1378,6 +1378,19 @@ jobs:
           make -C boot/linux_x86_64 -j4 >/dev/null
           timeout 600 tests/host/run_ark_cust_live.sh | tee ark_cust_live.log
           grep -aF '[ark-cust-live] ALL PASS' ark_cust_live.log
+      # ark-handover.md section 8 4c-3b: the heir's offer and the custodians' wait (relay + 5
+      # nodes): R1 wait 180 days before W, R2 after W two shares give the owner's heir key, R3 a
+      # newer version drops the offer (the new one waits again), R4 a non-heir is refused. The
+      # clock verb needs -DARK_CUST_TEST_CLOCK (rebuilt plain after). The negatives
+      # (-DARKH_NC_NO_WAIT R1 R3, -DARKH_NC_NO_NEWER R3) are in n2-negatives. ~3 min.
+      - name: ark heir claims after the wait (R1-R4)
+        run: |
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
+          timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live.log
+          grep -aF '[ark-claim-live] ALL PASS' ark_claim_live.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 >/dev/null
 
       # ark-entry.md 6 / E5: only records whose owner consented (ark rec learn) reach
       # cradle's lesson ring (ark rec teach); the three negatives (-DARK_REC_LEARN_ALL,
@@ -2121,6 +2134,15 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_NC_NOPIN >/dev/null
           ARK_CUST_EXPECT_RED="C2" timeout 600 tests/host/run_ark_cust_live.sh | tee ark_cust_live_NC_NOPIN.log || true
           grep -aF "[ark-cust-live] NC RED as expected" ark_cust_live_NC_NOPIN.log
+          # 4c-3b: released without the wait (R1 R3) / a newer version does not drop the offer (R3)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_NO_WAIT" >/dev/null
+          ARK_CLAIM_EXPECT_RED="R1 R3" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_WAIT.log || true
+          grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_WAIT.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_NO_NEWER" >/dev/null
+          ARK_CLAIM_EXPECT_RED="R3" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_NEWER.log || true
+          grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_NEWER.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
