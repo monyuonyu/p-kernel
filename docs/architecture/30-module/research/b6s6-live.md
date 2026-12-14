@@ -16,7 +16,7 @@
 - 腕（同時）: **A1** 1 台・**A4** 4 台（回あり）・**N-S** 4 台 `-DB6S6_NC_NO_SHARD`・**N-R** 4 台で回なし
 - 棚 2 つ＝種: `/build/b6c/full6/train.txt` の [0, 1.5 MB) と [1.5, 3 MB)。1,024 記録×1,536 B の `ns1_corpus.bin` を前もって置き、製品の `shelf_load` で読む
 - 止め: 各台の DMN パスが **N＝20,000** に達した所の重み（時間でなく歩数でそろえる）
-- 物差し: `tests/llm/b1_held.txt`（棚に無い）の平均損失。試験だけの動詞 `student heldeval <file>`（`-DB6L_TEST_HOOK`、読むだけ）。A4 は 4 台の平均
+- 物差し: `tests/llm/b1_held.txt`（棚に無い）の平均損失。試験だけの印 `-DB6L_TEST_HOOK`＋`PKERNEL_B6L_HELD`（N パス目に 1 回、読むだけ）。A4 は 4 台の平均
 
 ## 3. 合否（測る前に固定）
 
@@ -34,6 +34,6 @@
 
 ## 5. 第 1 切れ feat/b6s6-live（作る回）
 
-`heldeval`・rank の行・`b6l_mkshelf.py`・判定 `b6l_check.py`（自己試験を先に）・`run_b6s6_live.sh`。完了条件: 自己試験が判定なしで赤→ありで緑、煙（N 600・回 60 秒・A1＋A4）で PRE が通る、置いた棚を `shelf_load` が受ける、crown 不変。本測（約 13 台を棚ごとに数時間）は木〜日。
+測りの印・rank の行・`b6l_mkshelf.py`・判定 `b6l_check.py`（自己試験を先に）・`run_b6s6_live.sh`。完了条件: 自己試験が判定なしで赤→ありで緑、煙（N 600・回 60 秒・A1＋A4）で PRE が通る、置いた棚を `shelf_load` が受ける、crown 不変。本測（約 13 台を棚ごとに数時間）は木〜日。
 
 **第 1 切れ（12-14、feat/b6s6-live、監査待ち）**: `[b6s6-rank]`・`-DB6L_TEST_HOOK`・`b6l_mkshelf.py`・`b6l_check.py`（自己試験が先）・`run_b6s6_live.sh`。煙（A1＋A4・N 600・回 60 秒）SMOKE PASS
