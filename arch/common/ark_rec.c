@@ -760,6 +760,7 @@ static void fill(UW len, UW seed)
 }
 
 /* E5 (ark-entry.md 6): `ark rec learn` sets this before put_version; -1 = keep */
+static void life_auto(void);                     /* 4c-4, below the deposit */
 static INT pv_learn = -1;
 static UW  pv_no, pv_seq;                        /* what the last put_version wrote */
 
@@ -816,6 +817,9 @@ static INT put_version(INT is_new, UW no, UW kind, UW len, INT vis)
     if (rec_write(len, rid, 1) != 0) { err("a block was not stored"); return -1; }
     if (index_set(no, rid, srid) != 0) { err("the index was not saved"); return -1; }
     say_ver(is_new ? "new" : "set"); P(" id="); phex(rid, 8); P(" sid="); phex(srid, 8); P("\r\n");   /* run_ark_rec.sh local looks for it on the other node */
+#ifndef ARK_LIFE_NC_NO_AUTO
+    life_auto();                                  /* 4c-4: every version is a sign of life (and moves the head) */
+#endif
     return 0;
 }
 
@@ -1226,6 +1230,16 @@ static void depo_life(void)
 {
     INT h = depo_load();
     if (h != 1) { P(h == 0 ? "[ark-life] not sent: nothing deposited (ark heir deposit)\r\n" : "[ark-life] not sent: ark.heir.depo unreadable\r\n"); return; }
+    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
+}
+
+/* 4c-4: after every record version, the same note goes out by itself when something
+ * is deposited (silent when nothing is: a node without heirs writes as before). The
+ * custodians then drop a pending offer (the owner is alive, H3) and the heir's next
+ * release carries the newest head of the AKSH chain (4c-3c's limit). */
+static void life_auto(void)
+{
+    if (depo_load() != 1) return;
     (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
 }
 
