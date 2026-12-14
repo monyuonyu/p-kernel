@@ -52,6 +52,7 @@
 #include "ark_pub.h"
 #include "drpc.h"
 #include "ark_shamir.h"
+#include "ark_cust.h"
 
 extern char *getenv(const char *);
 extern int   pfs_dur_write(const char *fname, const void *data, unsigned len);
@@ -1217,6 +1218,15 @@ static void depo_deposit(void)
         P("[ark-depo] block x="); pdec((UW)(i + 1)); P(" node="); pdec(rec.node[i]); P(" id="); phex(nd.id[i], PFS_ID_LEN); P("\r\n");
         reann(nd.id[i]);
     }
+    (void)ark_cust_send((const U1 (*)[32])nd.id, rec.node, rec.n, rec.heir_pub, rec.epoch, P);   /* 4c-3a */
+}
+
+/* 4c-3a: `ark heir life` sends the sign of life again to the deposit's custodians */
+static void depo_life(void)
+{
+    INT h = depo_load();
+    if (h != 1) { P(h == 0 ? "[ark-life] not sent: nothing deposited (ark heir deposit)\r\n" : "[ark-life] not sent: ark.heir.depo unreadable\r\n"); return; }
+    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
 }
 
 static void depo_status(void)
@@ -1377,6 +1387,10 @@ static void cmd_heir(const UB *a, UW al)
         depo_deposit();
     } else if (word_is(v, n, "depo")) {
         depo_status();
+    } else if (word_is(v, n, "life")) {                  /* 4c-3a */
+        depo_life();
+    } else if (word_is(v, n, "kept")) {
+        ark_cust_list(P);
 #ifdef ARK_DEPO_TEST_HOOK
     } else if (word_is(v, n, "custody")) {
         depo_custody(a, al);
@@ -1386,7 +1400,7 @@ static void cmd_heir(const UB *a, UW al)
         depo_join();
 #endif
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo | life | kept]\r\n");
     }
 }
 

@@ -200,6 +200,9 @@ COMMON_C_SRCS = \
     ark_depo.c \
     ark_shamir.c \
     ark_reshare.c \
+    ark_heir.c \
+    ark_life.c \
+    ark_cust.c \
     sign.c \
     compat_ota.c \
     compat_arkfs_gap.c \
