@@ -190,6 +190,19 @@ static void cmd_ask(UW node, void (*pr)(const char *))
     }
 }
 
+/* 4b-2 (ark-handover.md §8): the pinned peers (node, ark key) for a deposit;
+ * returns how many were copied (at most max) */
+INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max)
+{
+    if (!node || !ark || max <= 0) return 0;
+    pins_load();
+    static arkp_pins c;
+    lock(); c = pins; unlock();
+    INT m = 0;
+    for (int i = 0; i < c.n && m < max; i++, m++) { node[m] = c.p[i].node; cpy(ark[m], c.p[i].ark_pub, 32); }
+    return m;
+}
+
 void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
 {
     a = skip(a, &al);

@@ -48,6 +48,10 @@
 #include "pfs_repl.h"
 #include "ark_crypto.h"
 #include "ark_peer.h"
+#include "ark_depo.h"
+#include "ark_pub.h"
+#include "drpc.h"
+#include "ark_shamir.h"
 
 extern char *getenv(const char *);
 extern int   pfs_dur_write(const char *fname, const void *data, unsigned len);
@@ -1149,6 +1153,146 @@ static void heir_cb(void *ctx, const char *name, UW seq, pk_node_t o)
 }
 static INT hexv(UB c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
+/* ---- 4b-2 (ark-handover.md §8), second slice: deposit the heir key ------------
+ * `ark heir deposit`: the heir key's secret split (ark_depo.c) over the peers pinned
+ * by `ark peer` (ark.pins), each AKSS block put in p-fs and announced (it starts with
+ * "AKS", not "AKR": it replicates), the record in the node-local file ark.heir.depo
+ * (not replicated). `ark heir depo`: the record and stale=0|1 (the heir key now is
+ * not the one deposited: deposit again, H5). No automatic deposit (peers are needed;
+ * the weekly re-share is 4d). Test builds (-DARK_DEPO_TEST_HOOK) add `custody <id>`
+ * (open the block addressed to this node and print its share), `share <x> <hex>` (pool
+ * one share) and `join` (the pooled shares back to the heir public key): never in a shipped build (a share in the clear). */
+#define DEPO_FILE  "ark.heir.depo"
+#define DEPO_MAGIC 0x50444B41u                      /* "AKDP" */
+typedef struct {                                   /* node-local, never sent */
+    UW magic;
+    arkd_deposit rec;
+    U1 id[ARKR_N_MAX][PFS_ID_LEN];
+} AK_DEPO;
+static AK_DEPO depo;
+
+/* 1 = a record, 0 = none, -1 = unreadable */
+static INT depo_load(void)
+{
+    INT n = pfs_dur_read(DEPO_FILE, &depo, sizeof depo);
+    if (n == (INT)sizeof depo && depo.magic == DEPO_MAGIC) return 1;
+    zero(&depo, sizeof depo);
+    return (n >= 0 || pfs_dur_exists(DEPO_FILE)) ? -1 : 0;
+}
+
+static void depo_deposit(void)
+{
+    if (heir_key(1) != 0) { P("[ark-depo] error: no heir key (PKERNEL_PFS_DIR? ark.heir.key unreadable)\r\n"); return; }
+    static UW nodes[ARKP_PIN_MAX];
+    static U1 keys[ARKP_PIN_MAX][32];
+    static arkd_peer pe[ARKP_PIN_MAX];
+    INT m = ark_peer_pinned(nodes, keys, ARKP_PIN_MAX);
+    for (INT i = 0; i < m; i++) { pe[i].node = (uint16_t)nodes[i]; cpy(pe[i].pub, keys[i], 32); }
+    int cl = arkd_coef_len(pe, m);
+    if (cl == 0) { P("[ark-depo] refused: "); pdec((UW)m); P(" pinned peer(s), need 3 (ark peer ask <node>)\r\n"); return; }
+    INT had = depo_load();
+    if (had < 0) { P("[ark-depo] error: ark.heir.depo unreadable (not replaced)\r\n"); return; }
+    UW epoch = had == 1 ? depo.rec.epoch + 1 : 1;
+    U1 coef[ARKD_COEF_MAX];
+    for (int o = 0; o < cl; o += 32) {                  /* getrandom, 32 bytes per box */
+        arkc_box b;
+        if (arkc_box_new(&b) != 0) { zero(coef, sizeof coef); P("[ark-depo] error: no randomness\r\n"); return; }
+        cpy(coef + o, b.k, 32); arkc_box_wipe(&b);
+    }
+    static U1 blk[ARKR_N_MAX][ARKD_BLK_LEN];
+    arkd_deposit rec;
+    int r = arkd_make(heir_priv, pe, m, epoch, coef, cl, blk, &rec);
+    zero(coef, sizeof coef);
+    if (r <= 0) { P("[ark-depo] error: the split failed\r\n"); return; }
+    static AK_DEPO nd;
+    zero(&nd, sizeof nd);
+    nd.magic = DEPO_MAGIC; nd.rec = rec;
+    for (int i = 0; i < r; i++)
+        if (pfs_repl_put(blk[i], ARKD_BLK_LEN, nd.id[i]) != PFS_OK) { P("[ark-depo] error: a block was not stored\r\n"); return; }
+    if (pfs_dur_write(DEPO_FILE, &nd, sizeof nd) != 0) { P("[ark-depo] error: ark.heir.depo not written\r\n"); return; }
+    depo = nd;
+    P("[ark-depo] deposited n="); pdec((UW)rec.n); P(" k="); pdec((UW)rec.k); P(" epoch="); pdec(rec.epoch);
+    P(" heir="); phex(rec.heir_pub, 8); P("\r\n");
+    for (int i = 0; i < r; i++) {
+        P("[ark-depo] block x="); pdec((UW)(i + 1)); P(" node="); pdec(rec.node[i]); P(" id="); phex(nd.id[i], PFS_ID_LEN); P("\r\n");
+        reann(nd.id[i]);
+    }
+}
+
+static void depo_status(void)
+{
+    INT h = depo_load();
+    INT hk = heir_key(0) == 0;
+    if (h < 0) { P("[ark-depo] depo unreadable\r\n"); return; }
+    if (h == 0) { P("[ark-depo] depo none stale=1\r\n"); return; }
+    INT st = hk ? arkd_stale(&depo.rec, heir_pub) : 1;
+    P("[ark-depo] depo n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k); P(" epoch="); pdec(depo.rec.epoch);
+    P(" heir="); phex(depo.rec.heir_pub, 8); P(" stale="); pdec((UW)st); P("\r\n");
+}
+
+#ifdef ARK_DEPO_TEST_HOOK
+static INT hex_in(const UB *a, UW al, U1 *out, UW len)
+{
+    if (wordlen(a, al) != 2 * len) return -1;
+    for (UW i = 0; i < len; i++) {
+        INT h = hexv(a[2 * i]), l = hexv(a[2 * i + 1]);
+        if (h < 0 || l < 0) return -1;
+        out[i] = (U1)(h * 16 + l);
+    }
+    return 0;
+}
+
+static void depo_custody(const UB *a, UW al)
+{
+    U1 id[PFS_ID_LEN];
+    a = skip(a, &al);
+    if (hex_in(a, al, id, PFS_ID_LEN) != 0) { P("[ark-depo] usage: ark heir custody <64 hex>\r\n"); return; }
+    if (ark_key() != 0) { P("[ark-depo] custody: no ark key\r\n"); return; }
+    if (fetch(id) != 0) { P("[ark-depo] custody: block missing\r\n"); return; }
+    static U1 b[ARKD_BLK_LEN];
+    INT n = pfs_get(id, b, sizeof b);
+    U1 sh[32], hp[32];
+    int x = 0, k = 0;
+    if (n != (INT)ARKD_BLK_LEN || arkd_open(b, (uint16_t)drpc_my_node, ark_priv, sh, &x, &k, hp) != ARKD_OK) {
+        P("[ark-depo] custody: cannot open (not addressed to this node or not its key)\r\n"); return;
+    }
+    P("[ark-depo] custody x="); pdec((UW)x); P(" k="); pdec((UW)k); P(" heir="); phex(hp, 8);
+    P(" share="); phex(sh, 32); P("\r\n");
+    zero(sh, sizeof sh);
+}
+
+/* The shell line is ~128 bytes, so two shares do not fit on one line: `share <x> <64 hex>`
+ * adds one share to a pool, `join` combines the pool and empties it. */
+static U1 g_jx[ARKR_N_MAX], g_jsh[ARKR_N_MAX][32];
+static int g_jm;
+
+static void depo_share(const UB *a, UW al)
+{
+    a = skip(a, &al);
+    UW n = wordlen(a, al);
+    if (g_jm >= ARKR_N_MAX || n != 1 || a[0] < '1' || a[0] > '5') { P("[ark-depo] usage: ark heir share <x> <64 hex>\r\n"); return; }
+    U1 x = (U1)(a[0] - '0'); a += 1; al -= 1;
+    a = skip(a, &al);
+    if (hex_in(a, al, g_jsh[g_jm], 32) != 0) { P("[ark-depo] usage: ark heir share <x> <64 hex>\r\n"); return; }
+    g_jx[g_jm++] = x;
+    P("[ark-depo] share pooled="); pdec((UW)g_jm); P("\r\n");
+}
+
+static void depo_join(void)
+{
+    const uint8_t *ps[ARKR_N_MAX];
+    int m = g_jm;
+    for (int i = 0; i < m; i++) ps[i] = g_jsh[i];
+    U1 sk[32], pk[32];
+    int rc = (m < 1) ? -1 : ark_shamir_combine(g_jx, ps, m, 32, sk);
+    g_jm = 0;
+    if (rc != ARKS_OK) { P("[ark-depo] join: error\r\n"); zero(g_jsh, sizeof g_jsh); return; }
+    arkc_x25519_base(pk, sk);
+    P("[ark-depo] join shares="); pdec((UW)m); P(" heir="); phex(pk, 32); P("\r\n");
+    zero(sk, sizeof sk); zero(g_jsh, sizeof g_jsh);
+}
+#endif
+
 static void cmd_heir(const UB *a, UW al)
 {
     a = skip(a, &al);
@@ -1229,8 +1373,20 @@ static void cmd_heir(const UB *a, UW al)
         }
         zero(&h, sizeof h);
         P("[ark-heir] restore done versions="); pdec(got); P("\r\n");
+    } else if (word_is(v, n, "deposit")) {               /* 4b-2 */
+        depo_deposit();
+    } else if (word_is(v, n, "depo")) {
+        depo_status();
+#ifdef ARK_DEPO_TEST_HOOK
+    } else if (word_is(v, n, "custody")) {
+        depo_custody(a, al);
+    } else if (word_is(v, n, "share")) {
+        depo_share(a, al);
+    } else if (word_is(v, n, "join")) {
+        depo_join();
+#endif
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex>]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo]\r\n");
     }
 }
 

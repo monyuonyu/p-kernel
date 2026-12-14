@@ -27,5 +27,7 @@
 void ark_peer_init(void);
 /* `ark peer <a..>`: a points after "peer" */
 void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *));
+/* 4b-2: copy the pinned peers (node, ark public key), at most max; how many */
+INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max);
 
 #endif
