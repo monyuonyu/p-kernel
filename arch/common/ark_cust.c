@@ -189,7 +189,7 @@ static void handle_offer(UW src, const U1 *m)
     INT r = arkh_offer(&e->keep.h, key, e->keep.h.max_heir, (const uint8_t (*)[ARKH_KEY_LEN])key, 1, now);
     if (r == ARKH_DROP) {
         con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": refused (not an heir)\r\n");
-        answer(src, owner, ST_REFUSED, 0, NULL, e->note); return;
+        answer(src, owner, ST_REFUSED, 0, NULL, NULL); return;   /* the note (heirs, versions) only with a share */
     }
     INT p = arkh_poll(&e->keep.h, key, now);
     (void)pfs_dur_write(CUST_FILE, &cf, sizeof cf);     /* the offer's clock survives a restart */
@@ -201,11 +201,11 @@ static void handle_offer(UW src, const U1 *m)
                 left = end > now ? (UW)(end - now) : 0;
             }
         con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": wait\r\n");
-        answer(src, owner, ST_WAIT, left, NULL, e->note); return;
+        answer(src, owner, ST_WAIT, left, NULL, NULL); return;
     }
     if (p != ARKH_RELEASE) {
         con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": dropped\r\n");
-        answer(src, owner, ST_DROPPED, 0, NULL, e->note); return;
+        answer(src, owner, ST_DROPPED, 0, NULL, NULL); return;
     }
     U1 ask[33], sh[32], hp[32];
     static U1 g[ARKD_GIVE_LEN];
