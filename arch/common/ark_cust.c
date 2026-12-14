@@ -6,6 +6,7 @@
 #include "ark_cust.h"
 #include "ark_life.h"
 #include "ark_depo.h"
+#include "ark_claim.h"
 #include "ark_peer.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
@@ -22,34 +23,63 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 INT ark_peer_pin_ed(UW node, U1 ed[32]);
 
 #define APL_LEN     (4 + PFS_ID_LEN + 32 + ARKL_REC_LEN)
+#define APO_LEN     (4 + 4 + 32)                                   /* 4c-3b offer  */
+#define APA_LEN     (4 + 4 + 4 + 4 + ARKD_GIVE_LEN + ARKL_REC_LEN) /* 4c-3b answer */
+#define MSG_MAX     APA_LEN
 #define INBOX       4
 #define CUST_FILE   "ark.custody"
-#define CUST_MAGIC  0x3154534Bu            /* "KST1" */
+#define CUST_MAGIC  0x3254534Bu            /* "KST2" (the note kept raw, 4c-3b) */
 #define CUST_MAX    8
+#define CLAIM_FILE  "ark.claim"
+#define CLAIM_MAGIC 0x314D4C43u            /* "CLM1" */
+#define CLAIM_MAX   16
 #define LIFE_FILE   "ark.life.seq"
 #define W_DEFAULT   (180ull * 86400ull)
+/* APA1 status */
+#define ST_NONE     0u                     /* no deposit of that owner here */
+#define ST_REFUSED  1u                     /* not an heir in the owner's signed note */
+#define ST_WAIT     2u
+#define ST_RELEASE  3u
+#define ST_DROPPED  4u
+#define ST_ERROR    5u
 
 typedef struct {
     arkl_keep keep;
     U1        id[PFS_ID_LEN];
     U1        blk[ARKD_BLK_LEN];
     INT       x, k;
+    U1        note[ARKL_REC_LEN];          /* the owner's latest note as signed */
 } cust_ent;
 typedef struct {
     UW       magic, n;
     cust_ent e[CUST_MAX];
 } cust_file;
+typedef struct {                           /* the heir's side: one share from one custodian */
+    UW       owner, from;
+    arkd_got got;
+    U1       note[ARKL_REC_LEN];
+} claim_ent;
+typedef struct {
+    UW        magic, n;
+    claim_ent e[CLAIM_MAX];
+} claim_file;
 
-static U1  inbox[INBOX][APL_LEN];
+static U1  inbox[INBOX][MSG_MAX];
+static UH  inbox_len[INBOX];
 static UW  inbox_src[INBOX];
 static volatile INT inbox_used[INBOX];
 static UW  inbox_lost;
 static ID  inbox_sem = -1, work_sem = -1;
 static cust_file cf;                       /* the custody task only */
+static claim_file clf;                     /* the custody task, and recover under cl_sem */
+static ID  cl_sem = -1;
+static long clock_off;                     /* -DARK_CUST_TEST_CLOCK: `ark heir clock <days>` */
+static uint64_t now_s(void) { return (uint64_t)(time(NULL) + clock_off); }
 
 static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
 static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
 static void zero(void *p, UW n) { volatile U1 *q = p; while (n--) *q++ = 0; }
+static INT  memeq(const U1 *a, const U1 *b, UW n) { U1 d = 0; while (n--) d |= (U1)(*a++ ^ *b++); return d == 0; }
 static void put32(U1 *p, UW v) { p[0] = (U1)v; p[1] = (U1)(v >> 8); p[2] = (U1)(v >> 16); p[3] = (U1)(v >> 24); }
 static UW   get32(const U1 *p) { return (UW)p[0] | (UW)p[1] << 8 | (UW)p[2] << 16 | (UW)p[3] << 24; }
 static void dec(char *b, UW v) { char t[12]; INT i = 0; do { t[i++] = (char)('0' + v % 10); v /= 10; } while (v); while (i) *b++ = t[--i]; *b = 0; }
@@ -103,7 +133,7 @@ static void handle(UW src, const U1 *m)
     if (at >= 0) t = cf.e[at];
     else { zero(&t, sizeof t); arkl_keep_init(&t.keep, src); }
     const U1 *note = m + 4 + PFS_ID_LEN + 32;
-    INT r = arkl_take(&t.keep, note, ed, (uint64_t)time(NULL));
+    INT r = arkl_take(&t.keep, note, ed, now_s());
     char o[12], s[12]; dec(o, src);
     if (r == ARKL_STALE) { dec(s, get32(note + 12)); con("[ark-cust] stale owner="); con(o); con(" seq="); con(s); con("\r\n"); return; }
     if (r != ARKL_TAKEN) { refuse(src, r == ARKL_E_SIG ? "bad signature" : r == ARKL_E_NODE ? "another owner's note" : "bad note"); return; }
@@ -117,6 +147,7 @@ static void handle(UW src, const U1 *m)
     zero(ask, sizeof ask); zero(sh, sizeof sh);
     if (op != ARKD_OK) { refuse(src, "the block does not open with this node's ark.key"); return; }
     t.x = x; t.k = k;
+    cpy(t.note, note, ARKL_REC_LEN);
     if (at < 0) at = (INT)cf.n++;
     cf.e[at] = t;
     INT w = pfs_dur_write(CUST_FILE, &cf, sizeof cf);
@@ -129,18 +160,133 @@ static void handle(UW src, const U1 *m)
     con(" heir="); con(h); con(w == 0 ? "\r\n" : " (ark.custody not written)\r\n");
 }
 
+/* ---- 4c-3b: the heir's offer at the custodian ------------------------------
+ * APO1 magic | owner u32 | the heir's X25519 public key 32 (unsigned: what is
+ * released is wrapped to that key only). arkh_offer (a resend keeps its clock,
+ * an offer after a drop is new) then arkh_poll; the answer APA1 magic | owner |
+ * status | seconds left | AKSG (RELEASE only) | the owner's latest note. */
+static void answer(UW to, UW owner, UW st, UW left, const U1 *g, const U1 *note)
+{
+    static U1 a[APA_LEN];
+    zero(a, sizeof a);
+    put32(a, ARKCUST_ANS_MAGIC); put32(a + 4, owner); put32(a + 8, st); put32(a + 12, left);
+    if (g) cpy(a + 16, g, ARKD_GIVE_LEN);
+    if (note) cpy(a + 16 + ARKD_GIVE_LEN, note, ARKL_REC_LEN);
+    (void)pmesh_send((pk_node_t)to, ARKPEER_PORT, a, APA_LEN);
+}
+
+static void handle_offer(UW src, const U1 *m)
+{
+    UW owner = get32(m + 4);
+    const U1 *key = m + 8;
+    char o[12], f[12]; dec(o, owner); dec(f, src);
+    if (cust_load() != 0) { answer(src, owner, ST_ERROR, 0, NULL, NULL); return; }
+    INT at = -1;
+    for (UW i = 0; i < cf.n; i++) if (cf.e[i].keep.owner == owner) at = (INT)i;
+    if (at < 0) { answer(src, owner, ST_NONE, 0, NULL, NULL); return; }
+    cust_ent *e = &cf.e[at];
+    uint64_t now = now_s();
+    INT r = arkh_offer(&e->keep.h, key, e->keep.h.max_heir, (const uint8_t (*)[ARKH_KEY_LEN])key, 1, now);
+    if (r == ARKH_DROP) {
+        con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": refused (not an heir)\r\n");
+        answer(src, owner, ST_REFUSED, 0, NULL, e->note); return;
+    }
+    INT p = arkh_poll(&e->keep.h, key, now);
+    (void)pfs_dur_write(CUST_FILE, &cf, sizeof cf);     /* the offer's clock survives a restart */
+    if (p == ARKH_WAIT) {
+        UW left = 0;
+        for (INT i = 0; i < ARKH_OFFERS_MAX; i++)
+            if (e->keep.h.offers[i].used && memeq(e->keep.h.offers[i].key, key, 32)) {
+                uint64_t end = e->keep.h.offers[i].t_recv + e->keep.h.wait_s;
+                left = end > now ? (UW)(end - now) : 0;
+            }
+        con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": wait\r\n");
+        answer(src, owner, ST_WAIT, left, NULL, e->note); return;
+    }
+    if (p != ARKH_RELEASE) {
+        con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": dropped\r\n");
+        answer(src, owner, ST_DROPPED, 0, NULL, e->note); return;
+    }
+    U1 ask[33], sh[32], hp[32];
+    static U1 g[ARKD_GIVE_LEN];
+    INT kn = pfs_dur_read("ark.key", ask, sizeof ask);
+    INT x = 0, k = 0;
+    INT op = kn == 32 ? arkd_open(e->blk, (uint16_t)drpc_my_node, ask, sh, &x, &k, hp) : ARKD_E_OPEN;
+    zero(ask, sizeof ask);
+    if (op == ARKD_OK) op = arkd_give(sh, x, k, e->keep.epoch, e->keep.heir_pub, key, g);
+    zero(sh, sizeof sh);
+    if (op != ARKD_OK) { answer(src, owner, ST_ERROR, 0, NULL, NULL); return; }
+    con("[ark-cust] offer from="); con(f); con(" owner="); con(o); con(": released\r\n");
+    answer(src, owner, ST_RELEASE, 0, g, e->note);
+}
+
+/* ---- 4c-3b: the answer at the heir ---------------------------------------- */
+static INT claim_load(void)
+{
+    INT n = pfs_dur_read(CLAIM_FILE, &clf, sizeof clf);
+    if (n == (INT)sizeof clf && clf.magic == CLAIM_MAGIC && clf.n <= CLAIM_MAX) return 0;
+    zero(&clf, sizeof clf);
+    clf.magic = CLAIM_MAGIC;
+    return (n >= 0 || pfs_dur_exists(CLAIM_FILE)) ? -1 : 0;
+}
+
+static void handle_answer(UW src, const U1 *m)
+{
+    UW owner = get32(m + 4), st = get32(m + 8), left = get32(m + 12);
+    const U1 *g = m + 16, *note = m + 16 + ARKD_GIVE_LEN;
+    char o[12], f[12], s[12]; dec(o, owner); dec(f, src);
+    con("[ark-claim] from="); con(f); con(" owner="); con(o);
+    if (st == ST_WAIT) { dec(s, (left + 86399u) / 86400u); con(" wait days="); con(s); con("\r\n"); return; }
+    if (st != ST_RELEASE) {
+        con(st == ST_NONE ? " none\r\n" : st == ST_REFUSED ? " refused\r\n" : st == ST_DROPPED ? " dropped\r\n" : " error\r\n");
+        return;
+    }
+    U1 ed[32];
+    arkl_note nt;
+    if (ark_peer_pin_ed(owner, ed) != 0) { con(" got, not kept: the owner is not pinned (ark peer ask <owner>)\r\n"); return; }
+    if (arkl_check(note, owner, ed, &nt) != ARKL_OK) { con(" got, not kept: the owner's note does not check\r\n"); return; }
+    U1 ask[33];
+    arkd_got got;
+    INT kn = pfs_dur_read("ark.key", ask, sizeof ask);
+    INT op = kn == 32 ? arkd_take(g, ask, &got) : ARKD_E_OPEN;
+    zero(ask, sizeof ask);
+    if (op != ARKD_OK) { con(" got, not kept: does not open with this node's ark.key\r\n"); return; }
+    if (!memeq(got.heir_pub, nt.heir_pub, 32)) { con(" got, not kept: names another heir key than the owner's note\r\n"); zero(&got, sizeof got); return; }
+    if (cl_sem >= 0) tk_wai_sem(cl_sem, 1, TMO_FEVR);
+    INT ok = claim_load() == 0;
+    INT at = -1;
+    for (UW i = 0; ok && i < clf.n; i++) if (clf.e[i].owner == owner && clf.e[i].from == src) at = (INT)i;
+    if (ok && at < 0 && clf.n < CLAIM_MAX) at = (INT)clf.n++;
+    INT w = -1;
+    if (ok && at >= 0) {
+        clf.e[at].owner = owner; clf.e[at].from = src; clf.e[at].got = got;
+        cpy(clf.e[at].note, note, ARKL_REC_LEN);
+        w = pfs_dur_write(CLAIM_FILE, &clf, sizeof clf);
+    }
+    zero(&clf, sizeof clf);
+    if (cl_sem >= 0) tk_sig_sem(cl_sem, 1);
+    char h[17]; hex(h, got.heir_pub, 8);
+    dec(s, (UW)got.x); con(" got x="); con(s); dec(s, (UW)got.k); con(" k="); con(s);
+    con(" heir="); con(h); con(w == 0 ? "\r\n" : " (ark.claim not written)\r\n");
+    zero(&got, sizeof got);
+}
+
 static void cust_task(INT stacd, void *exinf)
 {
     (void)stacd; (void)exinf;
-    static U1 m[APL_LEN];
+    static U1 m[MSG_MAX];
     for (;;) {
         tk_wai_sem(work_sem, 1, TMO_FEVR);
         for (INT i = 0; i < INBOX; i++) {
             if (!__atomic_load_n(&inbox_used[i], __ATOMIC_ACQUIRE)) continue;
-            cpy(m, inbox[i], APL_LEN);
+            UH len = inbox_len[i];
+            cpy(m, inbox[i], len);
             UW src = inbox_src[i];
             __atomic_store_n(&inbox_used[i], 0, __ATOMIC_RELEASE);
-            handle(src, m);
+            UW mg = get32(m);
+            if (mg == ARKCUST_MAGIC) handle(src, m);
+            else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
+            else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
         }
     }
 }
@@ -151,6 +297,7 @@ void ark_cust_init(void)
     T_CSEM w = { .exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 64 };
     inbox_sem = tk_cre_sem(&a);
     work_sem = tk_cre_sem(&w);
+    cl_sem = tk_cre_sem(&a);
     T_CTSK ct = { .exinf = NULL, .tskatr = TA_HLNG | TA_RNG0, .task = (FP)cust_task,
                   .itskpri = 8, .stksz = 32768 };
     ID id = (inbox_sem >= 0 && work_sem >= 0) ? tk_cre_tsk(&ct) : E_NOMEM;
@@ -160,13 +307,16 @@ void ark_cust_init(void)
 
 INT ark_cust_rx(UW src, const UB *d, UH len)
 {
-    if (len != APL_LEN || get32(d) != ARKCUST_MAGIC) return 0;
+    if (len < 4) return 0;
+    UW mg = get32(d);
+    if (!((mg == ARKCUST_MAGIC && len == APL_LEN) || (mg == ARKCUST_OFFER_MAGIC && len == APO_LEN) ||
+          (mg == ARKCUST_ANS_MAGIC && len == APA_LEN))) return 0;
     if (inbox_sem < 0 || work_sem < 0) return 1;
     tk_wai_sem(inbox_sem, 1, TMO_FEVR);
     INT put = 0;
     for (INT i = 0; i < INBOX && !put; i++)
         if (!__atomic_load_n(&inbox_used[i], __ATOMIC_ACQUIRE)) {
-            cpy(inbox[i], d, APL_LEN); inbox_src[i] = src;
+            cpy(inbox[i], d, len); inbox_len[i] = len; inbox_src[i] = src;
             __atomic_store_n(&inbox_used[i], 1, __ATOMIC_RELEASE);
             put = 1;
         }
@@ -242,4 +392,63 @@ void ark_cust_list(void (*pr)(const char *))
         pr(" heir="); pr(h); pr("\r\n");
     }
     say_num(pr, "[ark-cust] kept ", c.n); say_num(pr, " (inbox lost: ", inbox_lost); pr(")\r\n");
+}
+
+/* ---- 4c-3b: the heir's shell --------------------------------------------- */
+extern INT ark_rec_pub_try(U1 out[32]);
+
+void ark_cust_claim(UW owner, UW node, void (*pr)(const char *))
+{
+    U1 m[APO_LEN];
+    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-claim] no network yet\r\n"); return; }
+    if (ark_rec_pub_try(m + 8) != 0) { pr("[ark-claim] no ark key on this node (it is the heir's key)\r\n"); return; }
+    put32(m, ARKCUST_OFFER_MAGIC); put32(m + 4, owner);
+    INT r = pmesh_send((pk_node_t)node, ARKPEER_PORT, m, APO_LEN);
+    say_num(pr, "[ark-claim] asked ", node); say_num(pr, " for owner ", owner); pr(r == 0 ? "\r\n" : " (not sent)\r\n");
+}
+
+void ark_cust_recover(UW owner, void (*pr)(const char *))
+{
+    static claim_file c;
+    static arkd_got g[ARKD_GOT_MAX];
+    if (cl_sem >= 0) tk_wai_sem(cl_sem, 1, TMO_FEVR);
+    INT n = pfs_dur_read(CLAIM_FILE, &c, sizeof c);
+    if (cl_sem >= 0) tk_sig_sem(cl_sem, 1);
+    if (n != (INT)sizeof c || c.magic != CLAIM_MAGIC || c.n > CLAIM_MAX) { c.n = 0; }
+    U1 ed[32];
+    INT pinned = ark_peer_pin_ed(owner, ed) == 0;
+    arkl_note best, nt;
+    INT have = 0, m = 0;
+    zero(&best, sizeof best);
+    for (UW i = 0; i < c.n; i++) {
+        if (c.e[i].owner != owner) continue;
+        if (pinned && arkl_check(c.e[i].note, owner, ed, &nt) == ARKL_OK && (!have || nt.seq > best.seq)) { best = nt; have = 1; }
+        if (m < ARKD_GOT_MAX) g[m++] = c.e[i].got;
+    }
+    zero(&c, sizeof c);
+    say_num(pr, "[ark-claim] recover owner=", owner);
+    if (!pinned || !have) { pr(" error: no note of the owner checks (ark peer ask <owner>)\r\n"); zero(g, sizeof g); return; }
+    U1 sk[32], pk[32];
+    unsigned used = 0;
+    INT r = arkd_recover(g, m, sk, &used);
+    zero(g, sizeof g);
+    if (r == ARKD_E_FEW) { say_num(pr, " few shares=", (UW)m); pr("\r\n"); return; }
+    if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return; }
+    arkc_x25519_base(pk, sk);
+    zero(sk, 32);
+    INT c2 = 0; for (unsigned u = used; u; u >>= 1) c2 += (INT)(u & 1u);
+    char h[17]; hex(h, pk, 8);
+    if (!memeq(pk, best.heir_pub, 32)) { pr(" error: not the heir key the owner signed\r\n"); return; }
+    say_num(pr, " recovered shares=", (UW)c2); pr(" heir="); pr(h); pr("\r\n");
+}
+
+void ark_cust_clock(UW days, void (*pr)(const char *))
+{
+#ifdef ARK_CUST_TEST_CLOCK
+    clock_off += (long)days * 86400L;
+    say_num(pr, "[ark-cust] clock +", days); pr(" days\r\n");
+#else
+    (void)days;
+    pr("[ark-cust] clock: test builds only (-DARK_CUST_TEST_CLOCK)\r\n");
+#endif
 }

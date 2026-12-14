@@ -19,7 +19,9 @@
 
 #include "kernel.h"
 
-#define ARKCUST_MAGIC 0x314C5041u          /* "APL1" little endian */
+#define ARKCUST_MAGIC       0x314C5041u    /* "APL1" little endian */
+#define ARKCUST_OFFER_MAGIC 0x314F5041u    /* "APO1": the heir's offer (4c-3b) */
+#define ARKCUST_ANS_MAGIC   0x31415041u    /* "APA1": the custodian's answer */
 
 /* the custody task and its inbox (from ark_peer_init) */
 void ark_cust_init(void);
@@ -30,5 +32,12 @@ INT  ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pu
                    UW epoch, void (*pr)(const char *));
 /* `ark heir kept` */
 void ark_cust_list(void (*pr)(const char *));
+/* 4c-3b: `ark heir claim <owner> <node>` (the heir offers with this node's ark
+ * public key; the answer comes to the custody task), `ark heir recover <owner>`
+ * (the kept shares combined and compared with the heir key the owner signed),
+ * `ark heir clock <days>` (-DARK_CUST_TEST_CLOCK only: this node's clock on). */
+void ark_cust_claim(UW owner, UW node, void (*pr)(const char *));
+void ark_cust_recover(UW owner, void (*pr)(const char *));
+void ark_cust_clock(UW days, void (*pr)(const char *));
 
 #endif

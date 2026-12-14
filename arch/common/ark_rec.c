@@ -1391,6 +1391,18 @@ static void cmd_heir(const UB *a, UW al)
         depo_life();
     } else if (word_is(v, n, "kept")) {
         ark_cust_list(P);
+    } else if (word_is(v, n, "claim")) {                 /* 4c-3b */
+        UW o, nd;
+        if (num(&a, &al, &o) != 0 || num(&a, &al, &nd) != 0) { P("[ark-claim] usage: ark heir claim <owner> <custodian>\r\n"); return; }
+        ark_cust_claim(o, nd, P);
+    } else if (word_is(v, n, "recover")) {
+        UW o;
+        if (num(&a, &al, &o) != 0) { P("[ark-claim] usage: ark heir recover <owner>\r\n"); return; }
+        ark_cust_recover(o, P);
+    } else if (word_is(v, n, "clock")) {
+        UW d;
+        if (num(&a, &al, &d) != 0) { P("[ark-cust] usage: ark heir clock <days>\r\n"); return; }
+        ark_cust_clock(d, P);
 #ifdef ARK_DEPO_TEST_HOOK
     } else if (word_is(v, n, "custody")) {
         depo_custody(a, al);
@@ -1400,7 +1412,7 @@ static void cmd_heir(const UB *a, UW al)
         depo_join();
 #endif
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo | life | kept]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo | life | kept | claim <o> <n> | recover <o>]\r\n");
     }
 }
 
