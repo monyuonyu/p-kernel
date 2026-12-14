@@ -1185,36 +1185,52 @@ static INT depo_load(void)
     return (n >= 0 || pfs_dur_exists(DEPO_FILE)) ? -1 : 0;
 }
 
-static void depo_deposit(void)
+static INT peer_alive(UW node)
 {
-    if (heir_key(1) != 0) { P("[ark-depo] error: no heir key (PKERNEL_PFS_DIR? ark.heir.key unreadable)\r\n"); return; }
+#if !defined(DNODE_ROWS_IN_SLOTS)
+    if (node >= DNODE_MAX) return 0;
+#endif
+    return dnode_state((pk_node_t)node) == DNODE_ALIVE;
+}
+
+/* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now */
+static INT depo_deposit_from(INT alive_only)
+{
+    if (heir_key(1) != 0) { P("[ark-depo] error: no heir key (PKERNEL_PFS_DIR? ark.heir.key unreadable)\r\n"); return -1; }
     static UW nodes[ARKP_PIN_MAX];
     static U1 keys[ARKP_PIN_MAX][32];
     static arkd_peer pe[ARKP_PIN_MAX];
-    INT m = ark_peer_pinned(nodes, keys, ARKP_PIN_MAX);
-    for (INT i = 0; i < m; i++) { pe[i].node = (uint16_t)nodes[i]; cpy(pe[i].pub, keys[i], 32); }
+    INT mp = ark_peer_pinned(nodes, keys, ARKP_PIN_MAX), m = 0;
+    for (INT i = 0; i < mp; i++) {
+#ifndef ARK_RCK_NC_DEPO_ALL
+        if (alive_only && !peer_alive(nodes[i])) continue;
+#else
+        (void)alive_only;
+#endif
+        pe[m].node = (uint16_t)nodes[i]; cpy(pe[m].pub, keys[i], 32); m++;
+    }
     int cl = arkd_coef_len(pe, m);
-    if (cl == 0) { P("[ark-depo] refused: "); pdec((UW)m); P(" pinned peer(s), need 3 (ark peer ask <node>)\r\n"); return; }
+    if (cl == 0) { P("[ark-depo] refused: "); pdec((UW)m); P(" pinned peer(s), need 3 (ark peer ask <node>)\r\n"); return -1; }
     INT had = depo_load();
-    if (had < 0) { P("[ark-depo] error: ark.heir.depo unreadable (not replaced)\r\n"); return; }
+    if (had < 0) { P("[ark-depo] error: ark.heir.depo unreadable (not replaced)\r\n"); return -1; }
     UW epoch = had == 1 ? depo.rec.epoch + 1 : 1;
     U1 coef[ARKD_COEF_MAX];
     for (int o = 0; o < cl; o += 32) {                  /* getrandom, 32 bytes per box */
         arkc_box b;
-        if (arkc_box_new(&b) != 0) { zero(coef, sizeof coef); P("[ark-depo] error: no randomness\r\n"); return; }
+        if (arkc_box_new(&b) != 0) { zero(coef, sizeof coef); P("[ark-depo] error: no randomness\r\n"); return -1; }
         cpy(coef + o, b.k, 32); arkc_box_wipe(&b);
     }
     static U1 blk[ARKR_N_MAX][ARKD_BLK_LEN];
     arkd_deposit rec;
     int r = arkd_make(heir_priv, pe, m, epoch, coef, cl, blk, &rec);
     zero(coef, sizeof coef);
-    if (r <= 0) { P("[ark-depo] error: the split failed\r\n"); return; }
+    if (r <= 0) { P("[ark-depo] error: the split failed\r\n"); return -1; }
     static AK_DEPO nd;
     zero(&nd, sizeof nd);
     nd.magic = DEPO_MAGIC; nd.rec = rec;
     for (int i = 0; i < r; i++)
-        if (pfs_repl_put(blk[i], ARKD_BLK_LEN, nd.id[i]) != PFS_OK) { P("[ark-depo] error: a block was not stored\r\n"); return; }
-    if (pfs_dur_write(DEPO_FILE, &nd, sizeof nd) != 0) { P("[ark-depo] error: ark.heir.depo not written\r\n"); return; }
+        if (pfs_repl_put(blk[i], ARKD_BLK_LEN, nd.id[i]) != PFS_OK) { P("[ark-depo] error: a block was not stored\r\n"); return -1; }
+    if (pfs_dur_write(DEPO_FILE, &nd, sizeof nd) != 0) { P("[ark-depo] error: ark.heir.depo not written\r\n"); return -1; }
     depo = nd;
     P("[ark-depo] deposited n="); pdec((UW)rec.n); P(" k="); pdec((UW)rec.k); P(" epoch="); pdec(rec.epoch);
     P(" heir="); phex(rec.heir_pub, 8); P("\r\n");
@@ -1223,7 +1239,9 @@ static void depo_deposit(void)
         reann(nd.id[i]);
     }
     (void)ark_cust_send((const U1 (*)[32])nd.id, rec.node, rec.n, rec.heir_pub, rec.epoch, P);   /* 4c-3a */
+    return 0;
 }
+static void depo_deposit(void) { (void)depo_deposit_from(0); }
 
 /* 4c-3a: `ark heir life` sends the sign of life again to the deposit's custodians */
 static void depo_life(void)
@@ -1350,49 +1368,80 @@ static void heir_walk(const U1 priv[32], U1 id[PFS_ID_LEN])
  * AKSR with ark.key). Older versions stay on the old chain (the old key reads them).
  * The deposit is then stale: `ark heir deposit` splits the new key (4d-2 does it by
  * itself). Only on the owner's node: needs ark.key. */
-static void heir_rotate(void)
+static INT heir_rotate(void)
 {
 #ifdef ARK_REC_INDEX_LOCAL
     P("[ark-heir] rotate error: the index does not leave this node (ARK_REC_INDEX_LOCAL)\r\n");
+    return -1;
 #else
-    if (ark_key() != 0) { P("[ark-heir] rotate error: no ark key\r\n"); return; }
+    if (ark_key() != 0) { P("[ark-heir] rotate error: no ark key\r\n"); return -1; }
     INT d = desc_load();
-    if (d < 0) { P("[ark-heir] rotate error: ark/rec is not readable\r\n"); return; }
-    if (heir_key(1) != 0) { P("[ark-heir] rotate error: ark.heir.key unreadable (not replaced)\r\n"); return; }
+    if (d < 0) { P("[ark-heir] rotate error: ark/rec is not readable\r\n"); return -1; }
+    if (heir_key(1) != 0) { P("[ark-heir] rotate error: ark.heir.key unreadable (not replaced)\r\n"); return -1; }
 #ifndef ARK_HEIR_NC_KEEP_KEY
     arkc_box b;
-    if (arkc_box_new(&b) != 0) { P("[ark-heir] rotate error: no randomness\r\n"); return; }
-    if (pfs_dur_write("ark.heir.key", b.k, 32) != 0) { arkc_box_wipe(&b); P("[ark-heir] rotate error: ark.heir.key not written\r\n"); return; }
+    if (arkc_box_new(&b) != 0) { P("[ark-heir] rotate error: no randomness\r\n"); return -1; }
+    if (pfs_dur_write("ark.heir.key", b.k, 32) != 0) { arkc_box_wipe(&b); P("[ark-heir] rotate error: ark.heir.key not written\r\n"); return -1; }
     cpy(heir_priv, b.k, 32);
     arkc_box_wipe(&b);
     arkc_x25519_base(heir_pub, heir_priv);
 #endif
     U1 z[PFS_ID_LEN];
     zero(z, PFS_ID_LEN);
-    if (pfs_dur_write("ark.heir.head", z, PFS_ID_LEN) != 0) { P("[ark-heir] rotate error: ark.heir.head not written\r\n"); return; }
+    if (pfs_dur_write("ark.heir.head", z, PFS_ID_LEN) != 0) { P("[ark-heir] rotate error: ark.heir.head not written\r\n"); return -1; }
     UW re = 0;
 #ifndef ARK_HEIR_NC_NO_REWRAP
     for (UW no = 0; d > 0 && no < desc.nrec; no++) {
         U1 srid[PFS_ID_LEN];
         if (sfind(desc.sroot, desc.depth, desc.fanout, no, srid) != 0 || srec_read(srid) != 0) {
-            P("[ark-heir] rotate error: record "); pdec(no); P(" does not open (the new chain stops here)\r\n"); return;
+            P("[ark-heir] rotate error: record "); pdec(no); P(" does not open (the new chain stops here)\r\n"); return -1;
         }
         UW seq = rec.seq; INT self = rec.vis == VIS_SELF;
         zero(body, rec.len);
         if (self) continue;
         arkc_box kb;
-        if (arkc_box_unwrap(&kb, ark_priv, srec.wrap) != 0) { P("[ark-heir] rotate error: a box key\r\n"); return; }
+        if (arkc_box_unwrap(&kb, ark_priv, srec.wrap) != 0) { P("[ark-heir] rotate error: a box key\r\n"); return -1; }
         cpy(hk_k, kb.k, 32);
         arkc_box_wipe(&kb);
         INT r = heir_link(no, seq, srid);
         zero(hk_k, 32);
-        if (r != 0) { P("[ark-heir] rotate error: a link was not stored\r\n"); return; }
+        if (r != 0) { P("[ark-heir] rotate error: a link was not stored\r\n"); return -1; }
         re++;
     }
 #endif
     P("[ark-heir] rotated key "); phex(heir_pub, 8); P(" relinked="); pdec(re);
     P(depo_load() == 1 ? " (the deposit is stale: ark heir deposit)\r\n" : "\r\n");
+    return 0;
 #endif
+}
+
+/* 4d-2: `ark heir check` counts the custodians of the deposit SWIM holds ALIVE; when
+ * fewer than k+1 are (arkr_need, H5) it rotates the heir key and deposits again over
+ * the pinned peers that are alive now (fewer than 3: refused, the old deposit stays) */
+static void depo_check(void)
+{
+    INT h = depo_load();
+    if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
+    INT alive = 0;
+    for (INT i = 0; i < depo.rec.n; i++) {
+#ifdef ARK_RCK_NC_COUNT_PINNED
+        alive++;
+#else
+        if (peer_alive(depo.rec.node[i])) alive++;
+#endif
+    }
+    INT need = arkr_need(alive, depo.rec.k) == 1;
+    P("[ark-depo] check alive="); pdec((UW)alive); P(" of n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k);
+    P(" epoch="); pdec(depo.rec.epoch); P(" need="); pdec((UW)need); P("\r\n");
+    if (!need) return;
+    UW pm[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
+    INT mp = ark_peer_pinned(pm, pk, ARKP_PIN_MAX), up = 0;
+    for (INT i = 0; i < mp; i++) if (peer_alive(pm[i])) up++;
+    if (up < 3) { P("[ark-depo] check: "); pdec((UW)up); P(" pinned peer(s) alive, need 3: not split again\r\n"); return; }
+#ifndef ARK_RCK_NC_NO_ROTATE
+    if (heir_rotate() != 0) return;
+#endif
+    (void)depo_deposit_from(1);
 }
 
 static void cmd_heir(const UB *a, UW al)
@@ -1459,7 +1508,9 @@ static void cmd_heir(const UB *a, UW al)
         }
         heir_walk(heir_priv, id);
     } else if (word_is(v, n, "rotate")) {                /* 4d-1 */
-        heir_rotate();
+        (void)heir_rotate();
+    } else if (word_is(v, n, "check")) {               /* 4d-2 */
+        depo_check();
     } else if (word_is(v, n, "deposit")) {               /* 4b-2 */
         depo_deposit();
     } else if (word_is(v, n, "depo")) {
@@ -1497,7 +1548,7 @@ static void cmd_heir(const UB *a, UW al)
         depo_join();
 #endif
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | rotate | deposit | depo | life | kept | claim <o> <n> | recover <o>]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | rotate | check | deposit | depo | life | kept | claim <o> <n> | recover <o>]\r\n");
     }
 }
 
