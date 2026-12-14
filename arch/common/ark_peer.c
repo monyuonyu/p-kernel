@@ -18,6 +18,7 @@
 #include "pmesh.h"
 #include "drpc.h"
 #include "sign.h"
+#include "ark_cust.h"
 
 extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
 extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
@@ -105,6 +106,7 @@ static void rx(pk_node_t src, UH port, const UB *d, UH len)
 {
     (void)port;
     char n[12];
+    if (ark_cust_rx((UW)src, d, len)) return;           /* 4c-3a: the owner's sign of life */
     if (len == 8 && get32(d) == ARKPEER_ASK_MAGIC) {
         INT r = myrec_get();
         dec(n, src);
@@ -131,6 +133,19 @@ void ark_peer_init(void)
     T_CSEM cs = { .exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 1, .maxsem = 1 };
     pins_sem = tk_cre_sem(&cs);
     if (pmesh_bind(ARKPEER_PORT, rx) != 0) con("[ark-peer] pmesh port not bound (table full)\r\n");
+    ark_cust_init();
+}
+
+/* 4c-3a: the pinned Ed25519 key of node (0), or -1 (not pinned) */
+INT ark_peer_pin_ed(UW node, U1 ed[32])
+{
+    pins_load();
+    INT r = -1;
+    lock();
+    for (int i = 0; i < pins.n; i++)
+        if (pins.p[i].node == node) { cpy(ed, pins.p[i].ed_pub, 32); r = 0; }
+    unlock();
+    return r;
 }
 
 /* ---- the shell ----------------------------------------------------------- */

@@ -67,7 +67,8 @@ static int offer_gone(const arkh_custody_t *c, const arkh_offer_t *o)
 int arkh_see_heir(arkh_custody_t *c, uint32_t ver, const uint8_t (*heirs)[ARKH_KEY_LEN],
                   int n, uint64_t wait_s, uint64_t now)
 {
-    if (!c || !heirs || n < 1 || n > ARKH_HEIRS_MAX || wait_s < ARKH_W_MIN) return ARKH_E_ARG;
+    /* 4c-5: n = 0 is `ark heir clear` (every offer refused from here on) */
+    if (!c || !heirs || n < 0 || n > ARKH_HEIRS_MAX || wait_s < ARKH_W_MIN) return ARKH_E_ARG;
 #ifdef ARKH_NC_BY_TIME
     g_last_seen_t = now;
 #else
