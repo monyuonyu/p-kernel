@@ -18,7 +18,8 @@
 #      from H0 it reads record 1 (seq 2, A's sum).
 # Negative controls (ARK_ROT_EXPECT_RED = the lines that must be red, no others):
 #   -DARK_HEIR_NC_KEEP_KEY   T1 T3  rotate keeps the old key
-#   -DARK_HEIR_NC_NO_REWRAP  T2     rotate starts the new chain empty
+#   -DARK_HEIR_NC_NO_REWRAP  T1 T2  rotate starts the new chain empty (T1: relinked=0;
+#                            measured 12-15, the first guess said T2 only)
 # Usage: tests/host/run_ark_rotate.sh  (ARK_ROT_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-rot] ALL PASS (0) / RED (1); with ARK_ROT_EXPECT_RED: NC RED as expected
 # (0) / NC FAIL (1). ~2 min.

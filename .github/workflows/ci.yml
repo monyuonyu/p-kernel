@@ -2126,14 +2126,14 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_ARK_KEY >/dev/null
           ARK_HK_EXPECT_RED="K2" timeout 600 tests/host/run_ark_heirkey.sh | tee ark_hk_ARK_KEY.log || true
           grep -aF "[ark-hk] NC RED as expected" ark_hk_ARK_KEY.log
-          # 4d-1: rotate keeps the old key (T1 T3) / starts the new chain empty (T2)
+          # 4d-1: rotate keeps the old key (T1 T3) / starts the new chain empty (T1 T2)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_KEEP_KEY >/dev/null
           ARK_ROT_EXPECT_RED="T1 T3" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_KEEP_KEY.log || true
           grep -aF "[ark-rot] NC RED as expected" ark_rot_KEEP_KEY.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_NO_REWRAP >/dev/null
-          ARK_ROT_EXPECT_RED="T2" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_NO_REWRAP.log || true
+          ARK_ROT_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_NO_REWRAP.log || true
           grep -aF "[ark-rot] NC RED as expected" ark_rot_NO_REWRAP.log
           # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
           make -C boot/linux_x86_64 clean >/dev/null
