@@ -1713,6 +1713,9 @@ jobs:
           (printf 'nodes mtq\nnodes mqq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_x3fq.log || true
           grep -aF '[mtq] PASS' nodes_x3fq.log
           grep -aF '[mqq] PASS' nodes_x3fq.log
+          # N2MIX-XW (promote 5d6da543 / 1d2a4b97): mind/w reads every announce of a poll, not the slot only
+          (printf 'nodes mwq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mwq.log || true
+          grep -aF '[mwq] PASS' nodes_mwq.log
           # X3F step 2: three wants in one tick, each asker is answered (the answer table)
           grep -aF '[mqa] PASS' nodes_x3fq.log
           # the snf/ss6 address of a node (N2): pk_node_ip on 10.1/16 (a wide self too), the old form on a LAN
@@ -2339,6 +2342,11 @@ jobs:
           grep -aF '[mqq] FAIL' nodes_x3fq_nc.log
           grep -aF '[mqa] FAIL' nodes_x3fq_nc.log
           grep -aF '[not-once]' nodes_x3fq_nc.log   # its own cause
+          # N2MIX-XW: the old mind/w announce read (the region slot only) is red
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DMW_NC_ANN_LATEST >/dev/null
+          (printf 'nodes mwq\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee nodes_mwq_nc.log || true
+          grep -aF '[mwq] FAIL' nodes_mwq_nc.log
           # X3F step 2: one want a tick, only the asker read this tick steps (step 1): [mqa] red, the reader still green
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DMQ_NC_STEP_READ_ONLY >/dev/null
