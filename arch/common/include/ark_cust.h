@@ -36,7 +36,7 @@ void ark_cust_list(void (*pr)(const char *));
  * public key; the answer comes to the custody task), `ark heir recover <owner>`
  * (the kept shares combined and compared with the heir key the owner signed),
  * `ark heir clock <days>` (-DARK_CUST_TEST_CLOCK only: this node's clock on). */
-void ark_cust_claim(UW owner, UW node, void (*pr)(const char *));
+void ark_cust_claim(UW owner, UW node, const U1 my_pub[32], void (*pr)(const char *));
 void ark_cust_recover(UW owner, void (*pr)(const char *));
 void ark_cust_clock(UW days, void (*pr)(const char *));
 

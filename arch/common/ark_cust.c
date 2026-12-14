@@ -395,14 +395,12 @@ void ark_cust_list(void (*pr)(const char *))
 }
 
 /* ---- 4c-3b: the heir's shell --------------------------------------------- */
-extern INT ark_rec_pub_try(U1 out[32]);
-
-void ark_cust_claim(UW owner, UW node, void (*pr)(const char *))
+void ark_cust_claim(UW owner, UW node, const U1 my_pub[32], void (*pr)(const char *))
 {
     U1 m[APO_LEN];
     if (drpc_my_node == PK_NODE_NONE) { pr("[ark-claim] no network yet\r\n"); return; }
-    if (ark_rec_pub_try(m + 8) != 0) { pr("[ark-claim] no ark key on this node (it is the heir's key)\r\n"); return; }
     put32(m, ARKCUST_OFFER_MAGIC); put32(m + 4, owner);
+    cpy(m + 8, my_pub, 32);
     INT r = pmesh_send((pk_node_t)node, ARKPEER_PORT, m, APO_LEN);
     say_num(pr, "[ark-claim] asked ", node); say_num(pr, " for owner ", owner); pr(r == 0 ? "\r\n" : " (not sent)\r\n");
 }
@@ -427,7 +425,6 @@ void ark_cust_recover(UW owner, void (*pr)(const char *))
     }
     zero(&c, sizeof c);
     say_num(pr, "[ark-claim] recover owner=", owner);
-    if (!pinned || !have) { pr(" error: no note of the owner checks (ark peer ask <owner>)\r\n"); zero(g, sizeof g); return; }
     U1 sk[32], pk[32];
     unsigned used = 0;
     INT r = arkd_recover(g, m, sk, &used);
@@ -436,6 +433,7 @@ void ark_cust_recover(UW owner, void (*pr)(const char *))
     if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return; }
     arkc_x25519_base(pk, sk);
     zero(sk, 32);
+    if (!pinned || !have) { pr(" error: no note of the owner checks (ark peer ask <owner>)\r\n"); return; }
     INT c2 = 0; for (unsigned u = used; u; u >>= 1) c2 += (INT)(u & 1u);
     char h[17]; hex(h, pk, 8);
     if (!memeq(pk, best.heir_pub, 32)) { pr(" error: not the heir key the owner signed\r\n"); return; }

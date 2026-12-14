@@ -1394,7 +1394,10 @@ static void cmd_heir(const UB *a, UW al)
     } else if (word_is(v, n, "claim")) {                 /* 4c-3b */
         UW o, nd;
         if (num(&a, &al, &o) != 0 || num(&a, &al, &nd) != 0) { P("[ark-claim] usage: ark heir claim <owner> <custodian>\r\n"); return; }
-        ark_cust_claim(o, nd, P);
+        /* the records are held by this verb already (rec_take): read the key here, not
+         * through ark_rec_pub_try (busy); a claim never makes an ark.key */
+        if (!pfs_dur_exists("ark.key") || ark_key() != 0) { P("[ark-claim] no ark key on this node (it is the heir's key)\r\n"); return; }
+        ark_cust_claim(o, nd, ark_pub, P);
     } else if (word_is(v, n, "recover")) {
         UW o;
         if (num(&a, &al, &o) != 0) { P("[ark-claim] usage: ark heir recover <owner>\r\n"); return; }
