@@ -124,7 +124,7 @@ int main(void)
         memset(z.heirs, 0, sizeof z.heirs);
         uint8_t ra[ARKL_REC_LEN], rz[ARKL_REC_LEN];
         arkl_note gz;
-        if (arkl_make(ra, &a, own_sk) != ARKL_OK || arkl_make(rz, &z, own_sk) != ARKL_OK) ok = 0;
+        if (!mk(ra, &a, own_sk) || !mk(rz, &z, own_sk)) ok = 0;   /* make returns the length */
         if (arkl_check(rz, OWNER, own_pk, &gz) != ARKL_OK || gz.n_heirs != 0) ok = 0;
         arkl_keep kr;
         arkl_keep_init(&kr, OWNER);

@@ -18,7 +18,7 @@ if [ "$MODE" != nc ]; then
     $CC $CF -fsanitize=address,undefined -fno-sanitize-recover=all $SRC -o "$W/plain" \
         || { echo "[ark-heir] build FAILED"; exit 1; }
     "$W/plain" | tee "$W/plain.log"
-    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 9 ]; then
+    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 10 ]; then
         echo "[ark-heir] ALL PASS"; exit 0
     fi
     echo "[ark-heir] RED"; exit 1
@@ -33,11 +33,11 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
         echo "[ark-heir] nc $1 WRONG: red on '$got', want '$2'"; bad=1; fi
 }
 nc ARKH_NC_NO_WAIT "[arkh-h2] [arkh-h3-reoffer] "
-nc ARKH_NC_NO_NEWER "[arkh-h3-heir] [arkh-h3-rec] [arkh-h3-reoffer] [arkh-h4-removed] "
-nc ARKH_NC_NO_KEY "[arkh-h4-key] "
+nc ARKH_NC_NO_NEWER "[arkh-h3-heir] [arkh-h3-rec] [arkh-h3-reoffer] [arkh-h4-none] [arkh-h4-removed] "
+nc ARKH_NC_NO_KEY "[arkh-h4-key] [arkh-h4-none] "
 nc ARKH_NC_BY_TIME "[arkh-h3-resend] "
-nc ARKH_NC_OFFER_VER "[arkh-h4-key] "
-nc ARKH_NC_HEIR_NOT_NEWER "[arkh-h3-heir] [arkh-h4-removed] "
+nc ARKH_NC_OFFER_VER "[arkh-h4-key] [arkh-h4-none] "
+nc ARKH_NC_HEIR_NOT_NEWER "[arkh-h3-heir] [arkh-h4-none] [arkh-h4-removed] "
 nc ARKH_NC_REOFFER_LOCK "[arkh-h3-reoffer] "
 nc ARKH_NC_RESEND_RESETS "[arkh-h3-reoffer] "
 if [ "$bad" = 0 ]; then echo "[ark-heir] NC RED as expected"; exit 0; fi
