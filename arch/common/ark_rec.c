@@ -1344,6 +1344,57 @@ static void heir_walk(const U1 priv[32], U1 id[PFS_ID_LEN])
     P("[ark-heir] restore done versions="); pdec(got); P("\r\n");
 }
 
+/* 4d-1 (ark-handover.md §8): `ark heir rotate` takes a NEW heir key (H5: the old
+ * shares never read what is written after it) and starts a new AKSH chain that links
+ * the newest heir/public version of every record again (the box key comes from the
+ * AKSR with ark.key). Older versions stay on the old chain (the old key reads them).
+ * The deposit is then stale: `ark heir deposit` splits the new key (4d-2 does it by
+ * itself). Only on the owner's node: needs ark.key. */
+static void heir_rotate(void)
+{
+#ifdef ARK_REC_INDEX_LOCAL
+    P("[ark-heir] rotate error: the index does not leave this node (ARK_REC_INDEX_LOCAL)\r\n");
+#else
+    if (ark_key() != 0) { P("[ark-heir] rotate error: no ark key\r\n"); return; }
+    INT d = desc_load();
+    if (d < 0) { P("[ark-heir] rotate error: ark/rec is not readable\r\n"); return; }
+    if (heir_key(1) != 0) { P("[ark-heir] rotate error: ark.heir.key unreadable (not replaced)\r\n"); return; }
+#ifndef ARK_HEIR_NC_KEEP_KEY
+    arkc_box b;
+    if (arkc_box_new(&b) != 0) { P("[ark-heir] rotate error: no randomness\r\n"); return; }
+    if (pfs_dur_write("ark.heir.key", b.k, 32) != 0) { arkc_box_wipe(&b); P("[ark-heir] rotate error: ark.heir.key not written\r\n"); return; }
+    cpy(heir_priv, b.k, 32);
+    arkc_box_wipe(&b);
+    arkc_x25519_base(heir_pub, heir_priv);
+#endif
+    U1 z[PFS_ID_LEN];
+    zero(z, PFS_ID_LEN);
+    if (pfs_dur_write("ark.heir.head", z, PFS_ID_LEN) != 0) { P("[ark-heir] rotate error: ark.heir.head not written\r\n"); return; }
+    UW re = 0;
+#ifndef ARK_HEIR_NC_NO_REWRAP
+    for (UW no = 0; d > 0 && no < desc.nrec; no++) {
+        U1 srid[PFS_ID_LEN];
+        if (sfind(desc.sroot, desc.depth, desc.fanout, no, srid) != 0 || srec_read(srid) != 0) {
+            P("[ark-heir] rotate error: record "); pdec(no); P(" does not open (the new chain stops here)\r\n"); return;
+        }
+        UW seq = rec.seq; INT self = rec.vis == VIS_SELF;
+        zero(body, rec.len);
+        if (self) continue;
+        arkc_box kb;
+        if (arkc_box_unwrap(&kb, ark_priv, srec.wrap) != 0) { P("[ark-heir] rotate error: a box key\r\n"); return; }
+        cpy(hk_k, kb.k, 32);
+        arkc_box_wipe(&kb);
+        INT r = heir_link(no, seq, srid);
+        zero(hk_k, 32);
+        if (r != 0) { P("[ark-heir] rotate error: a link was not stored\r\n"); return; }
+        re++;
+    }
+#endif
+    P("[ark-heir] rotated key "); phex(heir_pub, 8); P(" relinked="); pdec(re);
+    P(depo_load() == 1 ? " (the deposit is stale: ark heir deposit)\r\n" : "\r\n");
+#endif
+}
+
 static void cmd_heir(const UB *a, UW al)
 {
     a = skip(a, &al);
@@ -1407,6 +1458,8 @@ static void cmd_heir(const UB *a, UW al)
             return;
         }
         heir_walk(heir_priv, id);
+    } else if (word_is(v, n, "rotate")) {                /* 4d-1 */
+        heir_rotate();
     } else if (word_is(v, n, "deposit")) {               /* 4b-2 */
         depo_deposit();
     } else if (word_is(v, n, "depo")) {
@@ -1444,7 +1497,7 @@ static void cmd_heir(const UB *a, UW al)
         depo_join();
 #endif
     } else {
-        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | deposit | depo | life | kept | claim <o> <n> | recover <o>]\r\n");
+        P("[ark-heir] usage: ark heir [set <64 hex> | clear | log | key | head | restore <64 hex> | tryself <64 hex> | rotate | deposit | depo | life | kept | claim <o> <n> | recover <o>]\r\n");
     }
 }
 
