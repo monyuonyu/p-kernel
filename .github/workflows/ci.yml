@@ -1381,9 +1381,10 @@ jobs:
       # ark-handover.md section 8 4c-3b: the heir's offer and the custodians' wait (relay + 5
       # nodes): R1 wait 180 days before W, R2 after W two shares give the owner's heir key, R3 a
       # newer version drops the offer (the new one waits again), R4 a non-heir is refused, R5 the
-      # recovered key reads the heir record from the signed chain head (not the self one). The
+      # recovered key reads the heir record from the signed chain head (not the self one), R6 a
+      # new version sends the sign of life by itself (4c-4: no `life`, the heir reads it). The
       # clock verb needs -DARK_CUST_TEST_CLOCK (rebuilt plain after). The negatives
-      # (-DARKH_NC_NO_WAIT R1 R3, -DARKH_NC_NO_NEWER R3) are in n2-negatives. ~3 min.
+      # (-DARKH_NC_NO_WAIT R1 R3 R6, -DARKH_NC_NO_NEWER R3 R6, NO_AUTO R6) are in n2-negatives. ~4 min.
       - name: ark heir claims after the wait (R1-R4)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
@@ -2135,20 +2136,25 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_NC_NOPIN >/dev/null
           ARK_CUST_EXPECT_RED="C2" timeout 600 tests/host/run_ark_cust_live.sh | tee ark_cust_live_NC_NOPIN.log || true
           grep -aF "[ark-cust-live] NC RED as expected" ark_cust_live_NC_NOPIN.log
-          # 4c-3b: released without the wait (R1 R3) / a newer version does not drop the offer (R3)
+          # 4c-3b: released without the wait (R1 R3) / a newer version does not drop the offer (R3); both also R6 (4c-4: B gives at once)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_NO_WAIT" >/dev/null
-          ARK_CLAIM_EXPECT_RED="R1 R3" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_WAIT.log || true
+          ARK_CLAIM_EXPECT_RED="R1 R3 R6" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_WAIT.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_WAIT.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_NO_NEWER" >/dev/null
-          ARK_CLAIM_EXPECT_RED="R3" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_NEWER.log || true
+          ARK_CLAIM_EXPECT_RED="R3 R6" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_NEWER.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_NEWER.log
           # 4c-3c: self versions chained too -> the heir reads the self record (R5)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_HEIR_NC_SELF_TOO" >/dev/null
           ARK_CLAIM_EXPECT_RED="R5" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_SELF_TOO.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_SELF_TOO.log
+          # 4c-4: a new version does not send the sign of life by itself (R6)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_LIFE_NC_NO_AUTO" >/dev/null
+          ARK_CLAIM_EXPECT_RED="R6" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_AUTO.log || true
+          grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_AUTO.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
