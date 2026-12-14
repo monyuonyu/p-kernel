@@ -2,7 +2,8 @@
  * life to its custodians ("AKSL"). See ark_life.h for the contract. Layout of
  * the body (little endian): "AKSL" | 1 | n heirs | 0 0 | owner | seq | rec
  * version | heir version | W (8) | epoch | 0 0 0 0 | heir public 32 | heirs
- * 4 x 32 (unused ones zero); then the Ed25519 signature over the body.
+ * 4 x 32 (unused ones zero) | the AKSH chain head 32; then the Ed25519
+ * signature over the body.
  * Hosted only (no bare-metal Makefile lists the ark_* files): the crown does
  * not move. Falsifiers (run_ark_life.sh nc): -DARKL_NC_NOSIG (the signature not
  * verified), -DARKL_NC_NOSEQ (any note of the owner taken, an old one too),
@@ -30,6 +31,7 @@ int arkl_body(uint8_t out[ARKL_BODY_LEN], const arkl_note *n)
     put32(out + 32, n->epoch);
     memcpy(out + 40, n->heir_pub, 32);
     memcpy(out + 72, n->heirs, (size_t)n->n_heirs * ARKH_KEY_LEN);
+    memcpy(out + 72 + ARKH_HEIRS_MAX * ARKH_KEY_LEN, n->head, 32);     /* 4c-3c */
     return ARKL_BODY_LEN;
 }
 
@@ -63,6 +65,7 @@ int arkl_check(const uint8_t rec[ARKL_REC_LEN], uint32_t owner, const uint8_t ed
     memcpy(n->heir_pub, rec + 40, 32);
     n->n_heirs = nh;
     memcpy(n->heirs, rec + 72, (size_t)nh * ARKH_KEY_LEN);
+    memcpy(n->head, rec + 72 + ARKH_HEIRS_MAX * ARKH_KEY_LEN, 32);
     return ARKL_OK;
 }
 

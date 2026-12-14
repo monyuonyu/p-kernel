@@ -362,6 +362,8 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
     nt.wait_s = W_DEFAULT; nt.epoch = epoch;
     cpy(nt.heir_pub, heir_pub, 32);
     nt.n_heirs = 1; cpy(nt.heirs[0], hb + 1, 32);
+    U1 hd[PFS_ID_LEN + 1];                               /* 4c-3c: the AKSH chain head, signed */
+    if (pfs_dur_read("ark.heir.head", hd, sizeof hd) == PFS_ID_LEN) cpy(nt.head, hd, 32);
     static U1 m[APL_LEN];
     put32(m, ARKCUST_MAGIC);
     cpy(m + 4 + PFS_ID_LEN, sign_node_pubkey(), 32);
@@ -405,8 +407,9 @@ void ark_cust_claim(UW owner, UW node, const U1 my_pub[32], void (*pr)(const cha
     say_num(pr, "[ark-claim] asked ", node); say_num(pr, " for owner ", owner); pr(r == 0 ? "\r\n" : " (not sent)\r\n");
 }
 
-void ark_cust_recover(UW owner, void (*pr)(const char *))
+INT ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const char *))
 {
+    zero(sk_out, 32); zero(head_out, 32);
     static claim_file c;
     static arkd_got g[ARKD_GOT_MAX];
     if (cl_sem >= 0) tk_wai_sem(cl_sem, 1, TMO_FEVR);
@@ -429,15 +432,17 @@ void ark_cust_recover(UW owner, void (*pr)(const char *))
     unsigned used = 0;
     INT r = arkd_recover(g, m, sk, &used);
     zero(g, sizeof g);
-    if (r == ARKD_E_FEW) { say_num(pr, " few shares=", (UW)m); pr("\r\n"); return; }
-    if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return; }
+    if (r == ARKD_E_FEW) { say_num(pr, " few shares=", (UW)m); pr("\r\n"); return 0; }
+    if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return 0; }
     arkc_x25519_base(pk, sk);
-    zero(sk, 32);
-    if (!pinned || !have) { pr(" error: no note of the owner checks (ark peer ask <owner>)\r\n"); return; }
+    if (!pinned || !have) { pr(" error: no note of the owner checks (ark peer ask <owner>)\r\n"); zero(sk, 32); return 0; }
     INT c2 = 0; for (unsigned u = used; u; u >>= 1) c2 += (INT)(u & 1u);
     char h[17]; hex(h, pk, 8);
-    if (!memeq(pk, best.heir_pub, 32)) { pr(" error: not the heir key the owner signed\r\n"); return; }
+    if (!memeq(pk, best.heir_pub, 32)) { pr(" error: not the heir key the owner signed\r\n"); zero(sk, 32); return 0; }
     say_num(pr, " recovered shares=", (UW)c2); pr(" heir="); pr(h); pr("\r\n");
+    cpy(sk_out, sk, 32); zero(sk, 32);                    /* 4c-3c: the caller reads the chain */
+    cpy(head_out, best.head, 32);
+    return 1;
 }
 
 void ark_cust_clock(UW days, void (*pr)(const char *))

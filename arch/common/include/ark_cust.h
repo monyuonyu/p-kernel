@@ -37,7 +37,9 @@ void ark_cust_list(void (*pr)(const char *));
  * (the kept shares combined and compared with the heir key the owner signed),
  * `ark heir clock <days>` (-DARK_CUST_TEST_CLOCK only: this node's clock on). */
 void ark_cust_claim(UW owner, UW node, const U1 my_pub[32], void (*pr)(const char *));
-void ark_cust_recover(UW owner, void (*pr)(const char *));
+/* 1 = recovered: sk_out the heir key (the caller wipes it), head_out the AKSH
+ * chain head of the owner's newest checked note (4c-3c); 0 = not (both zero) */
+INT  ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const char *));
 void ark_cust_clock(UW days, void (*pr)(const char *));
 
 #endif

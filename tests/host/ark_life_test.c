@@ -56,6 +56,7 @@ static arkl_note note(uint32_t seq, uint32_t rv, uint32_t hv, const uint8_t *hp,
     n.wait_s = 30 * DAY; n.epoch = ep;
     memcpy(n.heir_pub, hp, 32);
     n.n_heirs = 1; memcpy(n.heirs[0], H1, 32);
+    for (int i = 0; i < 32; i++) n.head[i] = (uint8_t)(seq * 7 + i + 1);   /* 4c-3c */
     return n;
 }
 static int mk(uint8_t out[ARKL_REC_LEN], const arkl_note *n, const uint8_t *sk)
@@ -92,7 +93,8 @@ int main(void)
         memset(&got, 0xAA, sizeof got);
         if (arkl_check(r1, OWNER, own_pk, &got) != ARKL_OK || got.owner != OWNER || got.seq != 1 ||
             got.rec_ver != 3 || got.heir_ver != 1 || got.wait_s != 30 * DAY || got.epoch != 1 ||
-            memcmp(got.heir_pub, pubA, 32) != 0 || got.n_heirs != 1 || memcmp(got.heirs[0], H1, 32) != 0) ok = 0;
+            memcmp(got.heir_pub, pubA, 32) != 0 || got.n_heirs != 1 || memcmp(got.heirs[0], H1, 32) != 0 ||
+            memcmp(got.head, n1.head, 32) != 0) ok = 0;            /* 4c-3c: the chain head too */
         memcpy(t, r1, sizeof t); t[20] ^= 1;
         if (arkl_check(t, OWNER, own_pk, &got) != ARKL_E_SIG || !all_zero(&got, sizeof got)) ok = 0;
         memcpy(t, r1, sizeof t); t[ARKL_REC_LEN - 3] ^= 1;

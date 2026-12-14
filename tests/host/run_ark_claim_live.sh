@@ -14,8 +14,12 @@
 #  R3  after E's offer to D, A writes a new record and `ark heir life`; D's
 #      clock +180 days, offer again: no share, the wait starts over (days=180)
 #  R4  B (not an heir) offers to C: refused
+#  R5  (4c-3c) R2's recover also reads A's chain from the head in A's signed
+#      note with the key given back: the heir record no=1 seq=2 with A's sum,
+#      not the self record no=0 (checked right after R2, printed in run order)
 # Build with -DARK_CUST_TEST_CLOCK (`ark heir clock <days>`). Negatives:
-# -DARKH_NC_NO_WAIT -> R1 R3, -DARKH_NC_NO_NEWER -> R3 (ARK_CLAIM_EXPECT_RED).
+# -DARKH_NC_NO_WAIT -> R1 R3, -DARKH_NC_NO_NEWER -> R3,
+# -DARK_HEIR_NC_SELF_TOO -> R5 (ARK_CLAIM_EXPECT_RED).
 # Usage: tests/host/run_ark_claim_live.sh (ARK_CLAIM_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-claim-live] ALL PASS (0) / RED (1); with ARK_CLAIM_EXPECT_RED: NC
 # RED as expected (0) / NC FAIL (1). ~3 min.
@@ -74,6 +78,14 @@ for t in b c d e; do wait_for "$d/l$t.log" '\[ark-peer\] ask 0: ' 30; done
 for p in 1 2 3; do echo "ark peer ask $p" >&7; wait_for "$d/la.log" "\\[ark-peer\\] ask $p: " 30; done
 echo "ark heir set $EK" >&7
 wait_for "$d/la.log" '\[ark-heir\] (set|usage|error)' 20
+# 4c-3c: a record for the heir (no=1, vis heir -> seq 2) before the deposit: its AKSH is the head
+echo "ark rec new 1 for my heir zq7k here" >&7; sleep 0.5
+echo "ark rec vis 1 heir" >&7; sleep 0.5
+echo "ark rec sum 1" >&7
+wait_for "$d/la.log" '\[ark-rec\] sum no=1 seq=2 ' 20
+echo "ark rec sync" >&7
+wait_for "$d/la.log" '\[ark-rec\] sync (done|:)' 120
+S1=$(clean "$d/la.log" | grep -aoE '\[ark-rec\] sum no=1 seq=2 len=[0-9]+ sha256=[0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1)
 echo "ark heir deposit" >&7
 for t in b c d; do wait_for "$d/l$t.log" '\[ark-cust\] kept owner=0 ' 60; done
 
@@ -104,6 +116,14 @@ if ans 1 | grep -q " got x=1 k=2 heir=${HK:0:16}" && ans 2 | grep -q " got x=2 k
    && [ -n "$HK" ] && echo "$R2" | grep -q "recovered shares=2 heir=${HK:0:16}"; then
     ok R2 "B C released after 180 days, recover gave A's heir key"
 else red R2 "b='$(ans 1)' c='$(ans 2)' recover='$R2' key=${HK:0:16}"; fi
+# R5 (4c-3c): the same recover read the chain from the signed head with the key given back
+wait_for "$d/le.log" '\[ark-heir\] restore (done|error)' 90
+G1=$(count "$d/le.log" "^\\[ark-heir\\] got no=1 seq=2 len=[0-9]+ sha256=$S1")
+G0=$(count "$d/le.log" '^\[ark-heir\] got no=0 ')
+RD=$(clean "$d/le.log" | grep -a '\[ark-heir\] restore ' | tail -1)
+if [ -n "$S1" ] && [ "$G1" -ge 1 ] && [ "$G0" = 0 ] && echo "$RD" | grep -qE 'restore done versions=[1-9]'; then
+    ok R5 "E read A's heir record (no=1, sum = A's) with the key given back; the self record no=0 not"
+else red R5 "no=1 $G1 no=0 $G0 sum='${S1:0:16}' last='$RD'"; fi
 
 # R3
 nd=$(count "$d/ld.log" '\[ark-cust\] kept owner=0 ')

@@ -1303,6 +1303,33 @@ static void depo_join(void)
 }
 #endif
 
+/* walk the AKSH chain from id with the heir key priv (`restore`, and 4c-3c's
+ * `recover` with the key the shares gave back) */
+static void heir_walk(const U1 priv[32], U1 id[PFS_ID_LEN])
+{
+    static AKS_HPT h;
+    UW got = 0;
+    for (UW g = 0; g < 4096 && !is0(id); g++) {
+        if (sblk_get_with(priv, id, AKS_HEIR_MAGIC, 0, &h, sizeof h) != (INT)sizeof h) {
+            P("[ark-heir] restore error: link "); phex(id, 8); P(" missing or cannot open\r\n"); zero(&h, sizeof h); return;
+        }
+        INT rr = srec_read_key(h.srid, h.k);
+        if (rr != 0 || rec.rec_no != h.rec_no || rec.seq != h.seq) {
+            P("[ark-heir] restore error: the version of link "); phex(id, 8); P(rr == -2 ? " is missing\r\n" : " does not open or match\r\n");
+            zero(&h, sizeof h); zero(body, sizeof body); return;
+        }
+        U1 sh[PFS_ID_LEN];
+        pfs_id_compute(body, rec.len, sh);
+        P("[ark-heir] got no="); pdec(rec.rec_no); P(" seq="); pdec(rec.seq); P(" len="); pdec(rec.len);
+        P(" sha256="); phex(sh, PFS_ID_LEN); P(" vis="); P(visname(rec.vis)); P("\r\n");
+        zero(body, rec.len);
+        cpy(id, h.prev, PFS_ID_LEN);
+        got++;
+    }
+    zero(&h, sizeof h);
+    P("[ark-heir] restore done versions="); pdec(got); P("\r\n");
+}
+
 static void cmd_heir(const UB *a, UW al)
 {
     a = skip(a, &al);
@@ -1362,27 +1389,7 @@ static void cmd_heir(const UB *a, UW al)
             zero(&dd, sizeof dd);
             return;
         }
-        static AKS_HPT h;
-        UW got = 0;
-        for (UW g = 0; g < 4096 && !is0(id); g++) {
-            if (sblk_get_with(heir_priv, id, AKS_HEIR_MAGIC, 0, &h, sizeof h) != (INT)sizeof h) {
-                P("[ark-heir] restore error: link "); phex(id, 8); P(" missing or cannot open\r\n"); zero(&h, sizeof h); return;
-            }
-            INT rr = srec_read_key(h.srid, h.k);
-            if (rr != 0 || rec.rec_no != h.rec_no || rec.seq != h.seq) {
-                P("[ark-heir] restore error: the version of link "); phex(id, 8); P(rr == -2 ? " is missing\r\n" : " does not open or match\r\n");
-                zero(&h, sizeof h); zero(body, sizeof body); return;
-            }
-            U1 sh[PFS_ID_LEN];
-            pfs_id_compute(body, rec.len, sh);
-            P("[ark-heir] got no="); pdec(rec.rec_no); P(" seq="); pdec(rec.seq); P(" len="); pdec(rec.len);
-            P(" sha256="); phex(sh, PFS_ID_LEN); P(" vis="); P(visname(rec.vis)); P("\r\n");
-            zero(body, rec.len);
-            cpy(id, h.prev, PFS_ID_LEN);
-            got++;
-        }
-        zero(&h, sizeof h);
-        P("[ark-heir] restore done versions="); pdec(got); P("\r\n");
+        heir_walk(heir_priv, id);
     } else if (word_is(v, n, "deposit")) {               /* 4b-2 */
         depo_deposit();
     } else if (word_is(v, n, "depo")) {
@@ -1401,7 +1408,12 @@ static void cmd_heir(const UB *a, UW al)
     } else if (word_is(v, n, "recover")) {
         UW o;
         if (num(&a, &al, &o) != 0) { P("[ark-claim] usage: ark heir recover <owner>\r\n"); return; }
-        ark_cust_recover(o, P);
+        U1 sk[32], hd[PFS_ID_LEN];
+        if (ark_cust_recover(o, sk, hd, P)) {             /* 4c-3c: read with the key given back */
+            if (is0(hd)) P("[ark-heir] restore done versions=0 (no chain head in the owner's note)\r\n");
+            else heir_walk(sk, hd);
+        }
+        zero(sk, sizeof sk);
     } else if (word_is(v, n, "clock")) {
         UW d;
         if (num(&a, &al, &d) != 0) { P("[ark-cust] usage: ark heir clock <days>\r\n"); return; }

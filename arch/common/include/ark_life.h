@@ -32,8 +32,9 @@
 #define ARKL_E_SIG   (-4)     /* not signed by the pinned key */
 
 /* "AKSL" 4, version 1, n heirs 1, 0 2, owner 4, seq 4, rec version 4,
- * heir version 4, W seconds 8, epoch 4, 0 4, heir public 32, heirs 4 x 32 */
-#define ARKL_BODY_LEN (40 + 32 + ARKH_HEIRS_MAX * ARKH_KEY_LEN)
+ * heir version 4, W seconds 8, epoch 4, 0 4, heir public 32, heirs 4 x 32,
+ * the AKSH chain head 32 (4c-3c; zero: no chain yet) */
+#define ARKL_BODY_LEN (40 + 32 + ARKH_HEIRS_MAX * ARKH_KEY_LEN + 32)
 #define ARKL_REC_LEN  (ARKL_BODY_LEN + 64)
 
 typedef struct {
@@ -44,6 +45,7 @@ typedef struct {
     uint8_t  heir_pub[32];               /* the deposited heir public key */
     int      n_heirs;                    /* 1..ARKH_HEIRS_MAX */
     uint8_t  heirs[ARKH_HEIRS_MAX][ARKH_KEY_LEN];
+    uint8_t  head[32];                   /* the AKSH chain head (ark.heir.head), 4c-3c */
 } arkl_note;
 
 /* the custodian's record for one owner (one per owner node) */
