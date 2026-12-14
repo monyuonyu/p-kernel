@@ -43,7 +43,7 @@ typedef struct {
     uint64_t wait_s;                     /* W of that self/heir (>= ARKH_W_MIN) */
     uint32_t epoch;                      /* of the deposit (arkd_deposit.epoch) */
     uint8_t  heir_pub[32];               /* the deposited heir public key */
-    int      n_heirs;                    /* 1..ARKH_HEIRS_MAX */
+    int      n_heirs;                    /* 0..ARKH_HEIRS_MAX (0 = the heir cleared, 4c-5) */
     uint8_t  heirs[ARKH_HEIRS_MAX][ARKH_KEY_LEN];
     uint8_t  head[32];                   /* the AKSH chain head (ark.heir.head), 4c-3c */
 } arkl_note;

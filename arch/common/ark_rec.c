@@ -1363,6 +1363,9 @@ static void cmd_heir(const UB *a, UW al)
         }
         if (pfs_dag_save((const UB *)"ark/heir", 8, heir, sizeof heir) != PFS_OK) { P("[ark-heir] error: not saved\r\n"); return; }
         P(heir[0] ? "[ark-heir] set " : "[ark-heir] cleared"); if (heir[0]) phex(heir + 1, 4); P("\r\n");
+#ifndef ARK_CUST_NC_CLEAR_SILENT
+        life_auto();                              /* 4c-5: a new heir list, or none, reaches the custodians */
+#endif
     } else if (word_is(v, n, "log") || n == 0) {
         struct heir_seq hs = { 0 };
         (void)pfs_dag_foreach_ref(heir_cb, &hs);

@@ -21,7 +21,7 @@ static int zeros(const uint8_t *p, int n) { uint8_t a = 0; for (int i = 0; i < n
 int arkl_body(uint8_t out[ARKL_BODY_LEN], const arkl_note *n)
 {
     if (!out || !n) return ARKL_E_ARG;
-    if (n->n_heirs < 1 || n->n_heirs > ARKH_HEIRS_MAX || n->wait_s < ARKH_W_MIN) return ARKL_E_FORM;
+    if (n->n_heirs < 0 || n->n_heirs > ARKH_HEIRS_MAX || n->wait_s < ARKH_W_MIN) return ARKL_E_FORM;   /* 0: cleared (4c-5) */
     memset(out, 0, ARKL_BODY_LEN);
     memcpy(out, MAGIC, 4);
     out[4] = 1; out[5] = (uint8_t)n->n_heirs;
@@ -52,7 +52,7 @@ int arkl_check(const uint8_t rec[ARKL_REC_LEN], uint32_t owner, const uint8_t ed
     if (!rec || !ed_pub || !n) return ARKL_E_ARG;
     int nh = rec[5];
     uint64_t w = (uint64_t)get32(rec + 24) | ((uint64_t)get32(rec + 28) << 32);
-    if (memcmp(rec, MAGIC, 4) != 0 || rec[4] != 1 || nh < 1 || nh > ARKH_HEIRS_MAX || w < ARKH_W_MIN ||
+    if (memcmp(rec, MAGIC, 4) != 0 || rec[4] != 1 || nh > ARKH_HEIRS_MAX || w < ARKH_W_MIN ||
         !zeros(rec + 6, 2) || !zeros(rec + 36, 4) ||
         !zeros(rec + 72 + nh * ARKH_KEY_LEN, (ARKH_HEIRS_MAX - nh) * ARKH_KEY_LEN)) return ARKL_E_FORM;
     if (get32(rec + 8) != owner) return ARKL_E_NODE;

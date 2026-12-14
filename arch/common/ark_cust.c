@@ -343,7 +343,11 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
                   UW epoch, void (*pr)(const char *))
 {
     U1 hb[33];
-    if (pfs_dag_read((const UB *)"ark/heir", 8, hb, sizeof hb) != 33 || hb[0] != 1) {
+    if (pfs_dag_read((const UB *)"ark/heir", 8, hb, sizeof hb) != 33
+#ifdef ARK_CUST_NC_CLEAR_SILENT
+        || hb[0] != 1
+#endif
+        ) {
         pr("[ark-life] not sent: no heir (ark heir set <64 hex>)\r\n"); return 0;
     }
     if (drpc_my_node == PK_NODE_NONE || !sign_node_key_ensure() || !sign_node_pubkey()) {
@@ -361,7 +365,7 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
     nt.owner = drpc_my_node; nt.seq = seq; nt.rec_ver = v.rec; nt.heir_ver = v.heir;
     nt.wait_s = W_DEFAULT; nt.epoch = epoch;
     cpy(nt.heir_pub, heir_pub, 32);
-    nt.n_heirs = 1; cpy(nt.heirs[0], hb + 1, 32);
+    if (hb[0] == 1) { nt.n_heirs = 1; cpy(nt.heirs[0], hb + 1, 32); }   /* 0 heirs: cleared (4c-5) */
     U1 hd[PFS_ID_LEN + 1];                               /* 4c-3c: the AKSH chain head, signed */
     if (pfs_dur_read("ark.heir.head", hd, sizeof hd) == PFS_ID_LEN) cpy(nt.head, hd, 32);
     static U1 m[APL_LEN];
