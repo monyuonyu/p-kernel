@@ -17,9 +17,12 @@
 #  R5  (4c-3c) R2's recover also reads A's chain from the head in A's signed
 #      note with the key given back: the heir record no=1 seq=2 with A's sum,
 #      not the self record no=0 (checked right after R2, printed in run order)
+#  R6  (4c-4) A writes a new heir record no=3 without `ark heir life`: B and C
+#      keep a newer note by themselves, E's next offer to B waits 180 days
+#      again, and after +180 more days E's recover reads no=3 (A's sum)
 # Build with -DARK_CUST_TEST_CLOCK (`ark heir clock <days>`). Negatives:
 # -DARKH_NC_NO_WAIT -> R1 R3, -DARKH_NC_NO_NEWER -> R3,
-# -DARK_HEIR_NC_SELF_TOO -> R5 (ARK_CLAIM_EXPECT_RED).
+# -DARK_HEIR_NC_SELF_TOO -> R5, -DARK_LIFE_NC_NO_AUTO -> R6 (ARK_CLAIM_EXPECT_RED).
 # Usage: tests/host/run_ark_claim_live.sh (ARK_CLAIM_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-claim-live] ALL PASS (0) / RED (1); with ARK_CLAIM_EXPECT_RED: NC
 # RED as expected (0) / NC FAIL (1). ~3 min.
@@ -143,6 +146,32 @@ wait_more "$d/lb.log" '\[ark-claim\] from=2 owner=0 ' 30 "$nb"
 R4=$(clean "$d/lb.log" | grep -a '\[ark-claim\] from=2 owner=0 ' | tail -1)
 if echo "$R4" | grep -q ' refused'; then ok R4 "B is not an heir: refused"
 else red R4 "b='$R4'"; fi
+
+# R6 (4c-4): A writes a new heir record and does NOT say `ark heir life`. The note goes
+# out by itself: B and C keep a newer note, E's next offer to B waits 180 days again,
+# and after B's and C's clocks +180 more days E's recover reads the new record no=3
+nb=$(count "$d/lb.log" '\[ark-cust\] kept owner=0 '); nc=$(count "$d/lc.log" '\[ark-cust\] kept owner=0 ')
+echo "ark rec new 1 the second note qx9w for my heir" >&7; sleep 0.5
+echo "ark rec vis 3 heir" >&7; sleep 0.5
+echo "ark rec sum 3" >&7
+wait_for "$d/la.log" '\[ark-rec\] sum no=3 seq=2 ' 20
+ns=$(count "$d/la.log" '\[ark-rec\] sync (done|:)')
+echo "ark rec sync" >&7
+wait_more "$d/la.log" '\[ark-rec\] sync (done|:)' 120 "$ns"
+S3=$(clean "$d/la.log" | grep -aoE '\[ark-rec\] sum no=3 seq=2 len=[0-9]+ sha256=[0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1)
+K6=0; wait_more "$d/lb.log" '\[ark-cust\] kept owner=0 ' 40 "$nb" && wait_more "$d/lc.log" '\[ark-cust\] kept owner=0 ' 20 "$nc" && K6=1
+offer 1; W6=$(ans 1)
+echo "ark heir clock 180" >&8; echo "ark heir clock 180" >&9; sleep 1
+offer 1; offer 2
+ng=$(count "$d/le.log" '^\[ark-heir\] restore (done|error)')
+nr=$(count "$d/le.log" '\[ark-claim\] recover owner=0 ')
+echo "ark heir recover 0" >&5
+wait_more "$d/le.log" '\[ark-claim\] recover owner=0 ' 20 "$nr"
+wait_more "$d/le.log" '^\[ark-heir\] restore (done|error)' 90 "$ng"
+G3=$(count "$d/le.log" "^\\[ark-heir\\] got no=3 seq=2 len=[0-9]+ sha256=$S3")
+if [ "$K6" = 1 ] && echo "$W6" | grep -q 'wait days=180' && [ -n "$S3" ] && [ "$G3" -ge 1 ]; then
+    ok R6 "no 'life': B and C kept the newer note by themselves, B's wait started over, E read no=3"
+else red R6 "kept=$K6 b='$W6' no=3 $G3 sum='${S3:0:16}'"; fi
 
 for f in 7 8 9 6 5; do echo "quit" >&$f 2>/dev/null; done
 reds="$(echo $bad)"
