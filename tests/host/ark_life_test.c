@@ -5,7 +5,9 @@
  *                 back; a flipped body byte or signature byte, another pinned key
  *                 are E_SIG; another owner E_NODE; a bad magic E_FORM; the note
  *                 out is zero on every error
- *   [arkl-form]   make refuses n heirs 0 and 5 and W below 30 days (E_FORM)
+ *   [arkl-form]   make refuses n heirs 5 and W below 30 days (E_FORM)
+ *   [arkl-revoke] (4c-5) a note with no heirs (`ark heir clear`) is made, checked
+ *                 and taken; H1 offer waiting is not released, H1 again is DROP
  *   [arkl-feed]   H3 on signed numbers: note 1 (rec 3, heir 1, heirs {H1}, W 30 d)
  *                 taken; H1 offers at t0 (KEPT); W-1 later WAIT; note 2 (rec 4)
  *                 at t0+10 taken; the offer is DROPPED and stays so after W; an
@@ -107,13 +109,34 @@ int main(void)
     }
     {   /* [arkl-form] */
         int ok = 1;
-        arkl_note b = n1; b.n_heirs = 0;
-        if (arkl_make(t, &b, own_sk) != ARKL_E_FORM) ok = 0;
-        b = n1; b.n_heirs = ARKH_HEIRS_MAX + 1;
+        arkl_note b = n1; b.n_heirs = ARKH_HEIRS_MAX + 1;
         if (arkl_make(t, &b, own_sk) != ARKL_E_FORM) ok = 0;
         b = n1; b.wait_s = 30 * DAY - 1;
         if (arkl_make(t, &b, own_sk) != ARKL_E_FORM) ok = 0;
-        check(ok, "[arkl-form] n heirs 0 and 5, W below 30 days refused");
+        check(ok, "[arkl-form] n heirs 5, W below 30 days refused");
+    }
+    {   /* [arkl-revoke] (4c-5): `ark heir clear` = a note with no heirs. It is made and
+         * checked (n heirs 0 back), taken; it drops H1's waiting offer and H1 offering
+         * again is refused (DROP), before and after W */
+        int ok = 1;
+        arkl_note a = n1, z = n1;
+        z.seq = n1.seq + 1; z.heir_ver = n1.heir_ver + 1; z.n_heirs = 0;
+        memset(z.heirs, 0, sizeof z.heirs);
+        uint8_t ra[ARKL_REC_LEN], rz[ARKL_REC_LEN];
+        arkl_note gz;
+        if (arkl_make(ra, &a, own_sk) != ARKL_OK || arkl_make(rz, &z, own_sk) != ARKL_OK) ok = 0;
+        if (arkl_check(rz, OWNER, own_pk, &gz) != ARKL_OK || gz.n_heirs != 0) ok = 0;
+        arkl_keep kr;
+        arkl_keep_init(&kr, OWNER);
+        const uint64_t T = 5000000, WW = 30 * DAY;
+        const uint8_t (*cl)[ARKH_KEY_LEN] = (const uint8_t (*)[ARKH_KEY_LEN])H1;
+        if (arkl_take(&kr, ra, own_pk, T) != ARKL_TAKEN) ok = 0;
+        if (arkh_offer(&kr.h, H1, 1, cl, 1, T + 1) != ARKH_KEPT) ok = 0;
+        if (arkl_take(&kr, rz, own_pk, T + 2) != ARKL_TAKEN) ok = 0;
+        if (arkh_poll(&kr.h, H1, T + WW + 5) == ARKH_RELEASE) ok = 0;
+        if (arkh_offer(&kr.h, H1, 1, cl, 1, T + WW + 6) != ARKH_DROP) ok = 0;
+        if (arkh_poll(&kr.h, H1, T + 3 * WW) == ARKH_RELEASE) ok = 0;
+        check(ok, "[arkl-revoke] a note with no heirs is made, checked and taken; H1's offer is not released, H1 again is refused");
     }
     arkl_keep k;
     const uint64_t t0 = 1000000, W = 30 * DAY;
