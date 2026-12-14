@@ -12,9 +12,10 @@
  * heir public) is not bound by the wrap's tag (audit-290): a rewritten heir
  * public key, a wrong share, a share of another deposit (epoch) mixed in all
  * end as "no subset matches", never as a wrong key handed back. The subsets of
- * k shares (distinct x, the same claimed k and heir public) are tried in index
- * order; the first that matches wins (one bad custodian among more than k
- * does not block the heir).
+ * k shares (distinct x, the same claimed k and heir public) are tried in
+ * increasing bitmask order of their indices in g; the first that matches wins
+ * (one bad custodian among more than k does not block the heir). At most
+ * 2^ARKD_GOT_MAX subsets, each one combine and one X25519 base multiplication.
  *
  * What this does NOT check: that the heir public key is the owner's (a forger
  * who could hand out k consistent shares of a key of its own would pass; the
@@ -28,7 +29,7 @@
 #define ARKD_E_MISMATCH (-5)          /* recover: k shares or more, no subset matches */
 #define ARKD_GOT_MAX    10            /* shares recover looks at (two deposits of five) */
 
-/* "AKSG" 4, version 1, k 1, x 1, 0 2, epoch 4, heir public 32, the wrapped share */
+/* "AKSG" 4, version 1, k 1, x 1, 0 1, epoch 4, 0 4, heir public 32, the wrapped share */
 #define ARKD_GIVE_LEN (16 + ARKD_KEY_LEN + ARKC_WRAP_LEN)
 
 typedef struct {

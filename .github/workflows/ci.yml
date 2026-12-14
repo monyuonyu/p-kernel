@@ -1289,6 +1289,13 @@ jobs:
           grep -aF '[ark-depo] ALL PASS' ark_depo.log
           timeout 60 tests/host/run_ark_depo.sh nc | tee ark_depo_nc.log
           grep -aF '[ark-depo] NC RED as expected' ark_depo_nc.log
+          # ark-handover.md section 8 4c (first slice): the custodian's share given to the
+          # heir (AKSG) and the heir's recover, which hands a key back only if its public key
+          # is the claimed heir public (audit-290); nc: NOCHECK, FIRSTK red on their checks. ~5 s.
+          timeout 60 tests/host/run_ark_claim.sh | tee ark_claim.log
+          grep -aF '[ark-claim] ALL PASS' ark_claim.log
+          timeout 60 tests/host/run_ark_claim.sh nc | tee ark_claim_nc.log
+          grep -aF '[ark-claim] NC RED as expected' ark_claim_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
