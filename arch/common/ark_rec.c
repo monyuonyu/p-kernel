@@ -1185,6 +1185,34 @@ static INT depo_load(void)
     return (n >= 0 || pfs_dur_exists(DEPO_FILE)) ? -1 : 0;
 }
 
+/* ARK-ROTATE-HEAD: the head of the chain sealed to the deposited key (depo loaded).
+ * After `ark heir rotate` by hand and before depositing again, ark.heir.head is the
+ * NEW key's chain, which the old key's shares do not open; the rotate kept the old
+ * head in ark.heir.dhead (heir_pub 32 | head 32). Unknown: zero (the heir reads none).
+ * -DARK_ROT_NC_NEW_HEAD: always ark.heir.head (R8 red). */
+#define DHEAD_FILE "ark.heir.dhead"
+static INT same32(const U1 *a, const U1 *b) { U1 d = 0; for (UW i = 0; i < 32; i++) d |= (U1)(a[i] ^ b[i]); return d == 0; }
+static void depo_head(U1 out[PFS_ID_LEN])
+{
+    zero(out, PFS_ID_LEN);
+#ifndef ARK_ROT_NC_NEW_HEAD
+    if (heir_key(0) != 0 || !same32(depo.rec.heir_pub, heir_pub)) {
+        U1 b[2 * PFS_ID_LEN + 1];
+        if (pfs_dur_read(DHEAD_FILE, b, sizeof b) == 2 * PFS_ID_LEN && same32(depo.rec.heir_pub, b))
+            cpy(out, b + PFS_ID_LEN, PFS_ID_LEN);
+        return;
+    }
+#endif
+    if (heir_head(out) < 0) zero(out, PFS_ID_LEN);
+}
+
+static INT cust_send(void)
+{
+    U1 hd[PFS_ID_LEN];
+    depo_head(hd);
+    return ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, hd, P);
+}
+
 static INT peer_alive(UW node)
 {
 #if !defined(DNODE_ROWS_IN_SLOTS)
@@ -1238,7 +1266,7 @@ static INT depo_deposit_from(INT alive_only)
         P("[ark-depo] block x="); pdec((UW)(i + 1)); P(" node="); pdec(rec.node[i]); P(" id="); phex(nd.id[i], PFS_ID_LEN); P("\r\n");
         reann(nd.id[i]);
     }
-    (void)ark_cust_send((const U1 (*)[32])nd.id, rec.node, rec.n, rec.heir_pub, rec.epoch, P);   /* 4c-3a */
+    (void)cust_send();                                  /* 4c-3a (depo = nd: the current key) */
     return 0;
 }
 static void depo_deposit(void) { (void)depo_deposit_from(0); }
@@ -1248,7 +1276,7 @@ static void depo_life(void)
 {
     INT h = depo_load();
     if (h != 1) { P(h == 0 ? "[ark-life] not sent: nothing deposited (ark heir deposit)\r\n" : "[ark-life] not sent: ark.heir.depo unreadable\r\n"); return; }
-    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
+    (void)cust_send();
 }
 
 /* 4c-4: after every record version, the same note goes out by itself when something
@@ -1258,7 +1286,7 @@ static void depo_life(void)
 static void life_auto(void)
 {
     if (depo_load() != 1) return;
-    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
+    (void)cust_send();
 }
 
 static void depo_status(void)
@@ -1378,6 +1406,15 @@ static INT heir_rotate(void)
     INT d = desc_load();
     if (d < 0) { P("[ark-heir] rotate error: ark/rec is not readable\r\n"); return -1; }
     if (heir_key(1) != 0) { P("[ark-heir] rotate error: ark.heir.key unreadable (not replaced)\r\n"); return -1; }
+    INT dl = depo_load();                                  /* ARK-ROTATE-HEAD: the deposited key's head */
+    if (dl < 0) { P("[ark-heir] rotate error: ark.heir.depo unreadable\r\n"); return -1; }
+    if (dl == 1 && same32(depo.rec.heir_pub, heir_pub)) {  /* a second rotate keeps the first one's */
+        U1 dh[2 * PFS_ID_LEN];
+        cpy(dh, heir_pub, PFS_ID_LEN);
+        if (heir_head(dh + PFS_ID_LEN) < 0 || pfs_dur_write(DHEAD_FILE, dh, sizeof dh) != 0) {
+            P("[ark-heir] rotate error: ark.heir.dhead not written (not rotated)\r\n"); return -1;
+        }
+    }
 #ifndef ARK_HEIR_NC_KEEP_KEY
     arkc_box b;
     if (arkc_box_new(&b) != 0) { P("[ark-heir] rotate error: no randomness\r\n"); return -1; }

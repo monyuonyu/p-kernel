@@ -340,7 +340,7 @@ static void vers_cb(void *ctx, const char *name, UW seq, pk_node_t o)
 }
 
 INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub[32],
-                  UW epoch, void (*pr)(const char *))
+                  UW epoch, const U1 head[32], void (*pr)(const char *))
 {
     U1 hb[33];
     if (pfs_dag_read((const UB *)"ark/heir", 8, hb, sizeof hb) != 33
@@ -366,8 +366,7 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
     nt.wait_s = W_DEFAULT; nt.epoch = epoch;
     cpy(nt.heir_pub, heir_pub, 32);
     if (hb[0] == 1) { nt.n_heirs = 1; cpy(nt.heirs[0], hb + 1, 32); }   /* 0 heirs: cleared (4c-5) */
-    U1 hd[PFS_ID_LEN + 1];                               /* 4c-3c: the AKSH chain head, signed */
-    if (pfs_dur_read("ark.heir.head", hd, sizeof hd) == PFS_ID_LEN) cpy(nt.head, hd, 32);
+    cpy(nt.head, head, 32);                              /* 4c-3c: the AKSH chain head, signed */
     static U1 m[APL_LEN];
     put32(m, ARKCUST_MAGIC);
     cpy(m + 4 + PFS_ID_LEN, sign_node_pubkey(), 32);
