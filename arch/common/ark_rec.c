@@ -1708,8 +1708,13 @@ INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
  * build). Silent unless a check is due; does nothing while the shell or the page holds
  * the records, or when nothing is deposited. The first tick after a deposit starts the
  * week. */
-void ark_rec_tick(void (*pr)(const char *))
+#define CK_SETTLE_S 600u                  /* after the start SWIM has not found the peers yet: */
+void ark_rec_tick(void (*pr)(const char *))   /* a check then could split again for nothing */
 {
+    static uint64_t t0;
+    uint64_t up = ark_cust_now_s();
+    if (t0 == 0) t0 = up;
+    if (up < t0 || up - t0 < CK_SETTLE_S) return;
     if (rec_take() != 0) return;
     void (*sp)(const char *) = P;
     P = pr;
