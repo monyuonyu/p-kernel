@@ -1364,6 +1364,10 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
           timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck.log
           grep -aF '[ark-rck] ALL PASS' ark_rck.log
+          # ARK-RECOVER-EPOCH: the heir holds k shares of an earlier deposit (custodians dead) and
+          # recovers the later key (P1-P3, relay + 7 nodes, ~3 min)
+          timeout 900 tests/host/run_ark_epoch_live.sh | tee ark_ep.log
+          grep -aF '[ark-ep] ALL PASS' ark_ep.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
       # ark-handover.md section 8 4a slice 2 (ARK-PUB-CARRIER): a node asks a peer for its
@@ -2174,6 +2178,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_WK_NC_NO_HOLD" >/dev/null
           ARK_RCK_EXPECT_RED="Q6" timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck_NO_HOLD.log || true
           grep -aF "[ark-rck] NC RED as expected" ark_rck_NO_HOLD.log
+          # ARK-RECOVER-EPOCH: the wanted key ignored -> the old shares win (P3)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKC_NC_ANY_PUB" >/dev/null
+          ARK_EP_EXPECT_RED="P3" timeout 900 tests/host/run_ark_epoch_live.sh | tee ark_ep_ANY_PUB.log || true
+          grep -aF "[ark-ep] NC RED as expected" ark_ep_ANY_PUB.log
           # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
