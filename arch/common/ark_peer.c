@@ -204,7 +204,7 @@ static INT ask_open(UW node, void (*pr)(const char *))      /* holds ask_busy */
         char c[12]; dec(c, (UW)(-r));
         pr("[ark-peer] ask "); pr(n); pr(": refused (bad record, -"); pr(c); pr(")\r\n");
     }
-    return have && (r == ARKP_NEW || r == ARKP_NEWER || r == ARKP_STALE) ? 0 : -2;
+    return !have ? -2 : r == ARKP_NEW ? 1 : r == ARKP_NEWER || r == ARKP_STALE ? 0 : -2;
 }
 
 /* the shell and the custody task (4e, the page's deposit) both ask: one at a time */
@@ -217,6 +217,18 @@ INT ark_peer_ask(UW node, void (*pr)(const char *))
     INT r = ask_open(node, pr);
     __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
     return r;
+}
+
+INT ark_peer_drop(UW node, void (*pr)(const char *))
+{
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] forget: an ask is open, try again\r\n"); return -3; }
+    pins_load();
+    lock(); INT f = arkp_forget(&pins, node); unlock();
+    char s[12]; dec(s, node);
+    if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
+    else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return f ? 0 : -1;
 }
 
 /* 4b-2 (ark-handover.md §8): the pinned peers (node, ark key) for a deposit;
@@ -255,13 +267,7 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         dec(s, (UW)c.n); dec(q, unsolicited);
         pr("[ark-peer] pins: "); pr(s); pr(" (unsolicited answers dropped: "); pr(q); pr(")\r\n");
     } else if (is(a, n, "forget") && num(a + n, al - n, &v) == 0) {
-        if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] forget: an ask is open, try again\r\n"); return; }
-        pins_load();
-        lock(); INT f = arkp_forget(&pins, v); unlock();
-        char s[12]; dec(s, v);
-        if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
-        else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
-        __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+        (void)ark_peer_drop(v, pr);
     } else {
         pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
     }
