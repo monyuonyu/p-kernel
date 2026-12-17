@@ -2157,8 +2157,8 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_NO_REWRAP >/dev/null
           ARK_ROT_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_NO_REWRAP.log || true
           grep -aF "[ark-rot] NC RED as expected" ark_rot_NO_REWRAP.log
-          # 4d-2: counts the pinned (Q2 Q3, and Q5 the page) / no new key (Q2) / deposits over the dead one too (Q2 Q3)
-          for nc in "COUNT_PINNED:Q2 Q3 Q5 Q6" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3"; do
+          # 4d-2: counts the pinned (Q2 Q3, and Q5 the page) / no new key (Q2) / deposits over the dead one too (Q2 Q3, and it stays short: Q4 Q6)
+          for nc in "COUNT_PINNED:Q2 Q3 Q5 Q6" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3 Q4 Q6"; do
             make -C boot/linux_x86_64 clean >/dev/null
             make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_RCK_NC_${nc%%:*}" >/dev/null
             ARK_RCK_EXPECT_RED="${nc#*:}" timeout 900 tests/host/run_ark_recheck.sh | tee "ark_rck_${nc%%:*}.log" || true
