@@ -445,6 +445,71 @@ def a11_wrap(pg, m):
     res("A11-wrap", not why, " / ".join(why))
 
 
+# A12 (ark-handover.md 4d, the page; 2026-12-17, written before the screen): the records
+# screen says who carries on the records and where the shares of the heir key are kept, and
+# the choice can be changed or cancelled there (the entry step says "you can change it
+# later"; until now there was no place to). Node 1, after A11 (HEIR was typed at the entry,
+# nothing is deposited: one node alone):
+#   A12-now     #arheir names HEIR by its first 8 hex and says the shares are not deposited
+#   A12-bad     "zz" + #arheirset: an error in #arerr, GET /ark/heir still HEIR
+#   A12-change  HEIR2 + #arheirset: GET /ark/heir is HEIR2, #arheir names it
+#   A12-dep     a reply with a deposit (n 3, k 2, alive 1, checked) is shown as the page's
+#               sentence with the three numbers and the day; stale 1 says "deposit again".
+#               (the reply is put in by the test: 3 custodians need a relay; the node's own
+#               numbers are run_ark_recheck.sh Q5)
+#   A12-clear   #arheirclear + yes: GET /ark/heir is null, #arheir says nobody is chosen
+# Node 2 (the heir was skipped):
+#   A12-none    #arheir says nobody is chosen
+HEIR2 = "12" * 32
+A12 = ["A12-now", "A12-bad", "A12-change", "A12-dep", "A12-clear"]
+DEP = {"n": 3, "k": 2, "epoch": 2, "alive": 1, "stale": 0, "checked": 1766000000}
+
+
+def a12(pg, tok):
+    def txt():
+        return pg.text_content("#arheir") or ""
+
+    def api():
+        return raw("GET", "/ark/heir", b"", tok)[1]
+    if shown(pg, "#arback"):
+        pg.click("#arback")
+    now = poll(pg, lambda: shown(pg, "#arheir") and HEIR[:8] in txt())
+    if not now:
+        for c in A12:
+            res(c, False, "no heir line: %r" % (txt() if shown(pg, "#arheir") else "no #arheir"))
+        return
+    res("A12-now", pg.evaluate("S('hr_nodep')") in txt(), "text=%r" % txt())
+    pg.fill("#arheirin", "zz")
+    pg.click("#arheirset")
+    err = poll(pg, lambda: (pg.text_content("#arerr") or "").strip() != "", 5)
+    res("A12-bad", bool(err) and ('"heir":"%s"' % HEIR).encode() in api(), "err=%r" % err)
+    pg.fill("#arheirin", HEIR2)
+    pg.click("#arheirset")
+    ch = poll(pg, lambda: HEIR2[:8] in txt())
+    res("A12-change", bool(ch) and ('"heir":"%s"' % HEIR2).encode() in api(), "text=%r api=%r" % (txt(), api()[:90]))
+
+    def mock(route):
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"heir": HEIR2, "deposit": DEP}))
+    pg.route("**/ark/heir", mock)
+    pg.evaluate("hrLoad()")
+    day = pg.evaluate("new Date(1766000000*1000).toLocaleDateString(curLang)")
+    got = poll(pg, lambda: day in txt())
+    want = pg.evaluate("(d)=>S('hr_dep').split('{n}').join(d.n).split('{k}').join(d.k).split('{a}').join(d.alive)", DEP)
+    stale = pg.evaluate("(a)=>hrText({heir:a[0],deposit:Object.assign({},a[1],{stale:1})})", [HEIR2, DEP])
+    res("A12-dep", bool(got) and want in txt() and "3" in want and "2" in want and "1" in want
+        and pg.evaluate("S('hr_stale')") in stale and want not in stale,
+        "text=%r want=%r stale=%r" % (txt(), want, stale))
+    pg.unroute("**/ark/heir")
+    pg.once("dialog", lambda d: d.accept())
+    pg.click("#arheirclear")
+    cl = poll(pg, lambda: txt() == pg.evaluate("S('hr_none')"))
+    res("A12-clear", bool(cl) and b'"heir":null' in api(), "text=%r api=%r" % (txt(), api()[:90]))
+
+
 GUARDED_PREFIX =("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
 
 
@@ -547,6 +612,7 @@ def main():
             "closed=%s intro=%s entry=%s 401s=%d" % (closed, intro_open, ent_open, n401))
         a10(pg, tok)
         a11(pg, tok, browser)
+        a12(pg, tok)
         ctx.close()
         n.stop()
 
@@ -616,6 +682,11 @@ def main():
         nheir = [pth for pth, _st in posts if pth == "/ark/heir"]
         res("A8-skip", r2 and hs == 200 and b'"heir":null' in hb and len(re.findall(rb'"no":', lb)) == 1
             and not nheir, "rec=%s heir=%r list=%r heirposts=%d" % (r2, hb[:40], lb[:60], len(nheir)))
+        if wait_shown(pg, "#brec", 10):
+            pg.click("#brec")
+        none = wait_shown(pg, "#arrecs", 1) or poll(pg, lambda: shown(pg, "#arheir")
+                                                    and (pg.text_content("#arheir") or "") == pg.evaluate("S('hr_none')"))
+        res("A12-none", bool(none), "text=%r" % ((pg.text_content("#arheir") or "") if shown(pg, "#arheir") else "no #arheir"))
         ctx.close()
         n.stop()
         browser.close()

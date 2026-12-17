@@ -15,9 +15,13 @@
 #      A's new heir key and reads the heir record no=1 (A's sum)
 #  Q4  (4d-3, the weekly clock) no `ark heir check` typed: A's clock +6 days gives no
 #      check by itself; +1 more (7 days since the last check) A checks by itself
+#  Q5  (the page) GET /ark/heir on A (consent and the key backup done by curl) gives the
+#      deposit as `ark heir depo` says it (n, k, epoch, stale) with the checked time, and
+#      the custodians alive now: E is killed -9, nobody types a check, and alive goes down
+#      by one within 120 s
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
 #  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4
-#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 (measured 12-15:
+#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 Q5 (measured 12-15:
 #      the old deposit is k=3, two shares do not recover; the first guess said Q2)
 #  -DARK_RCK_NC_NO_ROTATE (deposits again with the same key)    -> Q2
 #  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3) -> Q2 Q3
@@ -53,7 +57,8 @@ node() {  # <id> <tag> <dir>
         PKERNEL_RELAY="127.0.0.1:$PORT" timeout 700 "$BIN" < "$d/f$2" >> "$d/l$2.log" 2>&1
 }
 for t in a b c d e f; do mkdir -p "$d/d$t"; mkfifo "$d/f$t"; done
-node 1 a da & PA=$!; exec 3<>"$d/fa"
+GP=$((PORT + 1))                                # A's page (Q5)
+PKERNEL_GALAXY_PORT=$GP node 1 a da & PA=$!; exec 3<>"$d/fa"
 node 2 b db & PB=$!; exec 4<>"$d/fb"
 node 3 c dc & PC=$!; exec 5<>"$d/fc"
 node 4 d dd & PD=$!; exec 6<>"$d/fd"
@@ -154,6 +159,28 @@ C4=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
 if [ "$Q6" = "$nq" ] && [ "$Q7" = 1 ]; then
     ok Q4 "no check by itself at +6 days; at 7 days A checked by itself ($C4)"
 else red Q4 "checks $nq -> +6d $Q6, by itself at 7d $Q7, last='$C4'"; fi
+
+# Q5
+TK=$(cat "$d/da/galaxy.token" 2>/dev/null)
+pg() { curl -s -m 10 -H "X-Galaxy-Token: $TK" "$@"; }
+U="http://127.0.0.1:$GP"
+MID=$(curl -s -m 10 -D - -o /dev/null "$U/manifesto" | tr -d '\r' | sed -n 's/^[Xx]-[Mm]anifesto-[Ii]d: //p')
+pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > "$d/p1"; pg -d "" "$U/ark/key/backup" > "$d/p2"; pg -d "" "$U/ark/key/backup/done" > "$d/p3"
+nd=$(count "$d/la.log" '^\[ark-depo\] depo ')
+echo "ark heir depo" >&3; wait_more "$d/la.log" '^\[ark-depo\] depo ' 10 "$nd"
+L5=$(clean "$d/la.log" | grep -a '^\[ark-depo\] depo ' | tail -1 | sed 's/.* n=\([0-9]*\) k=\([0-9]*\) epoch=\([0-9]*\) .* stale=\([01]\).*/"n":\1,"k":\2,"epoch":\3,"stale":\4/')
+J1=$(pg "$U/ark/heir")
+A1=$(echo "$J1" | sed -n 's/.*"alive":\([0-9]*\).*/\1/p')
+kd=$(ps -o pid= --ppid "$PE" 2>/dev/null); kill -9 $kd "$PE" 2>/dev/null; exec 7>&-; wait "$PE" 2>/dev/null; PE=
+A2=$A1; i=0
+while [ -n "$A1" ] && [ "$i" -lt 60 ]; do
+    J2=$(pg "$U/ark/heir"); A2=$(echo "$J2" | sed -n 's/.*"alive":\([0-9]*\).*/\1/p')
+    [ "$A2" = "$((A1 - 1))" ] && break
+    sleep 2; i=$((i + 1))
+done
+if [ -n "$A1" ] && echo "$J1" | grep -qF "$L5" && echo "$J1" | grep -qE '"checked":[1-9][0-9]{8}' && [ "$A2" = "$((A1 - 1))" ]; then
+    ok Q5 "the page's deposit is the shell's ($L5), alive $A1 -> $A2 when E died"
+else red Q5 "shell='$L5' json='$J1' alive $A1 -> $A2 (mid '${MID:0:8}' done '$(head -c 60 "$d/p3")')"; fi
 
 for f in 3 4 5 7 8; do echo "quit" >&$f 2>/dev/null; done
 reds="$(echo $bad)"

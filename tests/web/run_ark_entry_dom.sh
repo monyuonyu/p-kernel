@@ -30,6 +30,10 @@
 #                  A11-row FAIL, A10-list PASS
 #   nc-wrap-char   (CARD-WRAP, 2026-12-07) the card cuts its sentence by char again
 #                  (the first form): A11-wrap FAIL, A11-card A11-row PASS
+# The heir on the records screen (A12, 2026-12-17; fixed before the screen was written):
+#   nc-heir-blind  the page drops the deposit of the reply (always "not deposited"):
+#                  A12-dep FAIL, A12-now A12-change PASS
+#   nc-heir-clear  "change" posts "clear": A12-change FAIL, A12-now A12-clear PASS
 # The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
 # anchor must not turn into a silent green).
@@ -45,7 +49,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${ARK_DOM_PORT:-17841}"
-ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char}"
+ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char nc-heir-blind nc-heir-clear}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/arkdom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -80,7 +84,8 @@ want() {  # <arm> <PASS|FAIL> <check>...
 }
 
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
-     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap"
+     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap
+     A12-now A12-bad A12-change A12-dep A12-clear A12-none"
 # shellcheck disable=SC2086
 if arm plain "$SRC"; then want plain PASS $ALL; fi
 case " $ARMS " in *" nc-no-header "*)
@@ -148,6 +153,16 @@ case " $ARMS " in *" nc-wrap-char "*)
         if arm nc-wrap-char "$WORK/wchar.html"; then want nc-wrap-char FAIL A11-wrap; want nc-wrap-char PASS A11-card A11-row; fi
     else REDS="$REDS nc-wrap-char-anchor"; fi ;;
 *) REDS="$REDS nc-wrap-char-skipped" ;; esac
+case " $ARMS " in *" nc-heir-blind "*)
+    if mutate "$WORK/hblind.html" '/*HR-DEP*/j.deposit' 'null'; then
+        if arm nc-heir-blind "$WORK/hblind.html"; then want nc-heir-blind FAIL A12-dep; want nc-heir-blind PASS A12-now A12-change; fi
+    else REDS="$REDS nc-heir-blind-anchor"; fi ;;
+*) REDS="$REDS nc-heir-blind-skipped" ;; esac
+case " $ARMS " in *" nc-heir-clear "*)
+    if mutate "$WORK/hclear.html" 'body:/*HR-SET*/v' 'body:"clear"'; then
+        if arm nc-heir-clear "$WORK/hclear.html"; then want nc-heir-clear FAIL A12-change; want nc-heir-clear PASS A12-now A12-clear; fi
+    else REDS="$REDS nc-heir-clear-anchor"; fi ;;
+*) REDS="$REDS nc-heir-clear-skipped" ;; esac
 make -C "$BOOT" clean >/dev/null 2>&1
 echo "[ark-dom] logs: /tmp/ark_dom_<arm>_<node>.log"
 if [ -z "$REDS" ]; then echo "[ark-dom] ALL PASS"; exit 0; fi
