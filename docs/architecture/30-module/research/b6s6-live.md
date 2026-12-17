@@ -34,6 +34,6 @@
 
 ## 5. 第 1 切れ feat/b6s6-live（作る回）
 
-`[b6s6-rank]`・`-DB6L_TEST_HOOK`・`b6l_mkshelf.py`・`b6l_check.py`（自己試験が先）・`run_b6s6_live.sh`（監査-290 PASS）。
+`[b6s6-rank]`・`-DB6L_TEST_HOOK`・`b6l_mkshelf.py`・`b6l_check.py`・`run_b6s6_live.sh`（監査-290 PASS）。
 
-**4 腕の煙（12-18、N 600・回 60 秒）**: PRE PASS、13 台 943 秒。N-R の 4 台は A1 と 4 桁同じ 2.4157＝N-R は中継があるだけでは変わらないことしか見ない。回の多くは same-gen が足りず断り（60 秒は短すぎる）。本測は `B6L_ROUND=3600 B6L_TMO=50000`、1 棚 約 8.7 時間
+**4 腕の煙（12-18、N 600・回 60 秒）**: PRE PASS、13 台 943 秒。N-R の 4 台は A1 と 4 桁同じ 2.4157＝N-R は中継だけでは変わらないことしか見ない。回の多くは same-gen が足りず断り（60 秒は短すぎる）。本測は `B6L_ROUND=3600 B6L_TMO=50000`、1 棚 約 8.7 時間
