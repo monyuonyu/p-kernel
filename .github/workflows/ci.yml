@@ -1389,6 +1389,15 @@ jobs:
           grep -aF '[ark-depo-live] ALL PASS' ark_depo_live.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
+      # ark-handover.md 4e: the page's deposit (relay + 5 nodes): G1 the devices, G2 what is
+      # refused, G3 a picked device that does not answer = nothing deposited, G4 over exactly
+      # the picked ones, not every pinned one. The negatives (-DARK_GIVE_NC_ANYWAY G3,
+      # -DARK_GIVE_NC_ALL_PINNED G4) are in n2-negatives. ~1.5 min.
+      - name: ark heir deposit from the page over the devices picked (G1-G4)
+        run: |
+          make -C boot/linux_x86_64 -j4 >/dev/null
+          timeout 600 tests/host/run_ark_give.sh | tee ark_give.log
+          grep -aF '[ark-give] ALL PASS' ark_give.log
       # ark-handover.md section 8 4c-3a: the owner's signed sign of life (AKSL) sent to the
       # custodians after a deposit (relay + 4 nodes): C1 B C D keep their block by themselves,
       # C2 an unpinned owner is refused and a pinned custodian takes the newer seq, C3 a new
@@ -2170,6 +2179,13 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
           ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
           grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
+          # ark-handover.md 4e: deposits although a picked device did not answer (G3) / over every pinned one (G4)
+          for nc in "ANYWAY:G3" "ALL_PINNED:G4"; do
+            make -C boot/linux_x86_64 clean >/dev/null
+            make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_GIVE_NC_${nc%%:*}" >/dev/null
+            ARK_GIVE_EXPECT_RED="${nc#*:}" timeout 600 tests/host/run_ark_give.sh | tee "ark_give_${nc%%:*}.log" || true
+            grep -aF "[ark-give] NC RED as expected" "ark_give_${nc%%:*}.log"
+          done
           # ark-handover.md section 8 4b-2 slice 2: two pins taken (W1) / the stale mark never set (W4)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_TWO" >/dev/null
@@ -5832,7 +5848,7 @@ jobs:
       # headless Chromium: consent -> key backup -> heir -> first record, the pass on
       # every request, the record byte for byte. Two negatives mutate galaxy.html inside
       # the script (no token header; the entry starts on the heir step). ~3 builds.
-      - name: Ark entry first screens, records and the heir line (A8 A10-A12, headless Chromium against a real node)
+      - name: Ark entry first screens, records and the heir line (A8 A10-A13, headless Chromium against a real node)
         run: |
           timeout 1500 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
