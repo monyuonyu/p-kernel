@@ -169,7 +169,11 @@ TK=$(cat "$d/da/galaxy.token" 2>/dev/null)
 pg() { curl -s -m 10 -H "X-Galaxy-Token: $TK" "$@"; }
 U="http://127.0.0.1:$GP"
 MID=$(curl -s -m 10 -D - -o /dev/null "$U/manifesto" | tr -d '\r' | sed -n 's/^[Xx]-[Mm]anifesto-[Ii]d: //p')
-pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > "$d/p1"; pg -d "" "$U/ark/key/backup" > "$d/p2"; pg -d "" "$U/ark/key/backup/done" > "$d/p3"
+pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > "$d/p1"; 
+for _ in $(seq 20); do                        # 503 while the shell or the tick uses the records
+    pg -d "" "$U/ark/key/backup" > "$d/p2"; pg -d "" "$U/ark/key/backup/done" > "$d/p3"
+    grep -q "^ok" "$d/p3" && break; sleep 1
+done
 nd=$(count "$d/la.log" '^\[ark-depo\] depo ')
 echo "ark heir depo" >&3; wait_more "$d/la.log" '^\[ark-depo\] depo ' 10 "$nd"
 L5=$(clean "$d/la.log" | grep -a '^\[ark-depo\] depo ' | tail -1 | sed 's/.* n=\([0-9]*\) k=\([0-9]*\) epoch=\([0-9]*\) .* stale=\([01]\).*/"n":\1,"k":\2,"epoch":\3,"stale":\4/')
