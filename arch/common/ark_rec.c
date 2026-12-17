@@ -1221,8 +1221,9 @@ static INT peer_alive(UW node)
     return dnode_state((pk_node_t)node) == DNODE_ALIVE;
 }
 
-/* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now */
-static INT depo_deposit_from(INT alive_only)
+/* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now; only[0..nonly) (4e, the
+ * page): only these, the ones the person picked (0 = no such limit) */
+static INT depo_deposit_from(INT alive_only, const UW *only, INT nonly)
 {
     if (heir_key(1) != 0) { P("[ark-depo] error: no heir key (PKERNEL_PFS_DIR? ark.heir.key unreadable)\r\n"); return -1; }
     static UW nodes[ARKP_PIN_MAX];
@@ -1234,6 +1235,13 @@ static INT depo_deposit_from(INT alive_only)
         if (alive_only && !peer_alive(nodes[i])) continue;
 #else
         (void)alive_only;
+#endif
+#ifndef ARK_GIVE_NC_ALL_PINNED
+        INT in = only == 0;
+        for (INT j = 0; !in && j < nonly; j++) in = only[j] == nodes[i];
+        if (!in) continue;
+#else
+        (void)only; (void)nonly;
 #endif
         pe[m].node = (uint16_t)nodes[i]; cpy(pe[m].pub, keys[i], 32); m++;
     }
@@ -1269,7 +1277,7 @@ static INT depo_deposit_from(INT alive_only)
     (void)cust_send();                                  /* 4c-3a (depo = nd: the current key) */
     return 0;
 }
-static void depo_deposit(void) { (void)depo_deposit_from(0); }
+static void depo_deposit(void) { (void)depo_deposit_from(0, 0, 0); }
 
 /* 4c-3a: `ark heir life` sends the sign of life again to the deposit's custodians */
 static void depo_life(void)
@@ -1508,7 +1516,7 @@ static void depo_check(void)
 #ifndef ARK_RCK_NC_NO_ROTATE
     if (heir_rotate() != 0) return;
 #endif
-    (void)depo_deposit_from(1);
+    (void)depo_deposit_from(1, 0, 0);
 }
 
 static void cmd_heir(const UB *a, UW al)
@@ -1921,6 +1929,100 @@ INT ark_heir_http_dep(char *o, UW cap)
     if (at < cap) o[at] = 0;
     rec_release();
     return r;
+}
+
+/* ---- 4e: the deposit from the page -------------------------------------------------
+ * The person picks the devices (POST /ark/heir/deposit "1 2 3"); the galaxy task only
+ * writes the request down and wakes the custody task, which asks each picked device for
+ * its signed key (ark_peer.c pins it, up to 10 s each) and deposits over exactly the
+ * picked ones, and only if every one answered: the person chose that many, fewer is
+ * their decision. GET /ark/heir/peers shows the devices and how the request went.
+ * The request is written while give_st != 1 and read while it is 1 (one writer each). */
+extern INT ark_cust_kick(void);
+#define GIVE_ROWS 64
+static INT give_st;                        /* 0 idle 1 asking 2 done 3 noanswer 4 refused 5 error */
+static UW  give_node[ARKR_N_MAX], give_at; /* give_at: the node of 3 and 4 */
+static INT give_n;
+
+/* 0 = taken; -3 not 3..5 different other devices, -5 no heir chosen, -6 one is running */
+INT ark_heir_http_give(const char *b, INT len)
+{
+    UW nd[ARKR_N_MAX]; INT n = 0;
+    for (INT i = 0; i < len; ) {
+        if (b[i] == ' ' || b[i] == '\r' || b[i] == '\n') { i++; continue; }
+        UW v = 0; INT dg = 0;
+        while (i < len && b[i] >= '0' && b[i] <= '9' && dg < 6) { v = v * 10 + (UW)(b[i++] - '0'); dg++; }
+        if (dg == 0 || dg > 5 || n == ARKR_N_MAX || v == drpc_my_node || v >= PK_NODE_NONE) return -3;
+        for (INT j = 0; j < n; j++) if (nd[j] == v) return -3;
+        nd[n++] = v;
+    }
+    if (n < 3) return -3;
+    if (__atomic_load_n(&give_st, __ATOMIC_ACQUIRE) == 1) return -6;
+    if (http_enter() != 0) return ARK_HTTP_BUSY;
+    INT have = pfs_dag_read((const UB *)"ark/heir", 8, heir, sizeof heir) == (INT)sizeof heir && heir[0] == 1;
+    rec_release();
+    if (!have) return -5;
+    for (INT j = 0; j < n; j++) give_node[j] = nd[j];
+    give_n = n; give_at = 0;
+    __atomic_store_n(&give_st, 1, __ATOMIC_RELEASE);
+    if (ark_cust_kick() != 0) { __atomic_store_n(&give_st, 5, __ATOMIC_RELEASE); return -1; }
+    return 0;
+}
+
+/* the custody task, when it is woken */
+void ark_rec_give_run(void)
+{
+    if (__atomic_load_n(&give_st, __ATOMIC_ACQUIRE) != 1) return;
+    INT st = 2;
+    for (INT i = 0; i < give_n; i++) {     /* not under the records' flag: the page stays usable */
+        INT r = ark_peer_ask(give_node[i], con);
+        for (INT t = 0; r == -3 && t < 20; t++) { tk_dly_tsk(1000); r = ark_peer_ask(give_node[i], con); }
+        if (r == 0) continue;
+        give_at = give_node[i]; st = r == -2 ? 4 : 3;
+#ifndef ARK_GIVE_NC_ANYWAY
+        con("[ark-depo] the page's deposit stops: a picked device did not give its key\r\n");
+        __atomic_store_n(&give_st, st, __ATOMIC_RELEASE);
+        return;
+#endif
+    }
+    INT in = http_enter();
+    for (INT t = 0; in != 0 && t < 100; t++) { tk_dly_tsk(100); in = http_enter(); }
+    if (in != 0) st = 5;
+    else {
+        if (depo_deposit_from(0, give_node, give_n) != 0) st = 5;
+        else ckat_put(ark_cust_now_s());   /* a new deposit: the week starts now */
+        rec_release();
+    }
+    __atomic_store_n(&give_st, st, __ATOMIC_RELEASE);
+}
+
+/* GET /ark/heir/peers: {"me":0,"state":"idle","at":0,"peers":[{"node":1,"alive":1,
+ * "pinned":0},...]}: the devices SWIM holds ALIVE and the pinned ones, by number, at
+ * most GIVE_ROWS ("more":1 when there are others). The length, -1 = too small */
+INT ark_heir_http_peers(char *o, UW cap)
+{
+    static const char *const ST[] = { "idle", "asking", "done", "noanswer", "refused", "error" };
+    static UW pn[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
+    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX), rows = 0, more = 0;
+    INT st = __atomic_load_n(&give_st, __ATOMIC_ACQUIRE);
+    UW at = jput(o, 0, cap, "{\"me\":");
+    at = jdec(o, at, cap, (unsigned long)drpc_my_node);
+    at = jput(o, at, cap, ",\"state\":\""); at = jput(o, at, cap, ST[st]);
+    at = jput(o, at, cap, "\",\"at\":"); at = jdec(o, at, cap, (unsigned long)(st >= 3 ? give_at : 0));
+    at = jput(o, at, cap, ",\"peers\":[");
+    for (UW n = 0; n < DNODE_MAX; n++) {
+        if (n == drpc_my_node) continue;
+        INT pin = 0, up = peer_alive(n);
+        for (INT i = 0; i < np && !pin; i++) pin = pn[i] == n;
+        if (!up && !pin) continue;
+        if (rows == GIVE_ROWS) { more = 1; break; }
+        at = jput(o, at, cap, rows++ ? ",{\"node\":" : "{\"node\":"); at = jdec(o, at, cap, (unsigned long)n);
+        at = jput(o, at, cap, up ? ",\"alive\":1" : ",\"alive\":0");
+        at = jput(o, at, cap, pin ? ",\"pinned\":1}" : ",\"pinned\":0}");
+    }
+    at = jput(o, at, cap, more ? "],\"more\":1}\n" : "]}\n");
+    if (at < cap) o[at] = 0;
+    return at + 1 >= cap ? -1 : (INT)at;
 }
 
 /* the heir now: 1 and out = 64 hex, 0 = none (never set, or cleared) */

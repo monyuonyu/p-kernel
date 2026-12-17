@@ -168,12 +168,9 @@ static void say_key(void (*pr)(const char *), const char *pre, UW node, const ch
     pr(pre); pr(n); pr(mid); pr(h); pr("\r\n");
 }
 
-static void cmd_ask(UW node, void (*pr)(const char *))
+static INT ask_open(UW node, void (*pr)(const char *))      /* holds ask_busy */
 {
     char n[12]; dec(n, node);
-    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return; }
-    if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return; }
-    pins_load();
     U1 q[8]; put32(q, ARKPEER_ASK_MAGIC); put32(q + 4, 1);
     __atomic_store_n(&ask_done, 0, __ATOMIC_RELEASE);
     ask_node = node;
@@ -184,7 +181,7 @@ static void cmd_ask(UW node, void (*pr)(const char *))
     }
     INT done = __atomic_load_n(&ask_done, __ATOMIC_ACQUIRE);
     ask_node = NO_ASK;
-    if (!done) { pr("[ark-peer] ask "); pr(n); pr(": no answer\r\n"); return; }
+    if (!done) { pr("[ark-peer] ask "); pr(n); pr(": no answer\r\n"); return -1; }
     INT r = ask_res;
     U1 k[32]; INT have = 0;
     lock();
@@ -203,6 +200,20 @@ static void cmd_ask(UW node, void (*pr)(const char *))
         char c[12]; dec(c, (UW)(-r));
         pr("[ark-peer] ask "); pr(n); pr(": refused (bad record, -"); pr(c); pr(")\r\n");
     }
+    return have && (r == ARKP_NEW || r == ARKP_NEWER || r == ARKP_STALE) ? 0 : -2;
+}
+
+/* the shell and the custody task (4e, the page's deposit) both ask: one at a time */
+INT ark_peer_ask(UW node, void (*pr)(const char *))
+{
+    static INT ask_busy;
+    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return -1; }
+    if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return -2; }
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] ask: another ask is open, try again\r\n"); return -3; }
+    pins_load();
+    INT r = ask_open(node, pr);
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return r;
 }
 
 /* 4b-2 (ark-handover.md §8): the pinned peers (node, ark key) for a deposit;
@@ -228,7 +239,7 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         if (r == 0) say_key(pr, "[ark-peer] self node ", drpc_my_node, " ark ", k);
         else pr(r == -1 ? "[ark-peer] self: no ark key\r\n" : "[ark-peer] self: busy, try again\r\n");
     } else if (is(a, n, "ask") && num(a + n, al - n, &v) == 0) {
-        cmd_ask(v, pr);
+        (void)ark_peer_ask(v, pr);
     } else if (is(a, n, "list")) {
         pins_load();
         static arkp_pins c;

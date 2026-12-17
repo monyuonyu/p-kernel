@@ -78,6 +78,7 @@ static uint64_t now_s(void) { return (uint64_t)(time(NULL) + clock_off); }
 uint64_t ark_cust_now_s(void) { return now_s(); }
 /* 4d-3: the owner's weekly check of its deposit (ark_rec.c), run from this task */
 extern void ark_rec_tick(void);
+extern void ark_rec_give_run(void);          /* 4e: the page asked for a deposit */
 #ifdef ARK_CUST_TEST_CLOCK
 #define ARK_TICK_MS 2000
 #else
@@ -296,9 +297,13 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
             else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
         }
+        ark_rec_give_run();
         ark_rec_tick();
     }
 }
+
+/* 4e: wake the custody task now (it runs ark_rec_give_run). -1 = no task */
+INT ark_cust_kick(void) { if (work_sem < 0) return -1; tk_sig_sem(work_sem, 1); return 0; }
 
 void ark_cust_init(void)
 {

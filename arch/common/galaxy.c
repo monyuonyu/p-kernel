@@ -1414,6 +1414,8 @@ IMPORT INT ark_key_backup_is_done(void);
 IMPORT INT ark_heir_http_set(const char *hex);
 IMPORT INT ark_heir_http_get(char out[65]);
 IMPORT INT ark_heir_http_dep(char *o, UW cap);
+IMPORT INT ark_heir_http_give(const char *b, INT len);
+IMPORT INT ark_heir_http_peers(char *o, UW cap);
 static char gx_arkjson[65536];
 #ifdef GALAXY_ARK_NORMALIZE
 static U1 gx_arknorm[GX_ARK_POST_MAX];
@@ -1483,7 +1485,7 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
         return;
     }
-    INT is_heir = gx_streq(p, "/heir");
+    INT is_heir = gx_streq(p, "/heir") ? 1 : gx_streq(p, "/heir/peers") ? 2 : gx_streq(p, "/heir/deposit") ? 3 : 0;
     if (!is_heir && !(p[0]=='/'&&p[1]=='r'&&p[2]=='e'&&p[3]=='c'&&(p[4]==0||p[4]=='/'||p[4]=='.'))) {
         gx_ark_status(slot, "404 Not Found", "not found"); return;
     }
@@ -1497,6 +1499,23 @@ static void gx_ark_route(INT slot, GX_REQ *q)
 #ifndef GALAXY_ARK_NO_BACKUP_GATE
     if (!ark_key_backup_is_done()) { gx_ark_status(slot, "409 Conflict", "write down the key backup first"); return; }
 #endif
+    if (is_heir == 2) {                             /* 4e: the devices one can deposit with */
+        if (q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "GET only"); return; }
+        INT n = ark_heir_http_peers(gx_arkjson, sizeof gx_arkjson);
+        if (n < 0) gx_ark_status(slot, "500 Internal Server Error", "the list is not ready");
+        else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
+        return;
+    }
+    if (is_heir == 3) {                             /* 4e: deposit over the devices picked */
+        if (!q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "POST the node numbers"); return; }
+        INT r = ark_heir_http_give(q->body, q->clen);
+        if (r == 0) gx_ark_status(slot, "200 OK", "ok");
+        else if (r == -3) gx_ark_status(slot, "400 Bad Request", "3 to 5 different devices, not this one");
+        else if (r == -5) gx_ark_status(slot, "409 Conflict", "choose the heir first");
+        else if (r == -6) gx_ark_status(slot, "409 Conflict", "a deposit is running");
+        else gx_ark_written(slot, r, 0, 0);
+        return;
+    }
     if (is_heir) {                                  /* /ark/heir: the heir's public key */
         char hx[65];
         if (q->is_post) {
