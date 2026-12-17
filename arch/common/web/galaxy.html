@@ -323,6 +323,12 @@
     <label id="lblarnew">…</label>
     <textarea id="arnew"></textarea>
     <div class="row"><button class="primary" id="arnewsave">…</button></div>
+    <!-- ark-handover.md 4d (the page): the heir chosen, where the shares of the heir key
+         are kept, and the place to change or cancel the choice -->
+    <label id="lblarheir">…</label>
+    <div class="tiny" id="arheir"></div>
+    <input id="arheirin" maxlength="80" autocomplete="off" spellcheck="false">
+    <div class="row"><button id="arheirset">…</button> <button id="arheirclear">…</button></div>
     <!-- ark-moment-card.md §2 4: the first moment of each fact taught here (one
          line each, no count), and a card (canvas -> PNG) the owner may post -->
     <label id="lblmo">…</label>
@@ -512,6 +518,14 @@ Object.assign(I18N.en,{
   ar_editsave:"Keep the new version", ar_vis_self:"only me", ar_vis_heir:"my heir",
   ar_vis_public:"anyone", ar_learn_no:"not used for learning", ar_learn_yes:"used for learning",
   ar_missing:"not readable on this device",
+  hr_h:"Who carries on your records", hr_none:"No one is chosen yet.",
+  hr_set:"Chosen: the public key begins with {h}.",
+  hr_nodep:"The shares of the key that opens your records for them are not deposited yet.",
+  hr_stale:"The key was changed: the shares must be deposited again.",
+  hr_dep:"The shares of that key are kept on {n} devices, and any {k} together open it. {a} of them are running now.",
+  hr_checked:"Last checked on {d}.",
+  hr_change:"Change to this person", hr_clear:"Cancel the choice",
+  hr_clearask:"Cancel? The person you chose will not receive your records any more. Shares already given to them cannot be taken back.",
   mo_h:"When your words helped", mo_none:"none yet",
   mo_line:"The words you taught, “{k} → {v}”, answered a question on another device ({d})",
   mo_card:"make a card", mo_card_foot:"p-kernel · an ark of lived records"
@@ -538,6 +552,14 @@ Object.assign(I18N.ja,{
   ar_editsave:"新しい版を残す", ar_vis_self:"自分だけ", ar_vis_heir:"継ぐ人へ",
   ar_vis_public:"だれでも", ar_learn_no:"学習に使わない", ar_learn_yes:"学習に使う",
   ar_missing:"この端末では読めません",
+  hr_h:"記録を継ぐ人", hr_none:"まだ決めていません。",
+  hr_set:"決めてあります（公開鍵の先頭 {h}）。",
+  hr_nodep:"継ぐ人が記録を開くための鍵の分け前は、まだ預けていません。",
+  hr_stale:"鍵が替わったので、分け前の預け直しが要ります。",
+  hr_dep:"その鍵の分け前は {n} 台の端末に預けてあり、{k} 台ぶんがそろうと開きます。いま動いている預け先は {a} 台です。",
+  hr_checked:"最後に確かめた日: {d}。",
+  hr_change:"この人に変える", hr_clear:"取り消す",
+  hr_clearask:"取り消しますか？ 選んだ人は、あなたの記録を受け取れなくなります。もう渡した分け前は取り戻せません。",
   mo_h:"あなたの言葉が役に立った瞬間", mo_none:"まだありません",
   mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
   mo_card:"カードにする", mo_card_foot:"p-kernel · 生きた記録の方舟"
@@ -571,6 +593,7 @@ function applyStrings(){
     set(id,S("ae_"+id.slice(2))));
   set("arrech",S("ar_h")); set("arclose",S("ar_close")); set("arback",S("ar_back"));
   set("lblmo",S("mo_h"));
+  set("lblarheir",S("hr_h")); set("arheirset",S("hr_change")); set("arheirclear",S("hr_clear"));
   set("lblarnew",S("ar_new")); set("arnewsave",S("ar_newsave")); set("lblarvis",S("ar_lblvis"));
   set("lblarlearn",S("ar_lbllearn")); set("lblaredit",S("ar_lbledit")); set("areditsave",S("ar_editsave"));
   const br=document.getElementById("brec"); if(br) br.textContent="\u{1F4D6} "+S("ar_btn");
@@ -2178,8 +2201,39 @@ async function arLoad(){
     if(!x.missing) d.onclick=()=>arOpen(x.no);
     box.appendChild(d);
   }
-  moLoad();
+  moLoad(); hrLoad();
 }
+// ark-handover.md 4d (the page): the heir line. GET /ark/heir is {"heir":hex|null,
+// "deposit":null | {n,k,epoch,stale,alive,checked}}: how many devices keep a share, how
+// many are enough, how many run now (the node asks SWIM at the GET), the last check.
+function hrText(j){
+  if(!j || !j.heir) return S("hr_none");
+  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8)), d=/*HR-DEP*/j.deposit;
+  if(!d) return t+" "+S("hr_nodep");
+  if(d.stale) return t+" "+S("hr_stale");
+  let day=""; if(d.checked){ try{ day=new Date(d.checked*1000).toLocaleDateString(curLang); }catch(_){} }
+  return t+" "+S("hr_dep").split("{n}").join(d.n).split("{k}").join(d.k).split("{a}").join(d.alive)
+    +(day?" "+S("hr_checked").split("{d}").join(day):"");
+}
+async function hrLoad(){
+  try{
+    const r=await fetch("/ark/heir");
+    if(r.ok) document.getElementById("arheir").textContent=hrText(await r.json());
+  }catch(_){}
+}
+async function hrPost(v){
+  try{
+    const r=await fetch("/ark/heir",{method:"POST",body:/*HR-SET*/v});
+    if(r.ok){ document.getElementById("arheirin").value=""; arErr(""); await hrLoad(); }
+    else arErr(S("ae_fail")+" ("+r.status+")");
+  }catch(_){ arErr(S("ae_fail")); }
+}
+document.getElementById("arheirset").onclick=()=>{
+  const v=document.getElementById("arheirin").value.trim().toLowerCase();
+  if(!/^[0-9a-f]{64}$/.test(v)){ arErr(S("ae_heirbad")); return; }
+  hrPost(v);
+};
+document.getElementById("arheirclear").onclick=()=>{ if(confirm(S("hr_clearask"))) hrPost("clear"); };
 // ark-moment-card.md §2 4 (M7): the first moments, one line per fact (the list
 // has key, value, at only: no count, no node). The card is drawn from the same
 // sentence; the owner saves it and posts it themself.

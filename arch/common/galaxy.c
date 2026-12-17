@@ -1413,6 +1413,7 @@ IMPORT INT ark_key_backup_done(void);
 IMPORT INT ark_key_backup_is_done(void);
 IMPORT INT ark_heir_http_set(const char *hex);
 IMPORT INT ark_heir_http_get(char out[65]);
+IMPORT INT ark_heir_http_dep(char *o, UW cap);
 static char gx_arkjson[65536];
 #ifdef GALAXY_ARK_NORMALIZE
 static U1 gx_arknorm[GX_ARK_POST_MAX];
@@ -1507,11 +1508,14 @@ static void gx_ark_route(INT slot, GX_REQ *q)
             else gx_ark_written(slot, r, 0, 0);
         } else {
             INT r = ark_heir_http_get(hx);
-            if (r < 0) gx_ark_written(slot, r, 0, 0);
+            char dp[160];                           /* the deposit: n k epoch stale alive checked */
+            INT dr = r < 0 ? r : ark_heir_http_dep(dp, sizeof dp);
+            if (r < 0 || dr < 0) gx_ark_written(slot, r < 0 ? r : dr, 0, 0);
             else {
                 gx_resp_head(slot, "200 OK", "application/json");
-                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\"}\n"); }
-                else gx_qs(slot, "{\"heir\":null}\n");
+                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\""); }
+                else gx_qs(slot, "{\"heir\":null");
+                gx_qs(slot, ",\"deposit\":"); gx_qs(slot, dp); gx_qs(slot, "}\n");
             }
         }
         return;

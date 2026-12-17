@@ -1476,11 +1476,9 @@ static INT ckat_get(uint64_t *t)
     return 0;
 }
 
-static void depo_check(void)
+/* the custodians of the deposit (depo loaded) SWIM holds ALIVE now */
+static INT depo_alive(void)
 {
-    INT h = depo_load();
-    if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
-    ckat_put(ark_cust_now_s());
     INT alive = 0;
     for (INT i = 0; i < depo.rec.n; i++) {
 #ifdef ARK_RCK_NC_COUNT_PINNED
@@ -1489,6 +1487,15 @@ static void depo_check(void)
         if (peer_alive(depo.rec.node[i])) alive++;
 #endif
     }
+    return alive;
+}
+
+static void depo_check(void)
+{
+    INT h = depo_load();
+    if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
+    ckat_put(ark_cust_now_s());
+    INT alive = depo_alive();
     INT need = arkr_need(alive, depo.rec.k) == 1;
     P("[ark-depo] check alive="); pdec((UW)alive); P(" of n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k);
     P(" epoch="); pdec(depo.rec.epoch); P(" need="); pdec((UW)need); P("\r\n");
@@ -1879,6 +1886,33 @@ INT ark_heir_http_set(const char *hex)
     rec_release();
     return r;
 }
+/* GET /ark/heir, the deposit half (the page's heir line): null, or {"n","k","epoch",
+ * "stale","alive","checked"} of ark.heir.depo (alive: now, by SWIM; checked: the last
+ * check's time, 0 = never). The length, or ARK_HTTP_BUSY / -1 (unreadable, too small). */
+INT ark_heir_http_dep(char *o, UW cap)
+{
+    if (http_enter() != 0) return ARK_HTTP_BUSY;
+    UW at = 0;
+    INT h = depo_load(), r;
+    if (h == 0) at = jput(o, at, cap, "null");
+    else if (h == 1) {
+        uint64_t ck = 0;
+        if (ckat_get(&ck) != 0) ck = 0;
+        at = jput(o, at, cap, "{\"n\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.n);
+        at = jput(o, at, cap, ",\"k\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.k);
+        at = jput(o, at, cap, ",\"epoch\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.epoch);
+        at = jput(o, at, cap, ",\"stale\":");
+        at = jput(o, at, cap, heir_key(0) == 0 && !arkd_stale(&depo.rec, heir_pub) ? "0" : "1");
+        at = jput(o, at, cap, ",\"alive\":"); at = jdec(o, at, cap, (unsigned long)depo_alive());
+        at = jput(o, at, cap, ",\"checked\":"); at = jdec(o, at, cap, (unsigned long)ck);
+        at = jput(o, at, cap, "}");
+    }
+    r = h < 0 || at + 1 >= cap ? -1 : (INT)at;
+    if (at < cap) o[at] = 0;
+    rec_release();
+    return r;
+}
+
 /* the heir now: 1 and out = 64 hex, 0 = none (never set, or cleared) */
 INT ark_heir_http_get(char out[65])
 {
