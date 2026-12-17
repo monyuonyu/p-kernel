@@ -1185,6 +1185,34 @@ static INT depo_load(void)
     return (n >= 0 || pfs_dur_exists(DEPO_FILE)) ? -1 : 0;
 }
 
+/* ARK-ROTATE-HEAD: the head of the chain sealed to the deposited key (depo loaded).
+ * After `ark heir rotate` by hand and before depositing again, ark.heir.head is the
+ * NEW key's chain, which the old key's shares do not open; the rotate kept the old
+ * head in ark.heir.dhead (heir_pub 32 | head 32). Unknown: zero (the heir reads none).
+ * -DARK_ROT_NC_NEW_HEAD: always ark.heir.head (R8 red). */
+#define DHEAD_FILE "ark.heir.dhead"
+static INT same32(const U1 *a, const U1 *b) { U1 d = 0; for (UW i = 0; i < 32; i++) d |= (U1)(a[i] ^ b[i]); return d == 0; }
+static void depo_head(U1 out[PFS_ID_LEN])
+{
+    zero(out, PFS_ID_LEN);
+#ifndef ARK_ROT_NC_NEW_HEAD
+    if (heir_key(0) != 0 || !same32(depo.rec.heir_pub, heir_pub)) {
+        U1 b[2 * PFS_ID_LEN + 1];
+        if (pfs_dur_read(DHEAD_FILE, b, sizeof b) == 2 * PFS_ID_LEN && same32(depo.rec.heir_pub, b))
+            cpy(out, b + PFS_ID_LEN, PFS_ID_LEN);
+        return;
+    }
+#endif
+    if (heir_head(out) < 0) zero(out, PFS_ID_LEN);
+}
+
+static INT cust_send(void)
+{
+    U1 hd[PFS_ID_LEN];
+    depo_head(hd);
+    return ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, hd, P);
+}
+
 static INT peer_alive(UW node)
 {
 #if !defined(DNODE_ROWS_IN_SLOTS)
@@ -1193,8 +1221,9 @@ static INT peer_alive(UW node)
     return dnode_state((pk_node_t)node) == DNODE_ALIVE;
 }
 
-/* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now */
-static INT depo_deposit_from(INT alive_only)
+/* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now; only[0..nonly) (4e, the
+ * page): only these, the ones the person picked (0 = no such limit) */
+static INT depo_deposit_from(INT alive_only, const UW *only, INT nonly)
 {
     if (heir_key(1) != 0) { P("[ark-depo] error: no heir key (PKERNEL_PFS_DIR? ark.heir.key unreadable)\r\n"); return -1; }
     static UW nodes[ARKP_PIN_MAX];
@@ -1206,6 +1235,13 @@ static INT depo_deposit_from(INT alive_only)
         if (alive_only && !peer_alive(nodes[i])) continue;
 #else
         (void)alive_only;
+#endif
+#ifndef ARK_GIVE_NC_ALL_PINNED
+        INT in = only == 0;
+        for (INT j = 0; !in && j < nonly; j++) in = only[j] == nodes[i];
+        if (!in) continue;
+#else
+        (void)only; (void)nonly;
 #endif
         pe[m].node = (uint16_t)nodes[i]; cpy(pe[m].pub, keys[i], 32); m++;
     }
@@ -1238,17 +1274,17 @@ static INT depo_deposit_from(INT alive_only)
         P("[ark-depo] block x="); pdec((UW)(i + 1)); P(" node="); pdec(rec.node[i]); P(" id="); phex(nd.id[i], PFS_ID_LEN); P("\r\n");
         reann(nd.id[i]);
     }
-    (void)ark_cust_send((const U1 (*)[32])nd.id, rec.node, rec.n, rec.heir_pub, rec.epoch, P);   /* 4c-3a */
+    (void)cust_send();                                  /* 4c-3a (depo = nd: the current key) */
     return 0;
 }
-static void depo_deposit(void) { (void)depo_deposit_from(0); }
+static void depo_deposit(void) { (void)depo_deposit_from(0, 0, 0); }
 
 /* 4c-3a: `ark heir life` sends the sign of life again to the deposit's custodians */
 static void depo_life(void)
 {
     INT h = depo_load();
     if (h != 1) { P(h == 0 ? "[ark-life] not sent: nothing deposited (ark heir deposit)\r\n" : "[ark-life] not sent: ark.heir.depo unreadable\r\n"); return; }
-    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
+    (void)cust_send();
 }
 
 /* 4c-4: after every record version, the same note goes out by itself when something
@@ -1258,7 +1294,7 @@ static void depo_life(void)
 static void life_auto(void)
 {
     if (depo_load() != 1) return;
-    (void)ark_cust_send((const U1 (*)[32])depo.id, depo.rec.node, depo.rec.n, depo.rec.heir_pub, depo.rec.epoch, P);
+    (void)cust_send();
 }
 
 static void depo_status(void)
@@ -1378,6 +1414,15 @@ static INT heir_rotate(void)
     INT d = desc_load();
     if (d < 0) { P("[ark-heir] rotate error: ark/rec is not readable\r\n"); return -1; }
     if (heir_key(1) != 0) { P("[ark-heir] rotate error: ark.heir.key unreadable (not replaced)\r\n"); return -1; }
+    INT dl = depo_load();                                  /* ARK-ROTATE-HEAD: the deposited key's head */
+    if (dl < 0) { P("[ark-heir] rotate error: ark.heir.depo unreadable\r\n"); return -1; }
+    if (dl == 1 && same32(depo.rec.heir_pub, heir_pub)) {  /* a second rotate keeps the first one's */
+        U1 dh[2 * PFS_ID_LEN];
+        cpy(dh, heir_pub, PFS_ID_LEN);
+        if (heir_head(dh + PFS_ID_LEN) < 0 || pfs_dur_write(DHEAD_FILE, dh, sizeof dh) != 0) {
+            P("[ark-heir] rotate error: ark.heir.dhead not written (not rotated)\r\n"); return -1;
+        }
+    }
 #ifndef ARK_HEIR_NC_KEEP_KEY
     arkc_box b;
     if (arkc_box_new(&b) != 0) { P("[ark-heir] rotate error: no randomness\r\n"); return -1; }
@@ -1418,10 +1463,31 @@ static INT heir_rotate(void)
 /* 4d-2: `ark heir check` counts the custodians of the deposit SWIM holds ALIVE; when
  * fewer than k+1 are (arkr_need, H5) it rotates the heir key and deposits again over
  * the pinned peers that are alive now (fewer than 3: refused, the old deposit stays) */
-static void depo_check(void)
+/* 4d-3 (ark-handover.md): the time of the last check (any check, typed or not), in the
+ * node-local file ark.heir.ckat; the custody task (ark_cust.c) runs ark_rec_tick every
+ * minute and checks by itself when a week has passed since it.
+ * -DARK_WK_NC_EVERY: checks on every tick (Q4 red). */
+#define CKAT_FILE "ark.heir.ckat"
+#define CK_WEEK_S (7u * 86400u)
+#define CK_HOLD_S 600u
+static void ckat_put(uint64_t t)
 {
-    INT h = depo_load();
-    if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
+    U1 b[8];
+    for (INT i = 0; i < 8; i++) b[i] = (U1)(t >> (8 * i));
+    if (pfs_dur_write(CKAT_FILE, b, 8) != 0) P("[ark-depo] error: ark.heir.ckat not written\r\n");
+}
+static INT ckat_get(uint64_t *t)
+{
+    U1 b[9];
+    if (pfs_dur_read(CKAT_FILE, b, sizeof b) != 8) return -1;
+    *t = 0;
+    for (INT i = 0; i < 8; i++) *t |= (uint64_t)b[i] << (8 * i);
+    return 0;
+}
+
+/* the custodians of the deposit (depo loaded) SWIM holds ALIVE now */
+static INT depo_alive(void)
+{
     INT alive = 0;
     for (INT i = 0; i < depo.rec.n; i++) {
 #ifdef ARK_RCK_NC_COUNT_PINNED
@@ -1430,6 +1496,15 @@ static void depo_check(void)
         if (peer_alive(depo.rec.node[i])) alive++;
 #endif
     }
+    return alive;
+}
+
+static void depo_check(void)
+{
+    INT h = depo_load();
+    if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
+    ckat_put(ark_cust_now_s());
+    INT alive = depo_alive();
     INT need = arkr_need(alive, depo.rec.k) == 1;
     P("[ark-depo] check alive="); pdec((UW)alive); P(" of n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k);
     P(" epoch="); pdec(depo.rec.epoch); P(" need="); pdec((UW)need); P("\r\n");
@@ -1441,7 +1516,7 @@ static void depo_check(void)
 #ifndef ARK_RCK_NC_NO_ROTATE
     if (heir_rotate() != 0) return;
 #endif
-    (void)depo_deposit_from(1);
+    (void)depo_deposit_from(1, 0, 0);
 }
 
 static void cmd_heir(const UB *a, UW al)
@@ -1645,6 +1720,45 @@ INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
     return 1;
 }
 
+/* 4d-3: from the custody task (ark_cust.c), once a minute (every 2 s in the test-clock
+ * build). Silent unless a check is due; does nothing while the shell or the page holds
+ * the records, or when nothing is deposited. The first tick after a deposit starts the
+ * week. */
+#define CK_SETTLE_S 600u                  /* after the start SWIM has not found the peers yet: */
+void ark_rec_tick(void)                   /* a check then could split again for nothing */
+{
+    static uint64_t t0, need_at;           /* need_at: when a due look first saw too few alive */
+    uint64_t up = ark_cust_now_s();
+    if (t0 == 0) t0 = up;
+    if (up < t0 || up - t0 < CK_SETTLE_S) return;
+    if (http_enter() != 0) return;         /* P stays the shell's or the page's: the console */
+    if (depo_load() == 1) {
+        uint64_t now = ark_cust_now_s(), at = 0;
+        INT have = ckat_get(&at) == 0, due = have && now >= at + CK_WEEK_S;
+        if (!have) ckat_put(now);
+#ifdef ARK_WK_NC_EVERY
+        due = have;
+#endif
+        if (!due) need_at = 0;             /* also when somebody checked by hand in the wait */
+        else {
+            /* too few custodians alive: maybe a moment's blink of SWIM, or they are restarting.
+             * Nobody is looking, so wait CK_HOLD_S and look again before taking a new key */
+            INT al = depo_alive(), need = arkr_need(al, depo.rec.k) == 1, hold = 0;
+#ifndef ARK_WK_NC_NO_HOLD
+            if (!need) need_at = 0;
+            else if (need_at == 0 || now < need_at) {
+                need_at = now; hold = 1;
+                P("[ark-depo] a week since the last check: alive="); pdec((UW)al); P(" of n="); pdec((UW)depo.rec.n);
+                P(" k="); pdec((UW)depo.rec.k); P(", looking again in 10 minutes before splitting again\r\n");
+            } else if (now - need_at < CK_HOLD_S) hold = 1;
+            else need_at = 0;
+#endif
+            if (!hold) { P("[ark-depo] a week since the last check: checking\r\n"); depo_check(); }
+        }
+    }
+    rec_release();
+}
+
 /* ==== the galaxy routes (ark-entry.md 7.2 1-4): the same functions as the shell ====
  * Every call runs on the galaxy task and takes the flag above. The lines go to the
  * console like the shell's. */
@@ -1790,6 +1904,139 @@ INT ark_heir_http_set(const char *hex)
     rec_release();
     return r;
 }
+/* GET /ark/heir, the deposit half (the page's heir line): null, or {"n","k","epoch",
+ * "stale","alive","checked"} of ark.heir.depo (alive: now, by SWIM; checked: the last
+ * check's time, 0 = never). The length, or ARK_HTTP_BUSY / -1 (unreadable, too small). */
+INT ark_heir_http_dep(char *o, UW cap)
+{
+    if (http_enter() != 0) return ARK_HTTP_BUSY;
+    UW at = 0;
+    INT h = depo_load(), r;
+    if (h == 0) at = jput(o, at, cap, "null");
+    else if (h == 1) {
+        uint64_t ck = 0;
+        if (ckat_get(&ck) != 0) ck = 0;
+        at = jput(o, at, cap, "{\"n\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.n);
+        at = jput(o, at, cap, ",\"k\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.k);
+        at = jput(o, at, cap, ",\"epoch\":"); at = jdec(o, at, cap, (unsigned long)depo.rec.epoch);
+        at = jput(o, at, cap, ",\"stale\":");
+        at = jput(o, at, cap, heir_key(0) == 0 && !arkd_stale(&depo.rec, heir_pub) ? "0" : "1");
+        at = jput(o, at, cap, ",\"alive\":"); at = jdec(o, at, cap, (unsigned long)depo_alive());
+        at = jput(o, at, cap, ",\"checked\":"); at = jdec(o, at, cap, (unsigned long)ck);
+        at = jput(o, at, cap, "}");
+    }
+    r = h < 0 || at + 1 >= cap ? -1 : (INT)at;
+    if (at < cap) o[at] = 0;
+    rec_release();
+    return r;
+}
+
+/* ---- 4e: the deposit from the page -------------------------------------------------
+ * The person picks the devices (POST /ark/heir/deposit "1 2 3"); the galaxy task only
+ * writes the request down and wakes the custody task, which asks each picked device for
+ * its signed key (ark_peer.c pins it, up to 10 s each) and deposits over exactly the
+ * picked ones, and only if every one answered: the person chose that many, fewer is
+ * their decision. GET /ark/heir/peers shows the devices and how the request went.
+ * The request is written while give_st != 1 and read while it is 1 (one writer each). */
+extern INT ark_cust_kick(void);
+#define GIVE_ROWS 64
+static INT give_st;                        /* 0 idle 1 asking 2 done 3 noanswer 4 refused 5 error */
+static UW  give_node[ARKR_N_MAX], give_at; /* give_at: the node of 3 and 4 */
+static INT give_n;
+
+/* 0 = taken; -3 not 3..5 different other devices, -5 no heir chosen, -6 one is running */
+INT ark_heir_http_give(const char *b, INT len)
+{
+    UW nd[ARKR_N_MAX]; INT n = 0;
+    for (INT i = 0; i < len; ) {
+        if (b[i] == ' ' || b[i] == '\r' || b[i] == '\n') { i++; continue; }
+        UW v = 0; INT dg = 0;
+        while (i < len && b[i] >= '0' && b[i] <= '9' && dg < 6) { v = v * 10 + (UW)(b[i++] - '0'); dg++; }
+        if (dg == 0 || dg > 5 || n == ARKR_N_MAX || v == drpc_my_node || v >= PK_NODE_NONE) return -3;
+        for (INT j = 0; j < n; j++) if (nd[j] == v) return -3;
+        nd[n++] = v;
+    }
+    if (n < 3) return -3;
+    if (__atomic_load_n(&give_st, __ATOMIC_ACQUIRE) == 1) return -6;
+    if (http_enter() != 0) return ARK_HTTP_BUSY;
+    INT have = pfs_dag_read((const UB *)"ark/heir", 8, heir, sizeof heir) == (INT)sizeof heir && heir[0] == 1;
+    rec_release();
+    if (!have) return -5;
+    for (INT j = 0; j < n; j++) give_node[j] = nd[j];
+    give_n = n; give_at = 0;
+    __atomic_store_n(&give_st, 1, __ATOMIC_RELEASE);
+    if (ark_cust_kick() != 0) { __atomic_store_n(&give_st, 5, __ATOMIC_RELEASE); return -1; }
+    return 0;
+}
+
+/* the custody task, when it is woken */
+void ark_rec_give_run(void)
+{
+    if (__atomic_load_n(&give_st, __ATOMIC_ACQUIRE) != 1) return;
+    INT st = 2; U1 mine[ARKR_N_MAX] = { 0 };        /* pinned by this request */
+    for (INT i = 0; i < give_n; i++) {     /* not under the records' flag: the page stays usable */
+        INT r = ark_peer_ask(give_node[i], con);
+        for (INT t = 0; r == -3 && t < 20; t++) { tk_dly_tsk(1000); r = ark_peer_ask(give_node[i], con); }
+        if (r >= 0) { mine[i] = (U1)(r == 1); continue; }
+        give_at = give_node[i]; st = r == -2 ? 4 : 3;
+#ifndef ARK_GIVE_NC_ANYWAY
+        con("[ark-depo] the page's deposit stops: a picked device did not give its key\r\n");
+        /* the weekly check splits again over the pinned: one the person picked only here,
+         * and then perhaps not again, must not get a share from it */
+#ifndef ARK_GIVE_NC_KEEP_PINS
+        for (INT j = 0; j < i; j++) {
+#ifdef ARK_GIVE_NC_DROP_ALL
+            mine[j] = 1;
+#endif
+            for (INT t = 0; mine[j] && ark_peer_drop(give_node[j], con) == -3 && t < 20; t++) tk_dly_tsk(1000);
+        }
+#else
+        (void)mine;
+#endif
+        __atomic_store_n(&give_st, st, __ATOMIC_RELEASE);
+        return;
+#endif
+    }
+    INT in = http_enter();
+    for (INT t = 0; in != 0 && t < 100; t++) { tk_dly_tsk(100); in = http_enter(); }
+    if (in != 0) st = 5;
+    else {
+        if (depo_deposit_from(0, give_node, give_n) != 0) st = 5;
+        else ckat_put(ark_cust_now_s());   /* a new deposit: the week starts now */
+        rec_release();
+    }
+    __atomic_store_n(&give_st, st, __ATOMIC_RELEASE);
+}
+
+/* GET /ark/heir/peers: {"me":0,"state":"idle","at":0,"peers":[{"node":1,"alive":1,
+ * "pinned":0},...]}: the devices SWIM holds ALIVE and the pinned ones, by number, at
+ * most GIVE_ROWS ("more":1 when there are others). The length, -1 = too small */
+INT ark_heir_http_peers(char *o, UW cap)
+{
+    static const char *const ST[] = { "idle", "asking", "done", "noanswer", "refused", "error" };
+    static UW pn[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
+    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX), rows = 0, more = 0;
+    INT st = __atomic_load_n(&give_st, __ATOMIC_ACQUIRE);
+    UW at = jput(o, 0, cap, "{\"me\":");
+    at = jdec(o, at, cap, (unsigned long)drpc_my_node);
+    at = jput(o, at, cap, ",\"state\":\""); at = jput(o, at, cap, ST[st]);
+    at = jput(o, at, cap, "\",\"at\":"); at = jdec(o, at, cap, (unsigned long)(st >= 3 ? give_at : 0));
+    at = jput(o, at, cap, ",\"peers\":[");
+    for (UW n = 0; n < DNODE_MAX; n++) {
+        if (n == drpc_my_node) continue;
+        INT pin = 0, up = peer_alive(n);
+        for (INT i = 0; i < np && !pin; i++) pin = pn[i] == n;
+        if (!up && !pin) continue;
+        if (rows == GIVE_ROWS) { more = 1; break; }
+        at = jput(o, at, cap, rows++ ? ",{\"node\":" : "{\"node\":"); at = jdec(o, at, cap, (unsigned long)n);
+        at = jput(o, at, cap, up ? ",\"alive\":1" : ",\"alive\":0");
+        at = jput(o, at, cap, pin ? ",\"pinned\":1}" : ",\"pinned\":0}");
+    }
+    at = jput(o, at, cap, more ? "],\"more\":1}\n" : "]}\n");
+    if (at < cap) o[at] = 0;
+    return at + 1 >= cap ? -1 : (INT)at;
+}
+
 /* the heir now: 1 and out = 64 hex, 0 = none (never set, or cleared) */
 INT ark_heir_http_get(char out[65])
 {

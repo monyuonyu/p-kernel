@@ -1355,13 +1355,19 @@ jobs:
           grep -aF '[ark-rot] ALL PASS' ark_rot.log
       # 4d-2: `ark heir check` (relay + 6 nodes): Q1 all custodians alive = no change, Q2 one
       # killed = a new heir key and n=3 k=2 epoch=2 over the alive ones, Q3 the heir recovers
-      # the new key and reads the heir record. Needs the clock verb. ~4 min.
-      - name: ark heir check after a custodian dies (Q1-Q3)
+      # the new key and reads the heir record; Q4 (4d-3) nobody types check: nothing at +6 days,
+      # a check by itself at 7. Needs the clock verb. ~5 min.
+      # Q5: GET /ark/heir (the records screen) gives the same deposit and the alive count.
+      - name: ark heir check after a custodian dies, by itself after a week, on the page, and the second look (Q1-Q6)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
           timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck.log
           grep -aF '[ark-rck] ALL PASS' ark_rck.log
+          # ARK-RECOVER-EPOCH: the heir holds k shares of an earlier deposit (custodians dead) and
+          # recovers the later key (P1-P3, relay + 7 nodes, ~3 min)
+          timeout 900 tests/host/run_ark_epoch_live.sh | tee ark_ep.log
+          grep -aF '[ark-ep] ALL PASS' ark_ep.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
       # ark-handover.md section 8 4a slice 2 (ARK-PUB-CARRIER): a node asks a peer for its
@@ -1387,6 +1393,16 @@ jobs:
           grep -aF '[ark-depo-live] ALL PASS' ark_depo_live.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
+      # ark-handover.md 4e: the page's deposit (relay + 5 nodes): G1 the devices, G2 what is
+      # refused, G3 a picked device that does not answer = nothing deposited, G4 over exactly
+      # the picked ones, not every pinned one, G5 a stopped request keeps the older pins.
+      # The negatives (-DARK_GIVE_NC_*: ANYWAY G3, ALL_PINNED G4, KEEP_PINS G3, DROP_ALL G5)
+      # are in n2-negatives. ~2 min.
+      - name: ark heir deposit from the page over the devices picked (G1-G5)
+        run: |
+          make -C boot/linux_x86_64 -j4 >/dev/null
+          timeout 600 tests/host/run_ark_give.sh | tee ark_give.log
+          grep -aF '[ark-give] ALL PASS' ark_give.log
       # ark-handover.md section 8 4c-3a: the owner's signed sign of life (AKSL) sent to the
       # custodians after a deposit (relay + 4 nodes): C1 B C D keep their block by themselves,
       # C2 an unpinned owner is refused and a pinned custodian takes the newer seq, C3 a new
@@ -2071,7 +2087,7 @@ jobs:
   n2-negatives:
     name: "Negative controls (x86_64: the N2 wide-id falsifiers and R-KDDSQ, BLOCKING)"
     runs-on: ubuntu-latest
-    timeout-minutes: 190  # 119 min in 49295554358 (12-14), +~14 for the 4c live negatives (NOPIN, NO_WAIT, NO_NEWER, SELF_TOO) and +~24 for NO_AUTO, CLEAR_SILENT, rotate x2, recheck x3 (2026-12-15) -> 190; 114 min in 45188947825 with [n2c-wide] cut at 30 (it took 22 in 45170486569; +15 for its new limit 45) -> 150; 100 min in 44914099178, +~4 for [pfs-origin] (2026-11-22) -> 135; 38 min on 11-08; +~16 min for the E3, burst and H22 lines (2026-11-09); 57 min in CI 42621928249, +~14 for pfwide/XP and the 0 ms burst negatives (2026-11-09 23:xx) -> 80 to 90; 68 min in 44629065908, +~15 for [n2c-life] (2026-11-20) -> 110; +~10 for [n2c-wide] (2026-11-21) -> 125
+    timeout-minutes: 220  # 130 min in 49395497695 (12-15), +~35 for NEW_HEAD, EVERY, NO_HOLD, ANY_PUB, the page's deposit x2 and the longer recheck (estimate, 2026-12-18) -> 220; 119 min in 49295554358 (12-14), +~14 for the 4c live negatives (NOPIN, NO_WAIT, NO_NEWER, SELF_TOO) and +~24 for NO_AUTO, CLEAR_SILENT, rotate x2, recheck x3 (2026-12-15) -> 190; 114 min in 45188947825 with [n2c-wide] cut at 30 (it took 22 in 45170486569; +15 for its new limit 45) -> 150; 100 min in 44914099178, +~4 for [pfs-origin] (2026-11-22) -> 135; 38 min on 11-08; +~16 min for the E3, burst and H22 lines (2026-11-09); 57 min in CI 42621928249, +~14 for pfwide/XP and the 0 ms burst negatives (2026-11-09 23:xx) -> 80 to 90; 68 min in 44629065908, +~15 for [n2c-life] (2026-11-20) -> 110; +~10 for [n2c-wide] (2026-11-21) -> 125
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
@@ -2146,18 +2162,40 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_NO_REWRAP >/dev/null
           ARK_ROT_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_NO_REWRAP.log || true
           grep -aF "[ark-rot] NC RED as expected" ark_rot_NO_REWRAP.log
-          # 4d-2: counts the pinned (Q2 Q3) / no new key (Q2) / deposits over the dead one too (Q2 Q3)
-          for nc in "COUNT_PINNED:Q2 Q3" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3"; do
+          # 4d-2: counts the pinned (Q2 Q3, and Q5 the page) / no new key (Q2) / deposits over the dead one too (Q2 Q3, and it stays short: Q4 Q6)
+          for nc in "COUNT_PINNED:Q2 Q3 Q5 Q6" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3 Q4 Q6"; do
             make -C boot/linux_x86_64 clean >/dev/null
             make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_RCK_NC_${nc%%:*}" >/dev/null
             ARK_RCK_EXPECT_RED="${nc#*:}" timeout 900 tests/host/run_ark_recheck.sh | tee "ark_rck_${nc%%:*}.log" || true
             grep -aF "[ark-rck] NC RED as expected" "ark_rck_${nc%%:*}.log"
           done
+          # 4d-3: the custody task checks on every tick, not a week after the last check (Q4)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_WK_NC_EVERY" >/dev/null
+          ARK_RCK_EXPECT_RED="Q4 Q6" timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck_EVERY.log || true
+          grep -aF "[ark-rck] NC RED as expected" ark_rck_EVERY.log
+          # the hold: too few alive at the weekly look -> a new key at once, no second look (Q6)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_WK_NC_NO_HOLD" >/dev/null
+          ARK_RCK_EXPECT_RED="Q6" timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck_NO_HOLD.log || true
+          grep -aF "[ark-rck] NC RED as expected" ark_rck_NO_HOLD.log
+          # ARK-RECOVER-EPOCH: the wanted key ignored -> the old shares win (P3)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKC_NC_ANY_PUB" >/dev/null
+          ARK_EP_EXPECT_RED="P3" timeout 900 tests/host/run_ark_epoch_live.sh | tee ark_ep_ANY_PUB.log || true
+          grep -aF "[ark-ep] NC RED as expected" ark_ep_ANY_PUB.log
           # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
           ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
           grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
+          # ark-handover.md 4e: deposits although a picked device did not answer (G3) / over every pinned one (G4) / leaves its pins (G3) / drops older pins (G5)
+          for nc in "ANYWAY:G3" "ALL_PINNED:G4" "KEEP_PINS:G3" "DROP_ALL:G5"; do
+            make -C boot/linux_x86_64 clean >/dev/null
+            make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_GIVE_NC_${nc%%:*}" >/dev/null
+            ARK_GIVE_EXPECT_RED="${nc#*:}" timeout 600 tests/host/run_ark_give.sh | tee "ark_give_${nc%%:*}.log" || true
+            grep -aF "[ark-give] NC RED as expected" "ark_give_${nc%%:*}.log"
+          done
           # ark-handover.md section 8 4b-2 slice 2: two pins taken (W1) / the stale mark never set (W4)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_TWO" >/dev/null
@@ -2186,16 +2224,21 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_HEIR_NC_SELF_TOO" >/dev/null
           ARK_CLAIM_EXPECT_RED="R5" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_SELF_TOO.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_SELF_TOO.log
-          # 4c-4: a new version does not send the sign of life by itself (R6)
+          # 4c-4: a new version does not send the sign of life by itself (R6; R8 too: no note after the rotate)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_LIFE_NC_NO_AUTO" >/dev/null
-          ARK_CLAIM_EXPECT_RED="R6" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_AUTO.log || true
+          ARK_CLAIM_EXPECT_RED="R6 R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_AUTO.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_AUTO.log
           # 4c-5: `ark heir clear` sends nothing -> the old heir still gets the share (R7)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_CLEAR_SILENT" >/dev/null
           ARK_CLAIM_EXPECT_RED="R7" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_CLEAR_SILENT.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_CLEAR_SILENT.log
+          # ARK-ROTATE-HEAD: after a rotate by hand the note carries the new chain's head -> the old-key heir reads none (R8)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_ROT_NC_NEW_HEAD" >/dev/null
+          ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
+          grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
@@ -5799,7 +5842,7 @@ jobs:
     # in 39953421360, and hit 15 min (cancelled = a new red for promote) in
     # 39994098268; the cert itself takes seconds
     # 30 -> 45 (2026-11-21): the A8 step builds the hosted node 3 times (~1-2 min each)
-    timeout-minutes: 45
+    timeout-minutes: 60  # run_ark_entry_dom.sh has 16 arms now (2026-12-18): its limit 1500 -> 2400 s;
     # BLOCKING from 2026-11-22 (ci/exceptions-1130; advisory until 2026-11-30):
     # 36 of 37 CI runs 11-08..11-21 success, the 1 red was 64d51ff2's real
     # build break (fixed, audit-211); 0.4-10.8 min in 11 runs (timeout 45).
@@ -5815,9 +5858,9 @@ jobs:
       # headless Chromium: consent -> key backup -> heir -> first record, the pass on
       # every request, the record byte for byte. Two negatives mutate galaxy.html inside
       # the script (no token header; the entry starts on the heir step). ~3 builds.
-      - name: Ark entry first screens (A8, headless Chromium against a real node)
+      - name: Ark entry first screens, records and the heir line (A8 A10-A13, headless Chromium against a real node)
         run: |
-          timeout 1500 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
+          timeout 2400 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
       # ark-entry.md 7.14 (audit-208, fix/galaxy-sse-slots): a closed SSE stream frees
       # its slot at once and a full table lets the oldest SSE give way; plain must be

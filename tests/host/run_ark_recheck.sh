@@ -13,11 +13,25 @@
 #      over B C E only; B C E keep epoch=2 with the new key
 #  Q3  F offers to B and C, their clocks +180 days, F offers again: recover gives
 #      A's new heir key and reads the heir record no=1 (A's sum)
+#  Q4  (4d-3, the weekly clock) no `ark heir check` typed: A's clock +6 days gives no
+#      check by itself; +1 more (7 days since the last check) A checks by itself
+#  Q5  (the page) GET /ark/heir on A (consent and the key backup done by curl) gives the
+#      deposit as `ark heir depo` says it (n, k, epoch, stale) with the checked time, and
+#      the custodians alive now: E is killed -9, nobody types a check, and alive goes down
+#      by one within 120 s
+#  Q6  (the hold) with E dead (2 of n=3 k=2 alive: need=1) A says nothing for 10 s (the
+#      week is not over); then A's clock +7 days: by itself A
+#      says it looks again in 10 minutes and does NOT check (no new key on a moment's
+#      blink of SWIM); +1 day: A checks (alive=2 need=1; 2 pinned alive, not split again)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
-#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 (measured 12-15:
+#  -DARK_WK_NC_NO_HOLD (checks and splits again at once)       -> Q6
+#  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4 Q6
+#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 Q5 Q6 (measured 12-15:
 #      the old deposit is k=3, two shares do not recover; the first guess said Q2)
 #  -DARK_RCK_NC_NO_ROTATE (deposits again with the same key)    -> Q2
-#  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3) -> Q2 Q3
+#  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3)
+#      -> Q2 Q3 Q4 Q6 (measured 12-18: with the dead D in the deposit it stays short, so the
+#      look at 7 days waits its 10 minutes (Q4) and that wait is over by Q6)
 # Usage: tests/host/run_ark_recheck.sh (ARK_RCK_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-rck] ALL PASS (0) / RED (1); NC RED as expected (0) / NC FAIL (1). ~4 min.
 # ===========================================================================
@@ -47,10 +61,11 @@ unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 sleep 1
 node() {  # <id> <tag> <dir>
     exec env PKERNEL_NODE_ID="$1" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/$3" \
-        PKERNEL_RELAY="127.0.0.1:$PORT" timeout 600 "$BIN" < "$d/f$2" >> "$d/l$2.log" 2>&1
+        PKERNEL_RELAY="127.0.0.1:$PORT" timeout 700 "$BIN" < "$d/f$2" >> "$d/l$2.log" 2>&1
 }
 for t in a b c d e f; do mkdir -p "$d/d$t"; mkfifo "$d/f$t"; done
-node 1 a da & PA=$!; exec 3<>"$d/fa"
+GP=$((PORT + 1))                                # A's page (Q5)
+PKERNEL_GALAXY_PORT=$GP node 1 a da & PA=$!; exec 3<>"$d/fa"
 node 2 b db & PB=$!; exec 4<>"$d/fb"
 node 3 c dc & PC=$!; exec 5<>"$d/fc"
 node 4 d dd & PD=$!; exec 6<>"$d/fd"
@@ -139,7 +154,64 @@ if [ -n "$K2" ] && echo "$R3" | grep -q "recovered shares=2 heir=${K2:0:16}" && 
     ok Q3 "F recovered A's new heir key from B and C and read no=1"
 else red Q3 "b='$(ans 1)' c='$(ans 2)' recover='$R3' key=${K2:0:16} no=1 $G1"; fi
 
-for f in 3 4 5 7 8; do echo "quit" >&$f 2>/dev/null; done
+# Q4 (4d-3): nobody types `ark heir check`. A's clock +6 days: no check line by itself
+# within 12 s; +1 more day (7 since the last check): A checks by itself within 30 s
+nq=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 6" >&3; wait_for "$d/la.log" '\[ark-cust\] clock' 10
+sleep 12
+Q6=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 1" >&3
+Q7=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 30 "$Q6" && Q7=1
+C4=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
+if [ "$Q6" = "$nq" ] && [ "$Q7" = 1 ]; then
+    ok Q4 "no check by itself at +6 days; at 7 days A checked by itself ($C4)"
+else red Q4 "checks $nq -> +6d $Q6, by itself at 7d $Q7, last='$C4'"; fi
+
+# Q5
+TK=$(cat "$d/da/galaxy.token" 2>/dev/null)
+pg() { curl -s -m 10 -H "X-Galaxy-Token: $TK" "$@"; }
+U="http://127.0.0.1:$GP"
+MID=$(curl -s -m 10 -D - -o /dev/null "$U/manifesto" | tr -d '\r' | sed -n 's/^[Xx]-[Mm]anifesto-[Ii]d: //p')
+pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > "$d/p1"; 
+for _ in $(seq 20); do                        # 503 while the shell or the tick uses the records
+    pg -d "" "$U/ark/key/backup" > "$d/p2"; pg -d "" "$U/ark/key/backup/done" > "$d/p3"
+    grep -q "^ok" "$d/p3" && break; sleep 1
+done
+nd=$(count "$d/la.log" '^\[ark-depo\] depo ')
+echo "ark heir depo" >&3; wait_more "$d/la.log" '^\[ark-depo\] depo ' 10 "$nd"
+L5=$(clean "$d/la.log" | grep -a '^\[ark-depo\] depo ' | tail -1 | sed 's/.* n=\([0-9]*\) k=\([0-9]*\) epoch=\([0-9]*\) .* stale=\([01]\).*/"n":\1,"k":\2,"epoch":\3,"stale":\4/')
+J1=$(pg "$U/ark/heir")
+A1=$(echo "$J1" | sed -n 's/.*"alive":\([0-9]*\).*/\1/p')
+WL='^\[ark-depo\] a week since the last check: .* looking again in 10 minutes'
+ne=$(count "$d/la.log" "$WL")                    # before E dies (Q6)
+kd=$(ps -o pid= --ppid "$PE" 2>/dev/null); kill -9 $kd "$PE" 2>/dev/null; exec 7>&-; wait "$PE" 2>/dev/null; PE=
+A2=$A1; i=0
+while [ -n "$A1" ] && [ "$i" -lt 60 ]; do
+    J2=$(pg "$U/ark/heir"); A2=$(echo "$J2" | sed -n 's/.*"alive":\([0-9]*\).*/\1/p')
+    [ "$A2" = "$((A1 - 1))" ] && break
+    sleep 2; i=$((i + 1))
+done
+if [ -n "$A1" ] && echo "$J1" | grep -qF "$L5" && echo "$J1" | grep -qE '"checked":[1-9][0-9]{8}' && [ "$A2" = "$((A1 - 1))" ]; then
+    ok Q5 "the page's deposit is the shell's ($L5), alive $A1 -> $A2 when E died"
+else red Q5 "shell='$L5' json='$J1' alive $A1 -> $A2 (mid '${MID:0:8}' done '$(head -c 60 "$d/p3")')"; fi
+
+# Q6: E is dead but the week is not over: several ticks (2 s each) pass and A says nothing.
+# Without this wait EVERY was green here when no tick fell between SWIM seeing E dead and
+# the clock below (audit-293: red on Q4 only, 1 of 1)
+EARLY=0; wait_more "$d/la.log" "$WL" 10 "$ne" && EARLY=1
+nw=$(count "$d/la.log" "$WL"); nq=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 7" >&3
+W6=0; wait_more "$d/la.log" "$WL" 12 "$nw" && W6=1
+sleep 4
+Q6a=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 1" >&3
+Q6b=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 15 "$Q6a" && Q6b=1
+C6=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
+if [ "$EARLY" = 0 ] && [ "$W6" = 1 ] && [ "$Q6a" = "$nq" ] && [ "$Q6b" = 1 ] && echo "$C6" | grep -q 'alive=2 .*need=1'; then
+    ok Q6 "too few alive: A looked again after 10 minutes before checking ($C6)"
+else red Q6 "said so before the week $EARLY, after it $W6, checks at once $nq -> $Q6a, checked later $Q6b, last='$C6'"; fi
+
+for f in 3 4 5 7 8; do { echo "quit" >&$f; } 2>/dev/null; done
 reds="$(echo $bad)"
 if [ -n "${ARK_RCK_EXPECT_RED:-}" ]; then
     if [ "$reds" = "$ARK_RCK_EXPECT_RED" ]; then say "NC RED as expected ($reds)"; exit 0; fi

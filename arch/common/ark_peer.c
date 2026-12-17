@@ -37,6 +37,7 @@ static INT       myrec_ok, myrec_busy;
 static volatile UW  ask_node = NO_ASK;
 static volatile INT ask_done, ask_res;
 static UW        unsolicited;
+static INT       ask_busy;                /* who asks or forgets (both write ark.pins) */
 
 static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
 static void put32(U1 *p, UW v) { p[0] = (U1)v; p[1] = (U1)(v >> 8); p[2] = (U1)(v >> 16); p[3] = (U1)(v >> 24); }
@@ -52,13 +53,16 @@ static void hex(char *b, const U1 *p, UW n)
 static void lock(void)   { if (pins_sem >= 0) tk_wai_sem(pins_sem, 1, TMO_FEVR); }
 static void unlock(void) { if (pins_sem >= 0) tk_sig_sem(pins_sem, 1); }
 
-/* ---- the pin file (shell side only) ------------------------------------- */
+/* ---- the pin file (never on the net task) -------------------------------- */
+/* the shell, the custody task and the page (4e) all come here: one reads the file, under
+ * the lock, so a second first-load cannot put old pins over one just taken */
 static void pins_load(void)
 {
-    if (pins_loaded) return;
+    if (__atomic_load_n(&pins_loaded, __ATOMIC_ACQUIRE)) return;
     static U1 b[8 + sizeof pins.p];
-    INT n = pfs_dur_read(PINS_FILE, b, sizeof b);
     lock();
+    if (pins_loaded) { unlock(); return; }
+    INT n = pfs_dur_read(PINS_FILE, b, sizeof b);
     pins.n = 0;
     if (n >= 8 && get32(b) == PINS_MAGIC) {
         UW c = get32(b + 4);
@@ -67,7 +71,7 @@ static void pins_load(void)
             pins.n = (int)c;
         }
     }
-    pins_loaded = 1;
+    __atomic_store_n(&pins_loaded, 1, __ATOMIC_RELEASE);
     unlock();
 }
 static INT pins_save(void)
@@ -168,12 +172,9 @@ static void say_key(void (*pr)(const char *), const char *pre, UW node, const ch
     pr(pre); pr(n); pr(mid); pr(h); pr("\r\n");
 }
 
-static void cmd_ask(UW node, void (*pr)(const char *))
+static INT ask_open(UW node, void (*pr)(const char *))      /* holds ask_busy */
 {
     char n[12]; dec(n, node);
-    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return; }
-    if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return; }
-    pins_load();
     U1 q[8]; put32(q, ARKPEER_ASK_MAGIC); put32(q + 4, 1);
     __atomic_store_n(&ask_done, 0, __ATOMIC_RELEASE);
     ask_node = node;
@@ -184,7 +185,7 @@ static void cmd_ask(UW node, void (*pr)(const char *))
     }
     INT done = __atomic_load_n(&ask_done, __ATOMIC_ACQUIRE);
     ask_node = NO_ASK;
-    if (!done) { pr("[ark-peer] ask "); pr(n); pr(": no answer\r\n"); return; }
+    if (!done) { pr("[ark-peer] ask "); pr(n); pr(": no answer\r\n"); return -1; }
     INT r = ask_res;
     U1 k[32]; INT have = 0;
     lock();
@@ -203,6 +204,31 @@ static void cmd_ask(UW node, void (*pr)(const char *))
         char c[12]; dec(c, (UW)(-r));
         pr("[ark-peer] ask "); pr(n); pr(": refused (bad record, -"); pr(c); pr(")\r\n");
     }
+    return !have ? -2 : r == ARKP_NEW ? 1 : r == ARKP_NEWER || r == ARKP_STALE ? 0 : -2;
+}
+
+/* the shell and the custody task (4e, the page's deposit) both ask: one at a time */
+INT ark_peer_ask(UW node, void (*pr)(const char *))
+{
+    if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return -1; }
+    if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return -2; }
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] ask: another ask is open, try again\r\n"); return -3; }
+    pins_load();
+    INT r = ask_open(node, pr);
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return r;
+}
+
+INT ark_peer_drop(UW node, void (*pr)(const char *))
+{
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] forget: an ask is open, try again\r\n"); return -3; }
+    pins_load();
+    lock(); INT f = arkp_forget(&pins, node); unlock();
+    char s[12]; dec(s, node);
+    if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
+    else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return f ? 0 : -1;
 }
 
 /* 4b-2 (ark-handover.md §8): the pinned peers (node, ark key) for a deposit;
@@ -211,10 +237,10 @@ INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max)
 {
     if (!node || !ark || max <= 0) return 0;
     pins_load();
-    static arkp_pins c;
-    lock(); c = pins; unlock();
     INT m = 0;
-    for (int i = 0; i < c.n && m < max; i++, m++) { node[m] = c.p[i].node; cpy(ark[m], c.p[i].ark_pub, 32); }
+    lock();                        /* copied under it: the custody task and the page call this at once */
+    for (int i = 0; i < pins.n && m < max; i++, m++) { node[m] = pins.p[i].node; cpy(ark[m], pins.p[i].ark_pub, 32); }
+    unlock();
     return m;
 }
 
@@ -228,7 +254,7 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         if (r == 0) say_key(pr, "[ark-peer] self node ", drpc_my_node, " ark ", k);
         else pr(r == -1 ? "[ark-peer] self: no ark key\r\n" : "[ark-peer] self: busy, try again\r\n");
     } else if (is(a, n, "ask") && num(a + n, al - n, &v) == 0) {
-        cmd_ask(v, pr);
+        (void)ark_peer_ask(v, pr);
     } else if (is(a, n, "list")) {
         pins_load();
         static arkp_pins c;
@@ -241,11 +267,7 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         dec(s, (UW)c.n); dec(q, unsolicited);
         pr("[ark-peer] pins: "); pr(s); pr(" (unsolicited answers dropped: "); pr(q); pr(")\r\n");
     } else if (is(a, n, "forget") && num(a + n, al - n, &v) == 0) {
-        pins_load();
-        lock(); INT f = arkp_forget(&pins, v); unlock();
-        char s[12]; dec(s, v);
-        if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
-        else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
+        (void)ark_peer_drop(v, pr);
     } else {
         pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
     }

@@ -209,7 +209,7 @@ def consent(pg):
 
 REC2 = "二つ目の記録 \n  字下げと行末の空白  \n"
 EDIT0 = "書き直した一つ目\n\tタブ "
-A10 = ["A10-btn", "A10-list", "A10-new", "A10-view", "A10-vis", "A10-learn", "A10-edit"]
+A10 = ["A10-btn", "A10-name", "A10-list", "A10-new", "A10-view", "A10-vis", "A10-learn", "A10-edit"]
 
 
 def rec_rows(tok):
@@ -238,6 +238,8 @@ def a10(pg, tok):
     """ark-entry.md 7.2 1, 3, 5: the records screen after the first run (node 1 holds
     record 0 = REC_TEXT, self / no, seq 1). Checks fixed before the screen was written:
       A10-btn   the dock has #brec once the backup is written down
+      A10-name  the dock's two books do not share a name in any language (#blog is the
+                star's log, #brec the person's records; Japanese called both the same)
       A10-list  #brec opens #arkrecs; #arlist has one .arrow per record (data-no)
       A10-new   #arnew + #arnewsave keep a second record byte for byte; the list has 2,
                 the newest first (audit-207, added after the screen was written)
@@ -252,6 +254,10 @@ def a10(pg, tok):
         for c in A10[1:]:
             res(c, False, "no #brec")
         return
+    same = pg.evaluate("""()=>{ const keep=curLang, bad=[], t=id=>document.getElementById(id).textContent.replace(/^\\S+\\s+/,"").trim();
+        for(const l of Object.keys(I18N)){ curLang=l; applyStrings(); if(t("blog")===t("brec")) bad.push(l+":"+t("brec")); }
+        curLang=keep; applyStrings(); return bad; }""")
+    res("A10-name", same == [], "the same name: %r" % same)
     pg.click("#brec")
     lst = wait_shown(pg, "#arkrecs", 10) and poll(pg, lambda: dom_rows(pg) == ["0"])
     res("A10-list", lst, "rows=%s" % dom_rows(pg))
@@ -445,6 +451,139 @@ def a11_wrap(pg, m):
     res("A11-wrap", not why, " / ".join(why))
 
 
+# A12 (ark-handover.md 4d, the page; 2026-12-17, written before the screen): the records
+# screen says who carries on the records and where the shares of the heir key are kept, and
+# the choice can be changed or cancelled there (the entry step says "you can change it
+# later"; until now there was no place to). Node 1, after A11 (HEIR was typed at the entry,
+# nothing is deposited: one node alone):
+#   A12-now     #arheir names HEIR by its first 8 hex and says the shares are not deposited
+#   A12-bad     "zz" + #arheirset: an error in #arerr, GET /ark/heir still HEIR
+#   A12-change  HEIR2 + #arheirset: GET /ark/heir is HEIR2, #arheir names it
+#   A12-dep     a reply with a deposit (n 3, k 2, alive 1, checked) is shown as the page's
+#               sentence with the three numbers and the day; stale 1 says "deposit again".
+#               (the reply is put in by the test: 3 custodians need a relay; the node's own
+#               numbers are run_ark_recheck.sh Q5)
+#   A12-clear   #arheirclear + yes: GET /ark/heir is null, #arheir says nobody is chosen
+# Node 2 (the heir was skipped):
+#   A12-none    #arheir says nobody is chosen
+HEIR2 = "12" * 32
+A12 = ["A12-now", "A12-bad", "A12-change", "A12-dep", "A12-clear"]
+DEP = {"n": 3, "k": 2, "epoch": 2, "alive": 1, "stale": 0, "checked": 1766000000}
+
+
+def a12(pg, tok):
+    def txt():
+        return pg.text_content("#arheir") or ""
+
+    def api():
+        return raw("GET", "/ark/heir", b"", tok)[1]
+    if shown(pg, "#arback"):
+        pg.click("#arback")
+    now = poll(pg, lambda: shown(pg, "#arheir") and HEIR[:8] in txt())
+    if not now:
+        for c in A12:
+            res(c, False, "no heir line: %r" % (txt() if shown(pg, "#arheir") else "no #arheir"))
+        return
+    res("A12-now", pg.evaluate("S('hr_nodep')") in txt(), "text=%r" % txt())
+    pg.fill("#arheirin", "zz")
+    pg.click("#arheirset")
+    err = poll(pg, lambda: (pg.text_content("#arerr") or "").strip() != "", 5)
+    res("A12-bad", bool(err) and ('"heir":"%s"' % HEIR).encode() in api(), "err=%r" % err)
+    pg.fill("#arheirin", HEIR2)
+    pg.click("#arheirset")
+    ch = poll(pg, lambda: HEIR2[:8] in txt())
+    res("A12-change", bool(ch) and ('"heir":"%s"' % HEIR2).encode() in api(), "text=%r api=%r" % (txt(), api()[:90]))
+
+    a13(pg, tok)
+
+    def mock(route):
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"heir": HEIR2, "deposit": DEP}))
+    pg.route("**/ark/heir", mock)
+    pg.evaluate("hrLoad()")
+    day = pg.evaluate("new Date(1766000000*1000).toLocaleDateString(curLang)")
+    got = poll(pg, lambda: day in txt())
+    want = pg.evaluate("(d)=>S('hr_dep').split('{n}').join(d.n).split('{k}').join(d.k).split('{a}').join(d.alive)", DEP)
+    stale = pg.evaluate("(a)=>hrText({heir:a[0],deposit:Object.assign({},a[1],{stale:1})})", [HEIR2, DEP])
+    res("A12-dep", bool(got) and want in txt() and "3" in want and "2" in want and "1" in want
+        and pg.evaluate("S('hr_stale')") in stale and want not in stale,
+        "text=%r want=%r stale=%r" % (txt(), want, stale))
+    pg.unroute("**/ark/heir")
+    pg.once("dialog", lambda d: d.accept())
+    pg.click("#arheirclear")
+    cl = poll(pg, lambda: txt() == pg.evaluate("S('hr_none')"))
+    res("A12-clear", bool(cl) and b'"heir":null' in api(), "text=%r api=%r" % (txt(), api()[:90]))
+
+
+# A13 (ark-handover.md 4e, the page; 2026-12-17, written before the screen): the person
+# picks the devices that keep the shares. Node 1 inside A12, HEIR2 chosen:
+#   A13-alone  the node's own GET /ark/heir/peers (it is alone): #argivet says there are
+#              not enough devices, no box and no button
+#   A13-list   (the reply is put in by the test) 1 3 4 7 alive and 9 pinned but not alive:
+#              four boxes 1 3 4 7, NONE ticked (the person picks), the own number is said
+#   A13-few    two ticked + the button: an error in #arerr, no POST
+#   A13-post   1 3 4 ticked + yes: ONE POST /ark/heir/deposit, its body is "1 3 4"
+#   A13-state  the request then says noanswer at 3: the page names device 3, the ticks stay
+# Node 2 (nobody is chosen): A13-none  #argive is not shown
+A13 = ["A13-alone", "A13-list", "A13-few", "A13-post", "A13-state"]
+
+
+def a13(pg, tok):
+    if not pg.evaluate("!!document.getElementById('argive')"):
+        for c in A13:
+            res(c, False, "no #argive")
+        return
+
+    def txt(s="#argivet"):
+        return pg.text_content(s) or ""
+
+    def boxes():
+        return pg.evaluate("[...document.querySelectorAll('#argivelist input')].map(e=>[e.value,e.checked])")
+    al = poll(pg, lambda: shown(pg, "#argive") and txt() == pg.evaluate("S('gv_alone')"))
+    res("A13-alone", bool(al) and boxes() == [] and not shown(pg, "#argiveset"), "text=%r boxes=%r" % (txt(), boxes()))
+    st = {"state": "idle", "at": 0}
+    sent = []
+
+    def peers(route):
+        rows = [{"node": n, "alive": int(n != 9), "pinned": int(n in (4, 9))} for n in (1, 3, 4, 7, 9)]
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"me": 2, "state": st["state"], "at": st["at"], "peers": rows}))
+
+    def give(route):
+        sent.append(route.request.post_data)
+        st.update(state="noanswer", at=3)
+        route.fulfill(status=200, content_type="text/plain", body="ok")
+    pg.route("**/ark/heir/peers", peers)
+    pg.route("**/ark/heir/deposit", give)
+    pg.evaluate("hrLoad()")
+    poll(pg, lambda: len(boxes()) > 0)
+    res("A13-list", boxes() == [["1", False], ["3", False], ["4", False], ["7", False]]
+        and txt() == pg.evaluate("S('gv_t').split('{me}').join('2')") and "2" in txt(), "boxes=%r text=%r" % (boxes(), txt()))
+    for v in ("1", "3"):
+        if shown(pg, "#argivelist input[value='%s']" % v):
+            pg.set_checked("#argivelist input[value='%s']" % v, True)
+    pg.evaluate("document.getElementById('arerr').textContent=''")
+    if shown(pg, "#argiveset"):
+        pg.click("#argiveset")
+    err = poll(pg, lambda: txt("#arerr") == pg.evaluate("S('gv_pick')"), 5)
+    res("A13-few", bool(err) and not sent, "err=%r sent=%r" % (txt("#arerr"), sent))
+    if shown(pg, "#argivelist input[value='4']"):
+        pg.set_checked("#argivelist input[value='4']", True)
+        pg.once("dialog", lambda d: d.accept())
+        pg.click("#argiveset")
+    poll(pg, lambda: len(sent) > 0)
+    want = pg.evaluate("S('gv_noanswer').split('{d}').join('3')")
+    sd = poll(pg, lambda: want in txt("#argivest"))
+    res("A13-post", sent == ["1 3 4"], "sent=%r" % sent)
+    res("A13-state", bool(sd) and boxes() == [["1", True], ["3", True], ["4", True], ["7", False]],
+        "state=%r want=%r boxes=%r" % (txt("#argivest"), want, boxes()))
+    pg.unroute("**/ark/heir/peers")
+    pg.unroute("**/ark/heir/deposit")
+
+
 GUARDED_PREFIX =("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
 
 
@@ -547,6 +686,7 @@ def main():
             "closed=%s intro=%s entry=%s 401s=%d" % (closed, intro_open, ent_open, n401))
         a10(pg, tok)
         a11(pg, tok, browser)
+        a12(pg, tok)
         ctx.close()
         n.stop()
 
@@ -616,6 +756,12 @@ def main():
         nheir = [pth for pth, _st in posts if pth == "/ark/heir"]
         res("A8-skip", r2 and hs == 200 and b'"heir":null' in hb and len(re.findall(rb'"no":', lb)) == 1
             and not nheir, "rec=%s heir=%r list=%r heirposts=%d" % (r2, hb[:40], lb[:60], len(nheir)))
+        if wait_shown(pg, "#brec", 10):
+            pg.click("#brec")
+        none = wait_shown(pg, "#arrecs", 1) or poll(pg, lambda: shown(pg, "#arheir")
+                                                    and (pg.text_content("#arheir") or "") == pg.evaluate("S('hr_none')"))
+        res("A12-none", bool(none), "text=%r" % ((pg.text_content("#arheir") or "") if shown(pg, "#arheir") else "no #arheir"))
+        res("A13-none", bool(none) and pg.evaluate("!!document.getElementById('argive')") and not shown(pg, "#argive"))
         ctx.close()
         n.stop()
         browser.close()
@@ -633,7 +779,7 @@ finally:                                  # never leave a node on the port (the 
             p.kill()
             p.wait()
 ALLC = ["A8-url", "A8-ask", "A8-order", "A8-key", "A8-clear", "A8-header", "A8-heir", "A8-rec", "A8-done",
-        "A8-later", "A8-resume", "A8-skip"] + A10 + A11
+        "A8-later", "A8-resume", "A8-skip"] + A10 + A11 + A12 + A13 + ["A12-none", "A13-none"]
 for c in ALLC:                            # a check the run never reached is a red
     if c not in RESULTS:
         res(c, False, "not reached")

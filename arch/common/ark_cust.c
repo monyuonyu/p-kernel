@@ -75,6 +75,15 @@ static claim_file clf;                     /* the custody task, and recover unde
 static ID  cl_sem = -1;
 static long clock_off;                     /* -DARK_CUST_TEST_CLOCK: `ark heir clock <days>` */
 static uint64_t now_s(void) { return (uint64_t)(time(NULL) + clock_off); }
+uint64_t ark_cust_now_s(void) { return now_s(); }
+/* 4d-3: the owner's weekly check of its deposit (ark_rec.c), run from this task */
+extern void ark_rec_tick(void);
+extern void ark_rec_give_run(void);          /* 4e: the page asked for a deposit */
+#ifdef ARK_CUST_TEST_CLOCK
+#define ARK_TICK_MS 2000
+#else
+#define ARK_TICK_MS 60000
+#endif
 
 static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
 static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
@@ -276,7 +285,7 @@ static void cust_task(INT stacd, void *exinf)
     (void)stacd; (void)exinf;
     static U1 m[MSG_MAX];
     for (;;) {
-        tk_wai_sem(work_sem, 1, TMO_FEVR);
+        (void)tk_wai_sem(work_sem, 1, ARK_TICK_MS);         /* E_TMOUT: the tick only */
         for (INT i = 0; i < INBOX; i++) {
             if (!__atomic_load_n(&inbox_used[i], __ATOMIC_ACQUIRE)) continue;
             UH len = inbox_len[i];
@@ -288,8 +297,13 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
             else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
         }
+        ark_rec_give_run();
+        ark_rec_tick();
     }
 }
+
+/* 4e: wake the custody task now (it runs ark_rec_give_run). -1 = no task */
+INT ark_cust_kick(void) { if (work_sem < 0) return -1; tk_sig_sem(work_sem, 1); return 0; }
 
 void ark_cust_init(void)
 {
@@ -340,7 +354,7 @@ static void vers_cb(void *ctx, const char *name, UW seq, pk_node_t o)
 }
 
 INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub[32],
-                  UW epoch, void (*pr)(const char *))
+                  UW epoch, const U1 head[32], void (*pr)(const char *))
 {
     U1 hb[33];
     if (pfs_dag_read((const UB *)"ark/heir", 8, hb, sizeof hb) != 33
@@ -366,8 +380,7 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
     nt.wait_s = W_DEFAULT; nt.epoch = epoch;
     cpy(nt.heir_pub, heir_pub, 32);
     if (hb[0] == 1) { nt.n_heirs = 1; cpy(nt.heirs[0], hb + 1, 32); }   /* 0 heirs: cleared (4c-5) */
-    U1 hd[PFS_ID_LEN + 1];                               /* 4c-3c: the AKSH chain head, signed */
-    if (pfs_dur_read("ark.heir.head", hd, sizeof hd) == PFS_ID_LEN) cpy(nt.head, hd, 32);
+    cpy(nt.head, head, 32);                              /* 4c-3c: the AKSH chain head, signed */
     static U1 m[APL_LEN];
     put32(m, ARKCUST_MAGIC);
     cpy(m + 4 + PFS_ID_LEN, sign_node_pubkey(), 32);
@@ -434,7 +447,9 @@ INT ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const 
     say_num(pr, "[ark-claim] recover owner=", owner);
     U1 sk[32], pk[32];
     unsigned used = 0;
-    INT r = arkd_recover(g, m, sk, &used);
+    /* ARK-RECOVER-EPOCH: only the shares claiming the heir key of the newest checked
+     * note (k old shares of an earlier deposit in ark.claim do not stop the heir) */
+    INT r = arkd_recover_for(g, m, (pinned && have) ? best.heir_pub : NULL, sk, &used);
     zero(g, sizeof g);
     if (r == ARKD_E_FEW) { say_num(pr, " few shares=", (UW)m); pr("\r\n"); return 0; }
     if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return 0; }
