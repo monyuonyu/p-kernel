@@ -61,7 +61,10 @@ for t in b c d e; do wait_for "$d/l$t.log" '\[ark-peer\] ask 0: NEW' 30; done
 TK=$(cat "$d/da/galaxy.token" 2>/dev/null); U="http://127.0.0.1:$GP"
 pg() { curl -s -m 10 -H "X-Galaxy-Token: $TK" "$@"; }
 MID=$(curl -s -m 10 -D - -o /dev/null "$U/manifesto" | tr -d '\r' | sed -n 's/^[Xx]-[Mm]anifesto-[Ii]d: //p')
-pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > /dev/null; pg -d "" "$U/ark/key/backup" > /dev/null; pg -d "" "$U/ark/key/backup/done" > /dev/null
+pg -d "ack=1&handle=owner&mid=$MID" "$U/profile" > /dev/null; 
+for _ in $(seq 20); do                        # 503 while the shell or the tick uses the records
+    pg -d "" "$U/ark/key/backup" > /dev/null; pg -d "" "$U/ark/key/backup/done" | grep -q "^ok" && break; sleep 1
+done
 code() { pg -o /dev/null -w '%{http_code}' -d "$1" "$U/ark/heir/deposit"; }
 peers() { pg "$U/ark/heir/peers"; }
 ndep() { count "$d/la.log" '^\[ark-depo\] deposited '; }
