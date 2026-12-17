@@ -252,6 +252,7 @@
     font-size:12px;color:#cdd6f4}
   #arlist .arrow:hover{background:#11131c}
   #arnew,#aredit{height:110px}
+  #arheir{padding:4px 6px 10px;font-size:12px;line-height:1.6;color:#cdd6f4}
   #molist .morow{padding:9px 6px;border-bottom:1px solid #181825;font-size:12px;color:#cdd6f4;
     display:flex;justify-content:space-between;align-items:center;gap:10px}
   #molist .morow button{background:#181825;color:#cdd6f4;border:1px solid #313244;
@@ -326,7 +327,7 @@
     <!-- ark-handover.md 4d (the page): the heir chosen, where the shares of the heir key
          are kept, and the place to change or cancel the choice -->
     <label id="lblarheir">…</label>
-    <div class="tiny" id="arheir"></div>
+    <div id="arheir"></div>
     <input id="arheirin" maxlength="80" autocomplete="off" spellcheck="false">
     <div class="row"><button id="arheirset">…</button> <button id="arheirclear">…</button></div>
     <!-- ark-moment-card.md §2 4: the first moment of each fact taught here (one
@@ -522,9 +523,9 @@ Object.assign(I18N.en,{
   hr_set:"Chosen: the public key begins with {h}.",
   hr_nodep:"The shares of the key that opens your records for them are not deposited yet.",
   hr_stale:"The key was changed: the shares must be deposited again.",
-  hr_dep:"The shares of that key are kept on {n} devices, and any {k} together open it. {a} of them are running now.",
+  hr_dep:"The shares of the key that opens your records for them are kept on {n} devices; any {k} together open it. {a} of them are running now.",
   hr_checked:"Last checked on {d}.",
-  hr_change:"Change to this person", hr_clear:"Cancel the choice",
+  hr_ph:"their public key (64 characters)", hr_change:"Change to this person", hr_clear:"Cancel the choice",
   hr_clearask:"Cancel? The person you chose will not receive your records any more. Shares already given to them cannot be taken back.",
   mo_h:"When your words helped", mo_none:"none yet",
   mo_line:"The words you taught, “{k} → {v}”, answered a question on another device ({d})",
@@ -556,9 +557,9 @@ Object.assign(I18N.ja,{
   hr_set:"決めてあります（公開鍵の先頭 {h}）。",
   hr_nodep:"継ぐ人が記録を開くための鍵の分け前は、まだ預けていません。",
   hr_stale:"鍵が替わったので、分け前の預け直しが要ります。",
-  hr_dep:"その鍵の分け前は {n} 台の端末に預けてあり、{k} 台ぶんがそろうと開きます。いま動いている預け先は {a} 台です。",
+  hr_dep:"継ぐ人が記録を開くための鍵の分け前を {n} 台の端末に預けてあり、{k} 台ぶんがそろうと開きます。いま動いている預け先は {a} 台です。",
   hr_checked:"最後に確かめた日: {d}。",
-  hr_change:"この人に変える", hr_clear:"取り消す",
+  hr_ph:"継ぐ人の公開鍵（64 文字）", hr_change:"この人に変える", hr_clear:"取り消す",
   hr_clearask:"取り消しますか？ 選んだ人は、あなたの記録を受け取れなくなります。もう渡した分け前は取り戻せません。",
   mo_h:"あなたの言葉が役に立った瞬間", mo_none:"まだありません",
   mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
@@ -594,6 +595,7 @@ function applyStrings(){
   set("arrech",S("ar_h")); set("arclose",S("ar_close")); set("arback",S("ar_back"));
   set("lblmo",S("mo_h"));
   set("lblarheir",S("hr_h")); set("arheirset",S("hr_change")); set("arheirclear",S("hr_clear"));
+  { const hi=document.getElementById("arheirin"); if(hi) hi.placeholder=S("hr_ph"); }
   set("lblarnew",S("ar_new")); set("arnewsave",S("ar_newsave")); set("lblarvis",S("ar_lblvis"));
   set("lblarlearn",S("ar_lbllearn")); set("lblaredit",S("ar_lbledit")); set("areditsave",S("ar_editsave"));
   const br=document.getElementById("brec"); if(br) br.textContent="\u{1F4D6} "+S("ar_btn");
