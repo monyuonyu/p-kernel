@@ -2191,16 +2191,21 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_HEIR_NC_SELF_TOO" >/dev/null
           ARK_CLAIM_EXPECT_RED="R5" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_SELF_TOO.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_SELF_TOO.log
-          # 4c-4: a new version does not send the sign of life by itself (R6)
+          # 4c-4: a new version does not send the sign of life by itself (R6; R8 too: no note after the rotate)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_LIFE_NC_NO_AUTO" >/dev/null
-          ARK_CLAIM_EXPECT_RED="R6" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_AUTO.log || true
+          ARK_CLAIM_EXPECT_RED="R6 R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NO_AUTO.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NO_AUTO.log
           # 4c-5: `ark heir clear` sends nothing -> the old heir still gets the share (R7)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_CLEAR_SILENT" >/dev/null
           ARK_CLAIM_EXPECT_RED="R7" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_CLEAR_SILENT.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_CLEAR_SILENT.log
+          # ARK-ROTATE-HEAD: after a rotate by hand the note carries the new chain's head -> the old-key heir reads none (R8)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_ROT_NC_NEW_HEAD" >/dev/null
+          ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
+          grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
