@@ -59,11 +59,12 @@ int arkd_take(const uint8_t blk[ARKD_GIVE_LEN], const uint8_t my_sk[32], arkd_go
 /* the subset mask of g is a candidate: k members (k of its lowest member, in
  * 2..ARKR_N_MAX), all claiming that k and the same heir public, x distinct and
  * in 1..ARKR_N_MAX */
-static int candidate(const arkd_got *g, int m, unsigned mask)
+static int candidate(const arkd_got *g, int m, unsigned mask, const uint8_t *want)
 {
     int f = -1, c = 0;
     for (int i = 0; i < m; i++) if (mask & (1u << i)) { if (f < 0) f = i; c++; }
     if (f < 0) return 0;
+    if (want && !eq32(g[f].heir_pub, want)) return 0;    /* ARK-RECOVER-EPOCH */
     int k = g[f].k;
     if (k < 2 || k > ARKR_N_MAX || c != k) return 0;
     unsigned seen = 0;
@@ -76,14 +77,14 @@ static int candidate(const arkd_got *g, int m, unsigned mask)
     return 1;
 }
 
-int arkd_recover(const arkd_got *g, int m, uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used)
+static int recover(const arkd_got *g, int m, const uint8_t *want, uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used)
 {
     if (heir_sk) memset(heir_sk, 0, ARKD_KEY_LEN);
     if (used) *used = 0;
     if (!g || !heir_sk || m < 0 || m > ARKD_GOT_MAX) return ARKD_E_ARG;
     int cands = 0;
     for (unsigned mask = 1; mask < (1u << m); mask++) {
-        if (!candidate(g, m, mask)) continue;
+        if (!candidate(g, m, mask, want)) continue;
         cands++;
         uint8_t xs[ARKR_N_MAX], sk[ARKD_KEY_LEN], pub[32];
         const uint8_t *ps[ARKR_N_MAX];
@@ -109,10 +110,17 @@ int arkd_recover(const arkd_got *g, int m, uint8_t heir_sk[ARKD_KEY_LEN], unsign
     return cands ? ARKD_E_MISMATCH : ARKD_E_FEW;
 }
 
-/* test-first: the shape only (want_pub not used yet) */
+int arkd_recover(const arkd_got *g, int m, uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used)
+{
+    return recover(g, m, NULL, heir_sk, used);
+}
+
+/* ARK-RECOVER-EPOCH: only the subsets claiming want_pub (ark_claim.h) */
 int arkd_recover_for(const arkd_got *g, int m, const uint8_t want_pub[32],
                      uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used)
 {
-    (void)want_pub;
-    return arkd_recover(g, m, heir_sk, used);
+#ifdef ARKC_NC_ANY_PUB
+    want_pub = NULL;
+#endif
+    return recover(g, m, want_pub, heir_sk, used);
 }

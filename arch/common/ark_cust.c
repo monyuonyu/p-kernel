@@ -434,7 +434,9 @@ INT ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const 
     say_num(pr, "[ark-claim] recover owner=", owner);
     U1 sk[32], pk[32];
     unsigned used = 0;
-    INT r = arkd_recover(g, m, sk, &used);
+    /* ARK-RECOVER-EPOCH: only the shares claiming the heir key of the newest checked
+     * note (k old shares of an earlier deposit in ark.claim do not stop the heir) */
+    INT r = arkd_recover_for(g, m, (pinned && have) ? best.heir_pub : NULL, sk, &used);
     zero(g, sizeof g);
     if (r == ARKD_E_FEW) { say_num(pr, " few shares=", (UW)m); pr("\r\n"); return 0; }
     if (r != ARKD_OK) { say_num(pr, " mismatch shares=", (UW)m); pr("\r\n"); zero(sk, 32); return 0; }
