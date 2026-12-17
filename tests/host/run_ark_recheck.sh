@@ -19,7 +19,11 @@
 #      deposit as `ark heir depo` says it (n, k, epoch, stale) with the checked time, and
 #      the custodians alive now: E is killed -9, nobody types a check, and alive goes down
 #      by one within 120 s
+#  Q6  (the hold) with E dead (2 of n=3 k=2 alive: need=1) A's clock +7 days: by itself A
+#      says it looks again in 10 minutes and does NOT check (no new key on a moment's
+#      blink of SWIM); +1 day: A checks (alive=2 need=1; 2 pinned alive, not split again)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
+#  -DARK_WK_NC_NO_HOLD (checks and splits again at once)       -> Q6
 #  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4
 #  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 Q5 (measured 12-15:
 #      the old deposit is k=3, two shares do not recover; the first guess said Q2)
@@ -181,6 +185,20 @@ done
 if [ -n "$A1" ] && echo "$J1" | grep -qF "$L5" && echo "$J1" | grep -qE '"checked":[1-9][0-9]{8}' && [ "$A2" = "$((A1 - 1))" ]; then
     ok Q5 "the page's deposit is the shell's ($L5), alive $A1 -> $A2 when E died"
 else red Q5 "shell='$L5' json='$J1' alive $A1 -> $A2 (mid '${MID:0:8}' done '$(head -c 60 "$d/p3")')"; fi
+
+# Q6
+WL='^\[ark-depo\] a week since the last check: .* looking again in 10 minutes'
+nw=$(count "$d/la.log" "$WL"); nq=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 7" >&3
+W6=0; wait_more "$d/la.log" "$WL" 12 "$nw" && W6=1
+sleep 4
+Q6a=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 1" >&3
+Q6b=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 15 "$Q6a" && Q6b=1
+C6=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
+if [ "$W6" = 1 ] && [ "$Q6a" = "$nq" ] && [ "$Q6b" = 1 ] && echo "$C6" | grep -q 'alive=2 .*need=1'; then
+    ok Q6 "too few alive: A looked again after 10 minutes before checking ($C6)"
+else red Q6 "said so $W6, checks at once $nq -> $Q6a, checked later $Q6b, last='$C6'"; fi
 
 for f in 3 4 5 7 8; do echo "quit" >&$f 2>/dev/null; done
 reds="$(echo $bad)"
