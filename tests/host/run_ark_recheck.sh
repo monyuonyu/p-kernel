@@ -200,7 +200,7 @@ if [ "$W6" = 1 ] && [ "$Q6a" = "$nq" ] && [ "$Q6b" = 1 ] && echo "$C6" | grep -q
     ok Q6 "too few alive: A looked again after 10 minutes before checking ($C6)"
 else red Q6 "said so $W6, checks at once $nq -> $Q6a, checked later $Q6b, last='$C6'"; fi
 
-for f in 3 4 5 7 8; do echo "quit" >&$f 2>/dev/null; done
+for f in 3 4 5 7 8; do { echo "quit" >&$f; } 2>/dev/null; done
 reds="$(echo $bad)"
 if [ -n "${ARK_RCK_EXPECT_RED:-}" ]; then
     if [ "$reds" = "$ARK_RCK_EXPECT_RED" ]; then say "NC RED as expected ($reds)"; exit 0; fi
