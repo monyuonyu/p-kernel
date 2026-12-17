@@ -10,8 +10,8 @@
 #  P1  A deposits over B C D (n=3 k=2 epoch=1); F offers B and C, their clocks +180 days,
 #      F offers again: B and C give their shares (the old key K1)
 #  P2  B and C are killed -9, A pins E and G; `ark heir check` (asked until SWIM sees it)
-#      rotates and deposits n=3 k=2 epoch=2 over D E G; F offers D and E, +180 days, and
-#      gets both shares (the new key K2)
+#      rotates and deposits n=3 k=2 over D E G (epoch 2, or 3 when SWIM saw B and C one
+#      after the other); F offers D and E, +180 days, and gets both shares (the new key K2)
 #  P3  F recovers: shares=2 heir=K2, and reads the heir record no=1 (A's sum)
 # On the code before the fix P1 P2 hold and P3 says "not the heir key the owner signed".
 # Build with -DARK_CUST_TEST_CLOCK. Negative (ARK_EP_EXPECT_RED):
@@ -99,26 +99,29 @@ else red P1 "deposit='$DP1' b='$(ans 1)' c='$(ans 2)' key=${K1:0:16}"; fi
 kd=$(ps -o pid= --ppid "$PB" 2>/dev/null); kill -9 $kd "$PB" 2>/dev/null; exec 4>&-; wait "$PB" 2>/dev/null; PB=
 kd=$(ps -o pid= --ppid "$PC" 2>/dev/null); kill -9 $kd "$PC" 2>/dev/null; exec 5>&-; wait "$PC" 2>/dev/null; PC=
 for p in 4 5; do echo "ark peer ask $p" >&3; wait_for "$d/la.log" "\\[ark-peer\\] ask $p: " 30; done
+# the block lines after the last `deposited` line (a deposit prints them one by one)
+lastdep() { clean "$d/la.log" | awk '/^\[ark-depo\] deposited /{e=$0; n=""; c=0} /^\[ark-depo\] block x=/{split($0,a,"node="); split(a[2],b," "); n=n b[1] " "; c++} END{print c "|" n "|" e}'; }
 i=0
-while [ "$i" -lt 30 ]; do
+while [ "$i" -lt 30 ]; do                  # SWIM sees B and C one after the other: A may split again twice
     nc=$(count "$d/la.log" '^\[ark-depo\] check ')
     echo "ark heir check" >&3
     wait_more "$d/la.log" '^\[ark-depo\] check ' 20 "$nc"
-    clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1 | grep -q 'alive=1 .*need=1' && break
+    k=0; while [ "$k" -lt 20 ] && [ "$(lastdep | cut -d'|' -f1)" != 3 ]; do sleep 0.5; k=$((k + 1)); done
+    [ "$(lastdep | cut -d'|' -f2)" = "3 4 5 " ] && break
     sleep 5; i=$((i + 1))
 done
-wait_more "$d/la.log" '^\[ark-depo\] deposited ' 30 1
-DP2=$(clean "$d/la.log" | grep -a '^\[ark-depo\] deposited ' | tail -1)
-NODES=$(clean "$d/la.log" | grep -a '^\[ark-depo\] block x=' | tail -3 | sed -n 's/.* node=\([0-9]*\) .*/\1/p' | tr '\n' ' ')
+DP2=$(lastdep | cut -d'|' -f3)
+NODES=$(lastdep | cut -d'|' -f2)
+EP=$(echo "$DP2" | sed -n 's/.* epoch=\([0-9]*\) .*/\1/p')
 K2=$(key)
-wait_for "$d/ld.log" '\[ark-cust\] kept owner=0 .*epoch=2' 40; wait_for "$d/le.log" '\[ark-cust\] kept owner=0 .*epoch=2' 20
+wait_for "$d/ld.log" "\\[ark-cust\\] kept owner=0 .*epoch=$EP" 40; wait_for "$d/le.log" "\\[ark-cust\\] kept owner=0 .*epoch=$EP" 20
 offer 3; offer 4
 echo "ark heir clock 180" >&6; echo "ark heir clock 180" >&7
 wait_for "$d/ld.log" '\[ark-cust\] clock' 10; wait_for "$d/le.log" '\[ark-cust\] clock' 10
 offer 3; offer 4
-if echo "$DP2" | grep -q 'n=3 k=2 epoch=2' && [ "$NODES" = "3 4 5 " ] && [ -n "$K2" ] && [ "$K2" != "$K1" ] \
+if echo "$DP2" | grep -q 'n=3 k=2 ' && [ "${EP:-0}" -ge 2 ] && [ "$NODES" = "3 4 5 " ] && [ -n "$K2" ] && [ "$K2" != "$K1" ] \
    && ans 3 | grep -q " got x=1 k=2 heir=${K2:0:16}" && ans 4 | grep -q " got x=2 k=2 heir=${K2:0:16}"; then
-    ok P2 "B C dead: a new key over D E G (epoch 2); F holds its shares from D and E beside the old two"
+    ok P2 "B C dead: a new key over D E G (epoch $EP); F holds its shares from D and E beside the old two"
 else red P2 "deposit='$DP2' nodes='$NODES' d='$(ans 3)' e='$(ans 4)' key=${K2:0:16}"; fi
 
 # P3
