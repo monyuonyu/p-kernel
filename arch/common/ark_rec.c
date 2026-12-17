@@ -1719,24 +1719,24 @@ INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
 #define CK_SETTLE_S 600u                  /* after the start SWIM has not found the peers yet: */
 void ark_rec_tick(void)                   /* a check then could split again for nothing */
 {
-    static uint64_t t0;
+    static uint64_t t0, need_at;           /* need_at: when a due look first saw too few alive */
     uint64_t up = ark_cust_now_s();
     if (t0 == 0) t0 = up;
     if (up < t0 || up - t0 < CK_SETTLE_S) return;
     if (http_enter() != 0) return;         /* P stays the shell's or the page's: the console */
     if (depo_load() == 1) {
         uint64_t now = ark_cust_now_s(), at = 0;
-        if (ckat_get(&at) != 0) ckat_put(now);
+        INT have = ckat_get(&at) == 0, due = have && now >= at + CK_WEEK_S;
+        if (!have) ckat_put(now);
 #ifdef ARK_WK_NC_EVERY
-        else {
-#else
-        else if (now >= at + CK_WEEK_S) {
+        due = have;
 #endif
+        if (!due) need_at = 0;             /* also when somebody checked by hand in the wait */
+        else {
             /* too few custodians alive: maybe a moment's blink of SWIM, or they are restarting.
              * Nobody is looking, so wait CK_HOLD_S and look again before taking a new key */
             INT al = depo_alive(), need = arkr_need(al, depo.rec.k) == 1, hold = 0;
 #ifndef ARK_WK_NC_NO_HOLD
-            static uint64_t need_at;
             if (!need) need_at = 0;
             else if (need_at == 0 || now < need_at) {
                 need_at = now; hold = 1;
