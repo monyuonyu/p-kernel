@@ -82,6 +82,9 @@ key() {
     clean "$d/la.log" | grep -aoE '^\[ark-heir\] key [0-9a-f]{64}' | grep -oE '[0-9a-f]{64}$' | tail -1; }
 ans() { clean "$d/lf.log" | grep -a "\[ark-claim\] from=$1 owner=0 " | tail -1; }
 offer() { local c; c=$(count "$d/lf.log" "\\[ark-claim\\] from=$1 owner=0 "); echo "ark heir claim 0 $1" >&9; wait_more "$d/lf.log" "\\[ark-claim\\] from=$1 owner=0 " 30 "$c"; }
+# offer after the clock is past W until the share comes: under load the answer to the
+# offer before the clock moved (wait) can come late and be read as the newer one
+got() { local i=0; while [ "$i" -lt 8 ]; do offer "$1"; ans "$1" | grep -q " got " && return 0; sleep 2; i=$((i + 1)); done; return 1; }
 
 # P1
 K1=$(key)
@@ -89,7 +92,7 @@ DP1=$(clean "$d/la.log" | grep -a '^\[ark-depo\] deposited ' | tail -1)
 offer 1; offer 2
 echo "ark heir clock 180" >&4; echo "ark heir clock 180" >&5
 wait_for "$d/lb.log" '\[ark-cust\] clock' 10; wait_for "$d/lc.log" '\[ark-cust\] clock' 10
-offer 1; offer 2
+got 1; got 2
 if echo "$DP1" | grep -q 'n=3 k=2 epoch=1' && [ -n "$K1" ] \
    && ans 1 | grep -q " got x=1 k=2 heir=${K1:0:16}" && ans 2 | grep -q " got x=2 k=2 heir=${K1:0:16}"; then
     ok P1 "F holds two shares of the first deposit (B C, the old key ${K1:0:16})"
@@ -118,7 +121,7 @@ wait_for "$d/ld.log" "\\[ark-cust\\] kept owner=0 .*epoch=$EP" 40; wait_for "$d/
 offer 3; offer 4
 echo "ark heir clock 180" >&6; echo "ark heir clock 180" >&7
 wait_for "$d/ld.log" '\[ark-cust\] clock' 10; wait_for "$d/le.log" '\[ark-cust\] clock' 10
-offer 3; offer 4
+got 3; got 4
 if echo "$DP2" | grep -q 'n=3 k=2 ' && [ "${EP:-0}" -ge 2 ] && [ "$NODES" = "3 4 5 " ] && [ -n "$K2" ] && [ "$K2" != "$K1" ] \
    && ans 3 | grep -q " got x=1 k=2 heir=${K2:0:16}" && ans 4 | grep -q " got x=2 k=2 heir=${K2:0:16}"; then
     ok P2 "B C dead: a new key over D E G (epoch $EP); F holds its shares from D and E beside the old two"
