@@ -52,13 +52,16 @@ static void hex(char *b, const U1 *p, UW n)
 static void lock(void)   { if (pins_sem >= 0) tk_wai_sem(pins_sem, 1, TMO_FEVR); }
 static void unlock(void) { if (pins_sem >= 0) tk_sig_sem(pins_sem, 1); }
 
-/* ---- the pin file (shell side only) ------------------------------------- */
+/* ---- the pin file (never on the net task) -------------------------------- */
+/* the shell, the custody task and the page (4e) all come here: one reads the file, under
+ * the lock, so a second first-load cannot put old pins over one just taken */
 static void pins_load(void)
 {
-    if (pins_loaded) return;
+    if (__atomic_load_n(&pins_loaded, __ATOMIC_ACQUIRE)) return;
     static U1 b[8 + sizeof pins.p];
-    INT n = pfs_dur_read(PINS_FILE, b, sizeof b);
     lock();
+    if (pins_loaded) { unlock(); return; }
+    INT n = pfs_dur_read(PINS_FILE, b, sizeof b);
     pins.n = 0;
     if (n >= 8 && get32(b) == PINS_MAGIC) {
         UW c = get32(b + 4);
@@ -67,7 +70,7 @@ static void pins_load(void)
             pins.n = (int)c;
         }
     }
-    pins_loaded = 1;
+    __atomic_store_n(&pins_loaded, 1, __ATOMIC_RELEASE);
     unlock();
 }
 static INT pins_save(void)
@@ -222,10 +225,10 @@ INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max)
 {
     if (!node || !ark || max <= 0) return 0;
     pins_load();
-    static arkp_pins c;
-    lock(); c = pins; unlock();
     INT m = 0;
-    for (int i = 0; i < c.n && m < max; i++, m++) { node[m] = c.p[i].node; cpy(ark[m], c.p[i].ark_pub, 32); }
+    lock();                        /* copied under it: the custody task and the page call this at once */
+    for (int i = 0; i < pins.n && m < max; i++, m++) { node[m] = pins.p[i].node; cpy(ark[m], pins.p[i].ark_pub, 32); }
+    unlock();
     return m;
 }
 
