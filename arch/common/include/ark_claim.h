@@ -53,4 +53,12 @@ int arkd_take(const uint8_t blk[ARKD_GIVE_LEN], const uint8_t my_sk[32], arkd_go
  * heir_sk is zero on every error. */
 int arkd_recover(const arkd_got *g, int m, uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used);
 
+/* ARK-RECOVER-EPOCH (audit-291): the same, but only the subsets whose shares all
+ * claim want_pub are tried (the heir public key in the owner's newest signed note),
+ * so k old shares of an earlier deposit sitting first in g do not stop the heir.
+ * want_pub NULL: arkd_recover. No subset claims want_pub with k shares: ARKD_E_FEW.
+ * -DARKC_NC_ANY_PUB: want_pub ignored ([arkc-epoch] red). */
+int arkd_recover_for(const arkd_got *g, int m, const uint8_t want_pub[32],
+                     uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used);
+
 #endif /* PKERNEL_ARK_CLAIM_H */

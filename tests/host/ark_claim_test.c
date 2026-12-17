@@ -18,12 +18,16 @@
  *                 is MISMATCH; one of epoch 1 and two of epoch 2 give the key from
  *                 the two; shares of two heir keys A, B (x1 x2 each): A, the first
  *                 matching subset; A x1 with B x2 only is E_FEW (no claim has k)
+ *   [arkc-epoch]  (ARK-RECOVER-EPOCH) k old shares of A (epoch 1) before k new of B
+ *                 (epoch 2): arkd_recover_for with B gives B, with A gives A, with a
+ *                 key nobody claims E_FEW, with NULL A (as arkd_recover)
  *   [arkc-args]   NULLs, m < 0, m > ARKD_GOT_MAX are E_ARG; m 0 is E_FEW
  * Falsifiers (run_ark_claim.sh nc):
  *   -DARKC_NC_NOCHECK (the first k distinct x combined, the public key not
  *                      compared)                  [arkc-bad] [arkc-forged] [arkc-mix]
  *   -DARKC_NC_FIRSTK  (compared, but only the first subset tried)
  *                                                 [arkc-bad] [arkc-mix]
+ *   -DARKC_NC_ANY_PUB (arkd_recover_for ignores want_pub)   [arkc-epoch]
  * Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>
@@ -201,6 +205,23 @@ int main(void)
         if (arkd_recover(ab, 4, out, &used) != ARKD_OK || memcmp(out, A, 32) != 0 || used != 3u) ok = 0;
         (void)pubB;
         check(ok, "[arkc-mix] epochs: one each MISMATCH, 1+2 the key from the two; A and B: A, A x1 + B x2 E_FEW");
+    }
+    {   /* [arkc-epoch] ARK-RECOVER-EPOCH: k old shares (A, epoch 1) first, then k new (B, epoch 2) */
+        int ok = 1;
+        uint8_t C[32], pubC[32];
+        key_fill(C, 3); arkc_x25519_base(pubC, C);
+        arkd_got o[ARKR_N_MAX], w[ARKR_N_MAX], g4[4];
+        if (run(A, 3, 1, 70, NULL, -1, o) != 3 || run(B, 3, 2, 71, NULL, -1, w) != 3) ok = 0;
+        g4[0] = o[0]; g4[1] = o[1]; g4[2] = w[0]; g4[3] = w[1];
+        used = 0; memset(out, 0xAA, 32);
+        if (arkd_recover_for(g4, 4, pubB, out, &used) != ARKD_OK || memcmp(out, B, 32) != 0 || used != 12u) ok = 0;
+        used = 0;
+        if (arkd_recover_for(g4, 4, pubA, out, &used) != ARKD_OK || memcmp(out, A, 32) != 0 || used != 3u) ok = 0;
+        memset(out, 0xAA, 32);
+        if (arkd_recover_for(g4, 4, pubC, out, NULL) != ARKD_E_FEW || !all_zero(out, 32)) ok = 0;
+        used = 0;
+        if (arkd_recover_for(g4, 4, NULL, out, &used) != ARKD_OK || memcmp(out, A, 32) != 0 || used != 3u) ok = 0;
+        check(ok, "[arkc-epoch] old A first, new B: want B gives B (used 12), want A gives A, want C E_FEW, NULL A");
     }
     {   /* [arkc-args] */
         int ok = 1;

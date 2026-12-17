@@ -3,10 +3,11 @@
 # arch/common/ark_claim.c (the custodian's share given to the heir, and the
 # heir's recover that compares the combined key with the claimed heir public
 # key), built with ASan and UBSan.
-#   plain: "[ark-claim] ALL PASS" (exit 0, 7 PASS lines) or RED (1)
+#   plain: "[ark-claim] ALL PASS" (exit 0, 8 PASS lines) or RED (1)
 #   nc:    each falsifier reddens exactly its check(s):
 #          -DARKC_NC_NOCHECK [arkc-bad] [arkc-forged] [arkc-mix],
-#          -DARKC_NC_FIRSTK [arkc-bad] [arkc-mix];
+#          -DARKC_NC_FIRSTK [arkc-bad] [arkc-mix],
+#          -DARKC_NC_ANY_PUB [arkc-epoch];
 #          "[ark-claim] NC RED as expected" (0) or NC FAIL (1). ~5 s.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,7 +23,7 @@ if [ "$MODE" != nc ]; then
     $CC $CF -fsanitize=address,undefined -fno-sanitize-recover=all $SRC -o "$W/plain" \
         || { echo "[ark-claim] build FAILED"; exit 1; }
     "$W/plain" | tee "$W/plain.log"
-    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 7 ]; then
+    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 8 ]; then
         echo "[ark-claim] ALL PASS"; exit 0
     fi
     echo "[ark-claim] RED"; exit 1
@@ -38,5 +39,6 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
 }
 nc ARKC_NC_NOCHECK "[arkc-bad] [arkc-forged] [arkc-mix] "
 nc ARKC_NC_FIRSTK "[arkc-bad] [arkc-mix] "
+nc ARKC_NC_ANY_PUB "[arkc-epoch] "
 if [ "$bad" = 0 ]; then echo "[ark-claim] NC RED as expected"; exit 0; fi
 echo "[ark-claim] NC FAIL"; exit 1

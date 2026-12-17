@@ -108,3 +108,11 @@ int arkd_recover(const arkd_got *g, int m, uint8_t heir_sk[ARKD_KEY_LEN], unsign
     }
     return cands ? ARKD_E_MISMATCH : ARKD_E_FEW;
 }
+
+/* test-first: the shape only (want_pub not used yet) */
+int arkd_recover_for(const arkd_got *g, int m, const uint8_t want_pub[32],
+                     uint8_t heir_sk[ARKD_KEY_LEN], unsigned *used)
+{
+    (void)want_pub;
+    return arkd_recover(g, m, heir_sk, used);
+}
