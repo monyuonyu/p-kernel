@@ -1461,6 +1461,7 @@ static INT heir_rotate(void)
  * -DARK_WK_NC_EVERY: checks on every tick (Q4 red). */
 #define CKAT_FILE "ark.heir.ckat"
 #define CK_WEEK_S (7u * 86400u)
+#define CK_HOLD_S 600u
 static void ckat_put(uint64_t t)
 {
     U1 b[8];
@@ -1731,8 +1732,20 @@ void ark_rec_tick(void)                   /* a check then could split again for 
 #else
         else if (now >= at + CK_WEEK_S) {
 #endif
-            P("[ark-depo] a week since the last check: checking\r\n");
-            depo_check();
+            /* too few custodians alive: maybe a moment's blink of SWIM, or they are restarting.
+             * Nobody is looking, so wait CK_HOLD_S and look again before taking a new key */
+            INT al = depo_alive(), need = arkr_need(al, depo.rec.k) == 1, hold = 0;
+#ifndef ARK_WK_NC_NO_HOLD
+            static uint64_t need_at;
+            if (!need) need_at = 0;
+            else if (need_at == 0 || now < need_at) {
+                need_at = now; hold = 1;
+                P("[ark-depo] a week since the last check: alive="); pdec((UW)al); P(" of n="); pdec((UW)depo.rec.n);
+                P(" k="); pdec((UW)depo.rec.k); P(", looking again in 10 minutes before splitting again\r\n");
+            } else if (now - need_at < CK_HOLD_S) hold = 1;
+            else need_at = 0;
+#endif
+            if (!hold) { P("[ark-depo] a week since the last check: checking\r\n"); depo_check(); }
         }
     }
     rec_release();
