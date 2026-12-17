@@ -34,6 +34,10 @@
 #   nc-heir-blind  the page drops the deposit of the reply (always "not deposited"):
 #                  A12-dep FAIL, A12-now A12-change PASS
 #   nc-heir-clear  "change" posts "clear": A12-change FAIL, A12-now A12-clear PASS
+# The devices that keep the shares (A13, 2026-12-17; fixed before the screen was written):
+#   nc-give-all    the button sends every listed device, not the ticked ones:
+#                  A13-post FAIL, A13-list A13-few PASS
+#   nc-give-ticked the boxes are ticked from the start: A13-list FAIL, A13-alone PASS
 # The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
 # anchor must not turn into a silent green).
@@ -49,7 +53,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${ARK_DOM_PORT:-17841}"
-ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char nc-heir-blind nc-heir-clear}"
+ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char nc-heir-blind nc-heir-clear nc-give-all nc-give-ticked}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/arkdom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -85,7 +89,8 @@ want() {  # <arm> <PASS|FAIL> <check>...
 
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
      A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap
-     A12-now A12-bad A12-change A12-dep A12-clear A12-none"
+     A12-now A12-bad A12-change A12-dep A12-clear A12-none
+     A13-alone A13-list A13-few A13-post A13-state A13-none"
 # shellcheck disable=SC2086
 if arm plain "$SRC"; then want plain PASS $ALL; fi
 case " $ARMS " in *" nc-no-header "*)
@@ -163,6 +168,16 @@ case " $ARMS " in *" nc-heir-clear "*)
         if arm nc-heir-clear "$WORK/hclear.html"; then want nc-heir-clear FAIL A12-change; want nc-heir-clear PASS A12-now A12-clear; fi
     else REDS="$REDS nc-heir-clear-anchor"; fi ;;
 *) REDS="$REDS nc-heir-clear-skipped" ;; esac
+case " $ARMS " in *" nc-give-all "*)
+    if mutate "$WORK/gall.html" 'body:/*GV-PICK*/pick.join(" ")' 'body:gvRows.map(x=>x.node).join(" ")'; then
+        if arm nc-give-all "$WORK/gall.html"; then want nc-give-all FAIL A13-post; want nc-give-all PASS A13-list A13-few; fi
+    else REDS="$REDS nc-give-all-anchor"; fi ;;
+*) REDS="$REDS nc-give-all-skipped" ;; esac
+case " $ARMS " in *" nc-give-ticked "*)
+    if mutate "$WORK/gtick.html" 'c.checked=/*GV-TICK*/keep.has(x.node);' 'c.checked=true;'; then
+        if arm nc-give-ticked "$WORK/gtick.html"; then want nc-give-ticked FAIL A13-list; want nc-give-ticked PASS A13-alone; fi
+    else REDS="$REDS nc-give-ticked-anchor"; fi ;;
+*) REDS="$REDS nc-give-ticked-skipped" ;; esac
 make -C "$BOOT" clean >/dev/null 2>&1
 echo "[ark-dom] logs: /tmp/ark_dom_<arm>_<node>.log"
 if [ -z "$REDS" ]; then echo "[ark-dom] ALL PASS"; exit 0; fi
