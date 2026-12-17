@@ -704,7 +704,7 @@ finally:                                  # never leave a node on the port (the 
             p.kill()
             p.wait()
 ALLC = ["A8-url", "A8-ask", "A8-order", "A8-key", "A8-clear", "A8-header", "A8-heir", "A8-rec", "A8-done",
-        "A8-later", "A8-resume", "A8-skip"] + A10 + A11
+        "A8-later", "A8-resume", "A8-skip"] + A10 + A11 + A12 + ["A12-none"]
 for c in ALLC:                            # a check the run never reached is a red
     if c not in RESULTS:
         res(c, False, "not reached")
