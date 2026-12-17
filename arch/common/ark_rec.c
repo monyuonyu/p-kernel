@@ -1455,10 +1455,32 @@ static INT heir_rotate(void)
 /* 4d-2: `ark heir check` counts the custodians of the deposit SWIM holds ALIVE; when
  * fewer than k+1 are (arkr_need, H5) it rotates the heir key and deposits again over
  * the pinned peers that are alive now (fewer than 3: refused, the old deposit stays) */
+/* 4d-3 (ark-handover.md): the time of the last check (any check, typed or not), in the
+ * node-local file ark.heir.ckat; the custody task (ark_cust.c) runs ark_rec_tick every
+ * minute and checks by itself when a week has passed since it.
+ * -DARK_WK_NC_EVERY: checks on every tick (Q4 red). */
+#define CKAT_FILE "ark.heir.ckat"
+#define CK_WEEK_S (7u * 86400u)
+static void ckat_put(uint64_t t)
+{
+    U1 b[8];
+    for (INT i = 0; i < 8; i++) b[i] = (U1)(t >> (8 * i));
+    if (pfs_dur_write(CKAT_FILE, b, 8) != 0) P("[ark-depo] error: ark.heir.ckat not written\r\n");
+}
+static INT ckat_get(uint64_t *t)
+{
+    U1 b[9];
+    if (pfs_dur_read(CKAT_FILE, b, sizeof b) != 8) return -1;
+    *t = 0;
+    for (INT i = 0; i < 8; i++) *t |= (uint64_t)b[i] << (8 * i);
+    return 0;
+}
+
 static void depo_check(void)
 {
     INT h = depo_load();
     if (h != 1) { P(h == 0 ? "[ark-depo] check: nothing deposited\r\n" : "[ark-depo] check: ark.heir.depo unreadable\r\n"); return; }
+    ckat_put(ark_cust_now_s());
     INT alive = 0;
     for (INT i = 0; i < depo.rec.n; i++) {
 #ifdef ARK_RCK_NC_COUNT_PINNED
@@ -1680,6 +1702,31 @@ INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
     rec_release();
 #endif
     return 1;
+}
+
+/* 4d-3: from the custody task (ark_cust.c), once a minute (every 2 s in the test-clock
+ * build). Silent unless a check is due; does nothing while the shell or the page holds
+ * the records, or when nothing is deposited. The first tick after a deposit starts the
+ * week. */
+void ark_rec_tick(void (*pr)(const char *))
+{
+    if (rec_take() != 0) return;
+    void (*sp)(const char *) = P;
+    P = pr;
+    if (depo_load() == 1) {
+        uint64_t now = ark_cust_now_s(), at = 0;
+        if (ckat_get(&at) != 0) ckat_put(now);
+#ifdef ARK_WK_NC_EVERY
+        else {
+#else
+        else if (now >= at + CK_WEEK_S) {
+#endif
+            P("[ark-depo] a week since the last check: checking\r\n");
+            depo_check();
+        }
+    }
+    P = sp;
+    rec_release();
 }
 
 /* ==== the galaxy routes (ark-entry.md 7.2 1-4): the same functions as the shell ====

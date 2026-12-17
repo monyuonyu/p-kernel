@@ -75,6 +75,14 @@ static claim_file clf;                     /* the custody task, and recover unde
 static ID  cl_sem = -1;
 static long clock_off;                     /* -DARK_CUST_TEST_CLOCK: `ark heir clock <days>` */
 static uint64_t now_s(void) { return (uint64_t)(time(NULL) + clock_off); }
+uint64_t ark_cust_now_s(void) { return now_s(); }
+/* 4d-3: the owner's weekly check of its deposit (ark_rec.c), run from this task */
+extern void ark_rec_tick(void (*pr)(const char *));
+#ifdef ARK_CUST_TEST_CLOCK
+#define ARK_TICK_MS 2000
+#else
+#define ARK_TICK_MS 60000
+#endif
 
 static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
 static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
@@ -276,7 +284,7 @@ static void cust_task(INT stacd, void *exinf)
     (void)stacd; (void)exinf;
     static U1 m[MSG_MAX];
     for (;;) {
-        tk_wai_sem(work_sem, 1, TMO_FEVR);
+        (void)tk_wai_sem(work_sem, 1, ARK_TICK_MS);         /* E_TMOUT: the tick only */
         for (INT i = 0; i < INBOX; i++) {
             if (!__atomic_load_n(&inbox_used[i], __ATOMIC_ACQUIRE)) continue;
             UH len = inbox_len[i];
@@ -288,6 +296,7 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
             else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
         }
+        ark_rec_tick(con);
     }
 }
 

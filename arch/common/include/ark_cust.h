@@ -17,6 +17,7 @@
 #ifndef PKERNEL_ARK_CUST_H
 #define PKERNEL_ARK_CUST_H
 
+#include <stdint.h>
 #include "kernel.h"
 
 #define ARKCUST_MAGIC       0x314C5041u    /* "APL1" little endian */
@@ -32,6 +33,8 @@ INT  ark_cust_rx(UW src, const UB *d, UH len);
  * rotate by hand the deposit's key is the old one, ARK-ROTATE-HEAD) */
 INT  ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub[32],
                    UW epoch, const U1 head[32], void (*pr)(const char *));
+/* this node's clock in seconds (time(NULL); `ark heir clock` moves it in test builds) */
+uint64_t ark_cust_now_s(void);
 /* `ark heir kept` */
 void ark_cust_list(void (*pr)(const char *));
 /* 4c-3b: `ark heir claim <owner> <node>` (the heir offers with this node's ark
