@@ -1355,8 +1355,9 @@ jobs:
           grep -aF '[ark-rot] ALL PASS' ark_rot.log
       # 4d-2: `ark heir check` (relay + 6 nodes): Q1 all custodians alive = no change, Q2 one
       # killed = a new heir key and n=3 k=2 epoch=2 over the alive ones, Q3 the heir recovers
-      # the new key and reads the heir record. Needs the clock verb. ~4 min.
-      - name: ark heir check after a custodian dies (Q1-Q3)
+      # the new key and reads the heir record; Q4 (4d-3) nobody types check: nothing at +6 days,
+      # a check by itself at 7. Needs the clock verb. ~5 min.
+      - name: ark heir check after a custodian dies, and by itself after a week (Q1-Q4)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
