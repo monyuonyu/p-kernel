@@ -37,6 +37,7 @@ static INT       myrec_ok, myrec_busy;
 static volatile UW  ask_node = NO_ASK;
 static volatile INT ask_done, ask_res;
 static UW        unsolicited;
+static INT       ask_busy;                /* who asks or forgets (both write ark.pins) */
 
 static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
 static void put32(U1 *p, UW v) { p[0] = (U1)v; p[1] = (U1)(v >> 8); p[2] = (U1)(v >> 16); p[3] = (U1)(v >> 24); }
@@ -209,7 +210,6 @@ static INT ask_open(UW node, void (*pr)(const char *))      /* holds ask_busy */
 /* the shell and the custody task (4e, the page's deposit) both ask: one at a time */
 INT ark_peer_ask(UW node, void (*pr)(const char *))
 {
-    static INT ask_busy;
     if (drpc_my_node == PK_NODE_NONE) { pr("[ark-peer] ask: no network yet\r\n"); return -1; }
     if (node == drpc_my_node) { pr("[ark-peer] ask: that is this node (ark peer self)\r\n"); return -2; }
     if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] ask: another ask is open, try again\r\n"); return -3; }
@@ -255,11 +255,13 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         dec(s, (UW)c.n); dec(q, unsolicited);
         pr("[ark-peer] pins: "); pr(s); pr(" (unsolicited answers dropped: "); pr(q); pr(")\r\n");
     } else if (is(a, n, "forget") && num(a + n, al - n, &v) == 0) {
+        if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] forget: an ask is open, try again\r\n"); return; }
         pins_load();
         lock(); INT f = arkp_forget(&pins, v); unlock();
         char s[12]; dec(s, v);
         if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
         else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
+        __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
     } else {
         pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
     }
