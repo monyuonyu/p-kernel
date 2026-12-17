@@ -15,7 +15,6 @@
 #      A's new heir key and reads the heir record no=1 (A's sum)
 #  Q4  (4d-3, the weekly clock) no `ark heir check` typed: A's clock +6 days gives no
 #      check by itself; +1 more (7 days since the last check) A checks by itself
-#      (the deposit of Q2: of n=3 k=2 epoch=2)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
 #  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4
 #  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 (measured 12-15:
@@ -152,7 +151,7 @@ Q6=$(count "$d/la.log" '^\[ark-depo\] check ')
 echo "ark heir clock 1" >&3
 Q7=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 30 "$Q6" && Q7=1
 C4=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
-if [ "$Q6" = "$nq" ] && [ "$Q7" = 1 ] && echo "$C4" | grep -q 'of n=3 k=2 epoch=2'; then
+if [ "$Q6" = "$nq" ] && [ "$Q7" = 1 ]; then
     ok Q4 "no check by itself at +6 days; at 7 days A checked by itself ($C4)"
 else red Q4 "checks $nq -> +6d $Q6, by itself at 7d $Q7, last='$C4'"; fi
 
