@@ -8,10 +8,15 @@
 #  G2  refused, and nothing is asked or deposited: no heir chosen (409); then, with an
 #      heir: two devices, the same one twice, this node itself, six devices (400)
 #  G3  "1 2 3 9" (no node 9): 200, then state=noanswer node=9, and NOTHING is
-#      deposited (not over the three that answered: the person asked for four)
+#      deposited (not over the three that answered: the person asked for four), and 1 2 3
+#      are not left pinned (2026-12-18: a later split again would give them a share)
 #  G4  E is pinned from the shell too; "1 2 3" from the page: state=done, the deposit is
 #      n=3 k=2 over exactly 1 2 3, B C D keep the sign of life and E does not
+#  G5  "1 2 4 9" after that: noanswer 9 again, and the pins that were there before this
+#      request (1 2 3 4) stay
 # Negatives (ARK_GIVE_EXPECT_RED):
+#  -DARK_GIVE_NC_KEEP_PINS  (a stopped request leaves its pins)             -> G3
+#  -DARK_GIVE_NC_DROP_ALL   (it drops the pins it did not make too)         -> G5
 #  -DARK_GIVE_NC_ANYWAY     (one did not answer: deposits over the others) -> G3
 #  -DARK_GIVE_NC_ALL_PINNED (over every pinned peer, not the picked ones)   -> G4
 # Usage: tests/host/run_ark_give.sh (ARK_GIVE_BIN: default boot/linux_x86_64/p-kernel)
@@ -100,10 +105,11 @@ if [ "$c0 $c1 $c2 $c3 $c4" = "409 400 400 400 400" ] && [ "$(ndep)" = 0 ] && [ "
 else red G2 "codes $c0 $c1 $c2 $c3 $c4 deposits $(ndep) B asked $np"; fi
 
 # G3
-c5=$(code "1 2 3 9"); s3=$(state); sleep 2
-if [ "$c5" = 200 ] && [ "$s3" = "noanswer 9" ] && [ "$(ndep)" = 0 ] && pg "$U/ark/heir" | grep -q '"deposit":null'; then
-    ok G3 "node 9 did not answer: the page says which, nothing deposited"
-else red G3 "code $c5 state '$s3' deposits $(ndep)"; fi
+pins() { peers | grep -oE '"node":[0-9]+,"alive":[01],"pinned":1' | sed 's/^"node":\([0-9]*\).*/\1/' | tr '\n' ' '; }
+c5=$(code "1 2 3 9"); s3=$(state); sleep 2; p3=$(pins)
+if [ -z "$p3" ] && [ "$c5" = 200 ] && [ "$s3" = "noanswer 9" ] && [ "$(ndep)" = 0 ] && pg "$U/ark/heir" | grep -q '"deposit":null'; then
+    ok G3 "node 9 did not answer: the page says which, nothing deposited, nobody left pinned"
+else red G3 "code $c5 state '$s3' deposits $(ndep) pinned '$p3'"; fi
 
 # G4
 echo "ark peer ask 4" >&3; wait_for "$d/la.log" '\[ark-peer\] ask 4: ' 30
@@ -121,6 +127,12 @@ if [ "$c6" = 200 ] && [ "$s4" = "done 0" ] && echo "$DP" | grep -q 'n=3 k=2 ' &&
    && pg "$U/ark/heir" | grep -q '"deposit":{"n":3,"k":2,'; then
     ok G4 "deposited over exactly the three picked; B C D keep the sign of life, E (pinned, not picked) does not"
 else red G4 "code $c6 state '$s4' deposit '$DP' nodes '$NODES' kept '$K'"; fi
+
+# G5
+p4=$(pins); c7=$(code "1 2 4 9"); sleep 1; s5=$(state); p5=$(pins)
+if [ "$c7" = 200 ] && [ "$s5" = "noanswer 9" ] && [ "$p4" = "1 2 3 4 " ] && [ "$p5" = "1 2 3 4 " ]; then
+    ok G5 "a stopped request keeps the pins that were there before it"
+else red G5 "code $c7 state '$s5' pinned '$p4' -> '$p5'"; fi
 
 for f in 3 4 5 6 7; do { echo "quit" >&$f; } 2>/dev/null; done
 bad="${bad# }"

@@ -1973,14 +1973,26 @@ INT ark_heir_http_give(const char *b, INT len)
 void ark_rec_give_run(void)
 {
     if (__atomic_load_n(&give_st, __ATOMIC_ACQUIRE) != 1) return;
-    INT st = 2;
+    INT st = 2; U1 mine[ARKR_N_MAX] = { 0 };        /* pinned by this request */
     for (INT i = 0; i < give_n; i++) {     /* not under the records' flag: the page stays usable */
         INT r = ark_peer_ask(give_node[i], con);
         for (INT t = 0; r == -3 && t < 20; t++) { tk_dly_tsk(1000); r = ark_peer_ask(give_node[i], con); }
-        if (r == 0) continue;
+        if (r >= 0) { mine[i] = (U1)(r == 1); continue; }
         give_at = give_node[i]; st = r == -2 ? 4 : 3;
 #ifndef ARK_GIVE_NC_ANYWAY
         con("[ark-depo] the page's deposit stops: a picked device did not give its key\r\n");
+        /* the weekly check splits again over the pinned: one the person picked only here,
+         * and then perhaps not again, must not get a share from it */
+#ifndef ARK_GIVE_NC_KEEP_PINS
+        for (INT j = 0; j < i; j++) {
+#ifdef ARK_GIVE_NC_DROP_ALL
+            mine[j] = 1;
+#endif
+            for (INT t = 0; mine[j] && ark_peer_drop(give_node[j], con) == -3 && t < 20; t++) tk_dly_tsk(1000);
+        }
+#else
+        (void)mine;
+#endif
         __atomic_store_n(&give_st, st, __ATOMIC_RELEASE);
         return;
 #endif
