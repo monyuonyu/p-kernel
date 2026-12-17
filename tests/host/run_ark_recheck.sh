@@ -24,11 +24,13 @@
 #      blink of SWIM); +1 day: A checks (alive=2 need=1; 2 pinned alive, not split again)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
 #  -DARK_WK_NC_NO_HOLD (checks and splits again at once)       -> Q6
-#  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4
-#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 Q5 (measured 12-15:
+#  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4 Q6
+#  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 Q5 Q6 (measured 12-15:
 #      the old deposit is k=3, two shares do not recover; the first guess said Q2)
 #  -DARK_RCK_NC_NO_ROTATE (deposits again with the same key)    -> Q2
-#  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3) -> Q2 Q3
+#  -DARK_RCK_NC_DEPO_ALL (deposits over every pinned peer, D too: n=4 k=3)
+#      -> Q2 Q3 Q4 Q6 (measured 12-18: with the dead D in the deposit it stays short, so the
+#      look at 7 days waits its 10 minutes (Q4) and that wait is over by Q6)
 # Usage: tests/host/run_ark_recheck.sh (ARK_RCK_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-rck] ALL PASS (0) / RED (1); NC RED as expected (0) / NC FAIL (1). ~4 min.
 # ===========================================================================
