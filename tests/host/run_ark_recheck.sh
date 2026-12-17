@@ -13,7 +13,11 @@
 #      over B C E only; B C E keep epoch=2 with the new key
 #  Q3  F offers to B and C, their clocks +180 days, F offers again: recover gives
 #      A's new heir key and reads the heir record no=1 (A's sum)
+#  Q4  (4d-3, the weekly clock) no `ark heir check` typed: A's clock +6 days gives no
+#      check by itself; +1 more (7 days since the last check) A checks by itself
+#      (the deposit of Q2: of n=3 k=2 epoch=2)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
+#  -DARK_WK_NC_EVERY (checks on every tick, not weekly)        -> Q4
 #  -DARK_RCK_NC_COUNT_PINNED (counts the pinned, not the alive) -> Q2 Q3 (measured 12-15:
 #      the old deposit is k=3, two shares do not recover; the first guess said Q2)
 #  -DARK_RCK_NC_NO_ROTATE (deposits again with the same key)    -> Q2
@@ -47,7 +51,7 @@ unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 sleep 1
 node() {  # <id> <tag> <dir>
     exec env PKERNEL_NODE_ID="$1" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/$3" \
-        PKERNEL_RELAY="127.0.0.1:$PORT" timeout 600 "$BIN" < "$d/f$2" >> "$d/l$2.log" 2>&1
+        PKERNEL_RELAY="127.0.0.1:$PORT" timeout 700 "$BIN" < "$d/f$2" >> "$d/l$2.log" 2>&1
 }
 for t in a b c d e f; do mkdir -p "$d/d$t"; mkfifo "$d/f$t"; done
 node 1 a da & PA=$!; exec 3<>"$d/fa"
@@ -138,6 +142,19 @@ G1=$(count "$d/lf.log" "^\\[ark-heir\\] got no=1 seq=2 len=[0-9]+ sha256=$S1")
 if [ -n "$K2" ] && echo "$R3" | grep -q "recovered shares=2 heir=${K2:0:16}" && [ -n "$S1" ] && [ "$G1" -ge 1 ]; then
     ok Q3 "F recovered A's new heir key from B and C and read no=1"
 else red Q3 "b='$(ans 1)' c='$(ans 2)' recover='$R3' key=${K2:0:16} no=1 $G1"; fi
+
+# Q4 (4d-3): nobody types `ark heir check`. A's clock +6 days: no check line by itself
+# within 12 s; +1 more day (7 since the last check): A checks by itself within 30 s
+nq=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 6" >&3; wait_for "$d/la.log" '\[ark-cust\] clock' 10
+sleep 12
+Q6=$(count "$d/la.log" '^\[ark-depo\] check ')
+echo "ark heir clock 1" >&3
+Q7=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 30 "$Q6" && Q7=1
+C4=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
+if [ "$Q6" = "$nq" ] && [ "$Q7" = 1 ] && echo "$C4" | grep -q 'of n=3 k=2 epoch=2'; then
+    ok Q4 "no check by itself at +6 days; at 7 days A checked by itself ($C4)"
+else red Q4 "checks $nq -> +6d $Q6, by itself at 7d $Q7, last='$C4'"; fi
 
 for f in 3 4 5 7 8; do echo "quit" >&$f 2>/dev/null; done
 reds="$(echo $bad)"
