@@ -2153,6 +2153,11 @@ jobs:
             ARK_RCK_EXPECT_RED="${nc#*:}" timeout 900 tests/host/run_ark_recheck.sh | tee "ark_rck_${nc%%:*}.log" || true
             grep -aF "[ark-rck] NC RED as expected" "ark_rck_${nc%%:*}.log"
           done
+          # 4d-3: the custody task checks on every tick, not a week after the last check (Q4)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_WK_NC_EVERY" >/dev/null
+          ARK_RCK_EXPECT_RED="Q4" timeout 900 tests/host/run_ark_recheck.sh | tee ark_rck_EVERY.log || true
+          grep -aF "[ark-rck] NC RED as expected" ark_rck_EVERY.log
           # ark-handover.md section 8 4a slice 2: the pin not checked -> a reinstalled node taken without forget
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
