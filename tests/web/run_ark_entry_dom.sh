@@ -88,7 +88,7 @@ want() {  # <arm> <PASS|FAIL> <check>...
 }
 
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
-     A10-btn A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap
+     A10-btn A10-name A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap
      A12-now A12-bad A12-change A12-dep A12-clear A12-none
      A13-alone A13-list A13-few A13-post A13-state A13-none"
 # shellcheck disable=SC2086

@@ -209,7 +209,7 @@ def consent(pg):
 
 REC2 = "二つ目の記録 \n  字下げと行末の空白  \n"
 EDIT0 = "書き直した一つ目\n\tタブ "
-A10 = ["A10-btn", "A10-list", "A10-new", "A10-view", "A10-vis", "A10-learn", "A10-edit"]
+A10 = ["A10-btn", "A10-name", "A10-list", "A10-new", "A10-view", "A10-vis", "A10-learn", "A10-edit"]
 
 
 def rec_rows(tok):
@@ -238,6 +238,8 @@ def a10(pg, tok):
     """ark-entry.md 7.2 1, 3, 5: the records screen after the first run (node 1 holds
     record 0 = REC_TEXT, self / no, seq 1). Checks fixed before the screen was written:
       A10-btn   the dock has #brec once the backup is written down
+      A10-name  the dock's two books do not share a name in any language (#blog is the
+                star's log, #brec the person's records; Japanese called both the same)
       A10-list  #brec opens #arkrecs; #arlist has one .arrow per record (data-no)
       A10-new   #arnew + #arnewsave keep a second record byte for byte; the list has 2,
                 the newest first (audit-207, added after the screen was written)
@@ -252,6 +254,10 @@ def a10(pg, tok):
         for c in A10[1:]:
             res(c, False, "no #brec")
         return
+    same = pg.evaluate("""()=>{ const keep=curLang, bad=[], t=id=>document.getElementById(id).textContent.replace(/^\\S+\\s+/,"").trim();
+        for(const l of Object.keys(I18N)){ curLang=l; applyStrings(); if(t("blog")===t("brec")) bad.push(l+":"+t("brec")); }
+        curLang=keep; applyStrings(); return bad; }""")
+    res("A10-name", same == [], "the same name: %r" % same)
     pg.click("#brec")
     lst = wait_shown(pg, "#arkrecs", 10) and poll(pg, lambda: dom_rows(pg) == ["0"])
     res("A10-list", lst, "rows=%s" % dom_rows(pg))
