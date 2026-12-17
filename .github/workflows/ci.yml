@@ -1357,7 +1357,8 @@ jobs:
       # killed = a new heir key and n=3 k=2 epoch=2 over the alive ones, Q3 the heir recovers
       # the new key and reads the heir record; Q4 (4d-3) nobody types check: nothing at +6 days,
       # a check by itself at 7. Needs the clock verb. ~5 min.
-      - name: ark heir check after a custodian dies, and by itself after a week (Q1-Q4)
+      # Q5: GET /ark/heir (the records screen) gives the same deposit and the alive count.
+      - name: ark heir check after a custodian dies, by itself after a week, and on the page (Q1-Q5)
         run: |
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
@@ -2147,8 +2148,8 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_HEIR_NC_NO_REWRAP >/dev/null
           ARK_ROT_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_rotate.sh | tee ark_rot_NO_REWRAP.log || true
           grep -aF "[ark-rot] NC RED as expected" ark_rot_NO_REWRAP.log
-          # 4d-2: counts the pinned (Q2 Q3) / no new key (Q2) / deposits over the dead one too (Q2 Q3)
-          for nc in "COUNT_PINNED:Q2 Q3" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3"; do
+          # 4d-2: counts the pinned (Q2 Q3, and Q5 the page) / no new key (Q2) / deposits over the dead one too (Q2 Q3)
+          for nc in "COUNT_PINNED:Q2 Q3 Q5" "NO_ROTATE:Q2" "DEPO_ALL:Q2 Q3"; do
             make -C boot/linux_x86_64 clean >/dev/null
             make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_RCK_NC_${nc%%:*}" >/dev/null
             ARK_RCK_EXPECT_RED="${nc#*:}" timeout 900 tests/host/run_ark_recheck.sh | tee "ark_rck_${nc%%:*}.log" || true
@@ -5826,7 +5827,7 @@ jobs:
       # headless Chromium: consent -> key backup -> heir -> first record, the pass on
       # every request, the record byte for byte. Two negatives mutate galaxy.html inside
       # the script (no token header; the entry starts on the heir step). ~3 builds.
-      - name: Ark entry first screens (A8, headless Chromium against a real node)
+      - name: Ark entry first screens, records and the heir line (A8 A10-A12, headless Chromium against a real node)
         run: |
           timeout 1500 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
