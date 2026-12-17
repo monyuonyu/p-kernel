@@ -19,7 +19,8 @@
 #      deposit as `ark heir depo` says it (n, k, epoch, stale) with the checked time, and
 #      the custodians alive now: E is killed -9, nobody types a check, and alive goes down
 #      by one within 120 s
-#  Q6  (the hold) with E dead (2 of n=3 k=2 alive: need=1) A's clock +7 days: by itself A
+#  Q6  (the hold) with E dead (2 of n=3 k=2 alive: need=1) A says nothing for 10 s (the
+#      week is not over); then A's clock +7 days: by itself A
 #      says it looks again in 10 minutes and does NOT check (no new key on a moment's
 #      blink of SWIM); +1 day: A checks (alive=2 need=1; 2 pinned alive, not split again)
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_RCK_EXPECT_RED):
@@ -181,6 +182,8 @@ echo "ark heir depo" >&3; wait_more "$d/la.log" '^\[ark-depo\] depo ' 10 "$nd"
 L5=$(clean "$d/la.log" | grep -a '^\[ark-depo\] depo ' | tail -1 | sed 's/.* n=\([0-9]*\) k=\([0-9]*\) epoch=\([0-9]*\) .* stale=\([01]\).*/"n":\1,"k":\2,"epoch":\3,"stale":\4/')
 J1=$(pg "$U/ark/heir")
 A1=$(echo "$J1" | sed -n 's/.*"alive":\([0-9]*\).*/\1/p')
+WL='^\[ark-depo\] a week since the last check: .* looking again in 10 minutes'
+ne=$(count "$d/la.log" "$WL")                    # before E dies (Q6)
 kd=$(ps -o pid= --ppid "$PE" 2>/dev/null); kill -9 $kd "$PE" 2>/dev/null; exec 7>&-; wait "$PE" 2>/dev/null; PE=
 A2=$A1; i=0
 while [ -n "$A1" ] && [ "$i" -lt 60 ]; do
@@ -192,8 +195,10 @@ if [ -n "$A1" ] && echo "$J1" | grep -qF "$L5" && echo "$J1" | grep -qE '"checke
     ok Q5 "the page's deposit is the shell's ($L5), alive $A1 -> $A2 when E died"
 else red Q5 "shell='$L5' json='$J1' alive $A1 -> $A2 (mid '${MID:0:8}' done '$(head -c 60 "$d/p3")')"; fi
 
-# Q6
-WL='^\[ark-depo\] a week since the last check: .* looking again in 10 minutes'
+# Q6: E is dead but the week is not over: several ticks (2 s each) pass and A says nothing.
+# Without this wait EVERY was green here when no tick fell between SWIM seeing E dead and
+# the clock below (audit-293: red on Q4 only, 1 of 1)
+EARLY=0; wait_more "$d/la.log" "$WL" 10 "$ne" && EARLY=1
 nw=$(count "$d/la.log" "$WL"); nq=$(count "$d/la.log" '^\[ark-depo\] check ')
 echo "ark heir clock 7" >&3
 W6=0; wait_more "$d/la.log" "$WL" 12 "$nw" && W6=1
@@ -202,9 +207,9 @@ Q6a=$(count "$d/la.log" '^\[ark-depo\] check ')
 echo "ark heir clock 1" >&3
 Q6b=0; wait_more "$d/la.log" '^\[ark-depo\] check ' 15 "$Q6a" && Q6b=1
 C6=$(clean "$d/la.log" | grep -a '^\[ark-depo\] check ' | tail -1)
-if [ "$W6" = 1 ] && [ "$Q6a" = "$nq" ] && [ "$Q6b" = 1 ] && echo "$C6" | grep -q 'alive=2 .*need=1'; then
+if [ "$EARLY" = 0 ] && [ "$W6" = 1 ] && [ "$Q6a" = "$nq" ] && [ "$Q6b" = 1 ] && echo "$C6" | grep -q 'alive=2 .*need=1'; then
     ok Q6 "too few alive: A looked again after 10 minutes before checking ($C6)"
-else red Q6 "said so $W6, checks at once $nq -> $Q6a, checked later $Q6b, last='$C6'"; fi
+else red Q6 "said so before the week $EARLY, after it $W6, checks at once $nq -> $Q6a, checked later $Q6b, last='$C6'"; fi
 
 for f in 3 4 5 7 8; do { echo "quit" >&$f; } 2>/dev/null; done
 reds="$(echo $bad)"
