@@ -20,11 +20,17 @@
 #  R6  (4c-4) A writes a new heir record no=3 without `ark heir life`: B and C
 #      keep a newer note by themselves, E's next offer to B waits 180 days
 #      again, and after +180 more days E's recover reads no=3 (A's sum)
+#  R8  (ARK-ROTATE-HEAD, run before R7) A does `ark heir rotate` by hand and
+#      writes a record before depositing again: the note that goes out by
+#      itself is still for the deposited (old) key, so it must carry the old
+#      chain's head; after +180 days E's recover with the old key reads no=3
+#      again (the head of the new chain does not open with it)
 #  R7  (4c-5) A clears the heir without `life`: C keeps a note with no heirs
 #      by itself, and E offering C again is refused
 # Build with -DARK_CUST_TEST_CLOCK (`ark heir clock <days>`). Negatives:
 # -DARKH_NC_NO_WAIT -> R1 R3, -DARKH_NC_NO_NEWER -> R3,
-# -DARK_HEIR_NC_SELF_TOO -> R5, -DARK_LIFE_NC_NO_AUTO -> R6, -DARK_CUST_NC_CLEAR_SILENT -> R7
+# -DARK_HEIR_NC_SELF_TOO -> R5, -DARK_LIFE_NC_NO_AUTO -> R6, -DARK_CUST_NC_CLEAR_SILENT -> R7,
+# -DARK_ROT_NC_NEW_HEAD -> R8
 # (ARK_CLAIM_EXPECT_RED).
 # Usage: tests/host/run_ark_claim_live.sh (ARK_CLAIM_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-claim-live] ALL PASS (0) / RED (1); with ARK_CLAIM_EXPECT_RED: NC
@@ -175,6 +181,32 @@ G3=$(count "$d/le.log" "^\\[ark-heir\\] got no=3 seq=2 len=[0-9]+ sha256=$S3")
 if [ "$K6" = 1 ] && echo "$W6" | grep -q 'wait days=180' && [ -n "$S3" ] && [ "$G3" -ge 1 ]; then
     ok R6 "no 'life': B and C kept the newer note by themselves, B's wait started over, E read no=3"
 else red R6 "kept=$K6 b='$W6' no=3 $G3 sum='${S3:0:16}'"; fi
+
+# R8 (ARK-ROTATE-HEAD): A rotates the heir key by hand and, before depositing again,
+# writes a record. The note goes out by itself for the deposit (the old key, epoch 1):
+# its head must be the old chain's. E offers B and C again (the newer note restarts
+# the wait), +180 days, recover with the shares (the old key) reads no=3 again
+nb=$(count "$d/lb.log" '\[ark-cust\] kept owner=0 '); nc=$(count "$d/lc.log" '\[ark-cust\] kept owner=0 ')
+echo "ark heir rotate" >&7
+wait_for "$d/la.log" '\[ark-heir\] (rotated key|rotate error)' 30
+RT=$(clean "$d/la.log" | grep -a '\[ark-heir\] rotate' | tail -1)
+echo "ark rec new 1 after the rotate" >&7
+K8=0; wait_more "$d/lb.log" '\[ark-cust\] kept owner=0 ' 40 "$nb" && wait_more "$d/lc.log" '\[ark-cust\] kept owner=0 ' 20 "$nc" && K8=1
+offer 1; offer 2
+echo "ark heir clock 180" >&8; echo "ark heir clock 180" >&9; sleep 1
+offer 1; offer 2
+g3=$(count "$d/le.log" "^\\[ark-heir\\] got no=3 seq=2 len=[0-9]+ sha256=$S3")
+ng=$(count "$d/le.log" '^\[ark-heir\] restore (done|error)')
+nr=$(count "$d/le.log" '\[ark-claim\] recover owner=0 ')
+echo "ark heir recover 0" >&5
+wait_more "$d/le.log" '\[ark-claim\] recover owner=0 ' 20 "$nr"
+wait_more "$d/le.log" '^\[ark-heir\] restore (done|error)' 90 "$ng"
+G8=$(count "$d/le.log" "^\\[ark-heir\\] got no=3 seq=2 len=[0-9]+ sha256=$S3")
+RD8=$(clean "$d/le.log" | grep -a '^\[ark-heir\] restore ' | tail -1)
+if echo "$RT" | grep -q 'rotated key' && [ "$K8" = 1 ] && [ -n "$S3" ] && [ "$G8" -gt "$g3" ] \
+   && echo "$RD8" | grep -q 'restore done'; then
+    ok R8 "after a rotate by hand, the note for the old deposit carried the old head: E read no=3 again"
+else red R8 "rotate='$RT' kept=$K8 no=3 $g3->$G8 last='$RD8'"; fi
 
 # R7 (4c-5): A clears the heir (`ark heir clear`, no `life`). C keeps a newer note with no
 # heirs by itself, and E (C released to E in R6, the clock is past W) offering again is refused
