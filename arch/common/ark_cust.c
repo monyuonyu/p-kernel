@@ -77,7 +77,7 @@ static long clock_off;                     /* -DARK_CUST_TEST_CLOCK: `ark heir c
 static uint64_t now_s(void) { return (uint64_t)(time(NULL) + clock_off); }
 uint64_t ark_cust_now_s(void) { return now_s(); }
 /* 4d-3: the owner's weekly check of its deposit (ark_rec.c), run from this task */
-extern void ark_rec_tick(void (*pr)(const char *));
+extern void ark_rec_tick(void);
 #ifdef ARK_CUST_TEST_CLOCK
 #define ARK_TICK_MS 2000
 #else
@@ -296,7 +296,7 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
             else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
         }
-        ark_rec_tick(con);
+        ark_rec_tick();
     }
 }
 

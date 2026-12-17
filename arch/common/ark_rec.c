@@ -1716,15 +1716,13 @@ INT ark_rec_cmd(const UB *a, UW al, void (*pr)(const char *))
  * the records, or when nothing is deposited. The first tick after a deposit starts the
  * week. */
 #define CK_SETTLE_S 600u                  /* after the start SWIM has not found the peers yet: */
-void ark_rec_tick(void (*pr)(const char *))   /* a check then could split again for nothing */
+void ark_rec_tick(void)                   /* a check then could split again for nothing */
 {
     static uint64_t t0;
     uint64_t up = ark_cust_now_s();
     if (t0 == 0) t0 = up;
     if (up < t0 || up - t0 < CK_SETTLE_S) return;
-    if (rec_take() != 0) return;
-    void (*sp)(const char *) = P;
-    P = pr;
+    if (http_enter() != 0) return;         /* P stays the shell's or the page's: the console */
     if (depo_load() == 1) {
         uint64_t now = ark_cust_now_s(), at = 0;
         if (ckat_get(&at) != 0) ckat_put(now);
@@ -1737,7 +1735,6 @@ void ark_rec_tick(void (*pr)(const char *))   /* a check then could split again 
             depo_check();
         }
     }
-    P = sp;
     rec_release();
 }
 
