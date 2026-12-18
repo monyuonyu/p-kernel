@@ -228,9 +228,9 @@ static void shelf_fill(int bytes)
 }
 static void shelf_check(void)
 {
-    tick(); tick();                        /* saves */
-    shelf_fill(1 << 20);
-    tick();
+    shelf_fill(1 << 20);                   /* the shelf from the start, as a node with ns1_corpus.bin */
+    tick(); tick(); tick();                /* saves (an ordinary tick may read back and rest on master) */
+    student_consol_abort();                /* a writer: ends any rest (as 2b), then spoil */
     spoil(&g_student, 11u, 0.4f);
     unsigned rb = g_dmn_restores; unsigned long d0 = g_shelf_drawn;
     tick();
@@ -245,6 +245,7 @@ static void shelf_check(void)
           "[restore-shelf] unread shelf windows: no rest after a read-back, it trains on");
     g_shelf.len = 2 * ST_DMN_SEQLEN; g_shelf.n = 1; g_shelf.seg_len[0] = g_shelf.len;
     tick();
+    student_consol_abort();
     spoil(&g_student, 13u, 0.4f);
     rb = g_dmn_restores;
     tick();
