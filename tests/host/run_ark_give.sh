@@ -14,11 +14,17 @@
 #      n=3 k=2 over exactly 1 2 3, B C D keep the sign of life and E does not
 #  G5  "1 2 4 9" after that: noanswer 9 again, and the pins that were there before this
 #      request (1 2 3 4) stay
+#  G6  (ARK-RESPLIT-PICKED) D, one of the three picked, dies; `ark heir check`: only 2
+#      picked devices run, so it does NOT split again (not over E, pinned but never
+#      picked): "pick again", no new deposit, GET /ark/heir says "repick":1
+#  G7  "1 2 4" from the page: deposited over exactly 1 2 4, "repick":0
 # Negatives (ARK_GIVE_EXPECT_RED):
 #  -DARK_GIVE_NC_KEEP_PINS  (a stopped request leaves its pins)             -> G3
 #  -DARK_GIVE_NC_DROP_ALL   (it drops the pins it did not make too)         -> G5
 #  -DARK_GIVE_NC_ANYWAY     (one did not answer: deposits over the others) -> G3
-#  -DARK_GIVE_NC_ALL_PINNED (over every pinned peer, not the picked ones)   -> G4
+#  -DARK_GIVE_NC_ALL_PINNED (over every pinned peer, not the picked ones)   -> G4 G6 G7
+#  -DARK_PICK_NC_ALL_PINNED (the check splits again over every pinned peer
+#                            alive, the picks forgotten = before 2026-12-18)  -> G6 G7
 # Usage: tests/host/run_ark_give.sh (ARK_GIVE_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-give] ALL PASS (0) / RED (1); NC RED as expected (0) / NC FAIL (1). ~1.5 min.
 # ===========================================================================
@@ -133,6 +139,26 @@ p4=$(pins); c7=$(code "1 2 4 9"); sleep 1; s5=$(state); p5=$(pins)
 if [ "$c7" = 200 ] && [ "$s5" = "noanswer 9" ] && [ "$p4" = "1 2 3 4 " ] && [ "$p5" = "1 2 3 4 " ]; then
     ok G5 "a stopped request keeps the pins that were there before it"
 else red G5 "code $c7 state '$s5' pinned '$p4' -> '$p5'"; fi
+
+# G6
+dep() { pg "$U/ark/heir" | sed -n 's/.*"deposit":\(.*\)}$/\1/p'; }
+alive() { local i=0 a=; while [ "$i" -lt 90 ]; do a=$(dep | sed -n 's/.*"alive":\([0-9]*\).*/\1/p'); [ "$a" = "$1" ] && return 0; sleep 1; i=$((i + 1)); done; return 1; }
+picked() { clean "$d/la.log" | awk '/^\[ark-depo\] deposited /{s=""} /^\[ark-depo\] block x=/{for(i=1;i<=NF;i++) if($i ~ /^node=/) s=s substr($i,6) " "} END{print s}'; }
+kd=$(ps -o pid= --ppid "$PD" 2>/dev/null); kill -9 $kd "$PD" 2>/dev/null; wait "$PD" 2>/dev/null; PD=
+alive 2 || say "note: alive 2 not seen"
+n6=$(ndep); c=$(count "$d/la.log" '^\[ark-depo\] check: ')
+echo "ark heir check" >&3; wait_more "$d/la.log" '^\[ark-depo\] check: ' 20 "$c"; sleep 3
+CK=$(clean "$d/la.log" | grep -aE '^\[ark-depo\] check: ' | tail -1); D6=$(dep)
+if [ "$(ndep)" = "$n6" ] && echo "$CK" | grep -q 'picked device(s) alive, need 3: pick again' \
+   && echo "$D6" | grep -q '"repick":1' && [ "$(picked)" = "1 2 3 " ]; then
+    ok G6 "a picked device died: not split again over the pinned E, the page says pick again"
+else red G6 "deposits $n6 -> $(ndep) (now over '$(picked)') check '$CK' deposit '$D6'"; fi
+
+# G7
+c8=$(code "1 2 4"); wait_more "$d/la.log" '^\[ark-depo\] deposited ' 40 "$(ndep)"; s7=$(state); D7=$(dep)
+if [ "$c8" = 200 ] && [ "$s7" = "done 0" ] && [ "$(picked)" = "1 2 4 " ] && echo "$D7" | grep -q '"repick":0'; then
+    ok G7 "picked again from the page: deposited over 1 2 4, nothing to pick again"
+else red G7 "code $c8 state '$s7' over '$(picked)' deposit '$D7'"; fi
 
 for f in 3 4 5 6 7; do { echo "quit" >&$f; } 2>/dev/null; done
 bad="${bad# }"
