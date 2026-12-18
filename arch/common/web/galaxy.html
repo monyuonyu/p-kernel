@@ -534,6 +534,7 @@ Object.assign(I18N.en,{
   hr_set:"Chosen: the public key begins with {h}.",
   hr_nodep:"The shares of the key that opens your records for them are not deposited yet.",
   hr_stale:"The key was changed: the shares must be deposited again.",
+  hr_repick:"Fewer than 3 of the devices you picked are running now, so the shares were not deposited again. Pick the devices again below.",
   hr_dep:"The shares of the key that opens your records for them are kept on {n} devices; any {k} together open it. {a} of them are running now.",
   hr_checked:"Last checked on {d}.",
   hr_ph:"their public key (64 characters)", hr_change:"Change to this person", hr_clear:"Cancel the choice",
@@ -576,6 +577,7 @@ Object.assign(I18N.ja,{
   hr_set:"決めてあります（公開鍵の先頭 {h}）。",
   hr_nodep:"継ぐ人が記録を開くための鍵の分け前は、まだ預けていません。",
   hr_stale:"鍵が替わったので、分け前の預け直しが要ります。",
+  hr_repick:"選んだ端末のうち、いま動いているのが 3 台より少ないので、分け前を預け直していません。下で端末を選び直してください。",
   hr_dep:"継ぐ人が記録を開くための鍵の分け前を {n} 台の端末に預けてあり、{k} 台ぶんがそろうと開きます。いま動いている預け先は {a} 台です。",
   hr_checked:"最後に確かめた日: {d}。",
   hr_ph:"継ぐ人の公開鍵（64 文字）", hr_change:"この人に変える", hr_clear:"取り消す",
@@ -2240,6 +2242,7 @@ function hrText(j){
   const t=S("hr_set").split("{h}").join(j.heir.slice(0,8)), d=/*HR-DEP*/j.deposit;
   if(!d) return t+" "+S("hr_nodep");
   if(d.stale) return t+" "+S("hr_stale");
+  if(/*HR-REPICK*/d.repick) return t+" "+S("hr_repick");
   let day=""; if(d.checked){ try{ day=new Date(d.checked*1000).toLocaleDateString(curLang); }catch(_){} }
   return t+" "+S("hr_dep").split("{n}").join(d.n).split("{k}").join(d.k).split("{a}").join(d.alive)
     +(day?" "+S("hr_checked").split("{d}").join(day):"");
