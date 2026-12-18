@@ -765,6 +765,7 @@ static b6s6_shelf    g_shelf;
 static int           g_shelf_ready, g_shelf_rejected, g_shelf_bypass;
 static unsigned      g_shelf_cur;          /* the next shelf window, in order */
 static unsigned long g_shelf_drawn;        /* DMN passes taken from the shelf */
+static unsigned long g_dmn_lap0;           /* REST-SHELF: g_shelf_drawn at the last DMN save */
 static long          g_shelf_unsaved;      /* bytes added since the last write */
 /* [b6s6] second slice a: this node's rank among the members of its last B5
  * round (self and the latched peers, by id) and their number, set by
@@ -1588,6 +1589,27 @@ static int student_restore(emit_fn emit)
  * its held-out loss is below live's, its weights replace live's and Adam
  * restarts (mu = vu = 0, adam_t = 0; the EMA copy restarts through
  * student_consol_abort). Returns 1 if live was replaced. */
+/* REST-SHELF (2026-12-18): the rest assumes the restored best "retraces the same
+ * path" on an unchanged corpus, but the shelf gives the batch new windows in order
+ * (dmn_pass_window): until the shelf was drawn a full lap since the last save, the
+ * path is new, so no rest (a lone node with no round rested for good with most of a
+ * 1.5 MB shelf unread: B6S6-LIVE's A1 and NR arms). After a full lap with no save
+ * the rest holds as before (audit-131's cost). [restore-shelf] in run_restore.sh;
+ * falsifiers -DREST_SHELF_NC_IGNORE (= before), -DREST_SHELF_NC_NEVER (no lap). */
+static int rest_shelf_unread(void)
+{
+#ifdef REST_SHELF_NC_IGNORE
+    return 0;
+#else
+    if (g_shelf_bypass || !g_shelf.buf || g_shelf.len < 2 * ST_DMN_SEQLEN) return 0;
+#ifdef REST_SHELF_NC_NEVER
+    return 1;
+#else
+    return g_shelf_drawn - g_dmn_lap0 < (unsigned long)(g_shelf.len / ST_DMN_SEQLEN);
+#endif
+#endif
+}
+
 static int student_dmn_read_back(float live_loss, int train_end, int heldw)
 {
 #ifdef ST_DMN_RESTORE_DISABLE   /* FALSIFIER for [restore-back]: never read back */
@@ -1617,7 +1639,7 @@ static int student_dmn_read_back(float live_loss, int train_end, int heldw)
             dlb_compound_refund();  /* passes since that save are gone from w: give them back */
             done = 1;
 #ifndef ST_DMN_REST_DISABLE   /* FALSIFIER for [restore-rest]: never rest */
-            {   /* rest until the corpus changes (above) */
+            if (!rest_shelf_unread()) {   /* rest until the corpus changes (above) */
                 int cn; const uint8_t *cc = cradle_corpus(&cn);
                 g_dmn_rest = 1; g_dmn_rest_n = cn; g_dmn_rest_fp = dmn_corpus_fp(cc, cn);
             }
@@ -2047,6 +2069,7 @@ int student_dmn_consolidate(void)
                 g_dmn_saved        = 1;
                 g_dmn_saved_loss   = cur;
                 g_dmn_saved_adam_t = g_student.adam_t;
+                g_dmn_lap0         = g_shelf_drawn;   /* REST-SHELF: a lap counts from here */
                 g_dmn_save_count++;
                 if (use_ema) g_ema_saves++;
                 dlb_compound_saved();   /* the winners' passes are in the file now */
