@@ -10,7 +10,9 @@
 #               -DST_DMN_REST_DLB_KEEP must FAIL ([restore-rest] DLB winner RED),
 #               -DDLB_NO_REFUND must FAIL ([restore-dlb] RED, run "dlb"),
 #               -DDLB_NO_EVICT_KEPT must FAIL ([restore-dlb] full ring RED, run "dlb"),
-#               -DDLB_REFUND_UNBOUNDED must FAIL ([restore-dlb] once RED, run "dlb").
+#               -DDLB_REFUND_UNBOUNDED must FAIL ([restore-dlb] once RED, run "dlb"),
+#               -DREST_SHELF_NC_IGNORE must FAIL ([restore-shelf] unread windows, run "shelf"),
+#               -DREST_SHELF_NC_NEVER must FAIL ([restore-shelf] a full lap, run "shelf").
 # ---------------------------------------------------------------------------
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -37,6 +39,15 @@ echo "[build] compiling the read-back cert and its falsifier ..."
 "$CC" $CFLAGS -DDLB_NO_REFUND $SRC -lm -o "$WORK/r_ref" || { echo "[build] refund falsifier FAILED"; exit 1; }
 "$CC" $CFLAGS -DDLB_NO_EVICT_KEPT $SRC -lm -o "$WORK/r_evk" || { echo "[build] evict falsifier FAILED"; exit 1; }
 "$CC" $CFLAGS -DDLB_REFUND_UNBOUNDED $SRC -lm -o "$WORK/r_unb" || { echo "[build] refund-once falsifier FAILED"; exit 1; }
+"$CC" $CFLAGS -DREST_SHELF_NC_IGNORE $SRC -lm -o "$WORK/r_shig" || { echo "[build] shelf-ignore falsifier FAILED"; exit 1; }
+"$CC" $CFLAGS -DREST_SHELF_NC_NEVER $SRC -lm -o "$WORK/r_shnv" || { echo "[build] shelf-never falsifier FAILED"; exit 1; }
+# [restore-shelf] (REST-SHELF): plain "shelf" must PASS; the two falsifiers each go red on their half
+( cd "$ROOT" && env -u PKERNEL_STUDENT_EMA "$WORK/r" shelf > "$WORK/shelf.log" 2>&1 ) &
+SH_PID=$!
+( cd "$ROOT" && env -u PKERNEL_STUDENT_EMA "$WORK/r_shig" shelf > "$WORK/shig.log" 2>&1 ) &
+SHIG_PID=$!
+( cd "$ROOT" && env -u PKERNEL_STUDENT_EMA "$WORK/r_shnv" shelf > "$WORK/shnv.log" 2>&1 ) &
+SHNV_PID=$!
 # all run side by side (each is ~1 min a DMN tick); the falsifiers stop after the rest checks
 ( cd "$ROOT" && env -u PKERNEL_STUDENT_EMA "$WORK/r_off" back > "$WORK/off.log" 2>&1 ) &
 OFF_PID=$!
@@ -76,6 +87,18 @@ grep -q 'FAIL  \[restore-dlb\] a full ring of passes kept for a refund' "$WORK/e
 echo "=== -DDLB_REFUND_UNBOUNDED dlb (must FAIL on [restore-dlb] once) ==="
 cat "$WORK/unb.log"
 grep -q 'FAIL  \[restore-dlb\] a winner is given its passes back once' "$WORK/unb.log" || NC=1
+wait "$SH_PID"; SRC_RC=$?; wait "$SHIG_PID"; wait "$SHNV_PID"
+echo "=== shelf (must PASS [restore-shelf]) ==="
+cat "$WORK/shelf.log"
+[ "$SRC_RC" -eq 0 ] || RC=1
+echo "=== -DREST_SHELF_NC_IGNORE shelf (must FAIL on [restore-shelf] unread windows, only) ==="
+cat "$WORK/shig.log"
+grep -q 'FAIL  \[restore-shelf\] unread shelf windows' "$WORK/shig.log" || NC=1
+grep -q 'FAIL  \[restore-shelf\] a full lap' "$WORK/shig.log" && NC=1
+echo "=== -DREST_SHELF_NC_NEVER shelf (must FAIL on [restore-shelf] a full lap, only) ==="
+cat "$WORK/shnv.log"
+grep -q 'FAIL  \[restore-shelf\] a full lap' "$WORK/shnv.log" || NC=1
+grep -q 'FAIL  \[restore-shelf\] unread shelf windows' "$WORK/shnv.log" && NC=1
 if [ "$RC" -eq 0 ] && [ "$NC" -eq 0 ]; then echo "[result] PASS  dmn-restore (plain green, falsifier red)"; exit 0; fi
 echo "[result] FAIL  dmn-restore (plain rc=$RC, falsifier red on [restore-back]: $([ "$NC" -eq 0 ] && echo yes || echo no))"
 exit 1
