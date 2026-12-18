@@ -21,10 +21,13 @@
 # Negatives (ARK_GIVE_EXPECT_RED):
 #  -DARK_GIVE_NC_KEEP_PINS  (a stopped request leaves its pins)             -> G3
 #  -DARK_GIVE_NC_DROP_ALL   (it drops the pins it did not make too)         -> G5
-#  -DARK_GIVE_NC_ANYWAY     (one did not answer: deposits over the others) -> G3
+#  -DARK_GIVE_NC_ANYWAY     (one did not answer: deposits over the others) -> G3 G6
+#      (G6: G5 then deposits over 1 2 4, so D's death needs no new split; measured)
 #  -DARK_GIVE_NC_ALL_PINNED (over every pinned peer, not the picked ones)   -> G4 G6 G7
 #  -DARK_PICK_NC_ALL_PINNED (the check splits again over every pinned peer
-#                            alive, the picks forgotten = before 2026-12-18)  -> G6 G7
+#                            alive, the picks forgotten = before 2026-12-18)  -> G6
+#      (predicted G6 G7; measured G6: G7 picks again from the page, which deposits
+#       over 1 2 4 with or without the mark, and repick is never set under it)
 # Usage: tests/host/run_ark_give.sh (ARK_GIVE_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-give] ALL PASS (0) / RED (1); NC RED as expected (0) / NC FAIL (1). ~1.5 min.
 # ===========================================================================
