@@ -1395,10 +1395,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 >/dev/null
       # ark-handover.md 4e: the page's deposit (relay + 5 nodes): G1 the devices, G2 what is
       # refused, G3 a picked device that does not answer = nothing deposited, G4 over exactly
-      # the picked ones, not every pinned one, G5 a stopped request keeps the older pins.
-      # The negatives (-DARK_GIVE_NC_*: ANYWAY G3, ALL_PINNED G4, KEEP_PINS G3, DROP_ALL G5)
-      # are in n2-negatives. ~2 min.
-      - name: ark heir deposit from the page over the devices picked (G1-G5)
+      # the picked ones, not every pinned one, G5 a stopped request keeps the older pins,
+      # G6 (ARK-RESPLIT-PICKED) a picked one dies: the check does not split again over the
+      # pinned E, the page says pick again, G7 picked again from the page.
+      # The negatives (-DARK_GIVE_NC_*, -DARK_PICK_NC_ALL_PINNED) are in n2-negatives. ~3 min.
+      - name: ark heir deposit from the page over the devices picked (G1-G7)
         run: |
           make -C boot/linux_x86_64 -j4 >/dev/null
           timeout 600 tests/host/run_ark_give.sh | tee ark_give.log
@@ -2189,13 +2190,18 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NOPIN >/dev/null
           ARK_PEER_EXPECT_RED="p3" timeout 600 tests/host/run_ark_peer.sh | tee ark_peer_ARKP_NC_NOPIN.log || true
           grep -aF "[ark-peer] NC RED as expected" ark_peer_ARKP_NC_NOPIN.log
-          # ark-handover.md 4e: deposits although a picked device did not answer (G3) / over every pinned one (G4) / leaves its pins (G3) / drops older pins (G5)
-          for nc in "ANYWAY:G3" "ALL_PINNED:G4" "KEEP_PINS:G3" "DROP_ALL:G5"; do
+          # ark-handover.md 4e: deposits although a picked device did not answer (G3; and G5 then deposits over 1 2 4, so the death in G6 needs no new split: G6) / over every pinned one (G4 G6 G7) / leaves its pins (G3) / drops older pins (G5)
+          for nc in "ANYWAY:G3 G6" "ALL_PINNED:G4 G6 G7" "KEEP_PINS:G3" "DROP_ALL:G5"; do
             make -C boot/linux_x86_64 clean >/dev/null
             make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_GIVE_NC_${nc%%:*}" >/dev/null
             ARK_GIVE_EXPECT_RED="${nc#*:}" timeout 600 tests/host/run_ark_give.sh | tee "ark_give_${nc%%:*}.log" || true
             grep -aF "[ark-give] NC RED as expected" "ark_give_${nc%%:*}.log"
           done
+          # ARK-RESPLIT-PICKED: the weekly check forgets the picks (splits again over the pinned E) -> G6
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_PICK_NC_ALL_PINNED >/dev/null
+          ARK_GIVE_EXPECT_RED="G6" timeout 600 tests/host/run_ark_give.sh | tee ark_give_PICK_ALL_PINNED.log || true
+          grep -aF "[ark-give] NC RED as expected" ark_give_PICK_ALL_PINNED.log
           # ark-handover.md section 8 4b-2 slice 2: two pins taken (W1) / the stale mark never set (W4)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_DEPO_TEST_HOOK -DARKD_NC_TWO" >/dev/null
@@ -4001,6 +4007,8 @@ jobs:
         # ROADMAP B4 remainder (research/b4-step3-result.md, the last section). Plain PASS
         # ([restore-none/back/rest/gated/noread]), -DST_DMN_RESTORE_DISABLE RED on [restore-back],
         # -DST_DMN_REST_DISABLE, -DST_DMN_REST_ABORT_KEEP and -DST_DMN_REST_DLB_KEEP RED on [restore-rest].
+        # [restore-shelf] (REST-SHELF): unread shelf windows end the rest, a full lap keeps it;
+        # -DREST_SHELF_NC_IGNORE / -DREST_SHELF_NC_NEVER RED on their half.
         # About 13 DMN ticks, the four falsifiers' 11 each run alongside (1365 s in the container under heavy load).
         run: bash tests/llm/run_restore.sh
 

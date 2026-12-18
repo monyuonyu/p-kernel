@@ -205,6 +205,58 @@ static void dlb_refund_check(void)
     }
     dlb_compound_reset();
 }
+
+/* [restore-shelf] (REST-SHELF, 2026-12-18): the rest after a read-back waits for the
+ * corpus (lesson ring / fixture) to change, but a node with a shelf draws new shelf
+ * windows every batch: on master a lone node (no round) rests for good after one
+ * read-back with most of its shelf unread (B6S6-LIVE's A1 and NR arms, 12 hours).
+ *  (a) a 1 MB shelf: after the read-back the next tick trains on and draws the shelf
+ *  (b) the shelf cut to 2 windows, a full lap drawn since the last save: the rest holds
+ *      (audit-131's cost: no 22.8 MB read every 2 ticks for nothing)
+ * Falsifiers: -DREST_SHELF_NC_IGNORE (the rest ignores the shelf, = master) -> (a);
+ *             -DREST_SHELF_NC_NEVER (never rests while a shelf is in use) -> (b). */
+static void shelf_fill(int bytes)
+{
+    static uint8_t blk[4096];
+    const int fl = (int)sizeof(TEACHER_FIXTURE) - 1;
+    g_shelf_ready = 1;                     /* not read from the (stub) file */
+    for (int off = 0; off < bytes; off += (int)sizeof blk) {
+        int n = bytes - off < (int)sizeof blk ? bytes - off : (int)sizeof blk;
+        for (int i = 0; i < n; i++) blk[i] = (uint8_t)TEACHER_FIXTURE[((long)(off + i) * 7) % fl];
+        (void)shelf_add(blk, n, 1u);
+    }
+}
+static void shelf_check(void)
+{
+    shelf_fill(1 << 20);                   /* the shelf from the start, as a node with ns1_corpus.bin */
+    tick(); tick(); tick();                /* saves (an ordinary tick may read back and rest on master) */
+    student_consol_abort();                /* a writer: ends any rest (as 2b), then spoil */
+    spoil(&g_student, 11u, 0.4f);
+    unsigned rb = g_dmn_restores; unsigned long d0 = g_shelf_drawn;
+    tick();
+    int back = g_dmn_restores == rb + 1;
+    unsigned long d1 = g_shelf_drawn; int ta = g_student.adam_t; unsigned r0 = g_dmn_rested;
+    tick();
+    printf("[restore] shelf of %d windows: read-backs %u -> %u, drawn %lu -> %lu -> %lu, adam_t %d -> %d,"
+           " rested %u -> %u, resting %d\n", g_shelf.len / ST_DMN_SEQLEN, rb, g_dmn_restores, d0, d1,
+           g_shelf_drawn, ta, g_student.adam_t, r0, g_dmn_rested, g_dmn_rest);
+    CHECK(back && d1 > d0, "[restore-shelf] setup: the spoiled tick drew the shelf and read the best back");
+    CHECK(g_shelf_drawn > d1 && g_student.adam_t > ta && g_dmn_rested == r0,
+          "[restore-shelf] unread shelf windows: no rest after a read-back, it trains on");
+    g_shelf.len = 2 * ST_DMN_SEQLEN; g_shelf.n = 1; g_shelf.seg_len[0] = g_shelf.len;
+    tick();
+    student_consol_abort();
+    spoil(&g_student, 13u, 0.4f);
+    rb = g_dmn_restores;
+    tick();
+    back = g_dmn_restores == rb + 1;
+    ta = g_student.adam_t; r0 = g_dmn_rested; d1 = g_shelf_drawn;
+    tick();
+    printf("[restore] shelf of 2 windows: read-backs %u -> %u, drawn %lu -> %lu, adam_t %d -> %d,"
+           " rested %u -> %u\n", rb, g_dmn_restores, d1, g_shelf_drawn, ta, g_student.adam_t, r0, g_dmn_rested);
+    CHECK(back && g_student.adam_t == ta && g_shelf_drawn == d1 && g_dmn_rested > r0,
+          "[restore-shelf] a full lap of the shelf since the last save: the rest holds");
+}
 #endif
 
 int main(int argc, char **argv)
@@ -228,6 +280,13 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "dlb")) {
         tick(); tick();
         dlb_refund_check();
+        st_free(&tmp); free(g_file);
+        printf("[result] %s (%d pass, %d fail)\n", g_fail ? "FAIL" : "PASS", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    /* "shelf": [restore-shelf] only (REST-SHELF) */
+    if (argc > 1 && !strcmp(argv[1], "shelf")) {
+        shelf_check();
         st_free(&tmp); free(g_file);
         printf("[result] %s (%d pass, %d fail)\n", g_fail ? "FAIL" : "PASS", g_pass, g_fail);
         return g_fail ? 1 : 0;

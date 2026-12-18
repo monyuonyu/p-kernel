@@ -1221,6 +1221,35 @@ static INT peer_alive(UW node)
     return dnode_state((pk_node_t)node) == DNODE_ALIVE;
 }
 
+/* ARK-RESPLIT-PICKED: the devices the person picked on the page, kept beside the deposit
+ * in the node-local file ark.heir.pick (never sent). Every deposit that succeeds writes
+ * its limit there (the page: the picked ones; the typed `ark heir deposit`: none = every
+ * pinned peer, as before). The weekly check splits again only over the picked ones that
+ * are pinned and running; fewer than 3: it refuses and sets "repick" (the page asks the
+ * person to pick again). No file: no limit (deposits made before this). */
+#define PICK_FILE  "ark.heir.pick"
+#define PICK_MAGIC 0x4B504B41u                      /* "AKPK" */
+typedef struct { UW magic, n, repick; UW node[ARKR_N_MAX]; } AK_PICK;
+static AK_PICK pick;
+/* 1 = a record (n = 0: no limit), 0 = none, -1 = unreadable */
+static INT pick_load(void)
+{
+    INT n = pfs_dur_read(PICK_FILE, &pick, sizeof pick);
+    if (n == (INT)sizeof pick && pick.magic == PICK_MAGIC && pick.n <= ARKR_N_MAX) return 1;
+    zero(&pick, sizeof pick);
+    return (n >= 0 || pfs_dur_exists(PICK_FILE)) ? -1 : 0;
+}
+static INT pick_put(const UW *only, INT nonly, UW repick)
+{
+    static AK_PICK p;
+    zero(&p, sizeof p);
+    p.magic = PICK_MAGIC; p.repick = repick;
+    for (INT i = 0; only && i < nonly && i < ARKR_N_MAX; i++) p.node[p.n++] = only[i];
+    if (pfs_dur_write(PICK_FILE, &p, sizeof p) != 0) { P("[ark-depo] error: ark.heir.pick not written\r\n"); return -1; }
+    pick = p;
+    return 0;
+}
+
 /* alive_only (4d-2): only the pinned peers SWIM holds ALIVE now; only[0..nonly) (4e, the
  * page): only these, the ones the person picked (0 = no such limit) */
 static INT depo_deposit_from(INT alive_only, const UW *only, INT nonly)
@@ -1268,6 +1297,7 @@ static INT depo_deposit_from(INT alive_only, const UW *only, INT nonly)
         if (pfs_repl_put(blk[i], ARKD_BLK_LEN, nd.id[i]) != PFS_OK) { P("[ark-depo] error: a block was not stored\r\n"); return -1; }
     if (pfs_dur_write(DEPO_FILE, &nd, sizeof nd) != 0) { P("[ark-depo] error: ark.heir.depo not written\r\n"); return -1; }
     depo = nd;
+    (void)pick_put(only, only ? nonly : 0, 0);         /* ARK-RESPLIT-PICKED: this deposit's limit */
     P("[ark-depo] deposited n="); pdec((UW)rec.n); P(" k="); pdec((UW)rec.k); P(" epoch="); pdec(rec.epoch);
     P(" heir="); phex(rec.heir_pub, 8); P("\r\n");
     for (int i = 0; i < r; i++) {
@@ -1511,12 +1541,32 @@ static void depo_check(void)
     if (!need) return;
     UW pm[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
     INT mp = ark_peer_pinned(pm, pk, ARKP_PIN_MAX), up = 0;
-    for (INT i = 0; i < mp; i++) if (peer_alive(pm[i])) up++;
-    if (up < 3) { P("[ark-depo] check: "); pdec((UW)up); P(" pinned peer(s) alive, need 3: not split again\r\n"); return; }
+    INT pl = pick_load();                               /* ARK-RESPLIT-PICKED */
+#ifdef ARK_PICK_NC_ALL_PINNED   /* NEGATIVE: the picks forgotten, every pinned peer alive (G6 G7 red) */
+    pl = 0;
+#endif
+    if (pl < 0) { P("[ark-depo] check: ark.heir.pick unreadable: not split again\r\n"); return; }
+    INT lim = pl == 1 && pick.n > 0;
+    if (lim) {
+        for (UW j = 0; j < pick.n; j++) {
+            INT pinned = 0;
+            for (INT i = 0; i < mp && !pinned; i++) pinned = pm[i] == pick.node[j];
+            if (pinned && peer_alive(pick.node[j])) up++;
+        }
+        if (up < 3) {
+            P("[ark-depo] check: "); pdec((UW)up); P(" picked device(s) alive, need 3: pick again\r\n");
+            if (!pick.repick) { static AK_PICK q; q = pick; (void)pick_put(q.node, (INT)q.n, 1); }
+            return;
+        }
+    } else {
+        for (INT i = 0; i < mp; i++) if (peer_alive(pm[i])) up++;
+        if (up < 3) { P("[ark-depo] check: "); pdec((UW)up); P(" pinned peer(s) alive, need 3: not split again\r\n"); return; }
+    }
 #ifndef ARK_RCK_NC_NO_ROTATE
     if (heir_rotate() != 0) return;
 #endif
-    (void)depo_deposit_from(1, 0, 0);
+    if (lim) { static AK_PICK q; q = pick; (void)depo_deposit_from(1, q.node, (INT)q.n); }
+    else (void)depo_deposit_from(1, 0, 0);
 }
 
 static void cmd_heir(const UB *a, UW al)
@@ -1905,8 +1955,9 @@ INT ark_heir_http_set(const char *hex)
     return r;
 }
 /* GET /ark/heir, the deposit half (the page's heir line): null, or {"n","k","epoch",
- * "stale","alive","checked"} of ark.heir.depo (alive: now, by SWIM; checked: the last
- * check's time, 0 = never). The length, or ARK_HTTP_BUSY / -1 (unreadable, too small). */
+ * "stale","alive","checked","repick"} of ark.heir.depo (alive: now, by SWIM; checked: the
+ * last check's time, 0 = never; repick: the check found fewer than 3 of the picked devices
+ * running and did not split again). The length, or ARK_HTTP_BUSY / -1 (unreadable, too small). */
 INT ark_heir_http_dep(char *o, UW cap)
 {
     if (http_enter() != 0) return ARK_HTTP_BUSY;
@@ -1923,7 +1974,7 @@ INT ark_heir_http_dep(char *o, UW cap)
         at = jput(o, at, cap, heir_key(0) == 0 && !arkd_stale(&depo.rec, heir_pub) ? "0" : "1");
         at = jput(o, at, cap, ",\"alive\":"); at = jdec(o, at, cap, (unsigned long)depo_alive());
         at = jput(o, at, cap, ",\"checked\":"); at = jdec(o, at, cap, (unsigned long)ck);
-        at = jput(o, at, cap, "}");
+        at = jput(o, at, cap, pick_load() == 1 && pick.repick ? ",\"repick\":1}" : ",\"repick\":0}");
     }
     r = h < 0 || at + 1 >= cap ? -1 : (INT)at;
     if (at < cap) o[at] = 0;
