@@ -1,0 +1,8 @@
+run-N128-S0-1.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 17661 tx 443 (n 64) | narrow/7380 rx 21341 tx 24728 (n 64) | wide/0 rx 0 tx 0 (n 64) | wide/7375 rx 17593 tx 538 (n 64) | wide/7380 rx 9860 tx 1786 (n 64)
+run-N128-S0-2.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 17587 tx 442 (n 64) | narrow/7380 rx 21426 tx 24730 (n 64) | wide/0 rx 0 tx 0 (n 64) | wide/7375 rx 17517 tx 535 (n 64) | wide/7380 rx 9928 tx 1786 (n 64)
+run-N128-S1-1.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 17594 tx 443 (n 64) | narrow/7380 rx 21345 tx 24728 (n 64) | wide/0 rx 0 tx 0 (n 64) | wide/7375 rx 17523 tx 534 (n 64) | wide/7380 rx 9850 tx 1786 (n 64)
+run-N128-S1-2.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 17546 tx 441 (n 64) | narrow/7380 rx 21271 tx 24340 (n 64) | wide/0 rx 0 tx 0 (n 64) | wide/7375 rx 17476 tx 533 (n 64) | wide/7380 rx 9787 tx 1786 (n 64)
+run-N64-S0-1.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 4324 tx 200 (n 64) | narrow/7380 rx 19566 tx 14761 (n 64)
+run-N64-S0-2.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 4327 tx 200 (n 64) | narrow/7380 rx 19558 tx 14761 (n 64)
+run-N64-S1-1.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 4319 tx 199 (n 64) | narrow/7380 rx 19584 tx 14761 (n 64)
+run-N64-S1-2.txt narrow/0 rx 0 tx 0 (n 64) | narrow/7375 rx 4318 tx 199 (n 64) | narrow/7380 rx 19527 tx 14613 (n 64)

@@ -1,0 +1,20 @@
+[n5c] MISSING run N=256 S0
+[n5c] MISSING run N=256 S1
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 1 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] V4 S0 N=128 rep 1 PASS
+[n5c] V4 S0 N=128 rep 2 PASS
+[n5c] V1 S0 N=128 narrow FAIL: med 25169 B/s base 14960 ratio 1.68 line 1.20 (p90 25179 / 14965)
+[n5c] V2 S0 N=128 narrow FAIL: med 39007 B/s base 23886 ratio 1.63 line 1.20 (p90 39018 / 23896)
+[n5c] V3 S0 N=128 narrow PASS: med 53058 kB base 53116 line 55164 (p90 53119 / 53142)
+[n5c] rec CPU S0 N=128 narrow med 1.05% p90 1.11% (not a gate)
+[n5c] V4 S1 N=128 rep 1 PASS
+[n5c] V4 S1 N=128 rep 2 PASS
+[n5c] V1 S1 N=128 narrow FAIL: med 24975 B/s base 14887 ratio 1.68 line 1.20 (p90 25177 / 14966)
+[n5c] V2 S1 N=128 narrow FAIL: med 38877 B/s base 23873 ratio 1.63 line 1.20 (p90 38894 / 23884)
+[n5c] V3 S1 N=128 narrow PASS: med 53071 kB base 53131 line 55179 (p90 53133 / 53154)
+[n5c] rec CPU S1 N=128 narrow med 1.93% p90 2.00% (not a gate)
+[n5c] INCOMPLETE: N=256 S0; N=256 S1
+rc=3
