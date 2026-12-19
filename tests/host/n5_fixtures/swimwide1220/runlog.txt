@@ -1,0 +1,20 @@
+BUILT bcast 2cd0021e3cfb49cc
+BUILT every 59662235eed6bda6
+BUILT d1d0 9406c140ac49f0a2
+START w96-master 2026-12-19T20:04:02+00:00 load 2.32 5.05 5.66 1/4041 1786808
+RESUME 2026-12-19T20:14:15+00:00 (n5w2.sh)
+START w96-bcast 2026-12-19T20:14:15+00:00 load 0.59 3.36 5.00 2/4040 1788353
+min_avail_MB=3821 load 5.97 6.36 6.09 1/4041 1790083
+[n5] run N=96 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=6 stopped=0 rows_full=0 region_ok=96 zone=32 regions=3 drops=0 frames=3134976
+[n5] run N=96 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=6 stopped=96 rows_full=0 region_ok=96 zone=32 regions=3 drops=0 frames=3120520
+START w96-every 2026-12-19T20:21:16+00:00 load 5.97 6.36 6.09 1/4041 1790087
+min_avail_MB=3918 load 5.86 6.11 6.24 1/4040 1791854
+[n5] run N=96 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=0 stopped=0 rows_full=0 region_ok=96 zone=32 regions=3 drops=0 frames=1955908
+[n5] run N=96 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=0 stopped=96 rows_full=0 region_ok=96 zone=32 regions=3 drops=0 frames=1937418
+START w2 pair 2026-12-19T20:28:37+00:00 load 5.86 6.11 6.24 1/4040 1791858
+min_avail_MB=1934 load 10.17 11.03 9.09 1/4055 1794823
+/build/n5w1220/run-w64-master.txt:[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=7 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=771186
+/build/n5w1220/run-w64-master.txt:[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=7 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=772829
+/build/n5w1220/run-w64-d1d0.txt:[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=768594
+/build/n5w1220/run-w64-d1d0.txt:[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=771295
+DONE 2026-12-19T20:35:55+00:00 load 10.17 11.03 9.09 1/4055 1794826
