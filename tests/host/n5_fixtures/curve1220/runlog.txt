@@ -1,0 +1,18 @@
+BUILT 2026-12-19T19:32:26+00:00 sha256 05edf7394efcec62
+START n 64 rep 1 2026-12-19T19:32:26+00:00 load 0.92 0.45 0.84 1/4126 1779577 avail_MB=8421
+rc=0 n 64 rep 1 2026-12-19T19:38:37+00:00 min_avail_MB=5180 load 12.16 5.33 2.79 1/4124 1780607
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=767668
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=767888
+START n 128 rep 1 2026-12-19T19:38:37+00:00 load 12.16 5.33 2.79 1/4124 1780611 avail_MB=8500
+rc=0 n 128 rep 1 2026-12-19T19:46:48+00:00 min_avail_MB=2113 load 4.75 6.80 4.97 1/4046 1782431
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2746727
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2739483
+START n 64 rep 2 2026-12-19T19:46:48+00:00 load 4.75 6.80 4.97 1/4046 1782435 avail_MB=8818
+rc=0 n 64 rep 2 2026-12-19T19:52:28+00:00 min_avail_MB=5454 load 4.67 5.08 4.79 2/4052 1783407
+[n5] run N=64 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=767693
+[n5] run N=64 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=766184
+START n 128 rep 2 2026-12-19T19:52:28+00:00 load 4.67 5.08 4.79 2/4052 1783411 avail_MB=8914
+rc=0 n 128 rep 2 2026-12-19T20:00:54+00:00 min_avail_MB=2224 load 10.36 8.45 6.70 1/4055 1785242
+[n5] run N=128 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=7 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2744007
+[n5] run N=128 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=7 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2731989
+DONE 2026-12-19T20:00:54+00:00 load 10.36 8.45 6.70 1/4055 1785246

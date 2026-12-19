@@ -36,3 +36,18 @@
 
 - **第 1 切れ（12-14 00:45 の回、feat/n5-swim-wide、監査-289 PASS で local master）**: (a) swim_wide_send に宛先（PING は wide_st の聞こえた番地、ACK は PING が来た番地、狭い台への PING は pk_node_ip、0 ならブロードキャスト）(b) swim_wide_narrow_due（狭い台の v2 beacon は 4 回に 1 回）。`nodes wide` に [n5sw-ack]・[n5sw-ping]・[n5sw-zero]・[n5sw-beacon]: 試験先 d1d03dd0 で ack・ping・beacon が赤（zero は緑）→ 枝で PASS、陰性 BCAST_PING は ack・ping だけ、NARROW_EVERY は beacon だけ赤、idpin ALL PASS。4 台（狭い 2＋広い 2）を master と同時に 50 秒: 広い台の RTT の標本 19〜20・38〜39 で master と同じ、SUSPECT・DEAD 0＝1 対 1 でも relay を通って届く。**限界**: 狭い台への PING の宛先は単体では見ていない（式 pk_node_ip）・受けの枠の数（W1〜W3）は未測定（木〜日）
 - **監査-289（12-14）**: 試験先 d1d03dd0 で ack・ping・beacon 赤、合流の木で `[swim-wide] PASS`、陰性 2 つはそれぞれ自分の検査だけ赤、`nodes idpin` ALL PASS、n2-mix（素・X3）ALL PASS、crown 不変（swim_wide は `_TK_HOSTED_LIBC_` の中）。監査者の壊し（広い台への PING の宛先を聞こえた番地 e->ip ではなく式 pk_node_ip(target) に）は **[n5sw-ping] では緑・[n5sw-zero] だけ赤**＝自己試験の作り物の番地が式の番地と同じで、ping の検査は「聞こえた番地か式か」を見分けない（限界。hosted では両者は同じなので害は小さい）。run_n2c_wide.sh（45 分）は監査では回していない＝CI に任せる
+
+## 5. W1〜W3 の測定（12-20 05:04〜05:36、master df652788、記録 `tests/host/n5_fixtures/swimwide1220/`）
+
+96 台（狭い 64＋広い 32、領域 32、窓 60 秒）を master・陰性 2 つの順に 1 回ずつ、W2 は 64 台を master と試験先 d1d03dd0 で同時に。落ちは全部 0、load 2〜13。
+
+- **W1 緑**: SWIM 7375 の受けの中央値 狭い 147.4・広い 148.8 枠/秒（S1 146.1・147.4、線 200・220、見込み約 150）
+- **W2 緑**: 64 台 master 66.5・d1d03dd0 65.5 枠/秒（+1.5%、線 ±10%）
+- **W3**: 広い台の「-> SUSPECT」0 行・領域の一致 96/96＝緑。「v2 の RTT の標本 10 以上」は記録に数が無い＝**未測定**
+- 陰性 BCAST_PING: 406.2・400.3 枠/秒＝**W1 赤**（狙いどおり、見込み 336 より多い）
+- **陰性 NARROW_EVERY: 198.4・200.5 枠/秒＝W1 緑のまま（見込み 229）**＝W1 は (b) を見分けない（狭い線まで 1.6 枠）。線は動かさない
+- 読み: 64→96 台で master の受けは 66.5→147 枠/秒（台数 1.5 倍で 2.2 倍）＝第 1 切れの後もまだ N の 1 次より速い。(b) の効きは 147→198 の 51 枠/秒
+
+| 仮説 | 条件と比較対象 | 結果 | 原因 | 次に試す仮説 |
+|---|---|---|---|---|
+| 陰性 NARROW_EVERY は W1 を赤にする（見込み 229 枠/秒） | 96 台 1 回、master の後に順に | 緑（198.4・200.5、線 200・220） | 見込みの式が狭い台の v2 beacon の受けを多く数えていた（不明、式は §1） | W1 の線を (b) の効きに合わせて決め直すのは次の切れ (c) の門を作るときに、測る前に |
