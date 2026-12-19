@@ -1,0 +1,31 @@
+start 2026-12-18T16:21:44+00:00 sha df652788b85d2c5697e045e5e0cf0243ecb7249c load 0.31 0.29 0.27
+[b6l-live] [b6l-shelf] /tmp/b6l.eUYwLs/shelf-a.bin records=1024 bytes=1572864 offset=0 file_sha256=ee0e9c7fd340bbbb9afb3aa1dea3cc9a1531699a7c7f217a37a5f10392cbb678 text_sha256=a5d6ef5f379a9d741a9478a131afee55c13018e7da88e2e203d40c1a993bfd43
+[b6l-live] shelf a: arms A1 A4 NS NR, N 20000 passes, round 3600 s, start 2026-12-18T16:22:09+00:00
+[b6l-live] shelf a: 13 of 13 nodes scored in 18754 s (2026-12-18T21:34:46+00:00); load 13.75 11.90 11.77
+[b6l-live] [b6l-shelf] /tmp/b6l.eUYwLs/shelf-b.bin records=1024 bytes=1572864 offset=1572864 file_sha256=2e2f46b8d8e71186688140da5d0567090d48a99767c22fb9177656c6f4432918 text_sha256=27381c7d877b8882aa904ab32335f79ec328007772d6f1b2d92057a9d87b01f8
+[b6l-live] shelf b: arms A1 A4 NS NR, N 20000 passes, round 3600 s, start 2026-12-18T21:34:48+00:00
+[b6l-live] shelf b: 13 of 13 nodes scored in 21920 s (2026-12-19T03:40:11+00:00); load 14.19 14.11 15.40
+[b6l] PRE-RANK A4-a-n1: 5 of 5 rank lines before its N-th pass say rank 0 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n2: 5 of 5 rank lines before its N-th pass say rank 1 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n3: 5 of 5 rank lines before its N-th pass say rank 2 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n4: 5 of 5 rank lines before its N-th pass say rank 3 of 4 (1.00)
+[b6l] PRE-RANK A4-b-n1: 6 of 6 rank lines before its N-th pass say rank 0 of 4 (1.00)
+[b6l] PRE-RANK A4-b-n2: 6 of 6 rank lines before its N-th pass say rank 1 of 4 (1.00)
+[b6l] PRE-RANK A4-b-n3: 6 of 6 rank lines before its N-th pass say rank 2 of 4 (1.00)
+[b6l] PRE-RANK A4-b-n4: 6 of 6 rank lines before its N-th pass say rank 3 of 4 (1.00)
+[b6l] PRE PASS
+[b6l] shelf a: A1 2.2343  A4 2.1732 (-0.0612, worst node 2.2090)  NS 2.1587 (-0.0756)  NR 2.2343 (+0.0000)
+[b6l]   read A1-a: merges 0 adopted 0, restores 7 rested 0
+[b6l]   read A4-a: merges 20 adopted 16, restores 25 rested 0
+[b6l]   read NS-a: merges 20 adopted 16, restores 40 rested 0, gen_held 2.1672
+[b6l]   read NR-a: merges 0 adopted 0, restores 28 rested 0
+[b6l] shelf b: A1 2.1593  A4 2.2140 (+0.0547, worst node 2.2362)  NS 2.1862 (+0.0269)  NR 2.1593 (+0.0000)
+[b6l]   read A1-b: merges 0 adopted 0, restores 7 rested 0, gen_held 2.1357
+[b6l]   read A4-b: merges 24 adopted 18, restores 21 rested 0, gen_held 2.1483
+[b6l]   read NS-b: merges 24 adopted 24, restores 31 rested 0, gen_held 2.1498
+[b6l]   read NR-b: merges 0 adopted 0, restores 28 rested 0
+[b6l] V FAIL (both shelves A4 <= A1 - 0.02)
+[b6l] NC PASS
+[b6l] VERDICT RED (V)
+[b6l-live] logs in /build/b6live/main/out
+MAIN DONE rc=1 2026-12-19T03:40:14+00:00
