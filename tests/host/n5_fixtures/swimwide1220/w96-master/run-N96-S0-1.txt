@@ -1,0 +1,385 @@
+[n5] run N=96 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=96 alive=96 relay_tcp=0 stopped=0 rows_full=0 region_ok=96 zone=32 regions=3 drops=0 frames=1655543
+[n5] node id=1 cls=narrow txb=186594.5 rxb=32585.3 cpu=3.07 pss=53100
+[n5] node id=2 cls=narrow txb=19819.3 rxb=32151.8 cpu=1.42 pss=53108
+[n5] node id=3 cls=narrow txb=20124.4 rxb=32136.7 cpu=1.40 pss=53108
+[n5] node id=4 cls=narrow txb=20113.9 rxb=32149.8 cpu=1.50 pss=53108
+[n5] node id=5 cls=narrow txb=20112.5 rxb=32148.5 cpu=1.40 pss=53108
+[n5] node id=6 cls=narrow txb=20123.8 rxb=32139.8 cpu=1.50 pss=53100
+[n5] node id=7 cls=narrow txb=19816.3 rxb=32138.1 cpu=1.38 pss=53108
+[n5] node id=8 cls=narrow txb=20121.7 rxb=32142.6 cpu=1.30 pss=53108
+[n5] node id=9 cls=narrow txb=20110.5 rxb=32128.5 cpu=1.47 pss=53113
+[n5] node id=10 cls=narrow txb=19514.2 rxb=32156.3 cpu=1.43 pss=53113
+[n5] node id=11 cls=narrow txb=19803.0 rxb=32136.6 cpu=1.38 pss=53105
+[n5] node id=12 cls=narrow txb=20101.2 rxb=32121.5 cpu=1.43 pss=53109
+[n5] node id=13 cls=narrow txb=20103.8 rxb=32132.6 cpu=1.33 pss=53137
+[n5] node id=14 cls=narrow txb=20109.1 rxb=32145.0 cpu=1.42 pss=53141
+[n5] node id=15 cls=narrow txb=19798.8 rxb=32141.0 cpu=1.38 pss=53105
+[n5] node id=16 cls=narrow txb=20109.1 rxb=32130.8 cpu=1.52 pss=53109
+[n5] node id=17 cls=narrow txb=19804.6 rxb=32146.9 cpu=1.33 pss=53109
+[n5] node id=18 cls=narrow txb=19807.0 rxb=32153.5 cpu=1.38 pss=53109
+[n5] node id=19 cls=narrow txb=20109.7 rxb=32123.0 cpu=1.48 pss=53109
+[n5] node id=20 cls=narrow txb=19813.7 rxb=32148.8 cpu=1.45 pss=53113
+[n5] node id=21 cls=narrow txb=19797.0 rxb=32141.5 cpu=1.45 pss=53113
+[n5] node id=22 cls=narrow txb=19788.2 rxb=32133.8 cpu=1.40 pss=53101
+[n5] node id=23 cls=narrow txb=19501.6 rxb=32141.0 cpu=1.42 pss=53121
+[n5] node id=24 cls=narrow txb=19806.7 rxb=32136.4 cpu=1.42 pss=53105
+[n5] node id=25 cls=narrow txb=20107.1 rxb=32143.0 cpu=1.47 pss=53101
+[n5] node id=26 cls=narrow txb=19804.6 rxb=32139.2 cpu=1.45 pss=53109
+[n5] node id=27 cls=narrow txb=19803.4 rxb=32134.3 cpu=1.43 pss=53101
+[n5] node id=28 cls=narrow txb=19808.8 rxb=32133.8 cpu=1.38 pss=53101
+[n5] node id=29 cls=narrow txb=19815.5 rxb=32149.8 cpu=1.40 pss=53101
+[n5] node id=30 cls=narrow txb=20114.0 rxb=32134.9 cpu=1.37 pss=53105
+[n5] node id=31 cls=narrow txb=20111.4 rxb=32135.3 cpu=1.38 pss=53105
+[n5] node id=32 cls=narrow txb=20098.8 rxb=32129.7 cpu=1.40 pss=53109
+[n5] node id=33 cls=narrow txb=185745.1 rxb=32591.7 cpu=3.08 pss=53137
+[n5] node id=34 cls=narrow txb=19797.8 rxb=32141.8 cpu=1.43 pss=53141
+[n5] node id=35 cls=narrow txb=20117.4 rxb=32146.2 cpu=1.37 pss=53137
+[n5] node id=36 cls=narrow txb=19502.3 rxb=32143.8 cpu=1.45 pss=53141
+[n5] node id=37 cls=narrow txb=20115.2 rxb=32151.1 cpu=1.47 pss=53101
+[n5] node id=38 cls=narrow txb=19490.6 rxb=32151.5 cpu=1.45 pss=53145
+[n5] node id=39 cls=narrow txb=20110.3 rxb=32139.1 cpu=1.35 pss=53137
+[n5] node id=40 cls=narrow txb=20112.7 rxb=32149.7 cpu=1.62 pss=53145
+[n5] node id=41 cls=narrow txb=20110.1 rxb=32147.1 cpu=1.42 pss=53105
+[n5] node id=42 cls=narrow txb=20107.9 rxb=32136.7 cpu=1.52 pss=53125
+[n5] node id=43 cls=narrow txb=20111.5 rxb=32140.3 cpu=1.28 pss=53109
+[n5] node id=44 cls=narrow txb=20113.6 rxb=32137.5 cpu=1.38 pss=53141
+[n5] node id=45 cls=narrow txb=20117.5 rxb=32146.3 cpu=1.40 pss=53101
+[n5] node id=46 cls=narrow txb=20112.4 rxb=32148.0 cpu=1.43 pss=53141
+[n5] node id=47 cls=narrow txb=20106.8 rxb=32142.7 cpu=1.38 pss=53097
+[n5] node id=48 cls=narrow txb=20117.0 rxb=32140.9 cpu=1.28 pss=53145
+[n5] node id=49 cls=narrow txb=20111.3 rxb=32130.4 cpu=1.37 pss=53129
+[n5] node id=50 cls=narrow txb=20116.3 rxb=32146.0 cpu=1.40 pss=53101
+[n5] node id=51 cls=narrow txb=20114.6 rxb=32138.8 cpu=1.42 pss=53109
+[n5] node id=52 cls=narrow txb=20110.9 rxb=32147.9 cpu=1.60 pss=53149
+[n5] node id=53 cls=narrow txb=20101.3 rxb=32138.1 cpu=1.38 pss=53097
+[n5] node id=54 cls=narrow txb=20110.6 rxb=32134.6 cpu=1.37 pss=53133
+[n5] node id=55 cls=narrow txb=20109.2 rxb=32138.0 cpu=1.42 pss=53105
+[n5] node id=56 cls=narrow txb=19807.8 rxb=32154.3 cpu=1.42 pss=53105
+[n5] node id=57 cls=narrow txb=20101.1 rxb=32129.9 cpu=1.33 pss=53005
+[n5] node id=58 cls=narrow txb=20100.2 rxb=32136.1 cpu=1.55 pss=53101
+[n5] node id=59 cls=narrow txb=20112.8 rxb=32142.7 cpu=1.40 pss=53101
+[n5] node id=60 cls=narrow txb=19812.8 rxb=32143.7 cpu=1.28 pss=53101
+[n5] node id=61 cls=narrow txb=20108.1 rxb=32144.0 cpu=1.37 pss=53089
+[n5] node id=62 cls=narrow txb=20116.0 rxb=32144.8 cpu=1.45 pss=53013
+[n5] node id=63 cls=narrow txb=20115.1 rxb=32151.1 cpu=1.48 pss=53093
+[n5] node id=64 cls=narrow txb=19489.0 rxb=32154.8 cpu=1.37 pss=53077
+[n5] node id=257 cls=wide txb=2415.4 rxb=42100.3 cpu=1.42 pss=53117
+[n5] node id=258 cls=wide txb=2385.5 rxb=21615.0 cpu=1.25 pss=53125
+[n5] node id=259 cls=wide txb=2391.4 rxb=21622.0 cpu=1.23 pss=53133
+[n5] node id=260 cls=wide txb=2386.7 rxb=21617.3 cpu=1.22 pss=53113
+[n5] node id=261 cls=wide txb=2389.1 rxb=21619.7 cpu=1.27 pss=53121
+[n5] node id=262 cls=wide txb=2332.7 rxb=21620.8 cpu=1.32 pss=53121
+[n5] node id=263 cls=wide txb=2389.1 rxb=21618.6 cpu=1.23 pss=53117
+[n5] node id=264 cls=wide txb=2390.2 rxb=21620.8 cpu=1.22 pss=53125
+[n5] node id=265 cls=wide txb=2384.3 rxb=21604.1 cpu=1.13 pss=53121
+[n5] node id=266 cls=wide txb=2390.2 rxb=21620.8 cpu=1.25 pss=53125
+[n5] node id=267 cls=wide txb=2387.9 rxb=21617.4 cpu=1.13 pss=53117
+[n5] node id=268 cls=wide txb=2387.9 rxb=21612.5 cpu=1.30 pss=53121
+[n5] node id=269 cls=wide txb=2390.2 rxb=21620.8 cpu=1.27 pss=53121
+[n5] node id=270 cls=wide txb=2387.9 rxb=21618.5 cpu=1.28 pss=53117
+[n5] node id=271 cls=wide txb=2390.2 rxb=21620.8 cpu=1.22 pss=53117
+[n5] node id=272 cls=wide txb=2390.2 rxb=21620.8 cpu=1.22 pss=53129
+[n5] node id=273 cls=wide txb=2361.8 rxb=21591.3 cpu=1.27 pss=53121
+[n5] node id=274 cls=wide txb=2389.1 rxb=21619.7 cpu=1.22 pss=53125
+[n5] node id=275 cls=wide txb=2331.1 rxb=21555.7 cpu=1.17 pss=53117
+[n5] node id=276 cls=wide txb=2328.7 rxb=21559.3 cpu=1.23 pss=53117
+[n5] node id=277 cls=wide txb=2363.0 rxb=21587.7 cpu=1.18 pss=53117
+[n5] node id=278 cls=wide txb=2387.9 rxb=21618.5 cpu=1.23 pss=53125
+[n5] node id=279 cls=wide txb=2390.2 rxb=21619.8 cpu=1.28 pss=53117
+[n5] node id=280 cls=wide txb=2329.9 rxb=21544.8 cpu=1.30 pss=53129
+[n5] node id=281 cls=wide txb=2368.9 rxb=21583.8 cpu=1.13 pss=53021
+[n5] node id=282 cls=wide txb=2366.6 rxb=21581.5 cpu=1.33 pss=53117
+[n5] node id=283 cls=wide txb=2333.8 rxb=21622.0 cpu=1.23 pss=53125
+[n5] node id=284 cls=wide txb=2391.4 rxb=21620.9 cpu=1.23 pss=53117
+[n5] node id=285 cls=wide txb=2386.7 rxb=21617.3 cpu=1.15 pss=53113
+[n5] node id=286 cls=wide txb=2391.4 rxb=21606.3 cpu=1.20 pss=53121
+[n5] node id=287 cls=wide txb=2391.4 rxb=21616.1 cpu=1.13 pss=53125
+[n5] node id=288 cls=wide txb=2386.7 rxb=21616.2 cpu=1.33 pss=53113
+[n5] topic id=1 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=1 cls=narrow port=7375 rxb=11707.1 txb=373.9 rxf=147.5 txf=5.4
+[n5] topic id=1 cls=narrow port=7380 rxb=20878.2 txb=186220.6 rxf=82.6 txf=638.2
+[n5] topic id=2 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=2 cls=narrow port=7375 rxb=11708.3 txb=376.2 rxf=147.5 txf=5.4
+[n5] topic id=2 cls=narrow port=7380 rxb=20443.5 txb=19443.2 rxf=82.2 txf=65.2
+[n5] topic id=3 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=3 cls=narrow port=7375 rxb=11712.8 txb=379.6 rxf=147.6 txf=5.5
+[n5] topic id=3 cls=narrow port=7380 rxb=20423.9 txb=19744.8 rxf=82.0 txf=66.2
+[n5] topic id=4 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=4 cls=narrow port=7375 rxb=11708.9 txb=367.7 rxf=147.5 txf=5.3
+[n5] topic id=4 cls=narrow port=7380 rxb=20440.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=5 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=5 cls=narrow port=7375 rxb=11708.9 txb=367.7 rxf=147.5 txf=5.3
+[n5] topic id=5 cls=narrow port=7380 rxb=20439.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=6 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=6 cls=narrow port=7375 rxb=11708.3 txb=376.2 rxf=147.5 txf=5.4
+[n5] topic id=6 cls=narrow port=7380 rxb=20431.5 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=7 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=7 cls=narrow port=7375 rxb=11709.4 txb=377.3 rxf=147.5 txf=5.4
+[n5] topic id=7 cls=narrow port=7380 rxb=20428.7 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=8 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=8 cls=narrow port=7375 rxb=11704.9 txb=372.8 rxf=147.4 txf=5.4
+[n5] topic id=8 cls=narrow port=7380 rxb=20437.7 txb=19748.9 rxf=82.1 txf=66.2
+[n5] topic id=9 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=9 cls=narrow port=7375 rxb=11703.2 txb=364.2 rxf=147.4 txf=5.2
+[n5] topic id=9 cls=narrow port=7380 rxb=20425.3 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=10 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=10 cls=narrow port=7375 rxb=11711.7 txb=379.6 rxf=147.5 txf=5.5
+[n5] topic id=10 cls=narrow port=7380 rxb=20444.6 txb=19134.7 rxf=82.1 txf=64.1
+[n5] topic id=11 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=11 cls=narrow port=7375 rxb=11698.2 txb=363.9 rxf=147.3 txf=5.2
+[n5] topic id=11 cls=narrow port=7380 rxb=20438.4 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=12 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=12 cls=narrow port=7375 rxb=11697.5 txb=356.4 rxf=147.3 txf=5.1
+[n5] topic id=12 cls=narrow port=7380 rxb=20423.9 txb=19744.8 rxf=82.0 txf=66.2
+[n5] topic id=13 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=13 cls=narrow port=7375 rxb=11697.6 txb=357.6 rxf=147.3 txf=5.2
+[n5] topic id=13 cls=narrow port=7380 rxb=20434.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=14 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=14 cls=narrow port=7375 rxb=11705.4 txb=364.2 rxf=147.4 txf=5.2
+[n5] topic id=14 cls=narrow port=7380 rxb=20439.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=15 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=15 cls=narrow port=7375 rxb=11700.9 txb=359.7 rxf=147.4 txf=5.2
+[n5] topic id=15 cls=narrow port=7380 rxb=20440.2 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=16 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=16 cls=narrow port=7375 rxb=11702.1 txb=364.2 rxf=147.4 txf=5.2
+[n5] topic id=16 cls=narrow port=7380 rxb=20428.7 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=17 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=17 cls=narrow port=7375 rxb=11705.3 txb=364.2 rxf=147.4 txf=5.2
+[n5] topic id=17 cls=narrow port=7380 rxb=20441.6 txb=19440.4 rxf=82.2 txf=65.1
+[n5] topic id=18 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=18 cls=narrow port=7375 rxb=11707.7 txb=366.5 rxf=147.5 txf=5.3
+[n5] topic id=18 cls=narrow port=7380 rxb=20445.8 txb=19440.4 rxf=82.2 txf=65.1
+[n5] topic id=19 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=19 cls=narrow port=7375 rxb=11699.1 txb=364.9 rxf=147.3 txf=5.2
+[n5] topic id=19 cls=narrow port=7380 rxb=20423.9 txb=19744.8 rxf=82.0 txf=66.2
+[n5] topic id=20 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=20 cls=narrow port=7375 rxb=11706.0 txb=370.5 rxf=147.4 txf=5.3
+[n5] topic id=20 cls=narrow port=7380 rxb=20442.8 txb=19443.2 rxf=82.2 txf=65.2
+[n5] topic id=21 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=21 cls=narrow port=7375 rxb=11711.1 txb=372.1 rxf=147.5 txf=5.4
+[n5] topic id=21 cls=narrow port=7380 rxb=20430.4 txb=19424.9 rxf=82.1 txf=65.1
+[n5] topic id=22 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=22 cls=narrow port=7375 rxb=11703.4 txb=363.3 rxf=147.4 txf=5.2
+[n5] topic id=22 cls=narrow port=7380 rxb=20430.4 txb=19424.9 rxf=82.1 txf=65.1
+[n5] topic id=23 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=23 cls=narrow port=7375 rxb=11702.6 txb=368.3 rxf=147.4 txf=5.3
+[n5] topic id=23 cls=narrow port=7380 rxb=20438.4 txb=19133.3 rxf=82.1 txf=64.0
+[n5] topic id=24 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=24 cls=narrow port=7375 rxb=11707.7 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=24 cls=narrow port=7380 rxb=20428.7 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=25 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=25 cls=narrow port=7375 rxb=11702.0 txb=360.9 rxf=147.4 txf=5.2
+[n5] topic id=25 cls=narrow port=7380 rxb=20440.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=26 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=26 cls=narrow port=7375 rxb=11704.2 txb=364.2 rxf=147.4 txf=5.2
+[n5] topic id=26 cls=narrow port=7380 rxb=20434.9 txb=19440.4 rxf=82.1 txf=65.1
+[n5] topic id=27 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=27 cls=narrow port=7375 rxb=11705.6 txb=364.3 rxf=147.4 txf=5.2
+[n5] topic id=27 cls=narrow port=7380 rxb=20428.7 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=28 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=28 cls=narrow port=7375 rxb=11703.7 txb=368.3 rxf=147.4 txf=5.3
+[n5] topic id=28 cls=narrow port=7380 rxb=20430.1 txb=19440.4 rxf=82.1 txf=65.1
+[n5] topic id=29 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=29 cls=narrow port=7375 rxb=11708.3 txb=375.1 rxf=147.5 txf=5.4
+[n5] topic id=29 cls=narrow port=7380 rxb=20441.6 txb=19440.4 rxf=82.2 txf=65.1
+[n5] topic id=30 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=30 cls=narrow port=7375 rxb=11704.3 txb=366.4 rxf=147.4 txf=5.3
+[n5] topic id=30 cls=narrow port=7380 rxb=20430.6 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=31 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=31 cls=narrow port=7375 rxb=11706.6 txb=366.5 rxf=147.4 txf=5.3
+[n5] topic id=31 cls=narrow port=7380 rxb=20428.7 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=32 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=32 cls=narrow port=7375 rxb=11695.2 txb=354.0 rxf=147.3 txf=5.1
+[n5] topic id=32 cls=narrow port=7380 rxb=20434.5 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=33 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=33 cls=narrow port=7375 rxb=11707.6 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=33 cls=narrow port=7380 rxb=20884.1 txb=185377.6 rxf=82.6 txf=635.2
+[n5] topic id=34 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=34 cls=narrow port=7375 rxb=11696.3 txb=357.3 rxf=147.3 txf=5.2
+[n5] topic id=34 cls=narrow port=7380 rxb=20445.5 txb=19440.4 rxf=82.2 txf=65.1
+[n5] topic id=35 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=35 cls=narrow port=7375 rxb=11709.9 txb=369.8 rxf=147.5 txf=5.3
+[n5] topic id=35 cls=narrow port=7380 rxb=20436.3 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=36 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=36 cls=narrow port=7375 rxb=11708.8 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=36 cls=narrow port=7380 rxb=20435.0 txb=19134.7 rxf=82.1 txf=64.1
+[n5] topic id=37 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=37 cls=narrow port=7375 rxb=11708.8 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=37 cls=narrow port=7380 rxb=20442.3 txb=19747.6 rxf=82.2 txf=66.2
+[n5] topic id=38 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=38 cls=narrow port=7375 rxb=11697.4 txb=357.3 rxf=147.3 txf=5.2
+[n5] topic id=38 cls=narrow port=7380 rxb=20454.1 txb=19133.3 rxf=82.2 txf=64.0
+[n5] topic id=39 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=39 cls=narrow port=7375 rxb=11705.5 txb=365.4 rxf=147.4 txf=5.3
+[n5] topic id=39 cls=narrow port=7380 rxb=20433.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=40 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=40 cls=narrow port=7375 rxb=11708.7 txb=366.4 rxf=147.5 txf=5.3
+[n5] topic id=40 cls=narrow port=7380 rxb=20440.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=41 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=41 cls=narrow port=7375 rxb=11707.5 txb=365.3 rxf=147.5 txf=5.3
+[n5] topic id=41 cls=narrow port=7380 rxb=20439.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=42 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=42 cls=narrow port=7375 rxb=11703.1 txb=363.1 rxf=147.4 txf=5.2
+[n5] topic id=42 cls=narrow port=7380 rxb=20433.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=43 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=43 cls=narrow port=7375 rxb=11705.3 txb=365.3 rxf=147.4 txf=5.3
+[n5] topic id=43 cls=narrow port=7380 rxb=20434.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=44 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=44 cls=narrow port=7375 rxb=11708.8 txb=368.7 rxf=147.5 txf=5.3
+[n5] topic id=44 cls=narrow port=7380 rxb=20428.7 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=45 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=45 cls=narrow port=7375 rxb=11710.0 txb=369.9 rxf=147.5 txf=5.3
+[n5] topic id=45 cls=narrow port=7380 rxb=20436.3 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=46 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=46 cls=narrow port=7375 rxb=11708.7 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=46 cls=narrow port=7380 rxb=20439.3 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=47 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=47 cls=narrow port=7375 rxb=11703.1 txb=362.0 rxf=147.4 txf=5.2
+[n5] topic id=47 cls=narrow port=7380 rxb=20439.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=48 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=48 cls=narrow port=7375 rxb=11712.2 txb=372.1 rxf=147.5 txf=5.4
+[n5] topic id=48 cls=narrow port=7380 rxb=20428.7 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=49 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=49 cls=narrow port=7375 rxb=11706.5 txb=366.4 rxf=147.4 txf=5.3
+[n5] topic id=49 cls=narrow port=7380 rxb=20423.9 txb=19744.8 rxf=82.0 txf=66.2
+[n5] topic id=50 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=50 cls=narrow port=7375 rxb=11708.8 txb=368.7 rxf=147.5 txf=5.3
+[n5] topic id=50 cls=narrow port=7380 rxb=20437.2 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=51 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=51 cls=narrow port=7375 rxb=11702.5 txb=367.1 rxf=147.4 txf=5.3
+[n5] topic id=51 cls=narrow port=7380 rxb=20436.3 txb=19747.6 rxf=82.1 txf=66.2
+[n5] topic id=52 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=52 cls=narrow port=7375 rxb=11705.6 txb=363.3 rxf=147.4 txf=5.2
+[n5] topic id=52 cls=narrow port=7380 rxb=20442.3 txb=19747.6 rxf=82.2 txf=66.2
+[n5] topic id=53 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=53 cls=narrow port=7375 rxb=11697.6 txb=356.5 rxf=147.3 txf=5.1
+[n5] topic id=53 cls=narrow port=7380 rxb=20440.5 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=54 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=54 cls=narrow port=7375 rxb=11704.5 txb=364.4 rxf=147.4 txf=5.2
+[n5] topic id=54 cls=narrow port=7380 rxb=20430.1 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=55 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=55 cls=narrow port=7375 rxb=11703.0 txb=363.0 rxf=147.4 txf=5.2
+[n5] topic id=55 cls=narrow port=7380 rxb=20434.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=56 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=56 cls=narrow port=7375 rxb=11709.9 txb=368.7 rxf=147.5 txf=5.3
+[n5] topic id=56 cls=narrow port=7380 rxb=20444.4 txb=19439.1 rxf=82.1 txf=65.1
+[n5] topic id=57 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=57 cls=narrow port=7375 rxb=11696.4 txb=356.3 rxf=147.3 txf=5.1
+[n5] topic id=57 cls=narrow port=7380 rxb=20433.6 txb=19744.8 rxf=82.1 txf=66.2
+[n5] topic id=58 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=58 cls=narrow port=7375 rxb=11695.2 txb=354.0 rxf=147.3 txf=5.1
+[n5] topic id=58 cls=narrow port=7380 rxb=20440.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=59 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=59 cls=narrow port=7375 rxb=11707.8 txb=366.6 rxf=147.5 txf=5.3
+[n5] topic id=59 cls=narrow port=7380 rxb=20434.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=60 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=60 cls=narrow port=7375 rxb=11712.2 txb=371.0 rxf=147.5 txf=5.3
+[n5] topic id=60 cls=narrow port=7380 rxb=20431.5 txb=19441.8 rxf=82.1 txf=65.1
+[n5] topic id=61 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=61 cls=narrow port=7375 rxb=11703.0 txb=361.9 rxf=147.4 txf=5.2
+[n5] topic id=61 cls=narrow port=7380 rxb=20441.0 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=62 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=62 cls=narrow port=7375 rxb=11709.9 txb=369.8 rxf=147.5 txf=5.3
+[n5] topic id=62 cls=narrow port=7380 rxb=20434.9 txb=19746.2 rxf=82.1 txf=66.2
+[n5] topic id=63 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=63 cls=narrow port=7375 rxb=11708.7 txb=367.6 rxf=147.5 txf=5.3
+[n5] topic id=63 cls=narrow port=7380 rxb=20442.4 txb=19747.6 rxf=82.2 txf=66.2
+[n5] topic id=64 cls=narrow port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=64 cls=narrow port=7375 rxb=11710.0 txb=369.9 rxf=147.5 txf=5.3
+[n5] topic id=64 cls=narrow port=7380 rxb=20444.9 txb=19119.1 rxf=82.1 txf=64.1
+[n5] topic id=257 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=257 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=257 cls=wide port=7380 rxb=30315.0 txb=1810.8 rxf=101.0 txf=33.4
+[n5] topic id=258 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=258 cls=wide port=7375 rxb=11779.5 txb=599.9 rxf=148.8 txf=8.1
+[n5] topic id=258 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=259 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=259 cls=wide port=7375 rxb=11786.5 txb=605.8 rxf=148.8 txf=8.2
+[n5] topic id=259 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=260 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=260 cls=wide port=7375 rxb=11781.8 txb=601.1 rxf=148.8 txf=8.1
+[n5] topic id=260 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=261 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=261 cls=wide port=7375 rxb=11784.1 txb=603.5 rxf=148.8 txf=8.1
+[n5] topic id=261 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=262 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=262 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=262 cls=wide port=7380 rxb=9835.5 txb=1728.0 rxf=33.7 txf=32.0
+[n5] topic id=263 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=263 cls=wide port=7375 rxb=11783.0 txb=603.5 rxf=148.8 txf=8.1
+[n5] topic id=263 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=264 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=264 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=264 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=265 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=265 cls=wide port=7375 rxb=11778.3 txb=598.7 rxf=148.7 txf=8.1
+[n5] topic id=265 cls=wide port=7380 rxb=9825.8 txb=1785.6 rxf=33.6 txf=33.1
+[n5] topic id=266 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=266 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=266 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=267 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=267 cls=wide port=7375 rxb=11781.9 txb=602.3 rxf=148.8 txf=8.1
+[n5] topic id=267 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=268 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=268 cls=wide port=7375 rxb=11781.9 txb=602.3 rxf=148.8 txf=8.1
+[n5] topic id=268 cls=wide port=7380 rxb=9830.7 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=269 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=269 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=269 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=270 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=270 cls=wide port=7375 rxb=11783.0 txb=602.3 rxf=148.8 txf=8.1
+[n5] topic id=270 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=271 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=271 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=271 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=272 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=272 cls=wide port=7375 rxb=11785.3 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=272 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=273 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=273 cls=wide port=7375 rxb=11755.8 txb=576.2 rxf=148.4 txf=7.8
+[n5] topic id=273 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=274 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=274 cls=wide port=7375 rxb=11784.1 txb=603.5 rxf=148.8 txf=8.1
+[n5] topic id=274 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=275 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=275 cls=wide port=7375 rxb=11725.0 txb=545.5 rxf=148.0 txf=7.3
+[n5] topic id=275 cls=wide port=7380 rxb=9830.7 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=276 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=276 cls=wide port=7375 rxb=11723.8 txb=543.1 rxf=148.0 txf=7.3
+[n5] topic id=276 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=277 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=277 cls=wide port=7375 rxb=11757.0 txb=577.4 rxf=148.4 txf=7.8
+[n5] topic id=277 cls=wide port=7380 rxb=9830.7 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=278 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=278 cls=wide port=7375 rxb=11783.0 txb=602.3 rxf=148.8 txf=8.1
+[n5] topic id=278 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=279 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=279 cls=wide port=7375 rxb=11784.2 txb=604.6 rxf=148.8 txf=8.2
+[n5] topic id=279 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=280 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=280 cls=wide port=7375 rxb=11723.9 txb=544.3 rxf=148.0 txf=7.3
+[n5] topic id=280 cls=wide port=7380 rxb=9820.9 txb=1785.6 rxf=33.6 txf=33.1
+[n5] topic id=281 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=281 cls=wide port=7375 rxb=11762.9 txb=583.4 rxf=148.5 txf=7.8
+[n5] topic id=281 cls=wide port=7380 rxb=9820.9 txb=1785.6 rxf=33.6 txf=33.1
+[n5] topic id=282 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=282 cls=wide port=7375 rxb=11760.5 txb=581.0 rxf=148.5 txf=7.8
+[n5] topic id=282 cls=wide port=7380 rxb=9820.9 txb=1785.6 rxf=33.6 txf=33.1
+[n5] topic id=283 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=283 cls=wide port=7375 rxb=11786.5 txb=605.8 rxf=148.8 txf=8.2
+[n5] topic id=283 cls=wide port=7380 rxb=9835.5 txb=1728.0 rxf=33.7 txf=32.0
+[n5] topic id=284 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=284 cls=wide port=7375 rxb=11785.4 txb=605.8 rxf=148.8 txf=8.2
+[n5] topic id=284 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=285 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=285 cls=wide port=7375 rxb=11781.8 txb=601.1 rxf=148.8 txf=8.1
+[n5] topic id=285 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=286 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=286 cls=wide port=7375 rxb=11785.4 txb=605.8 rxf=148.8 txf=8.2
+[n5] topic id=286 cls=wide port=7380 rxb=9820.9 txb=1785.6 rxf=33.6 txf=33.1
+[n5] topic id=287 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=287 cls=wide port=7375 rxb=11785.4 txb=605.8 rxf=148.8 txf=8.2
+[n5] topic id=287 cls=wide port=7380 rxb=9830.7 txb=1785.6 rxf=33.7 txf=33.1
+[n5] topic id=288 cls=wide port=0 rxb=0.0 txb=0.0 rxf=0.0 txf=0.0
+[n5] topic id=288 cls=wide port=7375 rxb=11780.7 txb=601.1 rxf=148.8 txf=8.1
+[n5] topic id=288 cls=wide port=7380 rxb=9835.5 txb=1785.6 rxf=33.7 txf=33.1
