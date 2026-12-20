@@ -12,7 +12,8 @@ seeing numbers):
   CPU is recorded only (throttling laptop).
 
 Input: a directory of record files written by run_n5_curve.sh, one per run
-(N, scenario, rep). Each file has one run line and one line per node:
+(N, scenario, rep), named run-*.txt (any other file there, e.g. runlog.txt,
+is not read). Each file has one run line and one line per node:
   [n5] run N=<n> scen=<S0|S1> rep=<r> window=<s> narrow_max=<m> drop_pct=<f>
        registered=<k> alive=<k> relay_tcp=<k> stopped=<k> rows_full=<k>
        region_ok=<k>
@@ -40,6 +41,7 @@ TCP_MAX = 64
 
 RUN_RE = re.compile(r'^\[n5\] run (.*)$')
 NODE_RE = re.compile(r'^\[n5\] node (.*)$')
+RECORD_RE = re.compile(r'^run-.*\.txt$')
 
 
 def kv(s):
@@ -50,7 +52,9 @@ def load(d):
     runs = []
     for name in sorted(os.listdir(d)):
         path = os.path.join(d, name)
-        if not os.path.isfile(path):
+        # N5-CHECK-GLOB (audit-296): only run-*.txt are records. run_n5_curve.sh
+        # also leaves runlog.txt (run lines, no node lines) beside them.
+        if not os.path.isfile(path) or not RECORD_RE.match(name):
             continue
         run, nodes = None, []
         with open(path, encoding='utf-8', errors='replace') as f:
