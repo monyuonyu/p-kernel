@@ -77,6 +77,7 @@ static UW selfc_rlimit_cpu_s = SELFC_RLIMIT_CPU_S;
 /* ------------------------------------------------------------------ */
 
 volatile int selfc_in_child = 0;
+static int   selfc_child_eval = 0;      /* 2-5: this germ is an eval run   */
 static int   selfc_child_fd = -1;       /* the child end of the socketpair */
 static UW    selfc_child_log_last = 0;  /* rate-limit clock (child-local)  */
 static char  selfc_child_name[SELFC_NAME_MAX + 1];
@@ -137,9 +138,22 @@ int selfc_proxy_printf(const unsigned char *fmt, ...)
     /* rate-limit: a log-spinning unit cannot starve the console (§1.2). */
     unsigned long now = child_now_ms();
     if (selfc_child_log_last && now - selfc_child_log_last < SELFC_LOG_RATE_MS) {
-        /* drop spammed lines (still advance the clock so a burst settles) */
-        selfc_child_log_last = now;
-        return 0;
+#if !defined(SELFC_NC_EVAL_DROP)
+        if (selfc_child_eval) {
+            /* 2-5: an eval run WAITS out the rate instead of dropping, so M4
+             * compares what the unit printed, not where the clock fell (a
+             * dropped line differed between two runs of the demo, 12-20). */
+            unsigned long d = SELFC_LOG_RATE_MS - (now - selfc_child_log_last);
+            struct timespec ts = { 0, (long)d * 1000000L };
+            while (nanosleep(&ts, &ts) < 0 && errno == EINTR) { }
+            now = child_now_ms();
+        } else
+#endif
+        {
+            /* drop spammed lines (still advance the clock so a burst settles) */
+            selfc_child_log_last = now;
+            return 0;
+        }
     }
     selfc_child_log_last = now;
 
@@ -213,7 +227,7 @@ int selfc_proxy_kdds_sub(int h, void *buf, int buflen, int timeout_ms)
 extern volatile int arch_irq_disabled_flag;
 
 static void child_sandbox_and_run(void (*entry)(void), int child_fd,
-                                   const char *name, UW cpu_s)
+                                   const char *name, UW cpu_s, int eval)
 {
     selfc_in_child = 1;                 /* FIRST: mark child for all guards */
     arch_irq_disabled_flag = 1;         /* no dispatch in the child, ever */
@@ -289,9 +303,10 @@ static void child_sandbox_and_run(void (*entry)(void), int child_fd,
     strncpy(selfc_child_name, name ? name : "?", SELFC_NAME_MAX);
     selfc_child_name[SELFC_NAME_MAX] = '\0';
     selfc_child_log_last = 0;
+    selfc_child_eval = eval;
     selfc_in_child = 1;
 
-    entry();                            /* the REAL tcc image (COW), not a stub */
+    entry();                           /* the REAL tcc image (COW), not a stub */
 
     _exit(0);                           /* clean return -> clean death (§1.1) */
 }
@@ -513,7 +528,8 @@ static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
         /* 2-5: an eval run has its own CPU budget; every other germ (a
          * respawn during an eval too) keeps the shipped/cert one. */
         child_sandbox_and_run(entry, sv[1], s->name,
-                              s->evaluating ? s->eval_cpu_s : selfc_rlimit_cpu_s);
+                              s->evaluating ? s->eval_cpu_s : selfc_rlimit_cpu_s,
+                              s->evaluating);
         _exit(127);                      /* unreachable */
     }
     /* PARENT: leave the critical section, draining any ticks SIGALRM

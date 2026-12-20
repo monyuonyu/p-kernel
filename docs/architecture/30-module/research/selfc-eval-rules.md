@@ -1,6 +1,6 @@
 # 2-5 評価の決まり: 必ず と できれば を分ける（設計 12-20）
 
-ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本にしない）。2-4（自己実験）の「採用か巻き戻しか」はこの決まりで決めるので、2-4 より先に。
+ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本にしない）。2-4 の採用はこの決まりで決めるので先に。
 
 ## 1. 今ある「採用」の判断（コードから）
 
@@ -22,8 +22,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
    - M1 落ちない（SIGSEGV・SIGABRT・SIGBUS・SIGILL・SIGFPE で落ちる）
    - M2 権限の違反なし（SIGXFSZ、[selfc-rlimit] の fsize が確かめ済み）
    - M3 資源の床（SIGXCPU か SIGKILL、または壁の時計で予算×2＋2 秒に eval が止めた。作るときに「＋1 秒」から変えた＝負荷で収まらない）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前。信号が無い）
-   - M4 決定性（2 回の LOG の出力のバイトが同じ。止めた回があれば測れない）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）。翻訳は 1 回、2 回目は同じ像を fork（翻訳ごとに表 8 枠を使い切る、e8）
-   - S1 CPU 時間（wait4）・S2 最大 RSS・S3 出力の長さ
+   - M4 決定性（2 回の LOG の出力のバイトが同じ。止めた回があれば測れない）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）。翻訳は 1 回、2 回目は同じ像を fork（翻訳の表は 8 枠、e8）
+   - S1 CPU（wait4）・S2 最大 RSS・S3 出力の長さ
    - 記録は p-fs `uev/<node>`（台に 1 個の表、名前ごと最後の 1 件。名前つきの物は台に 16 個まで）と self/lin（種類 10）
 5. adopt は最後の eval の記録を見る: 必ずが 1 つでも落ちていれば拒む。記録が無ければ今と同じく通し「未評価」と記録（2-3 の「試用を必須にしない」を保つ）
 6. 脳の読み戻しとマージは今は変えない。2-4 で「必ず: 落ちない・決定性、できれば: held」に書き直すかを決める
@@ -37,8 +37,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 - e5 demo → M1〜M4 通る・S1〜S3 に値・adopt できる・再起動で記録と self/lin が残る
 - e6 記録の無い版の adopt は通り「未評価」の行
 - e7 broken（翻訳に失敗）→ 全部「測れない」・adopt を拒む
-- e8 翻訳は 1 回（表の溢れの行が無い）
-- 陰性: `SELFC_NC_EVAL_SUM`（足した点に閾値）で e1〜e4、`EVAL_UNMEASURED_PASS` で e7、`EVAL_COMPILE_TWICE` で e8 が赤
+- e8 翻訳は 1 回（表の溢れが無い）。e9 動いている版は評価せず記録も残さない
+- 陰性: `SELFC_NC_EVAL_SUM`（足した点に閾値）で e1〜e4、`EVAL_UNMEASURED_PASS` で e7、`EVAL_COMPILE_TWICE` で e8、`EVAL_BUSY` で e9 が赤
 
 ## 4. 変えないもの
 
