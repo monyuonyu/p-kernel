@@ -20,8 +20,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 3. できればは採用を止めない（表示と記録だけ）。できればを必ずに上げるのは人だけ（決まり 5・7）
 4. 最初の切りは selfc（ホストだけ、crown 不変）。`selfc eval <名> [<版>]` が囲いの中で同じ入力で 2 回動かす
    - M1 落ちない（SIGSEGV・SIGABRT・SIGBUS・SIGILL・SIGFPE で落ちる）
-   - M2 権限の違反なし（SIGXFSZ＝書き込みの禁止を破った。囲いの中で信号になるかを作る回で先に確かめ、ならなければ印を測る前に決め直す）
-   - M3 資源の床（SIGXCPU・AS の超過）
+   - M2 権限の違反なし（SIGXFSZ。信号になることは [selfc-rlimit] の fsize が確かめ済み、selfc.c 1390。無視されると exit 27）
+   - M3 資源の床（SIGXCPU か SIGKILL＝cur＝max、selfc.c 1311。AS の超過は信号でなく ENOMEM＝M1 と分けられない。印は作る回が測る前に）
    - M4 決定性（2 回の出力のバイトが同じ）
    - S1 CPU 時間（wait4 の rusage、予算に対する割合）・S2 最大 RSS・S3 出力の長さ
    - 記録は p-fs `uev/<node>/<名>`（版ごと 1 件）と self/lin（種類 10、lm_self.h で空き）
