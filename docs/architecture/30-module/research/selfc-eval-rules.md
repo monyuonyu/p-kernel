@@ -1,4 +1,4 @@
-# 2-5 評価の決まり: 必ず と できれば を分ける（設計 12-20、実装はまだ）
+# 2-5 評価の決まり: 必ず と できれば を分ける（設計 12-20）
 
 ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本にしない）。2-4（自己実験）の「採用か巻き戻しか」はこの決まりで決めるので、2-4 より先に。
 
@@ -11,7 +11,7 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 | 脳の読み戻し（student_shell.c 1626〜）・領域のマージ（adopted） | held が下がるときだけ | できれば（精度）を必ずとして使う |
 | DMOE の版の印 | 版が違えば断る | 必ず（決定性） |
 
-判断ごとに 1 つの数か 1 つの印で、記録の形がばらばら。selfc は違反の種類を判断に使わない。
+判断ごとに 1 つの数か印で、記録の形がばらばら。selfc は違反の種類を判断に使わない。
 
 ## 2. 決まり（おすすめ）
 
@@ -21,8 +21,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 4. 最初の切りは selfc（ホストだけ、crown 不変）。`selfc eval <名> [<版>]` が囲いの中で同じ入力で 2 回動かす
    - M1 落ちない（SIGSEGV・SIGABRT・SIGBUS・SIGILL・SIGFPE で落ちる）
    - M2 権限の違反なし（SIGXFSZ。信号になることは [selfc-rlimit] の fsize が確かめ済み、selfc.c 1390。無視されると exit 27）
-   - M3 資源の床（SIGXCPU か SIGKILL＝cur＝max、selfc.c 1311。AS の超過は信号でなく ENOMEM＝M1 と分けられない。印は作る回が測る前に）
-   - M4 決定性（2 回の出力のバイトが同じ）
+   - M3 資源の床（SIGXCPU か SIGKILL＝cur＝max、selfc.c 1311、または予算＋1 秒で eval が止めた）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前。信号が無い）
+   - M4 決定性（2 回の LOG の出力のバイトが同じ）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）
    - S1 CPU 時間（wait4 の rusage、予算に対する割合）・S2 最大 RSS・S3 出力の長さ
    - 記録は p-fs `uev/<node>/<名>`（版ごと 1 件）と self/lin（種類 10、lm_self.h で空き）
 5. adopt は最後の eval の記録を見る: 必ずが 1 つでも落ちていれば拒む。記録が無ければ今と同じく通し「未評価」と記録（2-3 の「試用を必須にしない」を保つ）
@@ -36,7 +36,7 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 - e4 毎回違う出力の中身（試験用に足す）→ M4 だけ落ちる
 - e5 正しい中身 → M1〜M4 通る・S1〜S3 に値・adopt できる・再起動で記録が残る
 - e6 記録の無い版の adopt は通り「未評価」の行
-- e7 囲いの起動に失敗させる → 全部「測れない」・adopt を拒む
+- e7 囲いが起こせない（翻訳に失敗する中身）→ 全部「測れない」・adopt を拒む
 - 陰性: `-DSELFC_NC_EVAL_SUM`（4 つを足した 1 つの点に閾値）で e2 か e4 が赤、`-DSELFC_NC_EVAL_UNMEASURED_PASS`（測れないを通す）で e7 が赤
 
 ## 4. 変えないもの
