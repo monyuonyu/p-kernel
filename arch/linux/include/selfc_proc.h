@@ -108,9 +108,12 @@ typedef struct {
     UW   cpu_ms;                 /* user+sys (wait4)                    */
     UW   maxrss_kb;              /* ru_maxrss (Linux: kB)               */
 } SELFC_EVAL_RUN;
-int  selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s);  /* 0 = queued */
+/* again=1: the second run forks the first run's compiled image (one registry
+ * slot per eval, not two). */
+int  selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again); /* 0 = queued */
 int  selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out); /* 1 = finished */
 void selfc_sup_eval_stop(const char *name);                     /* SIGKILL it  */
+void selfc_sup_eval_done(const char *name);   /* free a slot the eval borrowed */
 
 /* set by the germ child just before it calls selfc_main(); the proxy stubs
  * check it (in the parent it is 0 — the stubs would be a bug there). */

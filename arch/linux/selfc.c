@@ -945,10 +945,10 @@ static UW selfc_eval_budget_s(void)
 
 /* one run: wait for its reap; stop it at the wall limit (2 x budget + 2 s:
  * a unit that sleeps uses no CPU, so RLIMIT_CPU alone never ends it). */
-static void selfc_eval_one(const char *name, U4 seq, UW bs, SELFC_EVAL_RUN *out)
+static void selfc_eval_one(const char *name, U4 seq, UW bs, int again, SELFC_EVAL_RUN *out)
 {
     memset(out, 0, sizeof *out);
-    if (selfc_sup_eval_start(name, seq, bs) < 0) { out->state = SELFC_EV_NOSTART; return; }
+    if (selfc_sup_eval_start(name, seq, bs, again) < 0) { out->state = SELFC_EV_NOSTART; return; }
     UW wall = bs * 2000u + 2000u, t = 0;
     int stopped = 0;
     for (;;) {
@@ -990,8 +990,9 @@ static void selfc_eval(const char *name, U4 seq)
     tm_printf((const UB *)"[selfc-eval] '%s' v%u: two runs in the germ, CPU budget "
               "%u s each\n", (const UB *)name, (unsigned)seq, (unsigned)bs);
     SELFC_EVAL_RUN run[2];
-    selfc_eval_one(name, seq, bs, &run[0]);
-    selfc_eval_one(name, seq, bs, &run[1]);
+    selfc_eval_one(name, seq, bs, 0, &run[0]);
+    selfc_eval_one(name, seq, bs, 1, &run[1]);   /* the same compiled image */
+    selfc_sup_eval_done(name);
     selfc_sup_set_cpu_budget(0);               /* back to the shipped budget */
 
     SELFC_UEV r;

@@ -132,5 +132,12 @@ ad6=$(adopted A u)
 [ "$un6" = 1 ] && [ "$ad6" = 1 ] && res e6-unevaluated PASS "adopted, unevaluated line" \
     || res e6-unevaluated FAIL "unevaluated lines $un6 adopted $ad6 (want 1 1)"
 
+# e8: an eval compiles once (its second run forks the same image). Each
+# compile takes one of the 8 registry slots for the life of the process; two
+# per eval filled them by the 5th eval above (found while building, 12-20).
+full8=$(A | grep -ac "unit registry full")
+[ "$full8" = 0 ] && res e8-one-compile PASS "no 'registry full' line" \
+    || res e8-one-compile FAIL "'unit registry full' lines $full8 (want 0)"
+
 if [ "$fail" = 0 ]; then echo "[selfc-eval] ALL PASS"; else echo "[selfc-eval] FAIL"; fi
 exit "$fail"

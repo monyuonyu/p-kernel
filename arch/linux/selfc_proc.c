@@ -327,6 +327,7 @@ typedef struct {
     int   stopping;       /* 2-3: `retire` killed it; the death is no rollback */
     int   evaluating;     /* 2-5: an eval run — observe only, no BAD/rollback */
     int   eval_fresh;     /* 2-5: the slot was taken by the eval (freed after) */
+    int   eval_reuse;     /* 2-5: run 2 forks run 1's compiled image again    */
     SELFC_EVAL_RUN ev;    /* 2-5: what the eval run did                      */
 } SELFC_SUP;
 
@@ -669,7 +670,11 @@ static int sup_do_spawn_request(SELFC_SUP *s)
     U4 seq = s->pending_seq;
     s->want_spawn = 0;
     s->dead = 0; s->nbad = 0; s->total_deaths = 0;
-    void *entry = selfc_resolve_unit(s->name, seq);   /* compile in THIS task */
+    /* 2-5: an eval's second run forks the image its first run compiled (each
+     * compile takes one of the SELFC_UNIT_MAX registry slots for good). */
+    void *entry = (s->evaluating && s->eval_reuse && s->entry && s->running_seq == seq)
+                ? (void *)s->entry
+                : selfc_resolve_unit(s->name, seq);   /* compile in THIS task */
     if (!entry) {
         tm_printf((const UB *)"[selfc-proc] '%s'@%u: resolve failed\n",
                   (const UB *)s->name, (unsigned)seq);
@@ -791,11 +796,12 @@ int selfc_sup_stop(const char *name)
 /* ROADMAP 2-5: queue one eval run of <name>@<seq> with a CPU budget of
  * cpu_s seconds (the supervisor compiles + forks it, as for a launch). The
  * shell restores the budget with selfc_sup_set_cpu_budget(0) after. */
-int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s)
+int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again)
 {
     if (selfc_in_child) _exit(0);
     if (!name) return -1;
-    int fresh = (sup_find(name) == NULL);
+    SELFC_SUP *was = sup_find(name);
+    int fresh = (was == NULL) || (again && was->eval_fresh);
     SELFC_SUP *s = sup_alloc(name);
     if (!s) { tm_printf((const UB *)"[selfc-proc] supervisor table full\n"); return -1; }
     if (s->pid > 0 || s->want_spawn) {
@@ -809,6 +815,7 @@ int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s)
     s->ev.out_hash = 2166136261u;          /* FNV-1a basis */
     s->evaluating  = 1;
     s->eval_fresh  = fresh;
+    s->eval_reuse  = again;
     selfc_sup_set_cpu_budget(cpu_s);
     s->pending_seq = seq;
     s->want_spawn  = 1;
@@ -825,11 +832,16 @@ int selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out)
     if (s->ev.state == SELFC_EV_RUNNING) return 0;
     if (out) *out = s->ev;
     s->evaluating = 0;
-    if (s->eval_fresh && s->pid <= 0 && !s->want_spawn) {
-        memset(s, 0, sizeof *s);           /* the eval borrowed the slot */
+    return 1;
+}
+/* after the two runs: give back a slot the eval borrowed. */
+void selfc_sup_eval_done(const char *name)
+{
+    SELFC_SUP *s = sup_find(name);
+    if (s && s->eval_fresh && !s->evaluating && s->pid <= 0 && !s->want_spawn) {
+        memset(s, 0, sizeof *s);
         s->pid = -1; s->wire_fd = -1;
     }
-    return 1;
 }
 void selfc_sup_eval_stop(const char *name)
 {
