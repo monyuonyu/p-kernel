@@ -6,8 +6,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 
 | 場所 | 決め方 | 読み |
 |---|---|---|
-| selfc の試用（2-3、試用 10 秒） | 死んだら不良 | 必ず（落ちない）だけ。死に方（termsig）は self/lin の REAP に残る（selfc_proc.c 598）が、不良の判断は区別しない |
-| selfc の囲い（selfc_proc.c 273〜278） | CPU 30 秒・AS 64 MiB・書き込み 0 を超えると信号で死ぬ | 権限と資源の違反も「落ちた」と同じ 1 つの印 |
+| selfc の試用（2-3、10 秒） | 死んだら不良 | 必ず（落ちない）だけ。termsig は REAP に残るが判断は区別しない |
+| selfc の囲い（selfc_proc.c 273〜） | CPU 30 秒・AS 64 MiB・書き込み 0 | 権限と資源の違反も「落ちた」と同じ印 |
 | 脳の読み戻し（student_shell.c 1626〜）・領域のマージ（adopted） | held が下がるときだけ | できれば（精度）を必ずとして使う |
 | DMOE の版の印 | 版が違えば断る | 必ず（決定性） |
 
@@ -20,24 +20,25 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 3. できればは採用を止めない（表示と記録だけ）。できればを必ずに上げるのは人だけ（決まり 5・7）
 4. 最初の切りは selfc（ホストだけ、crown 不変）。`selfc eval <名> [<版>]` が囲いの中で同じ入力で 2 回動かす
    - M1 落ちない（SIGSEGV・SIGABRT・SIGBUS・SIGILL・SIGFPE で落ちる）
-   - M2 権限の違反なし（SIGXFSZ。信号になることは [selfc-rlimit] の fsize が確かめ済み、selfc.c 1390。無視されると exit 27）
-   - M3 資源の床（SIGXCPU か SIGKILL＝cur＝max、selfc.c 1311、または予算＋1 秒で eval が止めた）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前。信号が無い）
-   - M4 決定性（2 回の LOG の出力のバイトが同じ）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）
-   - S1 CPU 時間（wait4 の rusage、予算に対する割合）・S2 最大 RSS・S3 出力の長さ
-   - 記録は p-fs `uev/<node>/<名>`（版ごと 1 件）と self/lin（種類 10、lm_self.h で空き）
+   - M2 権限の違反なし（SIGXFSZ、[selfc-rlimit] の fsize が確かめ済み）
+   - M3 資源の床（SIGXCPU か SIGKILL、または壁の時計で予算×2＋2 秒に eval が止めた。作るときに「＋1 秒」から変えた＝負荷で収まらない）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前。信号が無い）
+   - M4 決定性（2 回の LOG の出力のバイトが同じ。止めた回があれば測れない）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）。翻訳は 1 回、2 回目は同じ像を fork（翻訳ごとに表 8 枠を使い切る、e8）
+   - S1 CPU 時間（wait4）・S2 最大 RSS・S3 出力の長さ
+   - 記録は p-fs `uev/<node>`（台に 1 個の表、名前ごと最後の 1 件。名前つきの物は台に 16 個まで）と self/lin（種類 10）
 5. adopt は最後の eval の記録を見る: 必ずが 1 つでも落ちていれば拒む。記録が無ければ今と同じく通し「未評価」と記録（2-3 の「試用を必須にしない」を保つ）
 6. 脳の読み戻しとマージは今は変えない。2-4 で「必ず: 落ちない・決定性、できれば: held」に書き直すかを決める
 
 ## 3. 試験（試験先＝master で赤）`tests/host/run_selfc_eval.sh`（libtcc）
 
-- e1 crash の中身 → M1 だけ落ちる・adopt を拒む
-- e2 書き込む中身（試験用に足す）→ M2 だけ落ちる＝種類を見分ける
-- e3 long の中身（CPU の予算を 1 秒に）→ M3 だけ落ちる
-- e4 毎回違う出力の中身（試験用に足す）→ M4 だけ落ちる
-- e5 正しい中身 → M1〜M4 通る・S1〜S3 に値・adopt できる・再起動で記録が残る
+- e1 crash → M1 だけ落ちる・adopt を拒む
+- e2 write（生の write）→ M2 だけ
+- e3 spin（CPU の予算 1 秒）→ M3 だけ（long は止めた回で M4 が測れないので spin に）
+- e4 noisy（pid を出す）→ M4 だけ
+- e5 demo → M1〜M4 通る・S1〜S3 に値・adopt できる・再起動で記録と self/lin が残る
 - e6 記録の無い版の adopt は通り「未評価」の行
-- e7 囲いが起こせない（翻訳に失敗する中身）→ 全部「測れない」・adopt を拒む
-- 陰性: `-DSELFC_NC_EVAL_SUM`（4 つを足した 1 つの点に閾値）で e2 か e4 が赤、`-DSELFC_NC_EVAL_UNMEASURED_PASS`（測れないを通す）で e7 が赤
+- e7 broken（翻訳に失敗）→ 全部「測れない」・adopt を拒む
+- e8 翻訳は 1 回（表の溢れの行が無い）
+- 陰性: `SELFC_NC_EVAL_SUM`（足した点に閾値）で e1〜e4、`EVAL_UNMEASURED_PASS` で e7、`EVAL_COMPILE_TWICE` で e8 が赤
 
 ## 4. 変えないもの
 
