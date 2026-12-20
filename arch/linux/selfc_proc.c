@@ -77,6 +77,7 @@ static UW selfc_rlimit_cpu_s = SELFC_RLIMIT_CPU_S;
 /* ------------------------------------------------------------------ */
 
 volatile int selfc_in_child = 0;
+static int   selfc_child_eval = 0;      /* 2-5: this germ is an eval run   */
 static int   selfc_child_fd = -1;       /* the child end of the socketpair */
 static UW    selfc_child_log_last = 0;  /* rate-limit clock (child-local)  */
 static char  selfc_child_name[SELFC_NAME_MAX + 1];
@@ -137,9 +138,22 @@ int selfc_proxy_printf(const unsigned char *fmt, ...)
     /* rate-limit: a log-spinning unit cannot starve the console (§1.2). */
     unsigned long now = child_now_ms();
     if (selfc_child_log_last && now - selfc_child_log_last < SELFC_LOG_RATE_MS) {
-        /* drop spammed lines (still advance the clock so a burst settles) */
-        selfc_child_log_last = now;
-        return 0;
+#if !defined(SELFC_NC_EVAL_DROP)
+        if (selfc_child_eval) {
+            /* 2-5: an eval run WAITS out the rate instead of dropping, so M4
+             * compares what the unit printed, not where the clock fell (a
+             * dropped line differed between two runs of the demo, 12-20). */
+            unsigned long d = SELFC_LOG_RATE_MS - (now - selfc_child_log_last);
+            struct timespec ts = { 0, (long)d * 1000000L };
+            while (nanosleep(&ts, &ts) < 0 && errno == EINTR) { }
+            now = child_now_ms();
+        } else
+#endif
+        {
+            /* drop spammed lines (still advance the clock so a burst settles) */
+            selfc_child_log_last = now;
+            return 0;
+        }
     }
     selfc_child_log_last = now;
 
@@ -213,7 +227,7 @@ int selfc_proxy_kdds_sub(int h, void *buf, int buflen, int timeout_ms)
 extern volatile int arch_irq_disabled_flag;
 
 static void child_sandbox_and_run(void (*entry)(void), int child_fd,
-                                   const char *name)
+                                   const char *name, UW cpu_s, int eval)
 {
     selfc_in_child = 1;                 /* FIRST: mark child for all guards */
     arch_irq_disabled_flag = 1;         /* no dispatch in the child, ever */
@@ -272,7 +286,7 @@ static void child_sandbox_and_run(void (*entry)(void), int child_fd,
      *     too low would break the few fds we keep.) */
 #if !defined(SELFC_NO_RLIMIT)   /* negative control of [selfc-rlimit] only */
     struct rlimit rl;
-    rl.rlim_cur = rl.rlim_max = selfc_rlimit_cpu_s;     setrlimit(RLIMIT_CPU, &rl);
+    rl.rlim_cur = rl.rlim_max = cpu_s;                  setrlimit(RLIMIT_CPU, &rl);
     rl.rlim_cur = rl.rlim_max = (rlim_t)SELFC_RLIMIT_AS_MIB << 20; setrlimit(RLIMIT_AS, &rl);
     rl.rlim_cur = rl.rlim_max = 0;                      setrlimit(RLIMIT_FSIZE, &rl);
     rl.rlim_cur = rl.rlim_max = 0;                      setrlimit(RLIMIT_CORE, &rl);
@@ -289,9 +303,10 @@ static void child_sandbox_and_run(void (*entry)(void), int child_fd,
     strncpy(selfc_child_name, name ? name : "?", SELFC_NAME_MAX);
     selfc_child_name[SELFC_NAME_MAX] = '\0';
     selfc_child_log_last = 0;
+    selfc_child_eval = eval;
     selfc_in_child = 1;
 
-    entry();                            /* the REAL tcc image (COW), not a stub */
+    entry();                           /* the REAL tcc image (COW), not a stub */
 
     _exit(0);                           /* clean return -> clean death (§1.1) */
 }
@@ -325,6 +340,11 @@ typedef struct {
     int   want_spawn;
     U4    pending_seq;
     int   stopping;       /* 2-3: `retire` killed it; the death is no rollback */
+    int   evaluating;     /* 2-5: an eval run — observe only, no BAD/rollback */
+    int   eval_fresh;     /* 2-5: the slot was taken by the eval (freed after) */
+    int   eval_reuse;     /* 2-5: run 2 forks run 1's compiled image again    */
+    UW    eval_cpu_s;     /* 2-5: RLIMIT_CPU of the eval runs only            */
+    SELFC_EVAL_RUN ev;    /* 2-5: what the eval run did                      */
 } SELFC_SUP;
 
 /* ROADMAP 2-3 (research/selfc-unit-states.md): the unit states live in
@@ -403,6 +423,12 @@ static void sup_drain_frames(SELFC_SUP *s)
             char line[SELFC_FRAME_PAYLOAD_MAX + 1];
             U2 ln = h.len; if (ln > SELFC_FRAME_PAYLOAD_MAX) ln = SELFC_FRAME_PAYLOAD_MAX;
             memcpy(line, pl, ln); line[ln] = '\0';
+            if (s->evaluating) {             /* 2-5 M4: the bytes of the output */
+                U4 hsh = s->ev.out_hash;     /* FNV basis set at the start */
+                for (U2 k = 0; k < ln; k++) { hsh ^= (U1)line[k]; hsh *= 16777619u; }
+                s->ev.out_hash = hsh;
+                s->ev.out_len += ln;
+            }
             tm_printf((const UB *)"[unit:%s] %s", (const UB *)s->name, (const UB *)line);
             break;
         }
@@ -499,7 +525,11 @@ static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
     if (pid == 0) {
         /* CHILD: sandbox (resets signals to SIG_DFL, pins dispatch off) and
          * run only entry(); never returns into the kernel task loop. */
-        child_sandbox_and_run(entry, sv[1], s->name);
+        /* 2-5: an eval run has its own CPU budget; every other germ (a
+         * respawn during an eval too) keeps the shipped/cert one. */
+        child_sandbox_and_run(entry, sv[1], s->name,
+                              s->evaluating ? s->eval_cpu_s : selfc_rlimit_cpu_s,
+                              s->evaluating);
         _exit(127);                      /* unreachable */
     }
     /* PARENT: leave the critical section, draining any ticks SIGALRM
@@ -561,7 +591,7 @@ static void sup_rollback(SELFC_SUP *s)
 }
 
 /* a germ exited: apply the §1.4 rollback rule. */
-static void sup_on_death(SELFC_SUP *s, int status)
+static void sup_on_death(SELFC_SUP *s, int status, const struct rusage *ru)
 {
     int signaled = WIFSIGNALED(status);
     int termsig  = signaled ? WTERMSIG(status) : 0;
@@ -573,6 +603,28 @@ static void sup_on_death(SELFC_SUP *s, int status)
     selfc_last_signaled = signaled;
     selfc_last_termsig  = termsig;
     selfc_last_exitcode = exitcode;
+
+    /* 2-5: an eval run only observes — no BAD mark, no rollback, no respawn. */
+    if (s->evaluating) {
+        s->ev.signaled = signaled;
+        s->ev.termsig  = termsig;
+        s->ev.exitcode = exitcode;
+        if (ru) {
+            unsigned long us = (unsigned long)ru->ru_utime.tv_sec * 1000000UL
+                             + (unsigned long)ru->ru_utime.tv_usec
+                             + (unsigned long)ru->ru_stime.tv_sec * 1000000UL
+                             + (unsigned long)ru->ru_stime.tv_usec;
+            s->ev.cpu_ms    = (UW)(us / 1000UL);
+            s->ev.maxrss_kb = (UW)ru->ru_maxrss;
+        }
+        s->ev.state = SELFC_EV_ENDED;
+        tm_printf((const UB *)"[selfc-proc] eval run of '%s'@%u ended: "
+                  "signaled=%d termsig=%d exit=%d%s\n", (const UB *)s->name,
+                  (unsigned)s->running_seq, signaled, termsig, exitcode,
+                  (const UB *)(s->ev.stopped ? " (stopped at its wall limit)" : ""));
+        sup_release_germ(s);
+        return;
+    }
 
     /* 2-3: `retire` stopped it — not a fault of the version, no rollback. */
     if (s->stopping) {
@@ -638,16 +690,31 @@ static int sup_do_spawn_request(SELFC_SUP *s)
     U4 seq = s->pending_seq;
     s->want_spawn = 0;
     s->dead = 0; s->nbad = 0; s->total_deaths = 0;
-    void *entry = selfc_resolve_unit(s->name, seq);   /* compile in THIS task */
+    /* 2-5: an eval's second run forks the image its first run compiled (each
+     * compile takes one of the SELFC_UNIT_MAX registry slots for good). */
+#if defined(SELFC_NC_EVAL_COMPILE_TWICE)
+    s->eval_reuse = 0;       /* falsifier: compile again ([selfc-eval] e8 red) */
+#endif
+    void *entry = (s->evaluating && s->eval_reuse && s->entry && s->running_seq == seq)
+                ? (void *)s->entry
+                : selfc_resolve_unit(s->name, seq);   /* compile in THIS task */
     if (!entry) {
         tm_printf((const UB *)"[selfc-proc] '%s'@%u: resolve failed\n",
                   (const UB *)s->name, (unsigned)seq);
         s->dead = 1;
+        if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;   /* 2-5: unmeasured */
         return -1;
     }
-    if (sup_spawn(s, (void (*)(void))entry, seq) < 0) return -1;
-    (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, seq, 0);
-    world_note_rebuild();
+    if (sup_spawn(s, (void (*)(void))entry, seq) < 0) {
+        if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;
+        return -1;
+    }
+    /* 2-5: an eval run is not a germination of the unit's life (its reap is
+     * not a REAP either); the eval leaves one kind-10 entry instead. */
+    if (!s->evaluating) {
+        (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, seq, 0);
+        world_note_rebuild();
+    }
     tm_printf((const UB *)"[selfc-proc] germinated '%s'@%u as pid %d "
               "(probation %ums — a crash here is REAPED, not fatal)\n",
               (const UB *)s->name, (unsigned)seq, (int)s->pid, (unsigned)selfc_probation_ms);
@@ -695,10 +762,12 @@ void selfc_proc_pump(void)
         if (s->pid <= 0) continue;
         sup_drain_frames(s);
         int status;
-        pid_t r = waitpid(s->pid, &status, WNOHANG);
+        struct rusage ru;
+        memset(&ru, 0, sizeof ru);
+        pid_t r = wait4(s->pid, &status, WNOHANG, &ru);   /* 2-5: + rusage */
         if (r == s->pid) {
             sup_drain_frames(s);          /* drain any last frames */
-            sup_on_death(s, status);      /* may rollback -> sup_spawn (in-task) */
+            sup_on_death(s, status, &ru); /* may rollback -> sup_spawn (in-task) */
         }
     }
 }
@@ -750,6 +819,64 @@ int selfc_sup_stop(const char *name)
     s->stopping = 1;
     kill(s->pid, SIGKILL);
     return 1;
+}
+/* ROADMAP 2-5: queue one eval run of <name>@<seq> with a CPU budget of
+ * cpu_s seconds (the supervisor compiles + forks it, as for a launch). The
+ * shell restores the budget with selfc_sup_set_cpu_budget(0) after. */
+int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again)
+{
+    if (selfc_in_child) _exit(0);
+    if (!name) return -1;
+    SELFC_SUP *was = sup_find(name);
+    int fresh = (was == NULL) || (again && was->eval_fresh);
+    SELFC_SUP *s = sup_alloc(name);
+    if (!s) { tm_printf((const UB *)"[selfc-proc] supervisor table full\n"); return -1; }
+    if (s->pid > 0 || s->want_spawn) {
+        tm_printf((const UB *)"[selfc-proc] '%s' already germinating/running — "
+                  "not evaluated\n", (const UB *)name);
+        if (fresh) s->used = 0;
+        return -1;
+    }
+    memset(&s->ev, 0, sizeof s->ev);
+    s->ev.state    = SELFC_EV_RUNNING;
+    s->ev.out_hash = 2166136261u;          /* FNV-1a basis */
+    s->evaluating  = 1;
+    s->eval_fresh  = fresh;
+    s->eval_reuse  = again;
+    s->eval_cpu_s  = cpu_s ? cpu_s : SELFC_RLIMIT_CPU_S;
+    s->pending_seq = seq;
+    s->want_spawn  = 1;
+    return 0;
+}
+/* 1 when the run is over (ended or could not start); *out has what it did. */
+int selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out)
+{
+    SELFC_SUP *s = sup_find(name);
+    if (!s || !s->evaluating) {
+        if (out) { memset(out, 0, sizeof *out); out->state = SELFC_EV_NOSTART; }
+        return 1;
+    }
+    if (s->ev.state == SELFC_EV_RUNNING) return 0;
+    if (out) *out = s->ev;
+    s->evaluating = 0;
+    return 1;
+}
+/* after the two runs: give back a slot the eval borrowed. */
+void selfc_sup_eval_done(const char *name)
+{
+    SELFC_SUP *s = sup_find(name);
+    if (s && s->eval_fresh && !s->evaluating && s->pid <= 0 && !s->want_spawn) {
+        memset(s, 0, sizeof *s);
+        s->pid = -1; s->wire_fd = -1;
+    }
+}
+void selfc_sup_eval_stop(const char *name)
+{
+    if (selfc_in_child) _exit(0);
+    SELFC_SUP *s = sup_find(name);
+    if (!s || !s->evaluating || s->pid <= 0) return;
+    s->ev.stopped = 1;
+    kill(s->pid, SIGKILL);
 }
 void selfc_sup_set_probation(UW ms) { selfc_probation_ms = ms; }
 void selfc_sup_set_cpu_budget(UW s) { selfc_rlimit_cpu_s = s ? s : SELFC_RLIMIT_CPU_S; }
