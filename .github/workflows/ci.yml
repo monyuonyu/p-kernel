@@ -5412,6 +5412,14 @@ jobs:
       # the node/run lines (what the judge reads) do not move.
       - name: "[n5t] N5 record per topic (T1 lines, T2 rates, T3 judge input unchanged)"
         run: python3 tests/host/n5_collect_topic_test.py
+      # 2026-12-20 (N5-KDDS-WIDE, research/n5-entry.md §18): with kdds=1 the
+      # node line gets kdtx kdpub kdwide; without it the record does not move.
+      # The judge K1 K2 NC on records made in the test (seconds). The 2-arm
+      # run (52 nodes plus the NC arm) is not in CI.
+      - name: "[n5k] N5-KDDS-WIDE record (K1 fields, K2 default unchanged, K3 not measured) and judge K1 K2 NC"
+        run: |
+          python3 tests/host/n5_collect_kdds_test.py
+          python3 tests/host/n5_kdds_check.py --self-test
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
