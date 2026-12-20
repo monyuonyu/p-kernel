@@ -20,11 +20,13 @@
 #   e7 broken     -> a unit that does not compile: M1..M4 unmeasured, refused
 #
 #   e8 an eval compiles once (the registry of compiled units holds 8)
+#   e9 a running germ is not evaluated and leaves no record
 #
 # Negative controls (build flags): -DSELFC_NC_EVAL_SUM (one score of the four
 # musts with a threshold) turns e1-e4 red; -DSELFC_NC_EVAL_UNMEASURED_PASS
 # (unmeasured counts as pass) turns e7 red; -DSELFC_NC_EVAL_COMPILE_TWICE
-# turns e8 red. The records of a node are one p-fs object, uev/<node>.
+# turns e8 red; -DSELFC_NC_EVAL_BUSY (evaluates a running one) turns e9 red.
+# The records of a node are one p-fs object, uev/<node>.
 # One node (hosted Linux x86_64, needs libtcc), two sessions on one p-fs dir.
 # Env: EVAL_KERNEL (binary to test), EVAL_LOGDIR (keep the logs there).
 # Without libtcc the kernel prints its stub and the test says SKIP (rc 0).
@@ -79,6 +81,16 @@ say "selfc save u"     # e6: no eval
 waitre "saved as p-fs object 'unit/u'|pfs save failed" 30
 say "selfc adopt u"
 waitre "ADOPTED 'u' version|adopt 'u'.*not adopted" 30
+say "selfc save l long"  # e9: a running germ is not evaluated, and no record
+waitre "saved as p-fs object 'unit/l'|pfs save failed" 30
+say "selfc adopt l"
+waitre "ADOPTED 'l' version|adopt 'l'.*not adopted" 30
+say "selfc run l"
+waitre "\[unit:l\] tick" 20
+say "selfc eval l"
+waitre "\[selfc-eval\] 'l' (is running|v[0-9]+: (the musts passed|a must did not pass))|usage: selfc" 40
+say "selfc retire l"
+waitre "RETIRED 'l'|retire 'l'" 20
 say "exit"
 for t in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$KP" 2>/dev/null || break; sleep 1; done
 kill -9 "$KP" 2>/dev/null; exec 7>&-; wait 2>/dev/null
@@ -153,6 +165,13 @@ ad6=$(adopted A u)
 full8=$(A | grep -ac "unit registry full")
 [ "$full8" = 0 ] && res e8-one-compile PASS "no 'registry full' line" \
     || res e8-one-compile FAIL "'unit registry full' lines $full8 (want 0)"
+
+# e9: `selfc eval` of a version whose germ runs says so and keeps no record
+# (an "unmeasured" record would make adopt refuse a version never run here)
+busy9=$(A | grep -ac "\[selfc-eval\] 'l' is running — not evaluated")
+rec9=$(A | grep -acE "\[selfc-eval\] 'l' v[0-9]+: M1=")
+[ "$busy9" = 1 ] && [ "$rec9" = 0 ] && res e9-busy-no-record PASS "running line, no musts line" \
+    || res e9-busy-no-record FAIL "running lines $busy9 (want 1), musts lines $rec9 (want 0)"
 
 if [ "$fail" = 0 ]; then echo "[selfc-eval] ALL PASS"; else echo "[selfc-eval] FAIL"; fi
 exit "$fail"

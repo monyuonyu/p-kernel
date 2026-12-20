@@ -1032,6 +1032,15 @@ static void selfc_eval(const char *name, U4 seq)
         tm_printf((const UB *)"[selfc-eval] '%s': no such version\n", (const UB *)name);
         return;
     }
+#if !defined(SELFC_NC_EVAL_BUSY)   /* falsifier: eval a running one ([selfc-eval] e9 red) */
+    if (selfc_sup_running_seq(name) >= 0) {
+        /* a busy germ is not a result: no record (an unmeasured one would
+         * make adopt refuse a version that was never run here) */
+        tm_printf((const UB *)"[selfc-eval] '%s' is running — not evaluated, no "
+                  "record (`selfc retire %s` first)\n", (const UB *)name, (const UB *)name);
+        return;
+    }
+#endif
     SELFC_UEVE *e = uev_get(name);
     if (!e) { tm_printf((const UB *)"[selfc-eval] the eval table is full\n"); return; }
     UW bs = selfc_eval_budget_s();
@@ -1041,7 +1050,6 @@ static void selfc_eval(const char *name, U4 seq)
     selfc_eval_one(name, seq, bs, 0, &run[0]);
     selfc_eval_one(name, seq, bs, 1, &run[1]);   /* the same compiled image */
     selfc_sup_eval_done(name);
-    selfc_sup_set_cpu_budget(0);               /* back to the shipped budget */
 
     SELFC_UEV r;
     memset(&r, 0, sizeof r);
