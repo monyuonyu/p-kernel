@@ -1764,6 +1764,8 @@ EXPORT INT usermain(void)
             else if (al >= 5 && a[0]=='q'&&a[1]=='u'&&a[2]=='e'&&a[3]=='u'&&a[4]=='e') kdds_queue_self_test(print);
             /* R-KDDSQ stage 2: `kdds ann` checks the pfs announce reader (pfs_repl.c). */
             else if (al >= 3 && a[0]=='a'&&a[1]=='n'&&a[2]=='n') pfs_repl_ann_self_test(print);
+            /* N5-KDDS-WIDE fix (n5-entry.md 19): `kdds n5pub <first> <count>`, test builds */
+            else if (al >= 5 && a[0]=='n'&&a[1]=='5'&&a[2]=='p'&&a[3]=='u'&&a[4]=='b') kdds_n5pub(a + 5, al - 5, print);
             else kdds_list();
         } else if (starts_with(line, n, "pfs")) {
             cmd_pfs(line, n);
