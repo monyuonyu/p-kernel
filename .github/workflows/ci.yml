@@ -2347,11 +2347,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_NARROW_EVERY >/dev/null
           (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_every.log || true
           grep -aF '[swim-wide] FAIL [n5sw-beacon]' n5sw_nc_every.log
-          # N5-SWIM-WIDE (c) (research/n5-swim-c.md, ~4 min; 159 min in 50553641553): each falsifier
+          # N5-SWIM-WIDE (c) (research/n5-swim-c.md, ~5 min; 159 min in 50553641553): each falsifier
           # turns its own unit item red: the v1 beacon every round -> [n5sc-v1], a wide self's v2
           # every round -> [n5sc-wide], a narrow node's v2 without k -> [n5sc-narrow], the count
-          # from the v1 slots only -> [n5sc-k]
-          for nc in V1_EVERY:n5sc-v1 WIDE_EVERY:n5sc-wide NARROW_K:n5sc-narrow K_V1_ONLY:n5sc-k; do
+          # from the v1 slots only -> [n5sc-k], the beacon filled on silent rounds too -> [n5sc-fill]
+          for nc in V1_EVERY:n5sc-v1 WIDE_EVERY:n5sc-wide NARROW_K:n5sc-narrow K_V1_ONLY:n5sc-k FILL_ALWAYS:n5sc-fill; do
             make -C boot/linux_x86_64 clean >/dev/null
             make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SC_NC_${nc%%:*} >/dev/null
             (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sc_nc.log || true
