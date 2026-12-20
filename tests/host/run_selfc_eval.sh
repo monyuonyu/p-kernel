@@ -13,6 +13,8 @@
 #   e2 write      -> only M2 fails, adopt refused          (x86_64 hosts)
 #   e3 spin       -> only M3 fails (CPU budget 1 s), adopt refused
 #   e4 noisy      -> only M4 fails (prints its pid), adopt refused (x86_64)
+#   e10 oom       -> only M1 fails: 128 MiB mmap over the 64 MiB AS limit =
+#                    ENOMEM, the unit exits 12 (no signal), adopt refused (x86_64)
 #   e5 the demo   -> M1..M4 pass, S1..S3 have values, adopt allowed; after a
 #                    restart the record is still there (adopt c still refused,
 #                    adopt g says evaluated) and self/lin has kind-10 entries
@@ -26,7 +28,8 @@
 # musts with a threshold) turns e1-e4 red; -DSELFC_NC_EVAL_UNMEASURED_PASS
 # (unmeasured counts as pass) turns e7 red; -DSELFC_NC_EVAL_COMPILE_TWICE
 # turns e8 red; -DSELFC_NC_EVAL_BUSY (evaluates a running one) turns e9 red;
-# -DSELFC_NC_EVAL_DROP (the eval drops rate-limited LOG lines) turns e5 red.
+# -DSELFC_NC_EVAL_DROP (the eval drops rate-limited LOG lines) turns e5 red;
+# -DSELFC_NC_EVAL_EXIT_PASS (M1 reads signals only) turns e10 red (SEV-EXIT).
 # The records of a node are one p-fs object, uev/<node>.
 # One node (hosted Linux x86_64, needs libtcc), two sessions on one p-fs dir.
 # Env: EVAL_KERNEL (binary to test), EVAL_LOGDIR (keep the logs there).
@@ -76,6 +79,7 @@ unit s spin            # e3
 if [ "$X86" = 1 ]; then
     unit w write       # e2
     unit n noisy       # e4
+    unit o oom         # e10
 fi
 unit b broken          # e7
 say "selfc save u"     # e6: no eval
@@ -134,6 +138,9 @@ one e3-spin   s "M1=pass M2=pass M3=fail M4=pass" 1
 if [ "$X86" = 1 ]; then
     one e4-noisy n "M1=pass M2=pass M3=pass M4=fail" 1
 else echo "[selfc-eval] e4-noisy SKIP (x86_64 only)"; fi
+if [ "$X86" = 1 ]; then
+    one e10-oom o "M1=fail M2=pass M3=pass M4=pass" 1
+else echo "[selfc-eval] e10-oom SKIP (x86_64 only)"; fi
 one e7-broken b "M1=unmeasured M2=unmeasured M3=unmeasured M4=unmeasured" 1
 
 # e5: the demo passes, has its shoulds, is adopted as evaluated; the record
@@ -148,9 +155,9 @@ ad5=$(adopted A g)
 rc5=$(refused B c)
 evb=$(B | grep -ac "\[selfc-eval\] adopt 'g' v1: evaluated, the musts passed")
 # (the self/lin entry keeps the version and the four musts, not the name:
-# the order g c s [w n] b is the order of the evals above)
+# the order g c s [w n o] b is the order of the evals above)
 hist=$(B | grep -aoE "\[selfc-eval\] hist v[0-9]+ (pass|fail)" | sed 's/.*hist //' | tr '\n' ' ' | sed 's/ $//')
-if [ "$X86" = 1 ]; then wanth="v1 pass v1 fail v1 fail v1 fail v1 fail v1 fail"
+if [ "$X86" = 1 ]; then wanth="v1 pass v1 fail v1 fail v1 fail v1 fail v1 fail v1 fail"
 else wanth="v1 pass v1 fail v1 fail v1 fail"; fi
 if [ "$m5" = "M1=pass M2=pass M3=pass M4=pass" ] && [ -n "$sh5" ] && [ "$ev5" = 1 ] && [ "$ad5" = 1 ] \
    && [ "$rc5" = 1 ] && [ "$evb" = 1 ] && [ "$hist" = "$wanth" ]; then
