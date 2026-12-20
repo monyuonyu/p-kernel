@@ -19,6 +19,10 @@
 #   B6L_ARMS ("A1 A4 NS NR"), B6L_TMO (21600 s per session), B6L_PORT (7631),
 #   B6L_OUT (logs kept there; default a temp dir removed at the end),
 #   B6L_SMOKE=1: N 600, round 60, arms A1 A4, shelf a, timeout 1800.
+#   B6L_LIVE2=1 (research/b6s6-live2.md §2): round 900, arms A1 A1b A4 NS NR,
+#   A1b = 1 node with PKERNEL_B6L_SEED=B6L_SEED1 (0x0B6E1), NR = 1 node, the
+#   judge with --live2 (V2, NC, the seed and NR PREs). With B6L_SMOKE=1 the
+#   arms are A1 A1b A4.
 # Output "[b6l-live] ...", the judge's lines, and its verdict (exit = judge's).
 # Rebuilds boot/linux* and cleans it afterwards.
 # ---------------------------------------------------------------------------
@@ -31,13 +35,18 @@ case "$(uname -m)" in
 esac
 TEXT="${B6L_TEXT:-/build/b6c/full6/train.txt}"
 GEN="${B6L_GEN:-$(dirname "$TEXT")/gen_held.txt}"
+L2="${B6L_LIVE2:-0}"
+SEED1="${B6L_SEED1:-0x0B6E1}"
 if [ "${B6L_SMOKE:-0}" = 1 ]; then
     N="${B6L_PASSES:-600}"; P="${B6L_ROUND:-60}"; SHELVES="${B6L_SHELVES:-a}"
-    ARMS="${B6L_ARMS:-A1 A4}"; TMO="${B6L_TMO:-1800}"
+    A="A1 A4"; [ "$L2" = 1 ] && A="A1 A1b A4"
+    ARMS="${B6L_ARMS:-$A}"; TMO="${B6L_TMO:-1800}"
 else
-    N="${B6L_PASSES:-20000}"; P="${B6L_ROUND:-600}"; SHELVES="${B6L_SHELVES:-a b}"
-    ARMS="${B6L_ARMS:-A1 A4 NS NR}"; TMO="${B6L_TMO:-21600}"
+    R=600; A="A1 A4 NS NR"; [ "$L2" = 1 ] && { R=900; A="A1 A1b A4 NS NR"; }
+    N="${B6L_PASSES:-20000}"; P="${B6L_ROUND:-$R}"; SHELVES="${B6L_SHELVES:-a b}"
+    ARMS="${B6L_ARMS:-$A}"; TMO="${B6L_TMO:-21600}"
 fi
+NRN=4; [ "$L2" = 1 ] && NRN=1
 PORT0="${B6L_PORT:-7631}"
 HELD="$HERE/b1_held.txt"
 [ -f "$GEN" ] && HELD="$HELD:$GEN"
@@ -69,7 +78,7 @@ make -C "$BOOT" clean >/dev/null 2>&1
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 
-node() {  # <arm> <shelf> <k> <bin> <port or -> <round or ->
+node() {  # <arm> <shelf> <k> <bin> <port or -> <round or -> [seed]
     local d="$WORK/run/$1-$2-n$3"
     mkdir -p "$d/pfs"
     cp "$WORK/shelf-$2.bin" "$d/pfs/ns1_corpus.bin"
@@ -77,6 +86,7 @@ node() {  # <arm> <shelf> <k> <bin> <port or -> <round or ->
     local relay="" round=""
     [ "$5" != - ] && relay="PKERNEL_RELAY=127.0.0.1:$5 PKERNEL_NODE_ID=$3 PKERNEL_AUTONET=1"
     [ "$6" != - ] && round="PKERNEL_B5_ROUND_S=$6"
+    [ -n "${7:-}" ] && round="$round PKERNEL_B6L_SEED=$7"
     # shellcheck disable=SC2086
     env $relay $round PKERNEL_PFS_DIR="$d/pfs" PKERNEL_DEVICE_TIER=M \
         PKERNEL_B6L_PASSES="$N" PKERNEL_B6L_HELD="$HELD" \
@@ -93,13 +103,15 @@ for s in $SHELVES; do
     for arm in $ARMS; do
         case "$arm" in
             A1) node A1 "$s" 1 plain - -; want=$((want + 1)) ;;
+            A1b) node A1b "$s" 1 plain - - "$SEED1"; want=$((want + 1)) ;;
             A4|NS|NR)
                 "$ROOT/relay/relay" -p "$port" > "$OUT/relay-$arm-$s.log" 2>&1 &
                 RELAYS="$RELAYS $!"; PIDS="$PIDS $!"; sleep 1
                 bin=plain; [ "$arm" = NS ] && bin=ns
                 rnd=$P; [ "$arm" = NR ] && rnd=-
-                for k in 1 2 3 4; do node "$arm" "$s" "$k" "$bin" "$port" "$rnd"; done
-                want=$((want + 4)); port=$((port + 1)) ;;
+                cnt=4; [ "$arm" = NR ] && cnt=$NRN
+                for k in $(seq 1 "$cnt"); do node "$arm" "$s" "$k" "$bin" "$port" "$rnd"; done
+                want=$((want + cnt)); port=$((port + 1)) ;;
             *) echo "[b6l-live] bad arm $arm"; exit 2 ;;
         esac
     done
@@ -117,7 +129,8 @@ for s in $SHELVES; do
     for f in "$OUT"/*-"$s"-n*.log; do tr -d '\r' < "$f" > "$f.t" && mv "$f.t" "$f"; done
 done
 ja=$(echo $ARMS | tr ' ' ','); js=$(echo $SHELVES | tr ' ' ',')
-python3 "$HERE/b6l_check.py" "$OUT" --passes "$N" --arms "$ja" --shelves "$js"
+J2=""; [ "$L2" = 1 ] && J2="--live2"
+python3 "$HERE/b6l_check.py" "$OUT" --passes "$N" --arms "$ja" --shelves "$js" $J2
 rc=$?
 echo "[b6l-live] logs in $OUT"
 exit $rc
