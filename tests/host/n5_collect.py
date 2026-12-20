@@ -108,6 +108,26 @@ def topics(lines, win):
     return out
 
 
+def kdds_fields(lines, win):
+    """N5-KDDS-WIDE (n5-entry.md §18), records with kdds=1 only: the last two
+    [locality] tx_msgs and [n5-kdds] pubs/wide (the driver sends `kdds` after
+    each `rx`) per second over the window; -1.0 when fewer than two lines"""
+    def count(prefix, key):
+        v = last(lines, prefix, 2)
+        if not v:
+            return None
+        a, b = nio(v[0]), nio(v[1])
+        if key not in a or key not in b:
+            return None
+        return b[key] - a[key]
+    c = (count('[locality] ', 'tx_msgs'), count('[n5-kdds] ', 'pubs'), count('[n5-kdds] ', 'wide'))
+    rates = tuple(-1.0 if x is None else x / win for x in c)
+    # the counts too: a rate at one decimal is too coarse for a ratio of two
+    # small rates (2026-12-20 first run, n5-entry.md §18)
+    ints = tuple(-1 if x is None else x for x in c)
+    return ' kdtx=%.1f kdpub=%.1f kdwide=%.1f kdtxn=%d kdpubn=%d kdwiden=%d' % (rates + ints)
+
+
 def main(argv):
     if argv[1] == 'snap':
         snap, pids = argv[2], argv[3:]
@@ -162,8 +182,11 @@ def main(argv):
             if m:
                 regions[i] = (m.group(1), int(m.group(2)))
         if io and ps is not None:
-            rows.append('[n5] node id=%s cls=%s txb=%.1f rxb=%.1f cpu=%.2f pss=%d' % (
-                nid, cls, txb, rxb, cpu, ps))
+            row = '[n5] node id=%s cls=%s txb=%.1f rxb=%.1f cpu=%.2f pss=%d' % (
+                nid, cls, txb, rxb, cpu, ps)
+            if kv.get('kdds') == '1':
+                row += kdds_fields(L, win)
+            rows.append(row)
         for port, r in topics(L, win):
             trows.append('[n5] topic id=%s cls=%s port=%s rxb=%.1f txb=%.1f rxf=%.1f txf=%.1f' % (
                 nid, cls, port, r['rxb'], r['txb'], r['rxf'], r['txf']))

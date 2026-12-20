@@ -1,0 +1,10 @@
+[n5k] A N=20: narrow 16, kdtx 10.1/s kdpub 0.50/s, wide per publish 4.00, narrow per publish 15.00
+[n5k] B N=32: narrow 16, kdtx 16.5/s kdpub 0.50/s, wide per publish 16.00, narrow per publish 15.00
+[n5k] NC N=20: narrow 16, kdtx 8.0/s kdpub 0.50/s, wide per publish 0.00, narrow per publish 15.00
+[n5k] PRE PASS
+[n5k] K1 PASS (wide per publish A 4.00 in [3.40, 4], B 16.00 in [13.60, 16])
+[n5k] K2 PASS (narrow per publish A 15.00 B 15.00, 0.0%, line 15%)
+[n5k] NC PASS (NC wide per publish 0.00)
+[n5k] read kdtx B/A 1.63; narrow kdtx at 64 wide 39.5/s (A publish rate x (narrow part + 64))
+[n5k] VERDICT GREEN
+rc=0

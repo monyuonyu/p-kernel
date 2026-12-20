@@ -138,7 +138,48 @@ CASES = [
      ['[n5c] V4 S0 N=256 rep 2 FAIL: rows_full 1'], ['ALL PASS']),
     ('v4-region', lambda d: fleet(d, runmod=setrun('region_ok', 254, n=64)), 1,
      ['[n5c] V4 S1 N=64 rep 1 FAIL: region_ok 254/64'], ['ALL PASS']),
+    # N5-CHECK-GLOB (audit-296): only run-*.txt are records. A runlog.txt with
+    # run lines and no node lines (run_n5_curve.sh writes one beside them)
+    # and a record under another name do not count.
+    ('runlog-beside', lambda d: (fleet(d), runlog(d)), 0, ALL_GATES, ['UNMEASURABLE', 'FAIL']),
+    ('other-name-ignored', lambda d: (fleet(d), other_name(d)), 0, ALL_GATES, ['FAIL']),
 ]
+
+
+def runlog(d):
+    with open(os.path.join(d, 'runlog.txt'), 'w') as f:
+        f.write('PRE avail_MB=10151\n[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 '
+                'drop_pct=3.74 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128\nrc=0\n')
+
+
+def other_name(d):
+    """a red record of N=256 S0 under a name that is not run-*.txt"""
+    write_run(d, 256, 'S0', 9, None, lambda r: r.update(alive=1))
+    os.rename(os.path.join(d, 'run-N256-S0-9.txt'), os.path.join(d, 'old-N256-S0-9.txt'))
+
+
+FIXTURES = os.path.join(HERE, 'n5_fixtures')
+
+
+def fixture_cases():
+    """the real records: the dir as it is (runlog.txt, judge.txt, scripts
+    beside) and a copy of its run-*.txt only must give the same lines and
+    exit (audit-296 found the dir as it is UNMEASURABLE)."""
+    import shutil
+    fails = 0
+    for name in ('base64', 'n96', 'n128-unmeasurable', 'curve1220'):
+        src = os.path.join(FIXTURES, name)
+        with tempfile.TemporaryDirectory() as d:
+            for f in os.listdir(src):
+                if f.startswith('run-') and f.endswith('.txt'):
+                    shutil.copy(os.path.join(src, f), d)
+            a = subprocess.run([sys.executable, JUDGE, src], capture_output=True, text=True)
+            b = subprocess.run([sys.executable, JUDGE, d], capture_output=True, text=True)
+        same = a.returncode == b.returncode and a.stdout == b.stdout and b.stdout
+        fails += not same
+        print('[n5c-self] fixture-%s %s (as is rc %d, run-*.txt only rc %d)' % (
+            name, 'PASS' if same else 'FAIL', a.returncode, b.returncode))
+    return fails
 
 
 def main():
@@ -158,7 +199,9 @@ def main():
             print('[n5c-self] %s FAIL: %s' % (name, '; '.join(why)))
         else:
             print('[n5c-self] %s PASS' % name)
-    print('[n5c-self] %d/%d' % (len(CASES) - fails, len(CASES)))
+    ff = fixture_cases()
+    fails += ff
+    print('[n5c-self] %d/%d' % (len(CASES) + 4 - fails, len(CASES) + 4))
     if fails:
         print('[n5c-self] RED')
         return 1

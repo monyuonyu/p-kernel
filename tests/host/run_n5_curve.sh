@@ -20,7 +20,9 @@
 # Env: N5_N (64, 2..256), N5_REP (1), N5_ZONE (32), N5_NARROW_MAX (64),
 #      N5_WINDOW (60 s), N5_SETTLE_MAX (300 s), N5_PORT (7801), N5_OUT (records
 #      dir, required), N5_LOGDIR (keep logs), N5_KERNEL, N5_CFLAGS,
-#      N5_NOSTOP=1 (do not paste the stop: S1 V4 red, a negative control).
+#      N5_NOSTOP=1 (do not paste the stop: S1 V4 red, a negative control),
+#      N5_KDDS=1 (N5-KDDS-WIDE, n5-entry.md §18: build with -DN5_KDDS_TEST,
+#      `kdds` after each `rx`, node lines with kdtx kdpub kdwide).
 # Output: "[n5] ..." progress, the two run lines; exit 0 when both records
 # were written (the verdict is n5_curve_check.py's), 1 otherwise.
 set -u
@@ -40,7 +42,8 @@ BUILT=0
 if [ -n "${N5_KERNEL:-}" ]; then KERNEL="$N5_KERNEL"
 else
     make -C "$BOOT" clean > /dev/null 2>&1
-    make -C "$BOOT" -j2 EXTRA_CFLAGS="-DSWARM_STOP_TEST_SIGN ${N5_CFLAGS:-}" > /tmp/n5_curve.build.log 2>&1 \
+    KDF=""; [ "${N5_KDDS:-0}" = 1 ] && KDF="-DN5_KDDS_TEST"
+    make -C "$BOOT" -j2 EXTRA_CFLAGS="-DSWARM_STOP_TEST_SIGN $KDF ${N5_CFLAGS:-}" > /tmp/n5_curve.build.log 2>&1 \
         || { echo "[n5] build FAIL"; tail -20 /tmp/n5_curve.build.log; exit 1; }
     KERNEL="$BOOT/p-kernel"; BUILT=1
 fi
@@ -130,15 +133,16 @@ done
 note "regions: $ok of $N agree after ${t} s"
 
 REG=$(grep -aE "registered" "$d/relay.log" | grep -oE "node [0-9]+" | awk '{print $2}' | sort -un | wc -l)
+KD=""; [ "${N5_KDDS:-0}" = 1 ] && KD="kdds=1"
 window() {  # <scen>
-    all rx; sleep 2
+    all rx; [ -n "$KD" ] && all kdds; sleep 2
     python3 "$COL" snap "$d/snap" $(for i in $(seq 1 "$N"); do echo "${NPID[$i]}"; done)
     sleep "$WIN"
-    all rx; sleep 2
+    all rx; [ -n "$KD" ] && all kdds; sleep 2
     all stop; all nodes; all region; sleep 5
     TCP=$(cat "$d"/l*.log | grep -ac "adopted relay-tcp")
     python3 "$COL" rec "$d/snap" "$d" "$OUT/run-N$N-$1-$REP.txt" N="$N" scen="$1" rep="$REP" window="$WIN" \
-        narrow_max="$NM" zone="$ZS" registered="$REG" relay_tcp="$TCP" nodes="$NODES" || return 1
+        narrow_max="$NM" zone="$ZS" registered="$REG" relay_tcp="$TCP" nodes="$NODES" $KD || return 1
 }
 window S0 || exit 1
 
