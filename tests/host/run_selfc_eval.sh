@@ -25,7 +25,8 @@
 # Negative controls (build flags): -DSELFC_NC_EVAL_SUM (one score of the four
 # musts with a threshold) turns e1-e4 red; -DSELFC_NC_EVAL_UNMEASURED_PASS
 # (unmeasured counts as pass) turns e7 red; -DSELFC_NC_EVAL_COMPILE_TWICE
-# turns e8 red; -DSELFC_NC_EVAL_BUSY (evaluates a running one) turns e9 red.
+# turns e8 red; -DSELFC_NC_EVAL_BUSY (evaluates a running one) turns e9 red;
+# -DSELFC_NC_EVAL_DROP (the eval drops rate-limited LOG lines) turns e5 red.
 # The records of a node are one p-fs object, uev/<node>.
 # One node (hosted Linux x86_64, needs libtcc), two sessions on one p-fs dir.
 # Env: EVAL_KERNEL (binary to test), EVAL_LOGDIR (keep the logs there).
@@ -138,7 +139,10 @@ one e7-broken b "M1=unmeasured M2=unmeasured M3=unmeasured M4=unmeasured" 1
 # e5: the demo passes, has its shoulds, is adopted as evaluated; the record
 # outlives a restart; self/lin carries the eval entries (kind 10)
 m5=$(musts g)
-sh5=$(A | grep -aoE "\[selfc-eval\] 'g' v1: S1 cpu=[0-9]+ms/[0-9]+ms S2 rss=[1-9][0-9]*kB S3 out=[1-9][0-9]*B" | head -1)
+# S3 must be the demo's whole output, 249 bytes (6 lines): the LOG proxy drops
+# a line sent within 50 ms of the one before, so a dropping eval (negative
+# EVAL_DROP) reads 175 or 204 and its M4 then depends on the clock
+sh5=$(A | grep -aoE "\[selfc-eval\] 'g' v1: S1 cpu=[0-9]+ms/[0-9]+ms S2 rss=[1-9][0-9]*kB S3 out=249B" | head -1)
 ev5=$(A | grep -ac "\[selfc-eval\] adopt 'g' v1: evaluated, the musts passed")
 ad5=$(adopted A g)
 rc5=$(refused B c)
