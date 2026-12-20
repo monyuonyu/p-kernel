@@ -22,7 +22,11 @@
 #      dir, required), N5_LOGDIR (keep logs), N5_KERNEL, N5_CFLAGS,
 #      N5_NOSTOP=1 (do not paste the stop: S1 V4 red, a negative control),
 #      N5_KDDS=1 (N5-KDDS-WIDE, n5-entry.md §18: build with -DN5_KDDS_TEST,
-#      `kdds` after each `rx`, node lines with kdtx kdpub kdwide).
+#      `kdds` after each `rx`, node lines with kdtx kdpub kdwide),
+#      N5_LATE=1 (N5-SWIM-WIDE C4, research/n5-swim-c.md §3: after S1 one more
+#      wide node; seconds from its `[swim] SWIM ready` until all N logs say
+#      `[swim] wide node <id - 1> discovered`, 1 s steps, 60 s at most, into
+#      late-N<N>-<rep>.txt; needs N > N5_NARROW_MAX).
 # Output: "[n5] ..." progress, the two run lines; exit 0 when both records
 # were written (the verdict is n5_curve_check.py's), 1 otherwise.
 set -u
@@ -164,5 +168,33 @@ else
 fi
 sleep 6
 window S1 || exit 1
+if [ "${N5_LATE:-0}" = 1 ] && [ "$N" -gt "$NM" ]; then
+    # lid: the env/relay id; SWIM and drpc name the node lid - 1, as node i is i - 1
+    # (a narrow PKERNEL_NODE_ID=1 is SWIM node 0; the wide 257 is `wide node 256`)
+    L=$((N + 1)); lid=$((257 + L - NM - 1)); sid=$((lid - 1))
+    mkfifo "$d/f$L"; mkdir -p "$d/p$L"
+    env PKERNEL_NODE_WIDE=1 PKERNEL_N2C_TEST_WIDE0="$lid" PKERNEL_AUTONET=1 PKERNEL_PFS_DIR="$d/p$L" \
+        PKERNEL_RELAY="127.0.0.1:$PORT" "$KERNEL" < "$d/f$L" > "$d/l$L.log" 2>&1 &
+    PIDS="$PIDS $!"
+    eval "exec $((L + 10))<>\"\$d/f\$L\""
+    # from its SWIM start: its first beacon goes right after (mind_net_task comes later:
+    # the 6-node try read 0 s from there, f5fb0cc1)
+    if wait_for "$d/l$L.log" 'SWIM ready' 180; then
+        T1=$(date +%s); got=0
+        LOGS=$(for i in $(seq 1 "$N"); do echo "$d/l$i.log"; done)
+        while :; do
+            got=$(grep -alF "[swim] wide node $sid discovered" $LOGS | wc -l)
+            el=$(( $(date +%s) - T1 ))
+            [ "$got" -ge "$N" ] || [ "$el" -ge 60 ] && break
+            sleep 1
+        done
+        note "late wide node $lid (SWIM $sid) known by $got of $N after $el s"
+        echo "late N=$N rep=$REP id=$lid swim=$sid known=$got of=$N secs=$el" > "$OUT/late-N$N-$REP.txt"
+    else
+        note "late wide node $lid: SWIM ready not seen"
+        echo "late N=$N rep=$REP id=$lid swim=$sid known=0 of=$N secs=none" > "$OUT/late-N$N-$REP.txt"
+    fi
+    eval "exec $((L + 10))>&-"
+fi
 for i in $(seq 1 "$N"); do eval "exec $((i + 10))>&-"; done
 exit 0
