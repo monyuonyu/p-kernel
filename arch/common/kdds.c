@@ -526,10 +526,11 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
          * N5-KDDS-WIDE ② (n5-kdds-fix.md §2 (b)): not after the N4 stages,
          * which reached the wide peers already (-DN5KF_NC_WIDE_FLAT: still) */
 #if !defined(N5KF_NC_WIDE_FLAT)
-        if (dst < 0 && !n4_done) {
+        BOOL wide_direct = !n4_done;
 #else
-        if (dst < 0) {
+        BOOL wide_direct = TRUE;
 #endif
+        if (dst < 0 && wide_direct) {
             static pk_node_t wide_ids[DREGION_MAX];
             INT nw = swim_wide_alive(wide_ids, DREGION_MAX);
             nw = kdds_wide_pick(wide_ids, nw, drpc_my_node, region_scoped, region_is_member, wide_ids);
