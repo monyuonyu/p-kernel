@@ -1,0 +1,10 @@
+[b6l-live] [b6l-shelf] /tmp/b6l.vwdlI6/shelf-a.bin records=1024 bytes=1572864 offset=0 file_sha256=ee0e9c7fd340bbbb9afb3aa1dea3cc9a1531699a7c7f217a37a5f10392cbb678 text_sha256=a5d6ef5f379a9d741a9478a131afee55c13018e7da88e2e203d40c1a993bfd43
+[b6l-live] shelf a: arms A1 A4, N 6000 passes, round 900 s, start 2026-12-19T22:37:47+00:00
+[b6l-live] shelf a: 5 of 5 nodes scored in 2481 s (2026-12-19T23:19:09+00:00); load 4.50 2.86 2.36
+[b6l] PRE-RANK A4-a-n1: 2 of 2 rank lines before its N-th pass say rank 0 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n2: 2 of 2 rank lines before its N-th pass say rank 1 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n3: 2 of 2 rank lines before its N-th pass say rank 2 of 4 (1.00)
+[b6l] PRE-RANK A4-a-n4: 2 of 2 rank lines before its N-th pass say rank 3 of 4 (1.00)
+[b6l] PRE PASS
+[b6l] VERDICT SMOKE (PRE only: arms A1,A4, shelves a)
+[b6l-live] logs in /build/a296/out
