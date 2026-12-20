@@ -1,0 +1,6 @@
+[n5kf] K5 FAIL A=16.000 B=48.000 (B <= 1.25 x A)
+[n5kf] K6 PASS A-short=- B-short=-
+[n5kf] K6w PASS A-short=- B-short=-
+[n5kf] read A dup=620 coord_wide_per_pub=17.00 | B dup=1900 coord_wide_per_pub=51.00
+[n5kf] VERDICT RED (K5)
+rc=1
