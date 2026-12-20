@@ -868,42 +868,90 @@ typedef struct {
     int       have;               /* r holds a record                   */
     SELFC_UEV r;
 } SELFC_UEVE;
-static SELFC_UEVE selfc_uev[SELFC_ADOPT_MAX * 2];
+#define UEV_MAX 16
+static SELFC_UEVE selfc_uev[UEV_MAX];
 static int        selfc_nuev = 0;
+static int        selfc_uev_loaded = 0;
 #define SELFC_EVAL_POLL_MS 100
+/* All the records of a node live in ONE named object, "uev/<node 2 hex>":
+ * p-fs has PFS_REF_MAX (16) named objects per node, and a ref per unit name
+ * filled them in the [selfc-eval] test (found while building, 12-20). */
+#define UEVT_MAGIC 0x55455654u             /* "UEVT" */
+typedef struct {
+    char      name[PFS_NAME_MAX + 1];
+    U1        pad[3];
+    SELFC_UEV r;
+} SELFC_UEV_DISK;
+typedef struct {
+    U4             magic;
+    U4             n;
+    SELFC_UEV_DISK e[UEV_MAX];
+} SELFC_UEV_TBL;
+static SELFC_UEV_TBL selfc_uev_io;         /* static: off the shell stack */
 
-/* "uev/<node 2 hex>/<name>"; 0 when the name does not fit (not kept). */
-static INT uev_ref(const char *name, char *out)
+static INT uev_ref(char *out)
 {
     static const char hx[] = "0123456789abcdef";
     unsigned nd = (unsigned)drpc_my_node & 0xFFu;
-    INT nl = s_len(name);
-    if (7 + nl > PFS_NAME_MAX) return 0;
     out[0] = 'u'; out[1] = 'e'; out[2] = 'v'; out[3] = '/';
-    out[4] = hx[(nd >> 4) & 0xF]; out[5] = hx[nd & 0xF]; out[6] = '/';
-    for (INT k = 0; k < nl; k++) out[7 + k] = name[k];
-    out[7 + nl] = '\0';
-    return 7 + nl;
+    out[4] = hx[(nd >> 4) & 0xF]; out[5] = hx[nd & 0xF]; out[6] = '\0';
+    return 6;
 }
 
-/* the eval record of <name>: from RAM, or read back from uev/ once per boot. */
+static int uev_ok(const SELFC_UEV *r)
+{
+    return r->magic == UEV_MAGIC && r->m[0] <= EV_UNM && r->m[1] <= EV_UNM
+        && r->m[2] <= EV_UNM && r->m[3] <= EV_UNM;
+}
+
+/* read the node's table back once per boot */
+static void uev_load(void)
+{
+    if (selfc_uev_loaded) return;
+    selfc_uev_loaded = 1;
+    char ref[8];
+    INT rl = uev_ref(ref);
+    SELFC_UEV_TBL *t = &selfc_uev_io;
+    if (pfs_dag_read((const UB *)ref, (UW)rl, t, (UW)sizeof *t) != (INT)sizeof *t
+        || t->magic != UEVT_MAGIC || t->n > UEV_MAX) return;
+    for (U4 i = 0; i < t->n && selfc_nuev < UEV_MAX; i++) {
+        if (!uev_ok(&t->e[i].r)) continue;
+        SELFC_UEVE *e = &selfc_uev[selfc_nuev++];
+        memset(e, 0, sizeof *e);
+        memcpy(e->name, t->e[i].name, PFS_NAME_MAX);
+        e->name[PFS_NAME_MAX] = '\0';
+        e->r = t->e[i].r;
+        e->have = 1;
+    }
+}
+
+/* write the whole table (one new version of uev/<node>); 0 = saved */
+static int uev_save(void)
+{
+    char ref[8];
+    INT rl = uev_ref(ref);
+    SELFC_UEV_TBL *t = &selfc_uev_io;
+    memset(t, 0, sizeof *t);
+    t->magic = UEVT_MAGIC;
+    for (int i = 0; i < selfc_nuev; i++) {
+        if (!selfc_uev[i].have) continue;
+        memcpy(t->e[t->n].name, selfc_uev[i].name, PFS_NAME_MAX + 1);
+        t->e[t->n].r = selfc_uev[i].r;
+        t->n++;
+    }
+    return pfs_dag_save((const UB *)ref, (UW)rl, t, (UW)sizeof *t) == PFS_OK ? 0 : -1;
+}
+
+/* the eval record of <name> (RAM, after the one read-back). NULL = full. */
 static SELFC_UEVE *uev_get(const char *name)
 {
+    uev_load();
     for (int i = 0; i < selfc_nuev; i++)
         if (strncmp(selfc_uev[i].name, name, PFS_NAME_MAX) == 0) return &selfc_uev[i];
-    if (selfc_nuev >= (int)(sizeof selfc_uev / sizeof selfc_uev[0])) return NULL;
+    if (selfc_nuev >= UEV_MAX) return NULL;
     SELFC_UEVE *e = &selfc_uev[selfc_nuev++];
     memset(e, 0, sizeof *e);
     s_copy(e->name, name, PFS_NAME_MAX + 1);
-    char ref[PFS_NAME_MAX + 1];
-    INT rl = uev_ref(name, ref);
-    SELFC_UEV rd;
-    if (rl > 0 && pfs_dag_read((const UB *)ref, (UW)rl, &rd, (UW)sizeof rd) == (INT)sizeof rd
-        && rd.magic == UEV_MAGIC && rd.m[0] <= EV_UNM && rd.m[1] <= EV_UNM
-        && rd.m[2] <= EV_UNM && rd.m[3] <= EV_UNM) {
-        e->r = rd;
-        e->have = 1;
-    }
     return e;
 }
 
@@ -1037,12 +1085,7 @@ static void selfc_eval(const char *name, U4 seq)
                                           : "a must did not pass — adopt refuses this version"));
 
     if (ust_keeps()) {
-        char ref[PFS_NAME_MAX + 1];
-        INT rl = uev_ref(name, ref);
-        if (rl == 0)
-            tm_printf((const UB *)"[selfc-eval] the record of '%s' is not kept (name "
-                      "longer than %d)\n", (const UB *)name, PFS_NAME_MAX - 7);
-        else if (pfs_dag_save((const UB *)ref, (UW)rl, &r, (UW)sizeof r) != PFS_OK)
+        if (uev_save() != 0)
             tm_printf((const UB *)"[selfc-eval] the record of '%s' NOT saved\n",
                       (const UB *)name);
         if (seq <= 1023u) {

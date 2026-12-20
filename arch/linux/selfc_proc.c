@@ -672,6 +672,9 @@ static int sup_do_spawn_request(SELFC_SUP *s)
     s->dead = 0; s->nbad = 0; s->total_deaths = 0;
     /* 2-5: an eval's second run forks the image its first run compiled (each
      * compile takes one of the SELFC_UNIT_MAX registry slots for good). */
+#if defined(SELFC_NC_EVAL_COMPILE_TWICE)
+    s->eval_reuse = 0;       /* falsifier: compile again ([selfc-eval] e8 red) */
+#endif
     void *entry = (s->evaluating && s->eval_reuse && s->entry && s->running_seq == seq)
                 ? (void *)s->entry
                 : selfc_resolve_unit(s->name, seq);   /* compile in THIS task */

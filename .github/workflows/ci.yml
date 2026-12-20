@@ -1663,7 +1663,8 @@ jobs:
       # budget, M4 the same output) apart from the shoulds (CPU, RSS, bytes);
       # adopt refuses a failed or unmeasured must. Two sessions, ~2 min a run.
       # Negatives: SELFC_NC_EVAL_SUM (one score with a threshold) turns e1 red,
-      # SELFC_NC_EVAL_UNMEASURED_PASS turns e7 red. Leaves the plain kernel.
+      # SELFC_NC_EVAL_UNMEASURED_PASS turns e7 red, SELFC_NC_EVAL_COMPILE_TWICE
+      # (the second run compiles again) turns e8 red. Leaves the plain kernel.
       - name: selfc eval keeps musts and shoulds apart (selfc-eval, 2-5) and its negatives
         run: |
           timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval.log
@@ -1672,6 +1673,8 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-eval-sum
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_EVAL_UNMEASURED_PASS >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-eval-unm
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_EVAL_COMPILE_TWICE >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-eval-twice
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           EVAL_KERNEL=/tmp/pk-eval-sum timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_sum.log || true
           grep -aF '[selfc-eval] e1-crash FAIL' selfc_eval_sum.log
@@ -1679,6 +1682,9 @@ jobs:
           EVAL_KERNEL=/tmp/pk-eval-unm timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_unm.log || true
           grep -aF '[selfc-eval] e7-broken FAIL' selfc_eval_unm.log
           grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_unm.log
+          EVAL_KERNEL=/tmp/pk-eval-twice timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_twice.log || true
+          grep -aF '[selfc-eval] e8-one-compile FAIL' selfc_eval_twice.log
+          grep -aF '[selfc-eval] e5-demo PASS' selfc_eval_twice.log
       # ROADMAP 0-9: malformed packets into the raft / spawn / pmesh / kloader
       # receive functions are dropped and counted (arch/common/rx_bounds_test.c).
       # Its own invocation: the cert leaves junk raft entries behind.

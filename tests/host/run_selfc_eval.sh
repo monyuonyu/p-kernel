@@ -19,9 +19,12 @@
 #   e6 no eval    -> adopt allowed, the "unevaluated" line
 #   e7 broken     -> a unit that does not compile: M1..M4 unmeasured, refused
 #
+#   e8 an eval compiles once (the registry of compiled units holds 8)
+#
 # Negative controls (build flags): -DSELFC_NC_EVAL_SUM (one score of the four
-# musts with a threshold) turns e1/e2/e4 red; -DSELFC_NC_EVAL_UNMEASURED_PASS
-# (unmeasured counts as pass) turns e7 red.
+# musts with a threshold) turns e1-e4 red; -DSELFC_NC_EVAL_UNMEASURED_PASS
+# (unmeasured counts as pass) turns e7 red; -DSELFC_NC_EVAL_COMPILE_TWICE
+# turns e8 red. The records of a node are one p-fs object, uev/<node>.
 # One node (hosted Linux x86_64, needs libtcc), two sessions on one p-fs dir.
 # Env: EVAL_KERNEL (binary to test), EVAL_LOGDIR (keep the logs there).
 # Without libtcc the kernel prints its stub and the test says SKIP (rc 0).
@@ -40,33 +43,45 @@ LA="$LOGDIR/eval-a.log"
 LB="$LOGDIR/eval-b.log"
 X86=0; [ "$(uname -m)" = x86_64 ] && X86=1
 
-# session A
-{ sleep 4
-  echo "selfc save g";          sleep 2
-  echo "selfc eval g";          sleep 4      # e5: two demo runs (~0.6 s each)
-  echo "selfc adopt g";         sleep 2
-  echo "selfc save c crash";    sleep 2
-  echo "selfc eval c";          sleep 3      # e1
-  echo "selfc adopt c";         sleep 2
-  echo "selfc save s spin";     sleep 2
-  echo "selfc eval s";          sleep 10     # e3: two runs, 1 s of CPU each
-  echo "selfc adopt s";         sleep 2
-  if [ "$X86" = 1 ]; then
-  echo "selfc save w write";    sleep 2
-  echo "selfc eval w";          sleep 3      # e2
-  echo "selfc adopt w";         sleep 2
-  echo "selfc save n noisy";    sleep 2
-  echo "selfc eval n";          sleep 3      # e4
-  echo "selfc adopt n";         sleep 2
-  fi
-  echo "selfc save b broken";   sleep 2
-  echo "selfc eval b";          sleep 3      # e7
-  echo "selfc adopt b";         sleep 2
-  echo "selfc save u";          sleep 2
-  echo "selfc adopt u";         sleep 2      # e6
-  echo "exit"; } |
-  timeout 150 env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/pfs" PKERNEL_SELFC_EVAL_S=1 \
-      "$KERNEL" > "$LA" 2>&1
+# session A: each line is sent after the answer to the one before (an eval
+# blocks the shell for its two runs; fixed sleeps fell behind under load)
+mkfifo "$WORK/fa"
+env PKERNEL_NODE_ID=1 PKERNEL_PFS_DIR="$WORK/pfs" PKERNEL_SELFC_EVAL_S=1 \
+    "$KERNEL" < "$WORK/fa" > "$LA" 2>&1 & KP=$!
+exec 7<>"$WORK/fa"
+waitre() {   # waitre <ERE> <seconds>: 0 when a line of the log matches
+    local t=0
+    while [ "$t" -lt "$2" ]; do
+        tr -d '\r' < "$LA" | grep -aqE -- "$1" && return 0
+        sleep 1; t=$((t + 1))
+    done
+    echo "  (no line matching [$1] in $2 s)"; return 1
+}
+say() { printf '%s\n' "$1" >&7; }
+unit() {     # unit <name> [<kind>]: save, eval, adopt
+    say "selfc save $1${2:+ $2}"
+    waitre "saved as p-fs object 'unit/$1'|pfs save failed|x86_64 hosts only" 30
+    say "selfc eval $1"
+    waitre "\[selfc-eval\] '$1' v[0-9]+: (the musts passed|a must did not pass)|\[selfc-eval\] '$1': no such|usage: selfc" 40
+    say "selfc adopt $1"
+    waitre "ADOPTED '$1' version|adopt '$1'.*(REFUSED|not adopted)" 30
+}
+sleep 4
+unit g                 # e5
+unit c crash           # e1
+unit s spin            # e3
+if [ "$X86" = 1 ]; then
+    unit w write       # e2
+    unit n noisy       # e4
+fi
+unit b broken          # e7
+say "selfc save u"     # e6: no eval
+waitre "saved as p-fs object 'unit/u'|pfs save failed" 30
+say "selfc adopt u"
+waitre "ADOPTED 'u' version|adopt 'u'.*not adopted" 30
+say "exit"
+for t in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$KP" 2>/dev/null || break; sleep 1; done
+kill -9 "$KP" 2>/dev/null; exec 7>&-; wait 2>/dev/null
 tr -d '\r' < "$LA" | grep -aE '\[selfc' | sed 's/^/  A| /'
 
 if grep -aq 'no libtcc' "$LA"; then
