@@ -5759,6 +5759,12 @@ jobs:
       # the test (seconds). The run (run_b6s6_live.sh, 13 nodes per shelf) is hours: not in CI.
       - name: "[b6l-self] B6S6-LIVE judge PRE V NC (each line reddens on its own break; A4 is the mean of 4)"
         run: python3 tests/llm/b6l_selftest.py
+      # 2026-12-20 (research/b6s6-live2.md §6): the LIVE2 seed hook of the
+      # -DB6L_TEST_HOOK build, 3 fresh nodes for 2 DMN passes (~70 s on the
+      # audit box): the default seed twice = the same b1_held, seed 1 differs.
+      # Red on master before the hook (no seed line, seed 1 = the default).
+      - name: "[b6l-seed] B6S6-LIVE2 seed hook (same seed = same birth, seed 1 another; red without the hook)"
+        run: bash tests/llm/run_b6l_seed.sh
       # 2026-12-11 (ROADMAP 0-4 R1): the rounding judge on logs made in the
       # test (seconds). The run itself (run_round_robust.sh) is ~25 min: not in CI.
       - name: "[round-self] 0-4 R1 judge POINTS FMA R1a R1b NC (each line reddens on its own break)"

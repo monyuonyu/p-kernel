@@ -84,6 +84,73 @@ def case(cid, logs, want, extra=()):
     print("  %s  %s want %s got %s" % ("PASS" if ok else "FAIL", cid, want, got))
 
 
+SEED0, SEED1 = 0x0BABE, 0x0B6E1
+
+
+def seeded(text, seed):
+    return "[b6l-seed] seed=0x%08x\n" % seed + text
+
+
+def good2():
+    """LIVE2 (research/b6s6-live2.md §2-3): A1 seed 0 2.50, A1b seed 1 2.52,
+    A4 2.45 (both shelves), NS 2.50, NR one node 2.5000 (= A1 to 4 digits)."""
+    logs = {}
+    for s in "ab":
+        logs["A1-%s-n1.log" % s] = seeded(node_log(2.50), SEED0)
+        logs["A1b-%s-n1.log" % s] = seeded(node_log(2.52), SEED1)
+        logs["NR-%s-n1.log" % s] = seeded(node_log(2.50), SEED0)
+        for k in range(4):
+            logs["A4-%s-n%d.log" % (s, k + 1)] = seeded(node_log(2.45, ranks=[(g, k) for g in GENS]), SEED0)
+            logs["NS-%s-n%d.log" % (s, k + 1)] = seeded(node_log(2.50, ranks=[(g, k) for g in GENS]), SEED0)
+    return logs
+
+
+def set_one(logs, name, loss):
+    import re
+    logs[name] = re.sub(r"(file=b1_held\.txt windows=\d+ loss=)[0-9.]+", lambda m: m.group(1) + "%.4f" % loss, logs[name])
+
+
+def set_arm2(logs, arm, shelf, loss):
+    for k in range(1, 5):
+        set_one(logs, "%s-%s-n%d.log" % (arm, shelf, k), loss)
+
+
+def live2_cases():
+    """M1 all good -> GREEN                M2 A1b better: A4 inside min(A1, A1b) - 0.02 fails -> RED (V2)
+    M3 exactly the line from min -> GREEN; 0.0001 past -> RED (V2)
+    M4 NS passes V2 on both -> RED (NC); one shelf -> GREEN
+    M5 NR not A1 to 4 digits -> UNMEASURABLE   M6 A1b's seed = the default -> UNMEASURABLE
+    M7 A1b without a seed line -> UNMEASURABLE M8 A1b log missing -> UNMEASURABLE
+    M9 NS inside A1 - 0.02 but not min - 0.02 -> GREEN (NC uses the min)
+    M10 V2 and NC red -> RED (V2 NC)       M11 an A4 node on another seed -> UNMEASURABLE
+    M12 A1b seed 0 (st_init turns it into 0xBABE0001) -> UNMEASURABLE
+    M13 the smoke (--arms A1,A1b,A4 --shelves a) -> SMOKE
+    M14 NR is 1 node: a stray NR-a-n2 log is not read -> GREEN
+    M15 A1b a little worse than A1 (2.503): the min is A1, A4 inside -> GREEN"""
+    L2 = ("--live2",)
+    case("M1", good2(), "GREEN", L2)
+    l = good2(); set_one(l, "A1b-a-n1.log", 2.46); case("M2", l, "RED (V2)", L2)
+    l = good2(); set_one(l, "A1b-a-n1.log", 2.47); set_one(l, "A1b-b-n1.log", 2.47); case("M3a", l, "GREEN", L2)
+    set_arm2(l, "A4", "b", 2.4501); case("M3b", l, "RED (V2)", L2)
+    l = good2(); set_arm2(l, "NS", "a", 2.45); set_arm2(l, "NS", "b", 2.45); case("M4a", l, "RED (NC)", L2)
+    l = good2(); set_arm2(l, "NS", "a", 2.45); case("M4b", l, "GREEN", L2)
+    l = good2(); set_one(l, "NR-b-n1.log", 2.5001); case("M5", l, "UNMEASURABLE", L2)
+    l = good2(); l["A1b-a-n1.log"] = seeded(node_log(2.52), SEED0); case("M6", l, "UNMEASURABLE", L2)
+    l = good2(); l["A1b-b-n1.log"] = node_log(2.52); case("M7", l, "UNMEASURABLE", L2)
+    l = good2(); del l["A1b-a-n1.log"]; case("M8", l, "UNMEASURABLE", L2)
+    l = good2()
+    for s in "ab":
+        set_one(l, "A1b-%s-n1.log" % s, 2.47); set_arm2(l, "NS", s, 2.47)
+    case("M9", l, "GREEN", L2)
+    l = good2(); set_arm2(l, "A4", "a", 2.49); set_arm2(l, "NS", "a", 2.40); set_arm2(l, "NS", "b", 2.40); case("M10", l, "RED (V2 NC)", L2)
+    l = good2(); l["A4-b-n3.log"] = seeded(node_log(2.45, ranks=[(g, 2) for g in GENS]), SEED1); case("M11", l, "UNMEASURABLE", L2)
+    l = good2(); l["A1b-a-n1.log"] = seeded(node_log(2.52), 0); case("M12", l, "UNMEASURABLE", L2)
+    sm = {k: v for k, v in good2().items() if k.startswith(("A1-a-", "A1b-a-", "A4-a-"))}
+    case("M13", sm, "SMOKE", L2 + ("--arms", "A1,A1b,A4", "--shelves", "a"))
+    l = good2(); l["NR-a-n2.log"] = "garbage\n"; case("M14", l, "GREEN", L2)
+    l = good2(); set_one(l, "A1b-a-n1.log", 2.503); case("M15", l, "GREEN", L2)
+
+
 def main():
     case("L1", good(), "GREEN")
     l = good(); set_arm(l, "A4", "b", 2.481); case("L2", l, "RED (V)")
@@ -137,6 +204,7 @@ def main():
     case("L16", sm, "SMOKE", ("--arms", "A1,A4", "--shelves", "a"))
     sm["A4-a-n2.log"] = node_log(2.45, passes=N - 5, ranks=[(g, 1) for g in GENS])
     case("L17", sm, "UNMEASURABLE", ("--arms", "A1,A4", "--shelves", "a"))
+    live2_cases()
     print("[b6l-self] %s" % ("ALL PASS" if fails == 0 else "RED (%d)" % fails))
     return 0 if fails == 0 else 1
 

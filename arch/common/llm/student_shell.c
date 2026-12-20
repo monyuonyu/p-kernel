@@ -1659,6 +1659,19 @@ static int student_dmn_read_back(float live_loss, int train_end, int heldw)
  * success. Callers that must NOT pay the arena cost unless a baby genuinely
  * exists (boot restore, the DMN tick) gate this behind student_have_saved()
  * (or, for the verb, the human's explicit intent). */
+#ifdef B6L_TEST_HOOK
+extern int tm_putstring(const unsigned char *buff) __attribute__((weak));
+static uint32_t b6l_birth_seed(void)
+{
+    uint32_t seed = STUDENT_SEED;
+    const char *se = getenv("PKERNEL_B6L_SEED");
+    if (se && *se) seed = (uint32_t)strtoul(se, NULL, 0);
+    char sl[48];
+    snprintf(sl, sizeof sl, "[b6l-seed] seed=0x%08lx\r\n", (unsigned long)seed);
+    if (tm_putstring) (void)tm_putstring((const unsigned char *)sl);
+    return seed;
+}
+#endif
 static int student_ensure(emit_fn emit)
 {
     if (g_have_student) return 0;
@@ -1678,7 +1691,16 @@ static int student_ensure(emit_fn emit)
      * init below when !g_have_student (so no batch can be active yet), but the
      * abort makes the writer-safety invariant hold for EVERY g_student writer. */
     student_consol_abort();
+#ifdef B6L_TEST_HOOK
+    /* [b6l-seed] B6S6-LIVE2 (research/b6s6-live2.md §2), test builds only:
+     * PKERNEL_B6L_SEED (strtoul base 0) replaces STUDENT_SEED for this birth,
+     * so the 1-node arm A1b starts from another init. Absent/empty = the
+     * default. Seed 0 is NOT a third seed: st_init turns it into 0xBABE0001
+     * (student.c), so the judge refuses it. The seed used is printed once. */
+    if (st_init_device(&g_student, b6l_birth_seed()) != ST_OK) {
+#else
     if (st_init_device(&g_student, STUDENT_SEED) != ST_OK) {
+#endif
         if (emit) emit("[baby] st_init_device OOM (even S tier did not fit)\r\n");
         return -1;
     }
