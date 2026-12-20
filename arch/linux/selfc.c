@@ -122,7 +122,7 @@ static const char selfc_save_long_src[] =
     "  return r;\n" \
     "}\n"
 
-/* `selfc save <name> spin|write|noisy|broken` (ROADMAP 2-5, [selfc-eval]):
+/* `selfc save <name> spin|write|noisy|oom|broken` (ROADMAP 2-5, [selfc-eval]):
  * one way each to fail one must. spin burns CPU (M3), write writes a byte
  * with raw syscalls past the API table (M2: RLIMIT_FSIZE 0 -> SIGXFSZ),
  * noisy prints its pid (M4: each germ is a new process), broken does not
@@ -144,6 +144,14 @@ static const char selfc_save_noisy_src[] =
     "int tm_printf(const unsigned char *fmt, ...);\n"
     "void selfc_main(void){\n"
     "  tm_printf((const unsigned char *)\"my pid is %ld\\n\", sc6(39, 0, 0, 0, 0, 0, 0));\n"
+    "}\n";
+/* oom (SEV-EXIT, audit-302): 128 MiB anonymous mmap; under the eval's 64 MiB
+ * RLIMIT_AS it is ENOMEM, no signal, and the unit exits 12 = only M1 fails */
+static const char selfc_save_oom_src[] =
+    SELFC_RL_SYS
+    "void selfc_main(void){\n"
+    "  long m = sc6(9, 0, 128L<<20, 3, 0x22, -1, 0);  /* mmap anon 128 MiB */\n"
+    "  if (m < 0 && m > -4096) sc6(231, -m, 0, 0, 0, 0, 0);\n"
     "}\n";
 #endif
 static const char selfc_save_broken_src[] =
@@ -1022,7 +1030,11 @@ static void ev_run_musts(const SELFC_EVAL_RUN *r, U4 m[3])
     int res  = r->stopped || (r->signaled && (r->termsig == SIGXCPU || r->termsig == SIGKILL));
     m[1] = xfsz ? EV_FAIL : EV_PASS;                       /* M2 no write   */
     m[2] = res  ? EV_FAIL : EV_PASS;                       /* M3 the budget */
+#if !defined(SELFC_NC_EVAL_EXIT_PASS)
     m[0] = (!xfsz && !res && (r->signaled || r->exitcode != 0)) ? EV_FAIL : EV_PASS;
+#else   /* falsifier: M1 reads signals only ([selfc-eval] e10 red, SEV-EXIT) */
+    m[0] = (!xfsz && !res && (r->signaled)) ? EV_FAIL : EV_PASS;
+#endif
 }
 
 static void selfc_eval(const char *name, U4 seq)
@@ -1891,7 +1903,7 @@ static void selfc_usage(void)
 {
     tm_printf((const UB *)
         "usage: selfc demo            compile+run the built-in demo (LEGACY in-task)\n"
-        "       selfc save <name> [crash|long|spin|write|noisy|broken]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
+        "       selfc save <name> [crash|long|spin|write|noisy|oom|broken]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
         "       selfc try <name> [<ver>]    run one version on trial (not adopted; dying in probation makes it BAD)\n"
         "       selfc eval <name> [<ver>]   run one version twice and keep its musts (M1-M4) and shoulds (S1-S3); adopt refuses a failed must\n"
         "       selfc eval hist       the evals kept in self/lin\n"
@@ -1955,8 +1967,10 @@ void selfc_cmd(const UB *line, INT n)
 #if defined(__x86_64__)
             else if (tok_is(kp, kp + kl, "write")) src = selfc_save_write_src;
             else if (tok_is(kp, kp + kl, "noisy")) src = selfc_save_noisy_src;
+            else if (tok_is(kp, kp + kl, "oom"))   src = selfc_save_oom_src;
 #else
-            else if (tok_is(kp, kp + kl, "write") || tok_is(kp, kp + kl, "noisy")) {
+            else if (tok_is(kp, kp + kl, "write") || tok_is(kp, kp + kl, "noisy")
+                     || tok_is(kp, kp + kl, "oom")) {
                 tm_printf((const UB *)"[selfc] save %s: x86_64 hosts only\n",
                           (const UB *)kind);
                 return;

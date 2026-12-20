@@ -11,7 +11,7 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 | 脳の読み戻し（student_shell.c 1626〜）・領域のマージ（adopted） | held が下がるときだけ | できれば（精度）を必ずとして使う |
 | DMOE の版の印 | 版が違えば断る | 必ず（決定性） |
 
-判断ごとに 1 つの数か印で、記録の形がばらばら。selfc は違反の種類を判断に使わない。
+判断ごとに 1 つの数か印で、記録の形がばらばら。
 
 ## 2. 決まり（おすすめ）
 
@@ -21,8 +21,8 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 4. 最初の切りは selfc（ホストだけ、crown 不変）。`selfc eval <名> [<版>]` が囲いの中で同じ入力で 2 回動かす
    - M1 落ちない（M2・M3 でない信号か非 0 の exit で落ちる）
    - M2 権限の違反なし（SIGXFSZ、[selfc-rlimit] の fsize が確かめ済み）
-   - M3 資源の床（SIGXCPU か SIGKILL、または壁の時計で予算×2＋2 秒に eval が止めた。作るときに「＋1 秒」から変えた）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前）
-   - M4 決定性（2 回の LOG のバイトが同じ。止めた回は測れない。評価では 50 ms の間引きで捨てずに待つ）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）。翻訳は 1 回、2 回目は同じ像を fork（翻訳の表は 8 枠、e8）
+   - M3 資源の床（SIGXCPU か SIGKILL、または壁の時計で予算×2＋2 秒に eval が止めた）。**AS の超過（ENOMEM）は M3 に入れず、中身の終わり方（非 0 の exit・SIGSEGV など）として M1 で落ちる**（12-20 測る前）
+   - M4 決定性（2 回の LOG のバイトが同じ。止めた回は測れない。評価では 50 ms の間引きで捨てずに待つ）。予算は `PKERNEL_SELFC_EVAL_S`（既定 10 秒）。翻訳は 1 回、2 回目は同じ像を fork（e8）
    - S1 CPU（wait4）・S2 最大 RSS・S3 出力の長さ
    - 記録は p-fs `uev/<node>`（台に 1 個の表、名前ごと最後の 1 件。名前つきの物は台に 16 個まで）と self/lin（種類 10）
 5. adopt は最後の eval の記録を見る: 必ずが 1 つでも落ちていれば拒む。記録が無ければ通し「未評価」の行（2-3 の「試用を必須にしない」を保つ）
@@ -32,13 +32,13 @@ ROADMAP 2-5・外部レビュー §59（hard gate＋soft metrics、点数 1 本�
 
 - e1 crash → M1 だけ落ちる・adopt を拒む
 - e2 write（生の write）→ M2 だけ
-- e3 spin（CPU の予算 1 秒）→ M3 だけ（long は止めた回で M4 が測れないので spin に）
+- e3 spin（CPU の予算 1 秒）→ M3 だけ
 - e4 noisy（pid を出す）→ M4 だけ
 - e5 demo → M1〜M4 通る・S1〜S3 に値・adopt できる・再起動で記録と self/lin が残る
 - e6 記録の無い版の adopt は通り「未評価」の行
 - e7 broken（翻訳に失敗）→ 全部「測れない」・adopt を拒む
-- e8 翻訳は 1 回（表の溢れが無い）。e9 動いている版は評価せず記録も残さない
-- 陰性: `SELFC_NC_EVAL_SUM`（足した点に閾値）で e1〜e4、`EVAL_UNMEASURED_PASS` で e7、`EVAL_COMPILE_TWICE` で e8、`EVAL_BUSY` で e9、`EVAL_DROP` で e5 が赤
+- e8 翻訳は 1 回（表の溢れが無い）。e9 動いている版は評価せず記録も残さない。e10 oom（AS の超過で exit 12）→ M1 だけ（SEV-EXIT）
+- 陰性: `SELFC_NC_EVAL_SUM`（足した点に閾値）で e1〜e4、`EVAL_UNMEASURED_PASS` で e7、`EVAL_COMPILE_TWICE` で e8、`EVAL_BUSY` で e9、`EVAL_DROP` で e5、`EVAL_EXIT_PASS`（M1 は信号だけ）で e10 が赤
 
 ## 4. 変えないもの
 
