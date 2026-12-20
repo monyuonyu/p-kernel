@@ -1665,7 +1665,8 @@ jobs:
       # Negatives: SELFC_NC_EVAL_SUM (one score with a threshold) turns e1 red,
       # SELFC_NC_EVAL_UNMEASURED_PASS turns e7 red, SELFC_NC_EVAL_COMPILE_TWICE
       # (the second run compiles again) turns e8 red, SELFC_NC_EVAL_DROP (the
-      # eval drops rate-limited LOG lines) turns e5 red. Leaves the plain kernel.
+      # eval drops rate-limited LOG lines) turns e5 red, SELFC_NC_EVAL_EXIT_PASS
+      # (M1 reads signals only, SEV-EXIT) turns e10 red. Leaves the plain kernel.
       - name: selfc eval keeps musts and shoulds apart (selfc-eval, 2-5) and its negatives
         run: |
           timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval.log
@@ -1678,6 +1679,8 @@ jobs:
           cp boot/linux_x86_64/p-kernel /tmp/pk-eval-twice
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_EVAL_DROP >/dev/null
           cp boot/linux_x86_64/p-kernel /tmp/pk-eval-drop
+          make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 EXTRA_CFLAGS=-DSELFC_NC_EVAL_EXIT_PASS >/dev/null
+          cp boot/linux_x86_64/p-kernel /tmp/pk-eval-exit
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 >/dev/null
           EVAL_KERNEL=/tmp/pk-eval-sum timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_sum.log || true
           grep -aF '[selfc-eval] e1-crash FAIL' selfc_eval_sum.log
@@ -1691,6 +1694,9 @@ jobs:
           EVAL_KERNEL=/tmp/pk-eval-drop timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_drop.log || true
           grep -aF '[selfc-eval] e5-demo FAIL' selfc_eval_drop.log
           grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_drop.log
+          EVAL_KERNEL=/tmp/pk-eval-exit timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_exit.log || true
+          grep -aF '[selfc-eval] e10-oom FAIL' selfc_eval_exit.log
+          grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_exit.log
       # ROADMAP 0-9: malformed packets into the raft / spawn / pmesh / kloader
       # receive functions are dropped and counted (arch/common/rx_bounds_test.c).
       # Its own invocation: the cert leaves junk raft entries behind.
@@ -1856,6 +1862,8 @@ jobs:
           # which wide peers a kdds broadcast goes to (N2 (c)(1)): a REGION topic only to region members
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide.log || true
           grep -aF '[kdds-wide] PASS' kdds_wide.log
+          # N5-KDDS-WIDE fix (research/n5-entry.md 19): the wide peers of the N4 stages
+          grep -aF '[n5kf] PASS' kdds_wide.log
           # R-KDDSQ stage 1: kdds_sub_next keeps unread messages, oldest first (kdds-queue.md; its
           # negatives are in the step "kdds queue and the pfs announce reader go red ...")
           (printf 'kdds queue\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_queue.log || true
@@ -2542,6 +2550,12 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_KDW_NO_REGION >/dev/null
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide_nc.log || true
           grep -aF '[kdds-wide] FAIL region' kdds_wide_nc.log
+          # [n5kf] goes red when the N4 region stage leaves the wide members out (-DN5KF_NC_REGION_NARROW)
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5KF_NC_REGION_NARROW >/dev/null
+          (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5kf_nc.log || true
+          grep -aF '[n5kf] FAIL region' n5kf_nc.log
+          grep -aF '[kdds-wide] PASS' n5kf_nc.log
 
       - name: "kdds queue and the pfs announce reader go red when nothing is kept (-DKDDS_NC_NO_QUEUE) or the reader takes the last one only (-DPFSR_NC_ANN_LATEST, R-KDDSQ; -DMH_NC_POLL_LATEST, mind/have, X3H; -DMT_NC_TEACH_LATEST -DMQ_NC_WANT_LATEST, X3F)"
         run: |
@@ -5465,6 +5479,10 @@ jobs:
         run: |
           python3 tests/host/n5_collect_kdds_test.py
           python3 tests/host/n5_kdds_check.py --self-test
+      # 2026-12-20 (N5-KDDS-WIDE fix, research/n5-entry.md 19): the judge of the
+      # live arms K5 K6 K6w on made-up records (the live run, 96 nodes, is not in CI)
+      - name: "[n5kf-self] N5-KDDS-WIDE fix judge (K5 K6 K6w, the coordinator kept out of K5)"
+        run: python3 tests/host/n5kf_check.py --self-test
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor

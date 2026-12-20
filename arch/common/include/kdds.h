@@ -279,6 +279,9 @@ void kdds_list(void);
 #if defined(_TK_HOSTED_LIBC_)
 /* N4 (research/n4-gw.md): the gateway announcement, once per mind_net_task tick. */
 void kdds_n4_tick(void);
+/* N5-KDDS-WIDE fix (research/n5-entry.md §19): `kdds n5pub <first> <count>`,
+ * numbered GLOBAL publishes of n5kf/t (-DN5_KDDS_TEST builds; else it says so) */
+void kdds_n5pub(const UB *a, UW al, void (*emit)(const char *));
 #endif
 
 /* トピックをクラスタ全体から削除する (tombstone gossip で全ノードへ伝播)。
