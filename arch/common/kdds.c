@@ -369,6 +369,30 @@ static UW kd_tx(pk_node_t n, const void *buf, UH sz, UB carry)
     PK_NOSW_LEAVE();
     return 1;
 }
+
+/* N5-KDDS-WIDE fix (research/n5-kdds-fix.md §2 (b), n5-entry.md §19): the
+ * wide peers one N4 stage sends the 0x01 to, out of SWIM's ALIVE wide list.
+ * near TRUE (n4_to_region): my region's wide members but self, skip1, skip2.
+ * near FALSE (n4_to_far): the far wide ones, only when flat (old_only FALSE):
+ * a far wide peer gets it from its own gateway (a wide id is taken to speak
+ * N4, n4_speaks_core). Never a narrow id (the loops over 0..DNODE_MAX-1 have
+ * those). Pure, for `kdds wide` [n5kf]. */
+static INT n4_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, pk_node_t skip1, pk_node_t skip2,
+                        BOOL near, BOOL old_only, BOOL (*member)(pk_node_t), pk_node_t *out)
+{
+    /* test first: today's N4 stages send to no wide id */
+    (void)alive; (void)n; (void)self; (void)skip1; (void)skip2;
+    (void)near; (void)old_only; (void)member; (void)out;
+    return 0;
+}
+
+/* does c take a 0x02? a narrow id: what SWIM says (bit 3); a wide id: today no */
+static BOOL n4_speaks_core(pk_node_t c, BOOL narrow_says, const pk_node_t *alive, INT n)
+{
+    (void)alive; (void)n;
+    if (c >= DNODE_MAX) return FALSE;       /* N4 starts on narrow ids */
+    return narrow_says;
+}
 #endif
 
 /* dst < 0: 今までどおり (scope の全員)。dst >= 0: 網へは dst の 1 台だけ (N1)。 */
@@ -1246,6 +1270,46 @@ INT kdds_delcluster_self_test(void (*emit)(const char *))
 #ifndef N2_NC_KDDS_NARROW_ONLY
 static BOOL kw_member(pk_node_t n) { return (n == 260 || n == 5) ? TRUE : FALSE; }
 #endif
+
+/* N5-KDDS-WIDE fix `kdds wide` [n5kf] (n5-entry.md §19): alive wide
+ * {260, 300, 270, 280} and narrow 5; my region holds 260, 270 (and 5).
+ *   [region] self 270: the region stage reaches 260 only
+ *   [skip]   the relay's skips (orig, src) are kept out, a narrow self too
+ *   [flat]   far and flat: 300 and 280; [far] far with gateways: none
+ *   [speaks] an alive wide coordinator takes a 0x02, a dead wide id does not,
+ *            a narrow id is what SWIM says
+ * Falsifier: -DN5KF_NC_REGION_NARROW ([region] [skip] red). */
+static BOOL kf_member(pk_node_t n) { return (n == 260 || n == 270 || n == 5) ? TRUE : FALSE; }
+static INT kdds_n5kf_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m;
+    static const pk_node_t alive[5] = { 260, 300, 5, 270, 280 };
+    pk_node_t out[5];
+#define KF_FAIL(s) do { say("[n5kf] FAIL " s "\r\n"); fails++; } while (0)
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, TRUE, FALSE, kf_member, out);
+    if (m != 1 || out[0] != 260) KF_FAIL("region (self 270: the region stage is not 260 only)");
+    m = n4_wide_pick(alive, 5, 5, 260, PK_NODE_NONE, TRUE, TRUE, kf_member, out);
+    if (m != 1 || out[0] != 270) KF_FAIL("skip (narrow self 5, skip1 260: not 270 only)");
+    m = n4_wide_pick(alive, 5, 5, 300, 270, TRUE, TRUE, kf_member, out);
+    if (m != 1 || out[0] != 260) KF_FAIL("skip (skip2 270 was picked, or 260 lost)");
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, FALSE, FALSE, kf_member, out);
+    if (m != 2 || out[0] != 300 || out[1] != 280) KF_FAIL("flat (far and flat: not 300 and 280)");
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, FALSE, TRUE, kf_member, out);
+    if (m != 0) KF_FAIL("far (with gateways known a far wide peer was sent to directly)");
+    {   /* in place, as n4_to_region calls it */
+        pk_node_t io[5] = { 300, 5, 260, 270, 280 };
+        m = n4_wide_pick(io, 5, 260, PK_NODE_NONE, PK_NODE_NONE, TRUE, FALSE, kf_member, io);
+        if (m != 1 || io[0] != 270) KF_FAIL("inplace (self 260: the in-place pick is not 270)");
+    }
+    if (!n4_speaks_core(270, FALSE, alive, 5)) KF_FAIL("speaks (an alive wide coordinator takes no 0x02)");
+    if (n4_speaks_core(290, TRUE, alive, 5))   KF_FAIL("speaks (a wide id not alive takes a 0x02)");
+    if (n4_speaks_core(3, FALSE, alive, 5) || !n4_speaks_core(3, TRUE, alive, 5))
+        KF_FAIL("speaks (a narrow id is not what SWIM says)");
+#undef KF_FAIL
+    if (fails == 0) say("[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)\r\n");
+    else            say("[n5kf] RED\r\n");
+    return fails;
+}
 INT kdds_wide_self_test(void (*emit)(const char *))
 {
     void (*say)(const char *) = emit ? emit : kd_puts;
@@ -1270,6 +1334,7 @@ INT kdds_wide_self_test(void (*emit)(const char *))
         if (m != 1 || io[0] != 260) { say("[kdds-wide] FAIL inplace (the in-place pick is not 260)\r\n"); fails++; }
     }
     if (fails == 0) say("[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)\r\n");
+    kdds_n5kf_self_test(say);
     return fails;
 #endif
 }
