@@ -2539,6 +2539,8 @@ static INT swim_wide_self_due(UB *ctr)
 #ifdef N5SC_NC_WIDE_EVERY   /* falsifier: [n5sc-wide], live C1 (every round, as before) */
     (void)ctr;
     return 1;
+#elif defined(N5SC_NC_WIDE_RARE) /* falsifier: [n5sc-wide], live C4 (every 16th round) */
+    return swim_every_due(ctr, 16);
 #else
     return swim_every_due(ctr, SWIM_WIDE_SELF_EVERY);
 #endif
