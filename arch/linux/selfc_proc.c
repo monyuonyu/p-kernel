@@ -325,6 +325,9 @@ typedef struct {
     int   want_spawn;
     U4    pending_seq;
     int   stopping;       /* 2-3: `retire` killed it; the death is no rollback */
+    int   evaluating;     /* 2-5: an eval run — observe only, no BAD/rollback */
+    int   eval_fresh;     /* 2-5: the slot was taken by the eval (freed after) */
+    SELFC_EVAL_RUN ev;    /* 2-5: what the eval run did                      */
 } SELFC_SUP;
 
 /* ROADMAP 2-3 (research/selfc-unit-states.md): the unit states live in
@@ -403,6 +406,12 @@ static void sup_drain_frames(SELFC_SUP *s)
             char line[SELFC_FRAME_PAYLOAD_MAX + 1];
             U2 ln = h.len; if (ln > SELFC_FRAME_PAYLOAD_MAX) ln = SELFC_FRAME_PAYLOAD_MAX;
             memcpy(line, pl, ln); line[ln] = '\0';
+            if (s->evaluating) {             /* 2-5 M4: the bytes of the output */
+                U4 hsh = s->ev.out_hash;     /* FNV basis set at the start */
+                for (U2 k = 0; k < ln; k++) { hsh ^= (U1)line[k]; hsh *= 16777619u; }
+                s->ev.out_hash = hsh;
+                s->ev.out_len += ln;
+            }
             tm_printf((const UB *)"[unit:%s] %s", (const UB *)s->name, (const UB *)line);
             break;
         }
@@ -561,7 +570,7 @@ static void sup_rollback(SELFC_SUP *s)
 }
 
 /* a germ exited: apply the §1.4 rollback rule. */
-static void sup_on_death(SELFC_SUP *s, int status)
+static void sup_on_death(SELFC_SUP *s, int status, const struct rusage *ru)
 {
     int signaled = WIFSIGNALED(status);
     int termsig  = signaled ? WTERMSIG(status) : 0;
@@ -573,6 +582,28 @@ static void sup_on_death(SELFC_SUP *s, int status)
     selfc_last_signaled = signaled;
     selfc_last_termsig  = termsig;
     selfc_last_exitcode = exitcode;
+
+    /* 2-5: an eval run only observes — no BAD mark, no rollback, no respawn. */
+    if (s->evaluating) {
+        s->ev.signaled = signaled;
+        s->ev.termsig  = termsig;
+        s->ev.exitcode = exitcode;
+        if (ru) {
+            unsigned long us = (unsigned long)ru->ru_utime.tv_sec * 1000000UL
+                             + (unsigned long)ru->ru_utime.tv_usec
+                             + (unsigned long)ru->ru_stime.tv_sec * 1000000UL
+                             + (unsigned long)ru->ru_stime.tv_usec;
+            s->ev.cpu_ms    = (UW)(us / 1000UL);
+            s->ev.maxrss_kb = (UW)ru->ru_maxrss;
+        }
+        s->ev.state = SELFC_EV_ENDED;
+        tm_printf((const UB *)"[selfc-proc] eval run of '%s'@%u ended: "
+                  "signaled=%d termsig=%d exit=%d%s\n", (const UB *)s->name,
+                  (unsigned)s->running_seq, signaled, termsig, exitcode,
+                  (const UB *)(s->ev.stopped ? " (stopped at its wall limit)" : ""));
+        sup_release_germ(s);
+        return;
+    }
 
     /* 2-3: `retire` stopped it — not a fault of the version, no rollback. */
     if (s->stopping) {
@@ -643,9 +674,13 @@ static int sup_do_spawn_request(SELFC_SUP *s)
         tm_printf((const UB *)"[selfc-proc] '%s'@%u: resolve failed\n",
                   (const UB *)s->name, (unsigned)seq);
         s->dead = 1;
+        if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;   /* 2-5: unmeasured */
         return -1;
     }
-    if (sup_spawn(s, (void (*)(void))entry, seq) < 0) return -1;
+    if (sup_spawn(s, (void (*)(void))entry, seq) < 0) {
+        if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;
+        return -1;
+    }
     (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, seq, 0);
     world_note_rebuild();
     tm_printf((const UB *)"[selfc-proc] germinated '%s'@%u as pid %d "
@@ -695,10 +730,12 @@ void selfc_proc_pump(void)
         if (s->pid <= 0) continue;
         sup_drain_frames(s);
         int status;
-        pid_t r = waitpid(s->pid, &status, WNOHANG);
+        struct rusage ru;
+        memset(&ru, 0, sizeof ru);
+        pid_t r = wait4(s->pid, &status, WNOHANG, &ru);   /* 2-5: + rusage */
         if (r == s->pid) {
             sup_drain_frames(s);          /* drain any last frames */
-            sup_on_death(s, status);      /* may rollback -> sup_spawn (in-task) */
+            sup_on_death(s, status, &ru); /* may rollback -> sup_spawn (in-task) */
         }
     }
 }
@@ -750,6 +787,57 @@ int selfc_sup_stop(const char *name)
     s->stopping = 1;
     kill(s->pid, SIGKILL);
     return 1;
+}
+/* ROADMAP 2-5: queue one eval run of <name>@<seq> with a CPU budget of
+ * cpu_s seconds (the supervisor compiles + forks it, as for a launch). The
+ * shell restores the budget with selfc_sup_set_cpu_budget(0) after. */
+int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s)
+{
+    if (selfc_in_child) _exit(0);
+    if (!name) return -1;
+    int fresh = (sup_find(name) == NULL);
+    SELFC_SUP *s = sup_alloc(name);
+    if (!s) { tm_printf((const UB *)"[selfc-proc] supervisor table full\n"); return -1; }
+    if (s->pid > 0 || s->want_spawn) {
+        tm_printf((const UB *)"[selfc-proc] '%s' already germinating/running — "
+                  "not evaluated\n", (const UB *)name);
+        if (fresh) s->used = 0;
+        return -1;
+    }
+    memset(&s->ev, 0, sizeof s->ev);
+    s->ev.state    = SELFC_EV_RUNNING;
+    s->ev.out_hash = 2166136261u;          /* FNV-1a basis */
+    s->evaluating  = 1;
+    s->eval_fresh  = fresh;
+    selfc_sup_set_cpu_budget(cpu_s);
+    s->pending_seq = seq;
+    s->want_spawn  = 1;
+    return 0;
+}
+/* 1 when the run is over (ended or could not start); *out has what it did. */
+int selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out)
+{
+    SELFC_SUP *s = sup_find(name);
+    if (!s || !s->evaluating) {
+        if (out) { memset(out, 0, sizeof *out); out->state = SELFC_EV_NOSTART; }
+        return 1;
+    }
+    if (s->ev.state == SELFC_EV_RUNNING) return 0;
+    if (out) *out = s->ev;
+    s->evaluating = 0;
+    if (s->eval_fresh && s->pid <= 0 && !s->want_spawn) {
+        memset(s, 0, sizeof *s);           /* the eval borrowed the slot */
+        s->pid = -1; s->wire_fd = -1;
+    }
+    return 1;
+}
+void selfc_sup_eval_stop(const char *name)
+{
+    if (selfc_in_child) _exit(0);
+    SELFC_SUP *s = sup_find(name);
+    if (!s || !s->evaluating || s->pid <= 0) return;
+    s->ev.stopped = 1;
+    kill(s->pid, SIGKILL);
 }
 void selfc_sup_set_probation(UW ms) { selfc_probation_ms = ms; }
 void selfc_sup_set_cpu_budget(UW s) { selfc_rlimit_cpu_s = s ? s : SELFC_RLIMIT_CPU_S; }

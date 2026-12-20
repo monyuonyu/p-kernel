@@ -116,9 +116,11 @@ ev5=$(A | grep -ac "\[selfc-eval\] adopt 'g' v1: evaluated, the musts passed")
 ad5=$(adopted A g)
 rc5=$(refused B c)
 evb=$(B | grep -ac "\[selfc-eval\] adopt 'g' v1: evaluated, the musts passed")
-hist=$(B | grep -aoE "\[selfc-eval\] hist '[a-z]' v[0-9]+ (pass|fail)" | sed 's/.*hist //' | tr '\n' ' ' | sed 's/ $//')
-if [ "$X86" = 1 ]; then wanth="'g' v1 pass 'c' v1 fail 's' v1 fail 'w' v1 fail 'n' v1 fail 'b' v1 fail"
-else wanth="'g' v1 pass 'c' v1 fail 's' v1 fail 'b' v1 fail"; fi
+# (the self/lin entry keeps the version and the four musts, not the name:
+# the order g c s [w n] b is the order of the evals above)
+hist=$(B | grep -aoE "\[selfc-eval\] hist v[0-9]+ (pass|fail)" | sed 's/.*hist //' | tr '\n' ' ' | sed 's/ $//')
+if [ "$X86" = 1 ]; then wanth="v1 pass v1 fail v1 fail v1 fail v1 fail v1 fail"
+else wanth="v1 pass v1 fail v1 fail v1 fail"; fi
 if [ "$m5" = "M1=pass M2=pass M3=pass M4=pass" ] && [ -n "$sh5" ] && [ "$ev5" = 1 ] && [ "$ad5" = 1 ] \
    && [ "$rc5" = 1 ] && [ "$evb" = 1 ] && [ "$hist" = "$wanth" ]; then
     res e5-demo PASS "[$m5] [$sh5] after the restart: c refused, g evaluated, hist [$hist]"

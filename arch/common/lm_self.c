@@ -488,7 +488,17 @@ INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx)
 /* ROADMAP 2-3 (selfc.c ust): a unit-state entry. The same steps as
  * lm_self_append_unit_event (kept separate so the bare-metal .text of that
  * function does not move); eng_digest covers {kind, uv, 0} and the name. */
+static INT self_append_named(UB kind, U4 uv, const UB *name, UW nlen);
 INT lm_self_append_unit_state(U4 uv, const UB *name, UW nlen)
+{
+    return self_append_named(LM_UNIT_EV_STATE, uv, name, nlen);
+}
+/* ROADMAP 2-5 (selfc.c uev): an eval entry, the same steps with kind 10. */
+INT lm_self_append_unit_eval(U4 uv, const UB *name, UW nlen)
+{
+    return self_append_named(LM_UNIT_EV_EVAL, uv, name, nlen);
+}
+static INT self_append_named(UB kind, U4 uv, const UB *name, UW nlen)
 {
     self_compute_model_ver();
     LM_SELF_ENTRY head;
@@ -508,11 +518,11 @@ INT lm_self_append_unit_state(U4 uv, const UB *name, UW nlen)
     e.version = LM_SELF_VER;
     e.self_id = pk_node_v1(drpc_my_node);
     e.seq     = next_seq;
-    e.age_ms  = LM_UNIT_EV_ENCODE(LM_UNIT_EV_STATE, uv, 0);
+    e.age_ms  = LM_UNIT_EV_ENCODE(kind, uv, 0);
     if (!self_id_zero(prev)) self_memcpy(e.prev_entry, prev, PFS_ID_LEN);
     {
         U1 desc[12 + PFS_NAME_MAX];
-        U4 d3[3] = { (U4)LM_UNIT_EV_STATE, uv, 0 };
+        U4 d3[3] = { (U4)kind, uv, 0 };
         if (nlen > PFS_NAME_MAX) nlen = PFS_NAME_MAX;
         self_memcpy(desc, d3, sizeof d3);
         self_memcpy(desc + sizeof d3, name, nlen);
