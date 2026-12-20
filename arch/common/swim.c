@@ -1368,6 +1368,8 @@ static void swim_wide_init(void);
 static INT  swim_wide_rx(UW src_ip, const UB *data, UH len);
 static void swim_wide_tick(void);
 static void swim_wide_print(void);
+static UW   swim_known_alive(void);
+static INT  swim_v1_due(UB *ctr, UW known);
 #endif
 
 void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
@@ -1648,6 +1650,11 @@ void swim_task(INT stacd, void *exinf)
         gossip_add(drpc_my_node, DNODE_ALIVE, my_incarnation, cap_self_byte());
         SELF_APPLY_OWN_CAPABILITY();
 
+#if defined(_TK_HOSTED_LIBC_)
+        /* N5-SWIM-WIDE (c1): one beacon every k rounds (64 nodes or fewer: every round) */
+        static UB v1_ctr;                        /* swim_task only */
+        if (swim_v1_due(&v1_ctr, swim_known_alive()))
+#endif
         {
             SWIM_PKT beacon = { 0 };
             beacon.magic        = SWIM_MAGIC;
@@ -2472,21 +2479,116 @@ static UH swim_wide_ping_next(pk_node_t me);
  * beacon goes out this round. A rumour never keeps a wide id alive (only the
  * id's own packets do, swim_wide_heard), so a narrow node's news is spaced. */
 #define SWIM_WIDE_NARROW_EVERY 4
-static INT swim_wide_narrow_due(UB *ctr)
+
+/* N5-SWIM-WIDE (c) (research/n5-swim-c.md §2): every node's beacons are spaced
+ * by k = ceil(known / 64), known = the live nodes this node knows: the ALIVE
+ * rows of the v1 slots + the ALIVE wide ids + itself. The v1 table holds no
+ * wide id (audit-298), so counting it alone gives k = 1 at 128 nodes. 64 nodes
+ * or fewer: k = 1 = every round, as before. The 1:1 PING/ACK is untouched. */
+#define SWIM_BEACON_SPAN DNODE_MAX
+static UW swim_known_alive(void)
 {
-#ifdef N5SW_NC_NARROW_EVERY  /* falsifier: [n5sw-beacon] (every round, as before) */
-    (void)ctr;
+    UW n = 1;                                   /* itself */
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < SW_STORE; i++) {
+        if (!sw_map.used[i]) continue;
+        pk_node_t id = (pk_node_t)sw_map.id[i];
+        if (id != drpc_my_node && DROW(id).state == DNODE_ALIVE) n++;
+    }
+#ifndef N5SC_NC_K_V1_ONLY   /* falsifier: [n5sc-k] (the v1 slots only, as the first design) */
+    for (INT i = 0; i < DREGION_MAX; i++)
+        if (wide_map.used[i] && wide_st[i].state == DNODE_ALIVE) n++;
+#endif
+    PK_NOSW_LEAVE();
+    return n;
+}
+
+static UB swim_beacon_k(UW known)
+{
+    UW k = (known + SWIM_BEACON_SPAN - 1) / SWIM_BEACON_SPAN;
+    return (UB)(k < 1 ? 1 : k > 60 ? 60 : k);   /* 4k must fit a UB counter */
+}
+
+/* 1 when the count's turn comes round: c == 0, then c steps modulo every; a
+ * count left from a larger period (the node knew more) starts again at 0 */
+static INT swim_every_due(UB *ctr, UB every)
+{
+    UB c = *ctr;
+    if (c >= every) c = 0;
+    *ctr = (UB)((c + 1) % every);
+    return c == 0;
+}
+
+/* (c1) the v1 beacon: every k-th round */
+static INT swim_v1_due(UB *ctr, UW known)
+{
+#ifdef N5SC_NC_V1_EVERY     /* falsifier: [n5sc-v1], live C1 (every round, as before) */
+    (void)ctr; (void)known;
     return 1;
 #else
-    UB c = *ctr;
-    *ctr = (UB)((c + 1) % SWIM_WIDE_NARROW_EVERY);
-    return c == 0;
+    return swim_every_due(ctr, swim_beacon_k(known));
 #endif
+}
+
+/* (c2) a wide self's v2 beacon: every 2nd round. Its peers keep it alive only
+ * by its own v2 packets (swim.c swim_wide_heard): 3 beacons in the 6 s SUSPECT
+ * line, and its round's 1:1 PING and ACK as before. */
+#define SWIM_WIDE_SELF_EVERY 2
+static INT swim_wide_self_due(UB *ctr)
+{
+#ifdef N5SC_NC_WIDE_EVERY   /* falsifier: [n5sc-wide], live C1 (every round, as before) */
+    (void)ctr;
+    return 1;
+#elif defined(N5SC_NC_WIDE_RARE) /* falsifier: [n5sc-wide], live C4 (every 16th round) */
+    return swim_every_due(ctr, 16);
+#else
+    return swim_every_due(ctr, SWIM_WIDE_SELF_EVERY);
+#endif
+}
+
+/* (c3) a narrow node's v2 beacon: every 4k-th round (the counter is its own,
+ * apart from v1's, audit-297) */
+static INT swim_wide_narrow_due(UB *ctr, UW known)
+{
+#ifdef N5SW_NC_NARROW_EVERY  /* falsifier: [n5sw-beacon] (every round, as before) */
+    (void)ctr; (void)known;
+    return 1;
+#elif defined(N5SC_NC_NARROW_K) /* falsifier: [n5sc-narrow], live C1 (every 4th, k not applied) */
+    (void)known;
+    return swim_every_due(ctr, SWIM_WIDE_NARROW_EVERY);
+#else
+    return swim_every_due(ctr, (UB)(SWIM_WIDE_NARROW_EVERY * swim_beacon_k(known)));
+#endif
+}
+
+/* N5-SWIM-WIDE (c): the round's beacon is filled only when it goes out. A
+ * round without one moves neither the gossip turn nor a key's was_left. Filled
+ * every round (the first slice), a narrow node sending every 4th round moved
+ * the turn 12 live ids per beacon and sent 3: with 64 live ids (gcd 4) one id
+ * in 4 never went out from it; and a key's 1st or 3rd news (was_left) went
+ * out only if its fill fell on a sending round. (Read, not measured live.)
+ * Without a beacon: 1 if any wide id is live, else 0. */
+static INT swim_wide_fill_if(INT beacon, SWIM2_PKT *p, SWIM2_FPS *fx)
+{
+#ifndef N5SC_NC_FILL_ALWAYS   /* falsifier: [n5sc-fill] (filled every round, as the first slice) */
+    if (!beacon) {
+        for (INT i = 0; i < DREGION_MAX; i++)
+            if (wide_map.used[i] && wide_st[i].state == DNODE_ALIVE) return 1;
+        return 0;
+    }
+#else
+    (void)beacon;
+#endif
+    return swim_wide_fill(p, fx);
 }
 
 static void swim_wide_tick(void)
 {
     swim_wide_age(swim_wide_now());
+    static UB narrow_ctr, self_ctr;              /* swim_task only */
+    /* N5-SWIM-WIDE (c2) a wide self every 2nd round, (c3) a narrow node every 4k-th */
+    INT beacon = swim_wide_me ? swim_wide_self_due(&self_ctr)
+                              : swim_wide_narrow_due(&narrow_ctr, swim_known_alive());
     PK_NOSW_ENTER();
     static UB out[sizeof(SWIM2_PKT) + sizeof(SWIM2_FPS)];   /* swim_task only */
     SWIM2_PKT b;
@@ -2495,12 +2597,10 @@ static void swim_wide_tick(void)
     for (INT i = 0; i < (INT)sizeof b; i++) pb[i] = 0;
     pb = (UB *)&fx;
     for (INT i = 0; i < (INT)sizeof fx; i++) pb[i] = 0;
-    INT n = swim_wide_fill(&b, &fx);
+    INT n = swim_wide_fill_if(beacon, &b, &fx);
     PK_NOSW_LEAVE();
     /* A node that knows no wide id sends no v2 packet at all. */
     if (swim_wide_me == 0 && (n == 0 || drpc_my_node == 0xFF)) return;
-    static UB narrow_ctr;                        /* swim_task only */
-    INT beacon = swim_wide_me ? 1 : swim_wide_narrow_due(&narrow_ctr);
     b.magic        = SWIM_MAGIC;
     b.version      = SWIM2_VERSION;
     b.type         = SWIM_ACK;     /* seq 0: a beacon, as in v1 */
@@ -2846,8 +2946,28 @@ INT swim_wide_self_test(void (*emit)(const char *))
             e->ip = ip;
             swim_wide_tap = NULL;
             UB c0 = 0, c3 = 3; INT d0 = 0, d3 = 0;
-            for (INT k = 0; k < 8; k++) { d0 += swim_wide_narrow_due(&c0); d3 += swim_wide_narrow_due(&c3); }
+            for (INT k = 0; k < 8; k++) { d0 += swim_wide_narrow_due(&c0, 64); d3 += swim_wide_narrow_due(&c3, 64); }
             W2(d0 == 2 && d3 == 2, "[n5sw-beacon] a narrow node's v2 beacon goes every 4th round (2 of 8)");
+        }
+        /* N5-SWIM-WIDE (c) (research/n5-swim-c.md §3 単体): known = live nodes this
+         * node knows, itself included; k = ceil(known / 64). 24 rounds each. */
+        {
+            UB a = 0, b = 0, c = 0, d = 0, w = 0, n1 = 0, n2 = 0, n3 = 0;
+            INT v128 = 0, v64 = 0, v65 = 0, v129 = 0, ws = 0, r128 = 0, r64 = 0, r129 = 0;
+            for (INT r = 0; r < 24; r++) {
+                v128 += swim_v1_due(&a, 128); v64 += swim_v1_due(&b, 64);
+                v65  += swim_v1_due(&c, 65);  v129 += swim_v1_due(&d, 129);
+                ws   += swim_wide_self_due(&w);
+                r128 += swim_wide_narrow_due(&n1, 128); r64 += swim_wide_narrow_due(&n2, 64);
+                r129 += swim_wide_narrow_due(&n3, 129);
+            }
+            W2(v64 == 24 && v65 == 12 && v128 == 12 && v129 == 8,
+               "[n5sc-v1] the v1 beacon goes every k-th round (64: 24 of 24, 65 and 128: 12, 129: 8)");
+            UB z = 2;
+            W2(swim_v1_due(&z, 64) == 1, "[n5sc-v1] a count left from a larger k starts again");
+            W2(ws == 12, "[n5sc-wide] a wide self's v2 beacon goes every 2nd round (12 of 24)");
+            W2(r64 == 6 && r128 == 3 && r129 == 2,
+               "[n5sc-narrow] a narrow node's v2 beacon goes every 4k-th round (64: 6 of 24, 128: 3, 129: 2)");
         }
         swim_wide_me = me_keep;
     }
@@ -2878,6 +2998,33 @@ INT swim_wide_self_test(void (*emit)(const char *))
     wide_st[nodemap_admit(&wide_map, 900)].state = DNODE_ALIVE;
     wide_st[nodemap_admit(&wide_map, 901)].state = DNODE_DEAD;
     { SWIM2_PKT o; W2(swim_wide_fill(&o, 0) == 1 && o.gossip[0].node_id == 900, "only live ids go out"); }
+
+    /* [n5sc-k] (research/n5-swim-c.md §2, audit-298): the count behind k adds the
+     * live wide ids; the v1 table alone holds no wide id (128 nodes would give k = 1) */
+    nodemap_init(&wide_map, 0);
+    {
+        UW k0 = swim_known_alive();
+        for (INT i = 0; i < 64; i++)
+            wide_st[nodemap_admit(&wide_map, (pk_node_t)(3000 + i))].state = DNODE_ALIVE;
+        W2(k0 >= 1 && swim_known_alive() == k0 + 64, "[n5sc-k] 64 live wide ids add 64 to the known count");
+        wide_st[sw2_find(3000)].state = DNODE_SUSPECT;
+        wide_st[sw2_find(3001)].state = DNODE_DEAD;
+        W2(swim_known_alive() == k0 + 62, "[n5sc-k] a suspect or dead wide id is not counted");
+        /* [n5sc-fill]: a round without a beacon fills nothing */
+        SWIM2_PKT o; SWIM2_FPS f;
+        INT s5 = sw2_find(3005);
+        wide_st[s5].fp_ok = 1; wide_st[s5].was_left = 4;
+        INT cur = swim_wide_cursor;
+        INT quiet = 0;
+        for (INT r = 0; r < 64; r++) quiet += swim_wide_fill_if(0, &o, &f);
+        W2(quiet == 64 && swim_wide_cursor == cur && wide_st[s5].was_left == 4,
+           "[n5sc-fill] a round without a beacon moves neither the gossip turn nor a key's news");
+        for (INT r = 0; r < 64; r++) (void)swim_wide_fill_if(1, &o, &f);
+        W2(wide_st[s5].was_left < 4, "[n5sc-fill] the beacon rounds do");
+        wide_st[s5].fp_ok = 0; wide_st[s5].was_left = 0;
+        nodemap_init(&wide_map, 0);
+        W2(swim_wide_fill_if(0, &o, &f) == 0, "[n5sc-fill] no live wide id: 0");
+    }
 
     PK_NOSW_ENTER();
     wide_map = saved_map;

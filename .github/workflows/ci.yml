@@ -2347,6 +2347,18 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SW_NC_NARROW_EVERY >/dev/null
           (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sw_nc_every.log || true
           grep -aF '[swim-wide] FAIL [n5sw-beacon]' n5sw_nc_every.log
+          # N5-SWIM-WIDE (c) (research/n5-swim-c.md, ~6 min; 159 min in 50553641553): each falsifier
+          # turns its own unit item red: the v1 beacon every round -> [n5sc-v1], a wide self's v2
+          # every round -> [n5sc-wide], a narrow node's v2 without k -> [n5sc-narrow], the count
+          # from the v1 slots only -> [n5sc-k], the beacon filled on silent rounds too -> [n5sc-fill],
+          # a wide self every 16th round (the live C4 negative) -> [n5sc-wide]
+          for nc in V1_EVERY:n5sc-v1 WIDE_EVERY:n5sc-wide NARROW_K:n5sc-narrow K_V1_ONLY:n5sc-k FILL_ALWAYS:n5sc-fill WIDE_RARE:n5sc-wide; do
+            make -C boot/linux_x86_64 clean >/dev/null
+            make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5SC_NC_${nc%%:*} >/dev/null
+            (printf 'nodes wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5sc_nc.log || true
+            grep -aF "[swim-wide] FAIL [${nc##*:}]" n5sc_nc.log
+            test -z "$(grep -a '\[swim-wide\] FAIL \[n5sc-' n5sc_nc.log | grep -vF "[${nc##*:}]")"
+          done
           # [onlink] goes red when next_hop keeps the /24 inside 10.1/16 (-DN2_NC_ONLINK24)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_ONLINK24 >/dev/null
