@@ -1687,7 +1687,7 @@ jobs:
           grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_unm.log
           EVAL_KERNEL=/tmp/pk-eval-twice timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_twice.log || true
           grep -aF '[selfc-eval] e8-one-compile FAIL' selfc_eval_twice.log
-          grep -aF '[selfc-eval] e5-demo PASS' selfc_eval_twice.log
+          grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_twice.log
           EVAL_KERNEL=/tmp/pk-eval-drop timeout 300 bash tests/host/run_selfc_eval.sh | tee selfc_eval_drop.log || true
           grep -aF '[selfc-eval] e5-demo FAIL' selfc_eval_drop.log
           grep -aF '[selfc-eval] e1-crash PASS' selfc_eval_drop.log
