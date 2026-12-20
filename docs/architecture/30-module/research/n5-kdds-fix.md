@@ -11,7 +11,7 @@ n5-entry.md §18 の第 1 切れで、狭い台の GLOBAL 1 回あたりの広�
 ## 2. 直し（おすすめ: (b)）
 
 - (a) 広い台への送りを調整役だけに寄せる: 合計は同じで調整役に集まる。V1 の中央値は下がるが、調整役が W×領域の数を背負う
-- **(b) 広い台を N4 の領域の一員に**: ① n4_to_region が領域に入る広い台（swim_wide_alive ∩ region_is_member）にも送る ② 462〜481 の「広い全部へ」は N4 の道を通った publish では使わない（N4 が FALSE の時だけ今の形） ③ 広い台の publish も n4_pub_global を通す（925 と、調整役が広い番号なら FALSE の 941 を外す。region_is_member は hosted で広い番号も引ける＝region.c 428） ④ 0x02 の orig は UH（16 ビット）で広い番号が入る。重複の窓（n4_win_find）は orig と seq で引くので変えない
+- **(b) 広い台を N4 の領域の一員に**: ① n4_to_region が領域に入る広い台（swim_wide_alive ∩ region_is_member）にも送る ② 462〜481 の「広い全部へ」は N4 の道を通った publish では使わない（N4 が FALSE の時だけ今の形） ③ 広い台の publish も n4_pub_global を通す（925 と、調整役が広い番号なら FALSE の 941 を外す。region_is_member は hosted で広い番号も引ける＝region.c 428） ⑤ **未解決**: 0x02 の src_node は 8 ビット（pk_node_v1、kdds.c 889）＝広い台が送り元だと番号が欠け、中継の skip（965）を誤る。作る回が試験先で確かめ、受けた枠の本当の送り元で取るか、広い台は 0x02 を送らない（③ を狭い台の調整役だけに）を選ぶ ④ 0x02 の orig は UH（16 ビット）で広い番号が入る。重複の窓（n4_win_find）は orig と seq で引くので変えない
 - 見込み: 狭い台の 1 回あたりの送り＝領域の人数＋1 前後（W によらない）。hosted だけ、crown 不変
 
 ## 3. 門と陰性（測る前に固定）
