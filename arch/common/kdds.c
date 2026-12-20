@@ -330,6 +330,10 @@ static INT kdds_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, BOOL re
  * printed by `kdds` as "[n5-kdds] pubs=P wide=W" (n5_collect.py kdds=1).
  * Read the counts only; no send changes. */
 static UW n5_kd_pubs, n5_kd_wide;
+/* n5-entry.md §19: receipts of the test topic n5kf/t (`kdds n5pub`), each
+ * number 1..64 once: kf_lo 1..20, kf_hi 21..40; a second copy is kf_dup */
+static UW n5_kf_lo, n5_kf_hi, n5_kf_dup;
+static UB n5_kf_seen[65];
 #endif
 
 #if defined(_TK_HOSTED_LIBC_)
@@ -357,6 +361,9 @@ static UW kd_tx(pk_node_t n, const void *buf, UH sz, UB carry)
     if (pmesh_send(n, KDDS_PORT, (const UB *)buf, sz) != 0) return 0;
     BOOL far = !region_is_member(n);
     PK_NOSW_ENTER();
+#if defined(N5_KDDS_TEST)
+    if (n >= DNODE_MAX && !carry) n5_kd_wide++;   /* n5-entry.md §19: my own N4 sends too */
+#endif
     kdds_tx_msgs++;
     kdds_tx_bytes += (UW)sz;
     if (far) {
@@ -368,6 +375,60 @@ static UW kd_tx(pk_node_t n, const void *buf, UH sz, UB carry)
     }
     PK_NOSW_LEAVE();
     return 1;
+}
+
+/* N5-KDDS-WIDE fix (research/n5-kdds-fix.md §2 (b), n5-entry.md §19): the
+ * wide peers one N4 stage sends the 0x01 to, out of SWIM's ALIVE wide list.
+ * near TRUE (n4_to_region): my region's wide members but self, skip1, skip2.
+ * near FALSE (n4_to_far): the far wide ones, only when flat (old_only FALSE):
+ * a far wide peer gets it from its own gateway (a wide id is taken to speak
+ * N4, n4_speaks_core). Never a narrow id (the loops over 0..DNODE_MAX-1 have
+ * those). Pure, for `kdds wide` [n5kf]. */
+static INT n4_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, pk_node_t skip1, pk_node_t skip2,
+                        BOOL near, BOOL old_only, BOOL (*member)(pk_node_t), pk_node_t *out)
+{
+    INT m = 0;
+    for (INT k = 0; k < n; k++) {
+        pk_node_t w = alive[k];
+        if (w < DNODE_MAX || w == self || w == skip1 || w == skip2) continue;
+#if defined(N5KF_NC_REGION_NARROW)
+        if (near) continue;                 /* falsifier: the region stage stays narrow */
+#endif
+        BOOL mem = member(w);
+        if (near ? !mem : (mem || old_only)) continue;
+        out[m++] = w;
+    }
+    return m;
+}
+
+/* does c take a 0x02? a narrow id: what SWIM says (bit 3); a wide id: when
+ * SWIM holds it ALIVE (wide ids are hosted builds after N2, n5-entry.md §19) */
+static BOOL n4_speaks_core(pk_node_t c, BOOL narrow_says, const pk_node_t *alive, INT n)
+{
+    if (c < DNODE_MAX) return narrow_says;
+    for (INT k = 0; k < n; k++) if (alive[k] == c) return TRUE;
+    return FALSE;
+}
+
+#if !defined(N4_NC_FLAT)
+static BOOL n4_speaks(pk_node_t c)
+{
+    if (c < DNODE_MAX) return swim_peer_speaks_n4(c);
+    pk_node_t w[DREGION_MAX];                /* on my stack: many tasks publish */
+    INT nw = swim_wide_alive(w, DREGION_MAX);
+    return n4_speaks_core(c, FALSE, w, nw);
+}
+#endif
+
+/* the 0x01 of one N4 stage to the wide peers n4_wide_pick names */
+static UW n4_to_wide(const KDDS_PKT *pkt, pk_node_t skip1, pk_node_t skip2, BOOL near, BOOL old_only, UB carry)
+{
+    pk_node_t w[DREGION_MAX];
+    INT nw = swim_wide_alive(w, DREGION_MAX);
+    nw = n4_wide_pick(w, nw, drpc_my_node, skip1, skip2, near, old_only, region_is_member, w);
+    UW sent = 0;
+    for (INT k = 0; k < nw; k++) sent += kd_tx(w[k], pkt, (UH)sizeof(*pkt), carry);
+    return sent;
 }
 #endif
 
@@ -431,11 +492,14 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
 #if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
         if (dst < 0 && !region_scoped) { PK_NOSW_ENTER(); n5_kd_pubs++; PK_NOSW_LEAVE(); }
 #endif
+#if defined(_TK_HOSTED_LIBC_)
+        BOOL n4_done = FALSE;   /* N5-KDDS-WIDE ②: the N4 stages reached the wide peers */
+#endif
 #if defined(_TK_HOSTED_LIBC_) && !defined(N4_NC_FLAT)
         /* fanout = this publish's own two-stage sends (N4 §7), counted by the
          * sends themselves: kdds_tx_msgs also moves with other tasks' sends */
         if (dst < 0 && !region_scoped && n4_pub_global(&pkt, &fanout)) {
-            /* sent */
+            n4_done = TRUE;     /* sent */
         } else
 #endif
         for (UB n = 0; n < DNODE_MAX; n++) {
@@ -458,8 +522,15 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
         /* N2 (ii)(c): the wide peers SWIM holds ALIVE get the broadcast too,
          * over the one-node PMESH v2 (pmesh_send picks v2 for a wide id and
          * sends only to a reader). kdds_rx does not read the src byte, so the
-         * KDDS frame itself stays v1. kdds_pub_to keeps to narrow ids. */
-        if (dst < 0) {
+         * KDDS frame itself stays v1. kdds_pub_to keeps to narrow ids.
+         * N5-KDDS-WIDE ② (n5-kdds-fix.md §2 (b)): not after the N4 stages,
+         * which reached the wide peers already (-DN5KF_NC_WIDE_FLAT: still) */
+#if !defined(N5KF_NC_WIDE_FLAT)
+        BOOL wide_direct = !n4_done;
+#else
+        BOOL wide_direct = TRUE;
+#endif
+        if (dst < 0 && wide_direct) {
             static pk_node_t wide_ids[DREGION_MAX];
             INT nw = swim_wide_alive(wide_ids, DREGION_MAX);
             nw = kdds_wide_pick(wide_ids, nw, drpc_my_node, region_scoped, region_is_member, wide_ids);
@@ -479,6 +550,9 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
                 }
             }
         }
+#endif
+#if defined(_TK_HOSTED_LIBC_)
+        (void)n4_done;
 #endif
         kdds_last_fanout = fanout;
     } else {
@@ -867,7 +941,7 @@ static UW n4_to_region(const KDDS_PKT *pkt, pk_node_t skip1, pk_node_t skip2, UB
         if (n == drpc_my_node || n == skip1 || n == skip2 || !region_is_member(n)) continue;
         sent += kd_tx(n, pkt, (UH)sizeof(*pkt), carry);
     }
-    return sent;
+    return sent + n4_to_wide(pkt, skip1, skip2, TRUE, FALSE, carry);   /* N5-KDDS-WIDE ① */
 }
 
 /* the 0x01 to far nodes: every far one (flat), or only those without bit 3 */
@@ -879,7 +953,8 @@ static UW n4_to_far(const KDDS_PKT *pkt, BOOL old_only, UB carry)
         if (old_only && swim_peer_speaks_n4(n)) continue;
         sent += kd_tx(n, pkt, (UH)sizeof(*pkt), carry);
     }
-    return sent;
+    /* N5-KDDS-WIDE: a far wide peer only when flat (else its own gateway) */
+    return sent + n4_to_wide(pkt, PK_NODE_NONE, PK_NODE_NONE, FALSE, old_only, carry);
 }
 
 /* the 0x02 at hop to every fresh gateway I know but skip1/skip2; count sent */
@@ -922,7 +997,7 @@ static void n4_wrap(N4_RELAY_PKT *r, const KDDS_PKT *pkt)
 /* *fanout: this publish's own sends (left alone when FALSE = nothing sent) */
 static BOOL n4_pub_global(const KDDS_PKT *pkt, UW *fanout)
 {
-    if (drpc_my_node >= DNODE_MAX) return FALSE;      /* N4 starts on narrow ids */
+    /* N5-KDDS-WIDE ③: a wide publisher too (it was "N4 starts on narrow ids") */
     pk_node_t c = region_coordinator();
     N4_RELAY_PKT r;                  /* on my stack: publishers run in many tasks */
     UW sent = 0;
@@ -938,7 +1013,7 @@ static BOOL n4_pub_global(const KDDS_PKT *pkt, UW *fanout)
         *fanout = sent;
         return TRUE;
     }
-    if (c >= DNODE_MAX || !swim_peer_speaks_n4(c)) return FALSE;
+    if (c == PK_NODE_NONE || !n4_speaks(c)) return FALSE;   /* ③: a wide gateway too */
     n4_wrap(&r, pkt);
     sent += n4_to_region(pkt, c, PK_NODE_NONE, 0);
     r.hop = 0; r.src_node = pk_node_v1(drpc_my_node);
@@ -1028,6 +1103,17 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->magic != KDDS_MAGIC || pkt->version != KDDS_VERSION) return;
     if (pkt->type  != KDDS_DATA_PKT) return;
     if (pkt->data_len == 0 || pkt->data_len > KDDS_DATA_MAX) return;
+#if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
+    if (pkt->data_len >= 2 && kd_streq(pkt->name, "n5kf/t")) {
+        UW s = (UW)pkt->data[0] | ((UW)pkt->data[1] << 8);
+        PK_NOSW_ENTER();
+        if (s >= 1 && s <= 64) {
+            if (n5_kf_seen[s]) n5_kf_dup++;
+            else { n5_kf_seen[s] = 1; if (s <= 20) n5_kf_lo++; else if (s <= 40) n5_kf_hi++; }
+        }
+        PK_NOSW_LEAVE();
+    }
+#endif
 
     /* トピックを検索 (なければ作成)。スコープは送信側でのみ強制されるので
      * 受信側は GLOBAL で「作る」— だが既存トピックのスコープは触らない。
@@ -1159,12 +1245,52 @@ void kdds_list(void)
 #if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
     kd_puts("[n5-kdds] pubs="); kd_putdec(n5_kd_pubs);
     kd_puts(" wide=");          kd_putdec(n5_kd_wide);
+    kd_puts(" kf_lo=");         kd_putdec(n5_kf_lo);
+    kd_puts(" kf_hi=");         kd_putdec(n5_kf_hi);
+    kd_puts(" kf_dup=");        kd_putdec(n5_kf_dup);
     kd_puts("\r\n");
 #endif
 #if defined(_TK_HOSTED_LIBC_)
     n4_list();
 #endif
 }
+
+#if defined(_TK_HOSTED_LIBC_)
+/* `kdds n5pub <first> <count>` (n5-entry.md §19, test builds only): GLOBAL
+ * publishes of n5kf/t numbered first..first+count-1 (at most 64), 200 ms
+ * apart; the receivers count them (kf_lo kf_hi kf_dup in `kdds`) */
+void kdds_n5pub(const UB *a, UW al, void (*emit)(const char *))
+{
+#if defined(N5_KDDS_TEST)
+    UW v[2] = { 0, 0 };
+    INT k = 0;
+    while (k < 2) {
+        while (al && (*a == ' ' || *a == '\t')) { a++; al--; }
+        UW x = 0; INT any = 0;
+        while (al && *a >= '0' && *a <= '9') { x = x * 10 + (UW)(*a - '0'); a++; al--; any = 1; }
+        if (!any) break;
+        v[k++] = x;
+    }
+    if (k < 2 || v[0] < 1 || v[1] < 1 || v[1] > 64 || v[0] + v[1] - 1 > 64) {
+        emit("usage: kdds n5pub <first 1..64> <count>\r\n");
+        return;
+    }
+    static W h = -1;
+    if (h < 0) h = kdds_open("n5kf/t", KDDS_QOS_LATEST_ONLY);
+    if (h < 0) { emit("[n5-kdds] n5pub: open failed\r\n"); return; }
+    for (UW i = 0; i < v[1]; i++) {
+        UW s = v[0] + i;
+        UB d[2] = { (UB)s, (UB)(s >> 8) };
+        (void)kdds_pub(h, d, 2);
+        tk_dly_tsk(200);
+    }
+    emit("[n5-kdds] n5pub done\r\n");
+#else
+    (void)a; (void)al;
+    emit("[n5-kdds] n5pub needs -DN5_KDDS_TEST\r\n");
+#endif
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* KDDS-DELCLUSTER self-test (external audit 2026-06-13, gap-ledger)   */
@@ -1246,6 +1372,46 @@ INT kdds_delcluster_self_test(void (*emit)(const char *))
 #ifndef N2_NC_KDDS_NARROW_ONLY
 static BOOL kw_member(pk_node_t n) { return (n == 260 || n == 5) ? TRUE : FALSE; }
 #endif
+
+/* N5-KDDS-WIDE fix `kdds wide` [n5kf] (n5-entry.md §19): alive wide
+ * {260, 300, 270, 280} and narrow 5; my region holds 260, 270 (and 5).
+ *   [region] self 270: the region stage reaches 260 only
+ *   [skip]   the relay's skips (orig, src) are kept out, a narrow self too
+ *   [flat]   far and flat: 300 and 280; [far] far with gateways: none
+ *   [speaks] an alive wide coordinator takes a 0x02, a dead wide id does not,
+ *            a narrow id is what SWIM says
+ * Falsifier: -DN5KF_NC_REGION_NARROW ([region] [skip] red). */
+static BOOL kf_member(pk_node_t n) { return (n == 260 || n == 270 || n == 5) ? TRUE : FALSE; }
+static INT kdds_n5kf_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m;
+    static const pk_node_t alive[5] = { 260, 300, 5, 270, 280 };
+    pk_node_t out[5];
+#define KF_FAIL(s) do { say("[n5kf] FAIL " s "\r\n"); fails++; } while (0)
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, TRUE, FALSE, kf_member, out);
+    if (m != 1 || out[0] != 260) KF_FAIL("region (self 270: the region stage is not 260 only)");
+    m = n4_wide_pick(alive, 5, 5, 260, PK_NODE_NONE, TRUE, TRUE, kf_member, out);
+    if (m != 1 || out[0] != 270) KF_FAIL("skip (narrow self 5, skip1 260: not 270 only)");
+    m = n4_wide_pick(alive, 5, 5, 300, 270, TRUE, TRUE, kf_member, out);
+    if (m != 1 || out[0] != 260) KF_FAIL("skip (skip2 270 was picked, or 260 lost)");
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, FALSE, FALSE, kf_member, out);
+    if (m != 2 || out[0] != 300 || out[1] != 280) KF_FAIL("flat (far and flat: not 300 and 280)");
+    m = n4_wide_pick(alive, 5, 270, PK_NODE_NONE, PK_NODE_NONE, FALSE, TRUE, kf_member, out);
+    if (m != 0) KF_FAIL("far (with gateways known a far wide peer was sent to directly)");
+    {   /* in place, as n4_to_region calls it */
+        pk_node_t io[5] = { 300, 5, 260, 270, 280 };
+        m = n4_wide_pick(io, 5, 260, PK_NODE_NONE, PK_NODE_NONE, TRUE, FALSE, kf_member, io);
+        if (m != 1 || io[0] != 270) KF_FAIL("inplace (self 260: the in-place pick is not 270)");
+    }
+    if (!n4_speaks_core(270, FALSE, alive, 5)) KF_FAIL("speaks (an alive wide coordinator takes no 0x02)");
+    if (n4_speaks_core(290, TRUE, alive, 5))   KF_FAIL("speaks (a wide id not alive takes a 0x02)");
+    if (n4_speaks_core(3, FALSE, alive, 5) || !n4_speaks_core(3, TRUE, alive, 5))
+        KF_FAIL("speaks (a narrow id is not what SWIM says)");
+#undef KF_FAIL
+    if (fails == 0) say("[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)\r\n");
+    else            say("[n5kf] RED\r\n");
+    return fails;
+}
 INT kdds_wide_self_test(void (*emit)(const char *))
 {
     void (*say)(const char *) = emit ? emit : kd_puts;
@@ -1270,6 +1436,7 @@ INT kdds_wide_self_test(void (*emit)(const char *))
         if (m != 1 || io[0] != 260) { say("[kdds-wide] FAIL inplace (the in-place pick is not 260)\r\n"); fails++; }
     }
     if (fails == 0) say("[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)\r\n");
+    kdds_n5kf_self_test(say);
     return fails;
 #endif
 }

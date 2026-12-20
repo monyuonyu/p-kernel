@@ -1,0 +1,6 @@
+[n5kf] K5 PASS A=0.000 B=0.000 (B <= 1.25 x A)
+[n5kf] K6 PASS A-short=- B-short=-
+[n5kf] K6w PASS A-short=- B-short=-
+[n5kf] read A dup=0 coord_wide_per_pub=1.00 | B dup=0 coord_wide_per_pub=3.00
+[n5kf] VERDICT GREEN
+rc=0
