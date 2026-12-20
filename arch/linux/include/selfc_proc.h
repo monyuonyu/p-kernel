@@ -92,6 +92,29 @@ int  selfc_sup_stop(const char *name);      /* 2-3 retire: SIGKILL its germ, no 
 void selfc_sup_set_cpu_budget(UW s);       /* cert: RLIMIT_CPU seconds, 0=default */
 extern volatile int selfc_last_exitcode;  /* WEXITSTATUS of the last reap, -1 if signaled */
 
+/* ROADMAP 2-5 [selfc-eval] (research/selfc-eval-rules.md): one evaluation run
+ * of a unit version in its germ. The supervisor neither marks it BAD nor rolls
+ * back: an eval only observes. LOG payload bytes are hashed (M4), and the
+ * reap takes wait4's rusage (S1 CPU, S2 max RSS). */
+#define SELFC_EV_RUNNING  0
+#define SELFC_EV_ENDED    1
+#define SELFC_EV_NOSTART  2      /* could not compile/fork: unmeasured */
+typedef struct {
+    int  state;                  /* SELFC_EV_*                          */
+    int  signaled, termsig, exitcode;
+    int  stopped;                /* the eval killed it at its wall limit */
+    U4   out_len;                /* LOG payload bytes                   */
+    U4   out_hash;               /* FNV-1a over the LOG payloads        */
+    UW   cpu_ms;                 /* user+sys (wait4)                    */
+    UW   maxrss_kb;              /* ru_maxrss (Linux: kB)               */
+} SELFC_EVAL_RUN;
+/* again=1: the second run forks the first run's compiled image (one registry
+ * slot per eval, not two). */
+int  selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again); /* 0 = queued */
+int  selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out); /* 1 = finished */
+void selfc_sup_eval_stop(const char *name);                     /* SIGKILL it  */
+void selfc_sup_eval_done(const char *name);   /* free a slot the eval borrowed */
+
 /* set by the germ child just before it calls selfc_main(); the proxy stubs
  * check it (in the parent it is 0 — the stubs would be a bug there). */
 extern volatile int selfc_in_child;

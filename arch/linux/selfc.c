@@ -107,6 +107,48 @@ static const char selfc_save_long_src[] =
     "  }\n"
     "}\n";
 
+/* tcc cannot satisfy 7 register operands (measured: "asm constraint 6 ('r')
+ * could not be satisfied"), so the 7 words go through one array in rbx.
+ * Used by [selfc-rlimit] and by the [selfc-eval] write/noisy units below. */
+#define SELFC_RL_SYS \
+    "static long sc6(long n,long a,long b,long c,long d,long e,long f){\n" \
+    "  long v[7]; long r;\n" \
+    "  v[0]=n; v[1]=a; v[2]=b; v[3]=c; v[4]=d; v[5]=e; v[6]=f;\n" \
+    "  __asm__ volatile(\"mov 8(%%rbx),%%rdi\\n mov 16(%%rbx),%%rsi\\n\"\n" \
+    "    \" mov 24(%%rbx),%%rdx\\n mov 32(%%rbx),%%r10\\n mov 40(%%rbx),%%r8\\n\"\n" \
+    "    \" mov 48(%%rbx),%%r9\\n mov 0(%%rbx),%%rax\\n syscall\"\n" \
+    "    : \"=a\"(r) : \"b\"(v)\n" \
+    "    : \"rcx\", \"rdi\", \"rsi\", \"rdx\", \"r10\", \"r8\", \"r9\", \"r11\", \"memory\");\n" \
+    "  return r;\n" \
+    "}\n"
+
+/* `selfc save <name> spin|write|noisy|broken` (ROADMAP 2-5, [selfc-eval]):
+ * one way each to fail one must. spin burns CPU (M3), write writes a byte
+ * with raw syscalls past the API table (M2: RLIMIT_FSIZE 0 -> SIGXFSZ),
+ * noisy prints its pid (M4: each germ is a new process), broken does not
+ * compile (unmeasured). write/noisy use x86_64 inline asm. */
+static const char selfc_save_spin_src[] =
+    "void selfc_main(void){ volatile unsigned long x = 0; for(;;) x++; }\n";
+#if defined(__x86_64__)
+static const char selfc_save_write_src[] =
+    SELFC_RL_SYS
+    "void selfc_main(void){\n"
+    "  const char *p = \"/tmp/selfc-eval-probe\";\n"
+    "  long fd = sc6(2, (long)p, 01|0100|01000, 0600, 0, 0, 0);  /* open */\n"
+    "  if (fd < 0) sc6(231, 3, 0, 0, 0, 0, 0);\n"
+    "  sc6(1, fd, (long)\"x\", 1, 0, 0, 0);           /* write 1 byte */\n"
+    "  sc6(87, (long)p, 0, 0, 0, 0, 0);               /* unlink */\n"
+    "}\n";
+static const char selfc_save_noisy_src[] =
+    SELFC_RL_SYS
+    "int tm_printf(const unsigned char *fmt, ...);\n"
+    "void selfc_main(void){\n"
+    "  tm_printf((const unsigned char *)\"my pid is %ld\\n\", sc6(39, 0, 0, 0, 0, 0, 0));\n"
+    "}\n";
+#endif
+static const char selfc_save_broken_src[] =
+    "void selfc_main(void){ this is not C }\n";
+
 /* ------------------------------------------------------------------ */
 /* small local string helpers (no <string.h> needed)                   */
 /* ------------------------------------------------------------------ */
@@ -794,6 +836,316 @@ static void selfc_hist(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* ROADMAP 2-5 (30-module/research/selfc-eval-rules.md): `selfc eval`. */
+/* One version runs twice in its germ (the same sandbox and limits as a */
+/* run, with an eval CPU budget). The record keeps the musts — M1 does  */
+/* not crash, M2 no write, M3 within the budget, M4 the two LOG outputs */
+/* are the same bytes — each pass / fail / unmeasured, and the shoulds  */
+/* S1 CPU, S2 max RSS, S3 output bytes (values, no verdict). No sum of  */
+/* points; unmeasured is not a pass. adopt refuses a version whose last */
+/* eval has a must that did not pass; no record = "unevaluated", adopt  */
+/* goes on (2-3 keeps trials optional). Kept in p-fs uev/<node>/<name>  */
+/* (one block per name, the last eval) when p-fs outlives the process,  */
+/* and as one self/lin entry (kind 10).                                 */
+/* The AS limit has no signal (mmap returns ENOMEM): the unit's own end */
+/* (non-zero exit, SIGSEGV...) fails M1; M3 is CPU and the wall limit.  */
+/* ------------------------------------------------------------------ */
+#define UEV_MAGIC  0x55455631u             /* "UEV1" */
+#define EV_PASS    0u
+#define EV_FAIL    1u
+#define EV_UNM     2u
+typedef struct {
+    U4 magic;
+    U4 ver;                       /* the version evaluated              */
+    U4 m[4];                      /* M1..M4: EV_PASS / EV_FAIL / EV_UNM */
+    U4 budget_ms;                 /* the CPU budget of each run         */
+    U4 cpu_ms[2];                 /* S1, per run                        */
+    U4 rss_kb[2];                 /* S2, per run                        */
+    U4 out[2];                    /* S3, per run                        */
+} SELFC_UEV;
+typedef struct {
+    char      name[PFS_NAME_MAX + 1];
+    int       have;               /* r holds a record                   */
+    SELFC_UEV r;
+} SELFC_UEVE;
+#define UEV_MAX 16
+static SELFC_UEVE selfc_uev[UEV_MAX];
+static int        selfc_nuev = 0;
+static int        selfc_uev_loaded = 0;
+#define SELFC_EVAL_POLL_MS 100
+/* All the records of a node live in ONE named object, "uev/<node 2 hex>":
+ * p-fs has PFS_REF_MAX (16) named objects per node, and a ref per unit name
+ * filled them in the [selfc-eval] test (found while building, 12-20). */
+#define UEVT_MAGIC 0x55455654u             /* "UEVT" */
+typedef struct {
+    char      name[PFS_NAME_MAX + 1];
+    U1        pad[3];
+    SELFC_UEV r;
+} SELFC_UEV_DISK;
+typedef struct {
+    U4             magic;
+    U4             n;
+    SELFC_UEV_DISK e[UEV_MAX];
+} SELFC_UEV_TBL;
+static SELFC_UEV_TBL selfc_uev_io;         /* static: off the shell stack */
+
+static INT uev_ref(char *out)
+{
+    static const char hx[] = "0123456789abcdef";
+    unsigned nd = (unsigned)drpc_my_node & 0xFFu;
+    out[0] = 'u'; out[1] = 'e'; out[2] = 'v'; out[3] = '/';
+    out[4] = hx[(nd >> 4) & 0xF]; out[5] = hx[nd & 0xF]; out[6] = '\0';
+    return 6;
+}
+
+static int uev_ok(const SELFC_UEV *r)
+{
+    return r->magic == UEV_MAGIC && r->m[0] <= EV_UNM && r->m[1] <= EV_UNM
+        && r->m[2] <= EV_UNM && r->m[3] <= EV_UNM;
+}
+
+/* read the node's table back once per boot */
+static void uev_load(void)
+{
+    if (selfc_uev_loaded) return;
+    selfc_uev_loaded = 1;
+    char ref[8];
+    INT rl = uev_ref(ref);
+    SELFC_UEV_TBL *t = &selfc_uev_io;
+    if (pfs_dag_read((const UB *)ref, (UW)rl, t, (UW)sizeof *t) != (INT)sizeof *t
+        || t->magic != UEVT_MAGIC || t->n > UEV_MAX) return;
+    for (U4 i = 0; i < t->n && selfc_nuev < UEV_MAX; i++) {
+        if (!uev_ok(&t->e[i].r)) continue;
+        SELFC_UEVE *e = &selfc_uev[selfc_nuev++];
+        memset(e, 0, sizeof *e);
+        memcpy(e->name, t->e[i].name, PFS_NAME_MAX);
+        e->name[PFS_NAME_MAX] = '\0';
+        e->r = t->e[i].r;
+        e->have = 1;
+    }
+}
+
+/* write the whole table (one new version of uev/<node>); 0 = saved */
+static int uev_save(void)
+{
+    char ref[8];
+    INT rl = uev_ref(ref);
+    SELFC_UEV_TBL *t = &selfc_uev_io;
+    memset(t, 0, sizeof *t);
+    t->magic = UEVT_MAGIC;
+    for (int i = 0; i < selfc_nuev; i++) {
+        if (!selfc_uev[i].have) continue;
+        memcpy(t->e[t->n].name, selfc_uev[i].name, PFS_NAME_MAX + 1);
+        t->e[t->n].r = selfc_uev[i].r;
+        t->n++;
+    }
+    return pfs_dag_save((const UB *)ref, (UW)rl, t, (UW)sizeof *t) == PFS_OK ? 0 : -1;
+}
+
+/* the eval record of <name> (RAM, after the one read-back). NULL = full. */
+static SELFC_UEVE *uev_get(const char *name)
+{
+    uev_load();
+    for (int i = 0; i < selfc_nuev; i++)
+        if (strncmp(selfc_uev[i].name, name, PFS_NAME_MAX) == 0) return &selfc_uev[i];
+    if (selfc_nuev >= UEV_MAX) return NULL;
+    SELFC_UEVE *e = &selfc_uev[selfc_nuev++];
+    memset(e, 0, sizeof *e);
+    s_copy(e->name, name, PFS_NAME_MAX + 1);
+    return e;
+}
+
+static const char *ev_word(U4 v)
+{
+    return v == EV_PASS ? "pass" : (v == EV_FAIL ? "fail" : "unmeasured");
+}
+
+/* 1 = the musts allow the adopt. */
+static int uev_allows(const SELFC_UEV *r)
+{
+#if defined(SELFC_NC_EVAL_SUM)
+    /* falsifier: one score of the four with a threshold ([selfc-eval] e1 e2
+     * e4 red: a single failed must is outvoted by three passes). */
+    U4 score = 0;
+    for (int k = 0; k < 4; k++) if (r->m[k] == EV_PASS) score++;
+    return score >= 3;
+#else
+    for (int k = 0; k < 4; k++) {
+#if defined(SELFC_NC_EVAL_UNMEASURED_PASS)
+        /* falsifier: unmeasured counts as pass ([selfc-eval] e7 red). */
+        if (r->m[k] == EV_UNM) continue;
+#endif
+        if (r->m[k] != EV_PASS) return 0;
+    }
+    return 1;
+#endif
+}
+
+/* the eval CPU budget per run, seconds (PKERNEL_SELFC_EVAL_S, 1..300). */
+static UW selfc_eval_budget_s(void)
+{
+    const char *e = getenv("PKERNEL_SELFC_EVAL_S");
+    UW v = 0;
+    if (e) for (int k = 0; e[k] >= '0' && e[k] <= '9' && v <= 300; k++)
+        v = v * 10u + (UW)(e[k] - '0');
+    return (v >= 1 && v <= 300) ? v : 10;
+}
+
+/* one run: wait for its reap; stop it at the wall limit (2 x budget + 2 s:
+ * a unit that sleeps uses no CPU, so RLIMIT_CPU alone never ends it). */
+static void selfc_eval_one(const char *name, U4 seq, UW bs, int again, SELFC_EVAL_RUN *out)
+{
+    memset(out, 0, sizeof *out);
+    if (selfc_sup_eval_start(name, seq, bs, again) < 0) { out->state = SELFC_EV_NOSTART; return; }
+    UW wall = bs * 2000u + 2000u, t = 0;
+    int stopped = 0;
+    for (;;) {
+        if (selfc_sup_eval_poll(name, out)) return;
+        tk_dly_tsk(SELFC_EVAL_POLL_MS);
+        t += SELFC_EVAL_POLL_MS;
+        if (!stopped && t >= wall) { selfc_sup_eval_stop(name); stopped = 1; }
+        if (t >= wall + 5000u) {               /* never reaped: give up */
+            tm_printf((const UB *)"[selfc-eval] '%s' v%u: the run was not reaped "
+                      "5 s after the stop — unmeasured\n", (const UB *)name, (unsigned)seq);
+            memset(out, 0, sizeof *out);
+            out->state = SELFC_EV_NOSTART;
+            return;
+        }
+    }
+}
+
+/* the musts of one run: M1..M3 (M4 needs both runs). */
+static void ev_run_musts(const SELFC_EVAL_RUN *r, U4 m[3])
+{
+    if (r->state != SELFC_EV_ENDED) { m[0] = m[1] = m[2] = EV_UNM; return; }
+    int xfsz = r->signaled && r->termsig == SIGXFSZ;
+    int res  = r->stopped || (r->signaled && (r->termsig == SIGXCPU || r->termsig == SIGKILL));
+    m[1] = xfsz ? EV_FAIL : EV_PASS;                       /* M2 no write   */
+    m[2] = res  ? EV_FAIL : EV_PASS;                       /* M3 the budget */
+    m[0] = (!xfsz && !res && (r->signaled || r->exitcode != 0)) ? EV_FAIL : EV_PASS;
+}
+
+static void selfc_eval(const char *name, U4 seq)
+{
+    if (seq == 0) seq = selfc_head_seq(name);
+    if (seq == 0) {
+        tm_printf((const UB *)"[selfc-eval] '%s': no such version\n", (const UB *)name);
+        return;
+    }
+#if !defined(SELFC_NC_EVAL_BUSY)   /* falsifier: eval a running one ([selfc-eval] e9 red) */
+    if (selfc_sup_running_seq(name) >= 0) {
+        /* a busy germ is not a result: no record (an unmeasured one would
+         * make adopt refuse a version that was never run here) */
+        tm_printf((const UB *)"[selfc-eval] '%s' is running — not evaluated, no "
+                  "record (`selfc retire %s` first)\n", (const UB *)name, (const UB *)name);
+        return;
+    }
+#endif
+    SELFC_UEVE *e = uev_get(name);
+    if (!e) { tm_printf((const UB *)"[selfc-eval] the eval table is full\n"); return; }
+    UW bs = selfc_eval_budget_s();
+    tm_printf((const UB *)"[selfc-eval] '%s' v%u: two runs in the germ, CPU budget "
+              "%u s each\n", (const UB *)name, (unsigned)seq, (unsigned)bs);
+    SELFC_EVAL_RUN run[2];
+    selfc_eval_one(name, seq, bs, 0, &run[0]);
+    selfc_eval_one(name, seq, bs, 1, &run[1]);   /* the same compiled image */
+    selfc_sup_eval_done(name);
+
+    SELFC_UEV r;
+    memset(&r, 0, sizeof r);
+    r.magic = UEV_MAGIC;
+    r.ver = seq;
+    r.budget_ms = (U4)(bs * 1000u);
+    U4 a[3], b[3];
+    ev_run_musts(&run[0], a);
+    ev_run_musts(&run[1], b);
+    for (int k = 0; k < 3; k++)              /* a fail wins, then unmeasured */
+        r.m[k] = (a[k] == EV_FAIL || b[k] == EV_FAIL) ? EV_FAIL
+               : ((a[k] == EV_UNM || b[k] == EV_UNM) ? EV_UNM : EV_PASS);
+    if (run[0].state != SELFC_EV_ENDED || run[1].state != SELFC_EV_ENDED
+        || run[0].stopped || run[1].stopped)
+        r.m[3] = EV_UNM;                       /* a cut-off output says nothing */
+    else
+        r.m[3] = (run[0].out_len == run[1].out_len && run[0].out_hash == run[1].out_hash)
+               ? EV_PASS : EV_FAIL;
+    for (int k = 0; k < 2; k++) {
+        r.cpu_ms[k] = (U4)run[k].cpu_ms;
+        r.rss_kb[k] = (U4)run[k].maxrss_kb;
+        r.out[k]    = run[k].out_len;
+    }
+    e->r = r;
+    e->have = 1;
+
+    tm_printf((const UB *)"[selfc-eval] '%s' v%u: M1=%s M2=%s M3=%s M4=%s\n",
+              (const UB *)name, (unsigned)seq, (const UB *)ev_word(r.m[0]),
+              (const UB *)ev_word(r.m[1]), (const UB *)ev_word(r.m[2]),
+              (const UB *)ev_word(r.m[3]));
+    if (run[0].state == SELFC_EV_ENDED && run[1].state == SELFC_EV_ENDED) {
+        U4 cpu = r.cpu_ms[0] > r.cpu_ms[1] ? r.cpu_ms[0] : r.cpu_ms[1];
+        U4 rss = r.rss_kb[0] > r.rss_kb[1] ? r.rss_kb[0] : r.rss_kb[1];
+        tm_printf((const UB *)"[selfc-eval] '%s' v%u: S1 cpu=%ums/%ums S2 rss=%ukB "
+                  "S3 out=%uB (the larger of the two runs; shoulds, no verdict)\n",
+                  (const UB *)name, (unsigned)seq, (unsigned)cpu,
+                  (unsigned)r.budget_ms, (unsigned)rss, (unsigned)r.out[0]);
+    }
+    tm_printf((const UB *)"[selfc-eval] '%s' v%u: %s\n", (const UB *)name, (unsigned)seq,
+              (const UB *)(uev_allows(&r) ? "the musts passed — adopt allowed"
+                                          : "a must did not pass — adopt refuses this version"));
+
+    if (ust_keeps()) {
+        if (uev_save() != 0)
+            tm_printf((const UB *)"[selfc-eval] the record of '%s' NOT saved\n",
+                      (const UB *)name);
+        if (seq <= 1023u) {
+            U4 uv = seq | (r.m[0] << 10) | (r.m[1] << 12) | (r.m[2] << 14) | (r.m[3] << 16);
+            (void)lm_self_append_unit_eval(uv, (const UB *)name, (UW)s_len(name));
+        } else
+            tm_printf((const UB *)"[selfc-eval] '%s' v%u not in self/lin (version > "
+                      "1023)\n", (const UB *)name, (unsigned)seq);
+    }
+}
+
+/* `adopt <name> [<ver>]`: 1 = refused (the last eval of THIS version has a
+ * must that did not pass). No record of this version: "unevaluated", go on. */
+static int selfc_eval_refuses(const char *name, U4 want)
+{
+    U4 seq = want ? want : selfc_head_seq(name);
+    if (seq == 0) return 0;                    /* adopt says "no version" */
+    SELFC_UEVE *e = uev_get(name);
+    if (!e || !e->have || e->r.ver != seq) {
+        tm_printf((const UB *)"[selfc-eval] adopt '%s' v%u: unevaluated (no eval "
+                  "record)\n", (const UB *)name, (unsigned)seq);
+        return 0;
+    }
+    if (uev_allows(&e->r)) {
+        tm_printf((const UB *)"[selfc-eval] adopt '%s' v%u: evaluated, the musts "
+                  "passed\n", (const UB *)name, (unsigned)seq);
+        return 0;
+    }
+    tm_printf((const UB *)"[selfc-eval] adopt '%s' v%u REFUSED: its last eval "
+              "M1=%s M2=%s M3=%s M4=%s — not adopted\n", (const UB *)name,
+              (unsigned)seq, (const UB *)ev_word(e->r.m[0]), (const UB *)ev_word(e->r.m[1]),
+              (const UB *)ev_word(e->r.m[2]), (const UB *)ev_word(e->r.m[3]));
+    return 1;
+}
+
+static void uev_hist_cb(U4 seq, U4 uv, void *ctx)
+{
+    (void)seq; (void)ctx;
+    U4 m[4] = { (uv >> 10) & 3u, (uv >> 12) & 3u, (uv >> 14) & 3u, (uv >> 16) & 3u };
+    int all = (m[0] == EV_PASS && m[1] == EV_PASS && m[2] == EV_PASS && m[3] == EV_PASS);
+    tm_printf((const UB *)"[selfc-eval] hist v%u %s (M1=%s M2=%s M3=%s M4=%s)\n",
+              (unsigned)(uv & 0x3FFu), (const UB *)(all ? "pass" : "fail"),
+              (const UB *)ev_word(m[0]), (const UB *)ev_word(m[1]),
+              (const UB *)ev_word(m[2]), (const UB *)ev_word(m[3]));
+}
+static void selfc_eval_hist(void)
+{
+    INT n = lm_self_events(LM_UNIT_EV_EVAL, uev_hist_cb, 0);
+    tm_printf((const UB *)"[selfc-eval] hist: %d eval(s) in self/lin\n", n);
+}
+
+/* ------------------------------------------------------------------ */
 /* signing.md §4.2 — FLEET evolution: a signed unit manifest.           */
 /*                                                                      */
 /* The unit SOURCE lives at p-fs ref "unit/<name>"; its content-id is   */
@@ -1317,19 +1669,8 @@ static void selfc_test(void)
  *   as   : raw mmap of 128 MiB > the 64 MiB RLIMIT_AS -> exit 12 (ENOMEM)
  * Negative control: -DSELFC_NO_RLIMIT (no setrlimit) -> all three FAIL.
  * fsize/as use x86_64 inline asm; on other hosts they print SKIP. */
-/* tcc cannot satisfy 7 register operands (measured: "asm constraint 6 ('r')
- * could not be satisfied"), so the 7 words go through one array in rbx. */
-#define SELFC_RL_SYS \
-    "static long sc6(long n,long a,long b,long c,long d,long e,long f){\n" \
-    "  long v[7]; long r;\n" \
-    "  v[0]=n; v[1]=a; v[2]=b; v[3]=c; v[4]=d; v[5]=e; v[6]=f;\n" \
-    "  __asm__ volatile(\"mov 8(%%rbx),%%rdi\\n mov 16(%%rbx),%%rsi\\n\"\n" \
-    "    \" mov 24(%%rbx),%%rdx\\n mov 32(%%rbx),%%r10\\n mov 40(%%rbx),%%r8\\n\"\n" \
-    "    \" mov 48(%%rbx),%%r9\\n mov 0(%%rbx),%%rax\\n syscall\"\n" \
-    "    : \"=a\"(r) : \"b\"(v)\n" \
-    "    : \"rcx\", \"rdi\", \"rsi\", \"rdx\", \"r10\", \"r8\", \"r9\", \"r11\", \"memory\");\n" \
-    "  return r;\n" \
-    "}\n"
+/* (SELFC_RL_SYS, the raw-syscall helper text, is defined at the top: the
+ * `selfc save ... write|noisy` sources of [selfc-eval] use it too.) */
 static const char selfc_rl_cpu_src[] =
     "void selfc_main(void){ volatile unsigned long x = 0; for(;;) x++; }\n";
 #if defined(__x86_64__)
@@ -1523,6 +1864,17 @@ static void selfc_hist(void)
 {
     tm_printf((const UB *)"[selfc] no libtcc — no unit states\n");
 }
+/* 2-5: nothing can be evaluated without a compiler; adopt goes on as 2-2. */
+static void selfc_eval(const char *name, U4 seq)
+{
+    (void)name; (void)seq;
+    tm_printf((const UB *)"[selfc-eval] no libtcc — cannot evaluate units\n");
+}
+static int  selfc_eval_refuses(const char *name, U4 want) { (void)name; (void)want; return 0; }
+static void selfc_eval_hist(void)
+{
+    tm_printf((const UB *)"[selfc-eval] no libtcc — no evals\n");
+}
 
 #endif /* HAVE_LIBTCC */
 
@@ -1539,8 +1891,10 @@ static void selfc_usage(void)
 {
     tm_printf((const UB *)
         "usage: selfc demo            compile+run the built-in demo (LEGACY in-task)\n"
-        "       selfc save <name> [crash|long]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
+        "       selfc save <name> [crash|long|spin|write|noisy|broken]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
         "       selfc try <name> [<ver>]    run one version on trial (not adopted; dying in probation makes it BAD)\n"
+        "       selfc eval <name> [<ver>]   run one version twice and keep its musts (M1-M4) and shoulds (S1-S3); adopt refuses a failed must\n"
+        "       selfc eval hist       the evals kept in self/lin\n"
         "       selfc adopt <name> [<ver>]  accept THIS version (default the head; an older one rolls back; a BAD one is refused)\n"
         "       selfc hist            the unit state changes kept in self/lin\n"
         "       selfc sign <name>     publish a signed manifest for the adopted version (peers that adopted the key)\n"
@@ -1596,6 +1950,18 @@ void selfc_cmd(const UB *line, INT n)
             const UB *kp = (const UB *)kind;
             if (tok_is(kp, kp + kl, "crash"))      src = selfc_save_crash_src;
             else if (tok_is(kp, kp + kl, "long"))  src = selfc_save_long_src;
+            else if (tok_is(kp, kp + kl, "spin"))  src = selfc_save_spin_src;
+            else if (tok_is(kp, kp + kl, "broken")) src = selfc_save_broken_src;
+#if defined(__x86_64__)
+            else if (tok_is(kp, kp + kl, "write")) src = selfc_save_write_src;
+            else if (tok_is(kp, kp + kl, "noisy")) src = selfc_save_noisy_src;
+#else
+            else if (tok_is(kp, kp + kl, "write") || tok_is(kp, kp + kl, "noisy")) {
+                tm_printf((const UB *)"[selfc] save %s: x86_64 hosts only\n",
+                          (const UB *)kind);
+                return;
+            }
+#endif
             else { selfc_usage(); return; }
         }
         INT r = pfs_dag_save((const UB *)uref, (UW)ul,
@@ -1653,6 +2019,7 @@ void selfc_cmd(const UB *line, INT n)
         }
         if (vl > 0 && want == 0) { selfc_usage(); return; }
         if (selfc_state_refuses(nm, want)) return;   /* 2-3: a bad version */
+        if (selfc_eval_refuses(nm, want)) return;    /* 2-5: a failed must */
         U4 got = selfc_note_adopt(nm, want);
         if (got == 0) {
             tm_printf((const UB *)"[selfc] adopt '%s': no version %u in p-fs "
@@ -1735,6 +2102,24 @@ void selfc_cmd(const UB *line, INT n)
 
     } else if (p < end && tok_is(p, end, "hist")) {
         selfc_hist();
+
+    } else if (p < end && tok_is(p, end, "eval")) {
+        p += 4;
+        char nm[PFS_NAME_MAX + 1];
+        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        if (tok_is((const UB *)nm, (const UB *)nm + s_len(nm), "hist")) {
+            selfc_eval_hist();
+            return;
+        }
+        char vs[12];
+        INT  vl = selfc_token(&p, end, vs, sizeof vs);
+        U4   want = 0;
+        for (INT k = 0; k < vl; k++) {
+            if (vs[k] < '0' || vs[k] > '9' || want > 99999999u) { selfc_usage(); return; }
+            want = want * 10u + (U4)(vs[k] - '0');
+        }
+        if (vl > 0 && want == 0) { selfc_usage(); return; }
+        selfc_eval(nm, want);
 
     } else if (p < end && tok_is(p, end, "test")) {
         selfc_test();
