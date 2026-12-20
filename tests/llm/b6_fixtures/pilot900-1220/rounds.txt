@@ -1,0 +1,13 @@
+[b6l-held] file=b1_held.txt windows=331 loss=2.1892 passes=6000 drawn=2323 restores=2 rested=0
+[baby] auto: gen 1997467 members 4 fetched 3 same-gen 4 accepted 3 adopted 0 held 2.3853 -> 2.3853 in 10 s
+[baby] auto: gen 1997468 members 4 fetched 3 same-gen 4 accepted 3 adopted 1 held 2.3317 -> 2.2502 in 13 s
+[b6l-held] file=b1_held.txt windows=331 loss=2.1740 passes=6000 drawn=2322 restores=1 rested=0
+[baby] auto: gen 1997467 members 4 fetched 3 same-gen 4 accepted 3 adopted 0 held 2.3712 -> 2.3712 in 10 s
+[baby] auto: gen 1997468 members 4 fetched 3 same-gen 4 accepted 3 adopted 1 held 2.3268 -> 2.2557 in 13 s
+[b6l-held] file=b1_held.txt windows=331 loss=2.2281 passes=6000 drawn=2322 restores=1 rested=0
+[baby] auto: gen 1997467 members 4 fetched 3 same-gen 4 accepted 3 adopted 0 held 2.3893 -> 2.3893 in 12 s
+[baby] auto: gen 1997468 members 4 fetched 3 same-gen 4 accepted 3 adopted 1 held 2.3512 -> 2.2673 in 12 s
+[b6l-held] file=b1_held.txt windows=331 loss=2.1698 passes=6000 drawn=2322 restores=0 rested=0
+[baby] auto: gen 1997467 members 4 fetched 3 same-gen 4 accepted 3 adopted 0 held 2.3920 -> 2.3920 in 10 s
+[baby] auto: gen 1997468 members 4 fetched 3 same-gen 4 accepted 3 adopted 1 held 2.2559 -> 2.2480 in 14 s
+[b6l-held] file=b1_held.txt windows=331 loss=2.1776 passes=6000 drawn=2323 restores=1 rested=0
