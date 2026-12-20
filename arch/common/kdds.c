@@ -324,6 +324,14 @@ static INT kdds_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, BOOL re
 }
 #endif
 
+#if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
+/* N5-KDDS-WIDE (research/n5-entry.md §18), test builds only: GLOBAL
+ * publishes to every node (dst < 0, not REGION) and their sends to wide ids,
+ * printed by `kdds` as "[n5-kdds] pubs=P wide=W" (n5_collect.py kdds=1).
+ * Read the counts only; no send changes. */
+static UW n5_kd_pubs, n5_kd_wide;
+#endif
+
 #if defined(_TK_HOSTED_LIBC_)
 #if !defined(N4_NC_FLAT)
 /* N4 0x02 (research/n4-hier.md §7): TRUE = the narrow sends of this GLOBAL
@@ -420,6 +428,9 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
          * the attempt made fanout report packets that fell into a no_route
          * hole as if they had been sent — a quiet lie about scope reach. */
         UW fanout = 0;
+#if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
+        if (dst < 0 && !region_scoped) { PK_NOSW_ENTER(); n5_kd_pubs++; PK_NOSW_LEAVE(); }
+#endif
 #if defined(_TK_HOSTED_LIBC_) && !defined(N4_NC_FLAT)
         /* fanout = this publish's own two-stage sends (N4 §7), counted by the
          * sends themselves: kdds_tx_msgs also moves with other tasks' sends */
@@ -456,6 +467,9 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
                 pk_node_t w = wide_ids[k];
                 if (pmesh_send(w, KDDS_PORT, (const UB *)&pkt, (UH)sizeof(pkt)) == 0) {
                     fanout++;
+#if defined(N5_KDDS_TEST)
+                    if (!region_scoped) { PK_NOSW_ENTER(); n5_kd_wide++; PK_NOSW_LEAVE(); }
+#endif
                     kdds_tx_msgs++;
                     kdds_tx_bytes += (UW)sizeof(pkt);
                     if (!region_is_member(w)) {
@@ -1142,6 +1156,11 @@ void kdds_list(void)
     kd_puts(" far_bytes=");          kd_putdec(kdds_tx_bytes_cross);
     kd_puts(" near_bytes=");         kd_putdec(kdds_tx_bytes - kdds_tx_bytes_cross);
     kd_puts("\r\n");
+#if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
+    kd_puts("[n5-kdds] pubs="); kd_putdec(n5_kd_pubs);
+    kd_puts(" wide=");          kd_putdec(n5_kd_wide);
+    kd_puts("\r\n");
+#endif
 #if defined(_TK_HOSTED_LIBC_)
     n4_list();
 #endif
