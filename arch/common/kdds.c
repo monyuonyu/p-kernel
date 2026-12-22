@@ -401,6 +401,16 @@ static INT n4_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, pk_node_t
     return m;
 }
 
+/* N5-KDDS-GW-WIDE (n5-entry.md §20): the far wide peers join the nf far narrow
+ * ones a gateway's 0x03 is drawn from (kdds_n4_tick); returns the new count.
+ * far has room for DNODE_MAX + DREGION_MAX. */
+static INT n4_ann_wide(pk_node_t *far, INT nf, const pk_node_t *alive, INT n, pk_node_t self,
+                       BOOL (*member)(pk_node_t))
+{
+    (void)far; (void)alive; (void)n; (void)self; (void)member;
+    return nf;                              /* today: narrow peers only */
+}
+
 /* does c take a 0x02? a narrow id: what SWIM says (bit 3); a wide id: when
  * SWIM holds it ALIVE (wide ids are hosted builds after N2, n5-entry.md §19) */
 static BOOL n4_speaks_core(pk_node_t c, BOOL narrow_says, const pk_node_t *alive, INT n)
@@ -823,12 +833,13 @@ void kdds_n4_tick(void)
     if (n4_last != 0 && now - n4_last < N4_GW_PERIOD_MS) return;
     n4_last = now ? now : 1;
     if (!n4_i_am_gateway()) return;
-    static pk_node_t far[DNODE_MAX];
+    static pk_node_t far[DNODE_MAX + DREGION_MAX], wide[DREGION_MAX];
     INT nf = 0;
     for (UB n = 0; n < DNODE_MAX; n++) {
         if (n == drpc_my_node || region_is_member(n)) continue;
         if (swim_peer_speaks_n4(n)) far[nf++] = n;
     }
+    nf = n4_ann_wide(far, nf, wide, swim_wide_alive(wide, DREGION_MAX), drpc_my_node, region_is_member);
     if (n4_rng == 0) n4_rng = 0x9E3779B9u ^ (UW)drpc_my_node;
     N4_GW_PKT p; n4_fill(&p);
     for (INT k = 0; k < N4_GW_K && nf > 0; k++) {
@@ -1412,6 +1423,31 @@ static INT kdds_n5kf_self_test(void (*say)(const char *))
     else            say("[n5kf] RED\r\n");
     return fails;
 }
+/* N5-KDDS-GW-WIDE `kdds wide` [n5gw] (n5-entry.md §20), same peers: who a
+ * gateway's 0x03 may go to.
+ *   [far]    self 270, far narrow 3: 3, 300, 280 (not self, not my region)
+ *   [narrow] a narrow gateway 5 with no far narrow peer: 300 and 280
+ *   [none]   no wide peer alive: the narrow ones, unchanged
+ * Falsifier: -DN5GW_NC_ANN_NARROW ([far] [narrow] red). */
+static INT kdds_n5gw_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m;
+    static const pk_node_t alive[5] = { 260, 300, 5, 270, 280 };
+    pk_node_t far[8];
+#define GW_FAIL(s) do { say("[n5gw] FAIL " s "\r\n"); fails++; } while (0)
+    far[0] = 3;
+    m = n4_ann_wide(far, 1, alive, 5, 270, kf_member);
+    if (m != 3 || far[0] != 3 || far[1] != 300 || far[2] != 280) GW_FAIL("far (self 270: not 3, 300 and 280)");
+    m = n4_ann_wide(far, 0, alive, 5, 5, kf_member);
+    if (m != 2 || far[0] != 300 || far[1] != 280) GW_FAIL("narrow (a narrow gateway: not 300 and 280)");
+    far[0] = 3; far[1] = 4;
+    m = n4_ann_wide(far, 2, alive, 0, 5, kf_member);
+    if (m != 2 || far[0] != 3 || far[1] != 4) GW_FAIL("none (no wide peer: the narrow list moved)");
+#undef GW_FAIL
+    if (fails == 0) say("[n5gw] PASS (a gateway announces itself to far wide peers too)\r\n");
+    else            say("[n5gw] RED\r\n");
+    return fails;
+}
 INT kdds_wide_self_test(void (*emit)(const char *))
 {
     void (*say)(const char *) = emit ? emit : kd_puts;
@@ -1437,6 +1473,7 @@ INT kdds_wide_self_test(void (*emit)(const char *))
     }
     if (fails == 0) say("[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)\r\n");
     kdds_n5kf_self_test(say);
+    kdds_n5gw_self_test(say);
     return fails;
 #endif
 }

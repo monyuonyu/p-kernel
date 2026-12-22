@@ -13,7 +13,8 @@
 #   (before) `kdds` on all again (after), then `region`.
 # Output file N5KF_OUT: one "node" line per node (i, id, class, coordinator,
 #   pubs, wide = window deltas, kf_lo kf_hi kf_dup = totals) and "run" lines;
-#   tests/host/n5kf_check.py judges two arms (K5, K6, K6w).
+#   tests/host/n5kf_check.py judges two arms (K5, K6, K6w; K8, K9 of §20 from
+#   the [n4] line of the same two `kdds`).
 # Env: N5KF_KERNEL (built with -DN5_KDDS_TEST, required), N5KF_NARROW (16),
 #      N5KF_WIDE (16), N5KF_PORT (7841), N5KF_WINDOW (60), N5KF_SETTLE (300),
 #      N5KF_OUT (required), N5KF_LOGDIR (keep logs).
@@ -92,5 +93,5 @@ all region; sleep 5
 note "window $(( $(date +%s) - TB )) s"
 REG=$(grep -aE "registered" "$d/relay.log" | grep -oE "node [0-9]+" | awk '{print $2}' | sort -un | wc -l)
 python3 "$HERE/n5kf_check.py" --collect "$d" "$OUT" nodes="$NODES" N="$N" narrow="$NM" wide="$NW" \
-    settled="$ok" registered="$REG" window="$WIN" pubn=3 pubw="$PUBW" || exit 1
+    settled="$ok" registered="$REG" window="$WIN" pubn=3 pubw="$PUBW" gw=1 || exit 1
 note "wrote $OUT"

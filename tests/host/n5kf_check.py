@@ -15,6 +15,13 @@ log) and kf_lo kf_hi kf_dup (the last line). Gates:
        coordinator of wide/pubs; B <= 1.25 x A
   K6   per arm every node but the narrow publisher (node 3): kf_lo == 20
   K6w  per arm every node but the wide publisher (id 260): kf_hi == 20
+With gw=1 on the run line (n5-entry.md §20, N5-KDDS-GW-WIDE; the [n4] line of
+the same two `kdds`: gwb gwa = its gw= list before / after, "?" = stale, and
+rrx dup cfar = deltas of relay_rx dup carry_far), R = regions in the record:
+  PRE  the wide publisher's coordinator has rrx - dup >= 20
+  K8   every wide coordinator: cfar / (rrx - dup) <= R - 1 (two stages; flat
+       is the number of far nodes)
+  K9   every wide coordinator: a fresh row in gwb and in gwa
 Readings: kf_dup (copies a node got twice), the coordinators' wide/pubs.
 Verdict "[n5kf] VERDICT GREEN | RED (K5 K6 ...) | UNMEASURABLE (...)"; exit
 0, 1, 2."""
@@ -26,6 +33,7 @@ import tempfile
 
 K5_MAX = 1.25
 KD_RE = re.compile(r'\[n5-kdds\] pubs=(\d+) wide=(\d+) kf_lo=(\d+) kf_hi=(\d+) kf_dup=(\d+)')
+N4_RE = re.compile(r'\[n4\] gateway=\w+ gw=(\S+) .*?relay_rx=(\d+) dup=(\d+) .*?carry_far=(\d+)')
 REG_RE = re.compile(r'\[region\] id=(\d+).*?size=(\d+)')
 
 
@@ -62,8 +70,13 @@ def collect(d, out, kvs):
             lines.append('node i=%s id=%s cls=%s coord=%s pubs=- wide=- kf_lo=- kf_hi=- kf_dup=-' % (i, nid, cls, coord))
             continue
         b, a = [tuple(int(x) for x in m) for m in (kd[0], kd[-1])]
+        g = N4_RE.findall(t)
+        gw = ' gwb=- gwa=- rrx=- dup=- cfar=-'
+        if len(g) >= 2:
+            gw = ' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d' % (
+                (g[0][0], g[-1][0]) + tuple(int(g[-1][k]) - int(g[0][k]) for k in (1, 2, 3)))
         lines.append('node i=%s id=%s cls=%s coord=%s pubs=%d wide=%d kf_lo=%d kf_hi=%d kf_dup=%d'
-                     % (i, nid, cls, coord, a[0] - b[0], a[1] - b[1], a[2], a[3], a[4]))
+                     % (i, nid, cls, coord, a[0] - b[0], a[1] - b[1], a[2], a[3], a[4]) + gw)
     with open(out, 'w') as f:
         f.write('\n'.join(lines) + '\n')
     return 0
@@ -123,10 +136,44 @@ def arm(p):
     return pre, k5, k6, k6w, rd
 
 
+def fresh(gws):
+    return [g for g in (gws or '-').split(',') if g != '-' and not g.endswith('?')]
+
+
+def arm_gw(p):
+    """§20 -> (judged?, pre problems, k8 bad, k9 bad, readings)"""
+    run, nodes = load(p)
+    if run.get('gw') != '1':
+        return False, [], [], [], ''
+    far = len({x.get('coord') for x in nodes}) - 1
+    pubc = [x.get('coord') for x in nodes if x.get('i') == run.get('pubw')]
+    pre, k8, k9, rd = [], [], [], []
+    wc = [x for x in nodes if x.get('cls') == 'wide' and x.get('coord') == x.get('id')]
+    if not pubc or pubc[0] not in [x.get('id') for x in wc]:
+        pre.append('%s: no wide gateway of the wide publisher' % p)
+    for x in wc:
+        rrx, dup, cfar = (num(x.get(k)) for k in ('rrx', 'dup', 'cfar'))
+        if None in (rrx, dup, cfar):
+            pre.append('%s: id %s has no two [n4] lines' % (p, x.get('id')))
+            continue
+        got = rrx - dup
+        if x.get('id') == pubc[0] and got < 20:
+            pre.append('%s: gateway %s took %d relays' % (p, x.get('id'), got))
+        if cfar > far * got:
+            k8.append(x.get('id'))
+        if not fresh(x.get('gwb')) or not fresh(x.get('gwa')):
+            k9.append(x.get('id'))
+        rd.append('%s:%d/%d(<=%d) gw=%s>%s' % (x.get('id'), cfar, got, far, x.get('gwb'), x.get('gwa')))
+    return True, pre, k8, k9, ' '.join(rd)
+
+
 def judge(pa, pb, say=print):
     preA, k5A, k6A, k6wA, rdA = arm(pa)
     preB, k5B, k6B, k6wB, rdB = arm(pb)
-    pre = preA + preB
+    gwA, gwB = arm_gw(pa), arm_gw(pb)
+    pre = preA + preB + gwA[1] + gwB[1]
+    if gwA[0] != gwB[0]:
+        pre.append('only one arm has the [n4] fields')
     for s in pre:
         say('[n5kf] PRE FAIL ' + s)
     if pre:
@@ -142,6 +189,15 @@ def judge(pa, pb, say=print):
         say('[n5kf] %s %s A-short=%s B-short=%s' % (name, 'PASS' if ok else 'FAIL', a or '-', b or '-'))
         if not ok:
             red.append(name)
+    if gwA[0]:
+        for name, k in (('K8', 2), ('K9', 3)):
+            ok = not gwA[k] and not gwB[k]
+            say('[n5kf] %s %s A-bad=%s B-bad=%s' % (name, 'PASS' if ok else 'FAIL', gwA[k] or '-', gwB[k] or '-'))
+            if not ok:
+                red.append(name)
+        say('[n5kf] gateways A %s | B %s' % (gwA[4], gwB[4]))
+    else:
+        say('[n5kf] K8 K9 not judged (a record from before n5-entry.md §20)')
     say('[n5kf] read A %s | B %s' % (rdA, rdB))
     if red:
         say('[n5kf] VERDICT RED (%s)' % ' '.join(red))
@@ -154,11 +210,12 @@ def self_test():
     """[n5kf-self] the judge on made-up records"""
     fails = []
 
-    def rec(dd, name, n_w, wide_ratio, lo=20, hi=20, settled=None, pubs=10):
+    def rec(dd, name, n_w, wide_ratio, lo=20, hi=20, settled=None, pubs=10, gw=None):
         nm = 4
         n = nm + n_w
         p = os.path.join(dd, name)
-        rows = ['run N=%d settled=%d registered=%d pubn=3 pubw=%d' % (n, n if settled is None else settled, n, nm + 5)]
+        rows = ['run N=%d settled=%d registered=%d pubn=3 pubw=%d%s'
+                % (n, n if settled is None else settled, n, nm + 5, ' gw=1' if gw else '')]
         for i in range(1, n + 1):
             if i <= nm:
                 nid, cls, coord = i - 1, 'narrow', 0
@@ -169,7 +226,8 @@ def self_test():
             rl = lo if i != 3 else 0
             rh = hi if i != nm + 5 else 0
             rows.append('node i=%d id=%d cls=%s coord=%d pubs=%d wide=%d kf_lo=%d kf_hi=%d kf_dup=0'
-                        % (i, nid, cls, coord, pubs, w, rl, rh))
+                        % (i, nid, cls, coord, pubs, w, rl, rh)
+                        + (' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d' % gw if gw else ''))
         with open(p, 'w') as f:
             f.write('\n'.join(rows) + '\n')
         return p
@@ -189,6 +247,31 @@ def self_test():
             got = judge(a, b, quiet)
             if got != want:
                 fails.append('%s: exit %d, want %d' % (name, got, want))
+        # §20: (gwb, gwa, rrx, dup, cfar) on every node; R = 2 in A, 4 in B
+        ok = ('0', '0,272?', 40, 10, 30)
+        gws = [
+            ('gw-green', ok, ('0,272', '272', 40, 10, 90), 0, ''),
+            ('gw-flat', ('0', '0', 40, 10, 480), ok, 1, 'K8'),
+            ('gw-over', ok, ('0', '0', 40, 10, 91), 1, 'K8'),
+            ('gw-stale', ok, ('0', '0?,272?', 40, 10, 30), 1, 'K9'),
+            ('gw-empty', ('-', '0', 40, 10, 30), ok, 1, 'K9'),
+            ('gw-quiet', ('0', '0', 20, 10, 5), ok, 2, 'PRE'),
+        ]
+        for name, a, b, want, why in gws:
+            out = []
+            got = judge(rec(dd, 'ga', 16, 0.0, gw=a), rec(dd, 'gb', 48, 0.0, gw=b), out.append)
+            if got != want or (want and not (out[-1].endswith('(%s)' % why))):
+                fails.append('%s: exit %d %s, want %d (%s)' % (name, got, out[-1], want, why))
+        if judge(rec(dd, 'ga', 16, 0.0, gw=ok), rec(dd, 'gb', 48, 0.0), quiet) != 2:
+            fails.append('gw-one-arm: judged with the [n4] fields in one arm only')
+        with open(os.path.join(dd, 'l1.log'), 'w') as f:
+            for gl, rx, du, cf in (('-', 5, 1, 7), ('0,272?', 45, 11, 37)):
+                f.write('[n4] gateway=yes gw=%s ann_tx=3 ann_far=3 ann_fwd=0 ann_rx=1 relay_tx=9 relay_own=2 relay_rx=%d '
+                        'dup=%d fwd_max=1 carry_near=4 carry_far=%d\r\n' % (gl, rx, du, cf))
+                f.write('[n5-kdds] pubs=1 wide=2 kf_lo=3 kf_hi=4 kf_dup=5\r\n')
+        collect(dd, os.path.join(dd, 'c'), ['N=1', 'nodes=1:256:wide'])
+        if ' gwb=- gwa=0,272? rrx=40 dup=10 cfar=30' not in open(os.path.join(dd, 'c')).read():
+            fails.append('gw-collect: ' + open(os.path.join(dd, 'c')).read())
         # the coordinator (node 1, wide 99) must not move K5
         out = []
         judge(rec(dd, 'a8', 16, 0.0), rec(dd, 'b8', 48, 0.0), out.append)
