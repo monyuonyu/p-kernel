@@ -1,0 +1,24 @@
+log-tfA narrow {'pubs': 516, 'far': 516, 'rtx': 1000, 'rrx': 484, 'dup': 0, 'cfar': 484, 'annfar': 0} wide {'pubs': 20, 'far': 320, 'rtx': 20, 'rrx': 536, 'dup': 0, 'cfar': 320, 'annfar': 18}
+   far sends per GLOBAL publish 1.56
+log-tfB narrow {'pubs': 524, 'far': 1572, 'rtx': 2064, 'rrx': 492, 'dup': 0, 'cfar': 1476, 'annfar': 0} wide {'pubs': 20, 'far': 960, 'rtx': 20, 'rrx': 1592, 'dup': 0, 'cfar': 960, 'annfar': 54}
+   far sends per GLOBAL publish 4.65
+log-fxA narrow {'pubs': 527, 'far': 527, 'rtx': 1022, 'rrx': 515, 'dup': 0, 'cfar': 495, 'annfar': 18} wide {'pubs': 20, 'far': 20, 'rtx': 40, 'rrx': 547, 'dup': 0, 'cfar': 20, 'annfar': 18}
+   far sends per GLOBAL publish 1.00
+log-fxB narrow {'pubs': 525, 'far': 1597, 'rtx': 2090, 'rrx': 569, 'dup': 56, 'cfar': 1502, 'annfar': 18} wide {'pubs': 20, 'far': 3288, 'rtx': 3308, 'rrx': 4829, 'dup': 3194, 'cfar': 3288, 'annfar': 54}
+   far sends per GLOBAL publish 8.96
+log-vA narrow {'pubs': 521, 'far': 521, 'rtx': 1011, 'rrx': 510, 'dup': 0, 'cfar': 490, 'annfar': 18} wide {'pubs': 20, 'far': 20, 'rtx': 40, 'rrx': 541, 'dup': 0, 'cfar': 20, 'annfar': 18}
+   far sends per GLOBAL publish 1.00
+log-vB narrow {'pubs': 518, 'far': 1559, 'rtx': 2045, 'rrx': 506, 'dup': 0, 'cfar': 1463, 'annfar': 18} wide {'pubs': 20, 'far': 60, 'rtx': 80, 'rrx': 1619, 'dup': 0, 'cfar': 60, 'annfar': 54}
+   far sends per GLOBAL publish 3.01
+log-ncA narrow {'pubs': 522, 'far': 522, 'rtx': 1012, 'rrx': 490, 'dup': 0, 'cfar': 490, 'annfar': 0} wide {'pubs': 20, 'far': 320, 'rtx': 20, 'rrx': 542, 'dup': 0, 'cfar': 320, 'annfar': 18}
+   far sends per GLOBAL publish 1.55
+log-ncB narrow {'pubs': 519, 'far': 1551, 'rtx': 2039, 'rrx': 486, 'dup': 0, 'cfar': 1458, 'annfar': 0} wide {'pubs': 20, 'far': 960, 'rtx': 20, 'rrx': 1571, 'dup': 0, 'cfar': 960, 'annfar': 54}
+   far sends per GLOBAL publish 4.66
+log-nvA narrow {'pubs': 526, 'far': 526, 'rtx': 1021, 'rrx': 515, 'dup': 0, 'cfar': 495, 'annfar': 18} wide {'pubs': 20, 'far': 20, 'rtx': 40, 'rrx': 547, 'dup': 0, 'cfar': 20, 'annfar': 18}
+   far sends per GLOBAL publish 1.00
+log-nvB narrow {'pubs': 527, 'far': 1609, 'rtx': 2105, 'rrx': 546, 'dup': 30, 'cfar': 1516, 'annfar': 18} wide {'pubs': 20, 'far': 3283, 'rtx': 3303, 'rrx': 4865, 'dup': 3221, 'cfar': 3283, 'annfar': 57}
+   far sends per GLOBAL publish 8.94
+log-v2A narrow {'pubs': 524, 'far': 524, 'rtx': 1016, 'rrx': 512, 'dup': 0, 'cfar': 492, 'annfar': 18} wide {'pubs': 20, 'far': 20, 'rtx': 40, 'rrx': 544, 'dup': 0, 'cfar': 20, 'annfar': 18}
+   far sends per GLOBAL publish 1.00
+log-v2B narrow {'pubs': 523, 'far': 1560, 'rtx': 2051, 'rrx': 512, 'dup': 0, 'cfar': 1464, 'annfar': 18} wide {'pubs': 20, 'far': 84, 'rtx': 104, 'rrx': 1644, 'dup': 12, 'cfar': 84, 'annfar': 57}
+   far sends per GLOBAL publish 3.03
