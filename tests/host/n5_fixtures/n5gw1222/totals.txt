@@ -18,3 +18,7 @@ log-nvA narrow {'pubs': 526, 'far': 526, 'rtx': 1021, 'rrx': 515, 'dup': 0, 'cfa
    far sends per GLOBAL publish 1.00
 log-nvB narrow {'pubs': 527, 'far': 1609, 'rtx': 2105, 'rrx': 546, 'dup': 30, 'cfar': 1516, 'annfar': 18} wide {'pubs': 20, 'far': 3283, 'rtx': 3303, 'rrx': 4865, 'dup': 3221, 'cfar': 3283, 'annfar': 57}
    far sends per GLOBAL publish 8.94
+log-v2A narrow {'pubs': 524, 'far': 524, 'rtx': 1016, 'rrx': 512, 'dup': 0, 'cfar': 492, 'annfar': 18} wide {'pubs': 20, 'far': 20, 'rtx': 40, 'rrx': 544, 'dup': 0, 'cfar': 20, 'annfar': 18}
+   far sends per GLOBAL publish 1.00
+log-v2B narrow {'pubs': 523, 'far': 1560, 'rtx': 2051, 'rrx': 512, 'dup': 0, 'cfar': 1464, 'annfar': 18} wide {'pubs': 20, 'far': 84, 'rtx': 104, 'rrx': 1644, 'dup': 12, 'cfar': 84, 'annfar': 57}
+   far sends per GLOBAL publish 3.03
