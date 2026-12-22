@@ -17,10 +17,13 @@ log) and kf_lo kf_hi kf_dup (the last line). Gates:
   K6w  per arm every node but the wide publisher (id 260): kf_hi == 20
 With gw=1 on the run line (n5-entry.md §20, N5-KDDS-GW-WIDE; the [n4] line of
 the same two `kdds`: gwb gwa = its gw= list before / after, "?" = stale, and
-rrx dup cfar = deltas of relay_rx dup carry_far), R = regions in the record:
+rrx dup cfar = deltas of relay_rx dup carry_far; far = delta of [locality]
+far_msgs), R = regions in the record:
   PRE  the wide publisher's coordinator has rrx - dup >= 20
-  K8   every wide coordinator: cfar / (rrx - dup) <= R - 1 (two stages; flat
-       is the number of far nodes)
+  K8   per arm, over all nodes: far / pubs <= 1.25 x (R - 1), the far sends
+       one GLOBAL publish costs the swarm (redrawn before any run of a fix:
+       cfar / (rrx - dup) of the wide coordinators, now a reading, stayed
+       green on the test-first kernel)
   K9   every wide coordinator: a fresh row in gwb and in gwa
 Readings: kf_dup (copies a node got twice), the coordinators' wide/pubs.
 Verdict "[n5kf] VERDICT GREEN | RED (K5 K6 ...) | UNMEASURABLE (...)"; exit
@@ -34,6 +37,8 @@ import tempfile
 K5_MAX = 1.25
 KD_RE = re.compile(r'\[n5-kdds\] pubs=(\d+) wide=(\d+) kf_lo=(\d+) kf_hi=(\d+) kf_dup=(\d+)')
 N4_RE = re.compile(r'\[n4\] gateway=\w+ gw=(\S+) .*?relay_rx=(\d+) dup=(\d+) .*?carry_far=(\d+)')
+FAR_RE = re.compile(r'\[locality\].*? far_msgs=(\d+)')
+K8_MAX = 1.25
 REG_RE = re.compile(r'\[region\] id=(\d+).*?size=(\d+)')
 
 
@@ -71,10 +76,12 @@ def collect(d, out, kvs):
             continue
         b, a = [tuple(int(x) for x in m) for m in (kd[0], kd[-1])]
         g = N4_RE.findall(t)
-        gw = ' gwb=- gwa=- rrx=- dup=- cfar=-'
-        if len(g) >= 2:
-            gw = ' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d' % (
-                (g[0][0], g[-1][0]) + tuple(int(g[-1][k]) - int(g[0][k]) for k in (1, 2, 3)))
+        fa = FAR_RE.findall(t)
+        gw = ' gwb=- gwa=- rrx=- dup=- cfar=- far=-'
+        if len(g) >= 2 and len(fa) >= 2:
+            gw = ' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d far=%d' % (
+                (g[0][0], g[-1][0]) + tuple(int(g[-1][k]) - int(g[0][k]) for k in (1, 2, 3))
+                + (int(fa[-1]) - int(fa[0]),))
         lines.append('node i=%s id=%s cls=%s coord=%s pubs=%d wide=%d kf_lo=%d kf_hi=%d kf_dup=%d'
                      % (i, nid, cls, coord, a[0] - b[0], a[1] - b[1], a[2], a[3], a[4]) + gw)
     with open(out, 'w') as f:
@@ -159,11 +166,17 @@ def arm_gw(p):
         got = rrx - dup
         if x.get('id') == pubc[0] and got < 20:
             pre.append('%s: gateway %s took %d relays' % (p, x.get('id'), got))
-        if cfar > far * got:
-            k8.append(x.get('id'))
         if not fresh(x.get('gwb')) or not fresh(x.get('gwa')):
             k9.append(x.get('id'))
-        rd.append('%s:%d/%d(<=%d) gw=%s>%s' % (x.get('id'), cfar, got, far, x.get('gwb'), x.get('gwa')))
+        rd.append('%s:%d/%d gw=%s>%s' % (x.get('id'), cfar, got, x.get('gwb'), x.get('gwa')))
+    fs, ps = [num(x.get('far')) for x in nodes], [num(x.get('pubs')) for x in nodes]
+    if None in fs or None in ps or sum(ps) <= 0:
+        pre.append('%s: far / pubs not in every node line' % p)
+    else:
+        v = sum(fs) / sum(ps)
+        rd.append('far/pub=%.2f(<=%.2f)' % (v, K8_MAX * far))
+        if v > K8_MAX * far + 1e-9:
+            k8.append('%.2f' % v)
     return True, pre, k8, k9, ' '.join(rd)
 
 
@@ -227,7 +240,7 @@ def self_test():
             rh = hi if i != nm + 5 else 0
             rows.append('node i=%d id=%d cls=%s coord=%d pubs=%d wide=%d kf_lo=%d kf_hi=%d kf_dup=0'
                         % (i, nid, cls, coord, pubs, w, rl, rh)
-                        + (' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d' % gw if gw else ''))
+                        + (' gwb=%s gwa=%s rrx=%d dup=%d cfar=%d far=%d' % gw if gw else ''))
         with open(p, 'w') as f:
             f.write('\n'.join(rows) + '\n')
         return p
@@ -247,15 +260,15 @@ def self_test():
             got = judge(a, b, quiet)
             if got != want:
                 fails.append('%s: exit %d, want %d' % (name, got, want))
-        # §20: (gwb, gwa, rrx, dup, cfar) on every node; R = 2 in A, 4 in B
-        ok = ('0', '0,272?', 40, 10, 30)
+        # §20: (gwb, gwa, rrx, dup, cfar, far) on every node, pubs=10; R = 2 in A, 4 in B
+        ok = ('0', '0,272?', 40, 10, 30, 12)
         gws = [
-            ('gw-green', ok, ('0,272', '272', 40, 10, 90), 0, ''),
-            ('gw-flat', ('0', '0', 40, 10, 480), ok, 1, 'K8'),
-            ('gw-over', ok, ('0', '0', 40, 10, 91), 1, 'K8'),
-            ('gw-stale', ok, ('0', '0?,272?', 40, 10, 30), 1, 'K9'),
-            ('gw-empty', ('-', '0', 40, 10, 30), ok, 1, 'K9'),
-            ('gw-quiet', ('0', '0', 20, 10, 5), ok, 2, 'PRE'),
+            ('gw-green', ok, ('0,272', '272', 40, 10, 90, 37), 0, ''),
+            ('gw-over-a', ('0', '0', 40, 10, 480, 13), ok, 1, 'K8'),
+            ('gw-over-b', ok, ('0', '0', 40, 10, 91, 38), 1, 'K8'),
+            ('gw-stale', ok, ('0', '0?,272?', 40, 10, 30, 12), 1, 'K9'),
+            ('gw-empty', ('-', '0', 40, 10, 30, 12), ok, 1, 'K9'),
+            ('gw-quiet', ('0', '0', 20, 10, 5, 12), ok, 2, 'PRE'),
         ]
         for name, a, b, want, why in gws:
             out = []
@@ -268,9 +281,10 @@ def self_test():
             for gl, rx, du, cf in (('-', 5, 1, 7), ('0,272?', 45, 11, 37)):
                 f.write('[n4] gateway=yes gw=%s ann_tx=3 ann_far=3 ann_fwd=0 ann_rx=1 relay_tx=9 relay_own=2 relay_rx=%d '
                         'dup=%d fwd_max=1 carry_near=4 carry_far=%d\r\n' % (gl, rx, du, cf))
+                f.write('[locality] tx_msgs=%d far_msgs=%d near_msgs=1\r\n' % (9 * rx, 2 * rx))
                 f.write('[n5-kdds] pubs=1 wide=2 kf_lo=3 kf_hi=4 kf_dup=5\r\n')
         collect(dd, os.path.join(dd, 'c'), ['N=1', 'nodes=1:256:wide'])
-        if ' gwb=- gwa=0,272? rrx=40 dup=10 cfar=30' not in open(os.path.join(dd, 'c')).read():
+        if ' gwb=- gwa=0,272? rrx=40 dup=10 cfar=30 far=80' not in open(os.path.join(dd, 'c')).read():
             fails.append('gw-collect: ' + open(os.path.join(dd, 'c')).read())
         # the coordinator (node 1, wide 99) must not move K5
         out = []
