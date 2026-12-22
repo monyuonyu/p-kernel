@@ -1,0 +1,94 @@
+--- cinc feat/n5-gw-wide [-DN5KF_NC_REGION_NARROW -DN5GW_NC_ANN_NARROW -DN5GW_NC_NO_VIA] warnings 61
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] FAIL region (self 270: the region stage is not 260 only)
+[n5kf] FAIL skip (narrow self 5, skip1 260: not 270 only)
+[n5kf] FAIL skip (skip2 270 was picked, or 260 lost)
+[n5kf] FAIL inplace (self 260: the in-place pick is not 270)
+[n5kf] RED
+[n5gw] FAIL far (self 270: not 3, 300 and 280)
+[n5gw] FAIL narrow (a narrow gateway: not 300 and 280)
+[n5gw] RED
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] FAIL full (the list ran over, or the frame stopped)
+[n5via] RED
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] FAIL region (self 270: the region stage is not 260 only)
+[n5kf] FAIL skip (narrow self 5, skip1 260: not 270 only)
+[n5kf] FAIL skip (skip2 270 was picked, or 260 lost)
+[n5kf] FAIL inplace (self 260: the in-place pick is not 270)
+[n5kf] RED
+[n5gw] FAIL far (self 270: not 3, 300 and 280)
+[n5gw] FAIL narrow (a narrow gateway: not 300 and 280)
+[n5gw] RED
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] FAIL full (the list ran over, or the frame stopped)
+[n5via] RED
+--- nc feat/n5-gw-wide [-DN5_KDDS_TEST -DN5GW_NC_ANN_NARROW] warnings 57
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] FAIL far (self 270: not 3, 300 and 280)
+[n5gw] FAIL narrow (a narrow gateway: not 300 and 280)
+[n5gw] RED
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] FAIL far (self 270: not 3, 300 and 280)
+[n5gw] FAIL narrow (a narrow gateway: not 300 and 280)
+[n5gw] RED
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+--- nv feat/n5-gw-wide [-DN5_KDDS_TEST -DN5GW_NC_NO_VIA] warnings 61
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] FAIL full (the list ran over, or the frame stopped)
+[n5via] RED
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] FAIL full (the list ran over, or the frame stopped)
+[n5via] RED
+--- plain feat/n5-gw-wide [] warnings 57
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+--- tv e1c51d07 [-DN5_KDDS_TEST] warnings 57
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] RED
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] FAIL first (not 3 gateways and a list of 4)
+[n5via] FAIL mid (256 sends to a gateway on the list, or misses 304)
+[n5via] RED
+--- v feat/n5-gw-wide [-DN5_KDDS_TEST] warnings 57
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)
+[n5kf] PASS (N4 stages: region wide members, far wide only when flat, wide ids speak N4)
+[n5gw] PASS (a gateway announces itself to far wide peers too)
+[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)
+rev 7931053d
+aarch64 rc=0
+x86 rc=0
+crown a2 edf545056ef52586 363024
+crown x2 902d7460223884af 380747
+hosted aarch64 rc=0 warnings 57
+flat build rc=0
+nodd build rc=0

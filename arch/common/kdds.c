@@ -401,6 +401,20 @@ static INT n4_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, pk_node_t
     return m;
 }
 
+/* N5-KDDS-GW-WIDE (n5-entry.md §20): the far wide peers join the nf far narrow
+ * ones a gateway's 0x03 is drawn from (kdds_n4_tick); returns the new count.
+ * far has room for DNODE_MAX + DREGION_MAX. */
+static INT n4_ann_wide(pk_node_t *far, INT nf, const pk_node_t *alive, INT n, pk_node_t self,
+                       BOOL (*member)(pk_node_t))
+{
+#if !defined(N5GW_NC_ANN_NARROW)
+    return nf + n4_wide_pick(alive, n, self, PK_NODE_NONE, PK_NODE_NONE, FALSE, FALSE, member, far + nf);
+#else
+    (void)far; (void)alive; (void)n; (void)self; (void)member;
+    return nf;                              /* falsifier: narrow peers only */
+#endif
+}
+
 /* does c take a 0x02? a narrow id: what SWIM says (bit 3); a wide id: when
  * SWIM holds it ALIVE (wide ids are hosted builds after N2, n5-entry.md §19) */
 static BOOL n4_speaks_core(pk_node_t c, BOOL narrow_says, const pk_node_t *alive, INT n)
@@ -742,7 +756,8 @@ INT kdds_handle_count(void)
 /* ------------------------------------------------------------------ */
 /* N4 gateways learn of each other (research/n4-gw.md). A gateway (its  */
 /* region's coordinator) sends a small 0x03 frame every N4_GW_PERIOD_MS */
-/* to k random far peers that speak N4 (SWIM bit 3); an ordinary node   */
+/* to k random far peers that speak N4 (SWIM bit 3, or an alive wide id: */
+/* n4_ann_wide, -DN5GW_NC_ANN_NARROW leaves them out); an ordinary node  */
 /* passes a 0x03 it receives to its own gateway (a near send); a        */
 /* gateway keeps the sender in its table and answers a new one directly.*/
 /* A row not heard for N4_GW_STALE_MS is "far, unknown", never DEAD.     */
@@ -823,12 +838,13 @@ void kdds_n4_tick(void)
     if (n4_last != 0 && now - n4_last < N4_GW_PERIOD_MS) return;
     n4_last = now ? now : 1;
     if (!n4_i_am_gateway()) return;
-    static pk_node_t far[DNODE_MAX];
+    static pk_node_t far[DNODE_MAX + DREGION_MAX], wide[DREGION_MAX];
     INT nf = 0;
     for (UB n = 0; n < DNODE_MAX; n++) {
         if (n == drpc_my_node || region_is_member(n)) continue;
         if (swim_peer_speaks_n4(n)) far[nf++] = n;
     }
+    nf = n4_ann_wide(far, nf, wide, swim_wide_alive(wide, DREGION_MAX), drpc_my_node, region_is_member);
     if (n4_rng == 0) n4_rng = 0x9E3779B9u ^ (UW)drpc_my_node;
     N4_GW_PKT p; n4_fill(&p);
     for (INT k = 0; k < N4_GW_K && nf > 0; k++) {
@@ -869,7 +885,9 @@ static void n4_rx(pk_node_t src, const N4_GW_PKT *p)
 /* to the gateways it knows (not the sender, not the origin): a flood   */
 /* between gateways with a window, so a gateway another one does not    */
 /* know of is still reached. A gateway with an empty table, or whose    */
-/* own gateway does not speak N4, sends flat (the safe side). Far nodes */
+/* own gateway does not speak N4, sends flat (the safe side). The 0x02  */
+/* between gateways lists those it was sent to (N4_RELAY_VIA), so only  */
+/* one the list lacks gets it again (-DN5GW_NC_NO_VIA: all do). Far nodes */
 /* without bit 3 (old) get the 0x01 straight from the origin's gateway. */
 /* -DN4_NC_FLAT: the publisher sends flat (H1 red); -DN4_NC_NO_DEDUP:   */
 /* the window is not read, a repeat is passed on again (H2n red).       */
@@ -887,6 +905,15 @@ typedef struct {
     UH   seq;                      /* its publish number                 */
     KDDS_PKT inner;                /* the 0x01 frame, unchanged          */
 } __attribute__((packed)) N4_RELAY_PKT;
+/* N5-KDDS-GW-WIDE (n5-entry.md §20): between gateways the 0x02 carries the
+ * gateways it was already sent to, so they do not flood each other. Sent cut
+ * to nvia entries; a node from before reads only the N4_RELAY_PKT part. */
+#define N4_VIA_MAX      32
+typedef struct {
+    N4_RELAY_PKT r;
+    UH   nvia;
+    UH   via[N4_VIA_MAX];
+} __attribute__((packed)) N4_RELAY_VIA;
 static struct { UH orig, seq; UB fwd, used; } n4_win[N4_WIN];
 static UW n4_win_next, n4_rel_tx, n4_rel_own, n4_rel_rx, n4_rel_dup, n4_fwd_max;  /* own: not carried */
 
@@ -957,16 +984,64 @@ static UW n4_to_far(const KDDS_PKT *pkt, BOOL old_only, UB carry)
     return sent + n4_to_wide(pkt, PK_NODE_NONE, PK_NODE_NONE, FALSE, old_only, carry);
 }
 
+/* the list of a received 0x02 of len bytes into v; none (a node from before),
+ * too long, or not all there = an empty list: it is flooded as before */
+static void n4_via_read(N4_RELAY_VIA *v, const N4_RELAY_PKT *p, UH len)
+{
+    const N4_RELAY_VIA *q = (const N4_RELAY_VIA *)p;
+    const UW head = sizeof(v->r) + sizeof(v->nvia);
+    v->nvia = 0;
+    if (len < head || q->nvia > N4_VIA_MAX || len < head + (UW)q->nvia * sizeof(UH)) return;
+    for (UH i = 0; i < q->nvia; i++) v->via[i] = q->via[i];
+    v->nvia = q->nvia;
+}
+
+/* to: the gateways out of my fresh ones that this 0x02 still has to go to (not
+ * me, skip1, skip2, nor on the list it came with: via, *nv); then I and they
+ * join the list (what fits: a gateway left off it may get a second copy, which
+ * its window drops). Pure, for `kdds wide` [n5via]. */
+static INT n4_via_next(const pk_node_t *fresh, INT nf, pk_node_t self, pk_node_t skip1, pk_node_t skip2,
+                       UH *via, INT *nv, pk_node_t *to)
+{
+    INT m = 0, n = *nv;
+#if defined(N5GW_NC_NO_VIA)
+    n = 0;                                  /* falsifier: no list, gateways flood */
+#endif
+    for (INT i = 0; i < nf; i++) {
+        pk_node_t g = fresh[i];
+        BOOL had = (g == self || g == skip1 || g == skip2) ? TRUE : FALSE;
+        for (INT k = 0; k < n && !had; k++) if (via[k] == (UH)g) had = TRUE;
+        if (!had) to[m++] = g;
+    }
+#if !defined(N5GW_NC_NO_VIA)
+    BOOL me = FALSE;
+    for (INT k = 0; k < n; k++) if (via[k] == (UH)self) me = TRUE;
+    if (!me && n < N4_VIA_MAX) via[n++] = (UH)self;
+    for (INT i = 0; i < m && n < N4_VIA_MAX; i++) via[n++] = (UH)to[i];
+#endif
+    *nv = n;
+    return m;
+}
+
 /* the 0x02 at hop to every fresh gateway I know but skip1/skip2; count sent */
-static UW n4_to_gateways(N4_RELAY_PKT *r, UB hop, pk_node_t skip1, pk_node_t skip2, UB carry)
+static UW n4_to_gateways(N4_RELAY_VIA *v, UB hop, pk_node_t skip1, pk_node_t skip2, UB carry)
 {
     UW now = n4_now(), sent = 0;
-    r->hop = hop; r->src_node = pk_node_v1(drpc_my_node);
+    pk_node_t fresh[N4_GW_MAX], to[N4_GW_MAX];
+    INT nf = 0, nv = v->nvia;
+    UH via[N4_VIA_MAX];                      /* v is packed: no pointer into it */
+    v->r.hop = hop; v->r.src_node = pk_node_v1(drpc_my_node);
     for (INT i = 0; i < N4_GW_MAX; i++) {
         pk_node_t g = n4_gw[i].id;
-        if (!n4_gw[i].used || now - n4_gw[i].heard >= N4_GW_STALE_MS) continue;
-        if (g == drpc_my_node || g == skip1 || g == skip2 || region_is_member(g)) continue;
-        if (kd_tx(g, r, (UH)sizeof(*r), carry)) {
+        if (!n4_gw[i].used || now - n4_gw[i].heard >= N4_GW_STALE_MS || region_is_member(g)) continue;
+        fresh[nf++] = g;
+    }
+    for (INT i = 0; i < nv; i++) via[i] = v->via[i];
+    INT m = n4_via_next(fresh, nf, drpc_my_node, skip1, skip2, via, &nv, to);
+    for (INT i = 0; i < nv; i++) v->via[i] = via[i];
+    v->nvia = (UH)nv;
+    for (INT i = 0; i < m; i++) {
+        if (kd_tx(to[i], v, (UH)(sizeof(v->r) + sizeof(v->nvia) + (UW)nv * sizeof(UH)), carry)) {
             sent++; n4_count(&n4_rel_tx); if (!carry) n4_count(&n4_rel_own);
         }
     }
@@ -983,9 +1058,10 @@ static UW n4_gw_fresh(void)
 
 #if !defined(N4_NC_FLAT)
 static UH n4_seq;                              /* my publish number */
-static void n4_wrap(N4_RELAY_PKT *r, const KDDS_PKT *pkt)
+static void n4_wrap(N4_RELAY_VIA *v, const KDDS_PKT *pkt)
 {
-    for (UW i = 0; i < sizeof(*r); i++) ((UB *)r)[i] = 0;
+    N4_RELAY_PKT *r = &v->r;
+    for (UW i = 0; i < sizeof(*v); i++) ((UB *)v)[i] = 0;
     r->magic = KDDS_MAGIC; r->version = KDDS_VERSION; r->type = KDDS_RELAY_PKT;
     r->orig = (UH)drpc_my_node;
     PK_NOSW_ENTER();                 /* two publishers must not share a seq */
@@ -999,31 +1075,31 @@ static BOOL n4_pub_global(const KDDS_PKT *pkt, UW *fanout)
 {
     /* N5-KDDS-WIDE ③: a wide publisher too (it was "N4 starts on narrow ids") */
     pk_node_t c = region_coordinator();
-    N4_RELAY_PKT r;                  /* on my stack: publishers run in many tasks */
+    N4_RELAY_VIA v;                  /* on my stack: publishers run in many tasks */
     UW sent = 0;
     if (c == drpc_my_node) {                         /* I am the gateway  */
         if (n4_gw_fresh() == 0) return FALSE;        /* nobody known: flat */
-        n4_wrap(&r, pkt);
-        BOOL fresh; INT s = n4_win_find(r.orig, r.seq, &fresh);
+        n4_wrap(&v, pkt);
+        BOOL fresh; INT s = n4_win_find(v.r.orig, v.r.seq, &fresh);
         sent += n4_to_region(pkt, PK_NODE_NONE, PK_NODE_NONE, 0);
-        UW g = n4_to_gateways(&r, 1, PK_NODE_NONE, PK_NODE_NONE, 0);
-        if (g) n4_note_fwd(s, r.orig, r.seq);
+        UW g = n4_to_gateways(&v, 1, PK_NODE_NONE, PK_NODE_NONE, 0);
+        if (g) n4_note_fwd(s, v.r.orig, v.r.seq);
         sent += g;
         sent += n4_to_far(pkt, TRUE, 0);             /* old far nodes     */
         *fanout = sent;
         return TRUE;
     }
     if (c == PK_NODE_NONE || !n4_speaks(c)) return FALSE;   /* ③: a wide gateway too */
-    n4_wrap(&r, pkt);
+    n4_wrap(&v, pkt);
     sent += n4_to_region(pkt, c, PK_NODE_NONE, 0);
-    r.hop = 0; r.src_node = pk_node_v1(drpc_my_node);
-    if (kd_tx(c, &r, (UH)sizeof(r), 0)) { sent++; n4_count(&n4_rel_tx); n4_count(&n4_rel_own); }
+    v.r.hop = 0; v.r.src_node = pk_node_v1(drpc_my_node);
+    if (kd_tx(c, &v.r, (UH)sizeof(v.r), 0)) { sent++; n4_count(&n4_rel_tx); n4_count(&n4_rel_own); }
     *fanout = sent;
     return TRUE;
 }
 #endif
 
-static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p)
+static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p, UH len)
 {
     n4_count(&n4_rel_rx);
     if (p->inner.magic != KDDS_MAGIC || p->inner.type != KDDS_DATA_PKT) return;
@@ -1039,9 +1115,10 @@ static void n4_relay_rx(pk_node_t src, const N4_RELAY_PKT *p)
     pk_node_t orig = (pk_node_t)p->orig;
     if (p->hop >= 1) (void)n4_to_region(&p->inner, orig, src, 1);
     if (p->hop < N4_HOP_MAX) {
-        N4_RELAY_PKT r;                              /* on my stack */
-        kd_memcpy(&r, p, (W)sizeof(r));
-        UW sent = n4_to_gateways(&r, (UB)(p->hop + 1), src, orig, 1);
+        N4_RELAY_VIA v;                              /* on my stack */
+        kd_memcpy(&v.r, p, (W)sizeof(v.r));
+        n4_via_read(&v, p, len);
+        UW sent = n4_to_gateways(&v, (UB)(p->hop + 1), src, orig, 1);
         if (p->hop == 0) {
             if (n4_gw_fresh() == 0) (void)n4_to_far(&p->inner, FALSE, 1);   /* flat */
             else (void)n4_to_far(&p->inner, TRUE, 1);                       /* old  */
@@ -1093,7 +1170,7 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (len >= (UH)sizeof(N4_RELAY_PKT)) {
         const N4_RELAY_PKT *r = (const N4_RELAY_PKT *)data;
         if (r->magic == KDDS_MAGIC && r->version == KDDS_VERSION && r->type == KDDS_RELAY_PKT)
-            n4_relay_rx(src_node, r);
+            n4_relay_rx(src_node, r, len);
         if (r->type == KDDS_RELAY_PKT) return;
     }
 #endif
@@ -1412,6 +1489,78 @@ static INT kdds_n5kf_self_test(void (*say)(const char *))
     else            say("[n5kf] RED\r\n");
     return fails;
 }
+/* N5-KDDS-GW-WIDE `kdds wide` [n5gw] (n5-entry.md §20), same peers: who a
+ * gateway's 0x03 may go to.
+ *   [far]    self 270, far narrow 3: 3, 300, 280 (not self, not my region)
+ *   [narrow] a narrow gateway 5 with no far narrow peer: 300 and 280
+ *   [none]   no wide peer alive: the narrow ones, unchanged
+ * Falsifier: -DN5GW_NC_ANN_NARROW ([far] [narrow] red). */
+static INT kdds_n5gw_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m;
+    static const pk_node_t alive[5] = { 260, 300, 5, 270, 280 };
+    pk_node_t far[8];
+#define GW_FAIL(s) do { say("[n5gw] FAIL " s "\r\n"); fails++; } while (0)
+    far[0] = 3;
+    m = n4_ann_wide(far, 1, alive, 5, 270, kf_member);
+    if (m != 3 || far[0] != 3 || far[1] != 300 || far[2] != 280) GW_FAIL("far (self 270: not 3, 300 and 280)");
+    m = n4_ann_wide(far, 0, alive, 5, 5, kf_member);
+    if (m != 2 || far[0] != 300 || far[1] != 280) GW_FAIL("narrow (a narrow gateway: not 300 and 280)");
+    far[0] = 3; far[1] = 4;
+    m = n4_ann_wide(far, 2, alive, 0, 5, kf_member);
+    if (m != 2 || far[0] != 3 || far[1] != 4) GW_FAIL("none (no wide peer: the narrow list moved)");
+#undef GW_FAIL
+    if (fails == 0) say("[n5gw] PASS (a gateway announces itself to far wide peers too)\r\n");
+    else            say("[n5gw] RED\r\n");
+    return fails;
+}
+/* `kdds wide` [n5via] (n5-entry.md §20): which gateways a 0x02 goes on to.
+ *   [first]  the origin's gateway 0, no list: 256, 272, 288; list 0 256 272 288
+ *   [mid]    256 got that list and knows 0, 272, 288, 304: 304 only (0 did not
+ *            know it); list + 304, 256 not twice
+ *   [skip]   src and origin are never sent to, list or not
+ *   [full]   a full list stays inside its bounds and the frame still goes on
+ *   [read]   a received list: whole, cut short, longer than the most, none
+ * Falsifier: -DN5GW_NC_NO_VIA ([first] [mid] [full] red). */
+static INT kdds_n5via_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m, nv = 0;
+    static const pk_node_t f0[3] = { 256, 272, 288 }, f256[4] = { 0, 272, 288, 304 };
+    pk_node_t to[4];
+    UH via[N4_VIA_MAX + 1];
+#define VIA_FAIL(s) do { say("[n5via] FAIL " s "\r\n"); fails++; } while (0)
+    m = n4_via_next(f0, 3, 0, PK_NODE_NONE, 2, via, &nv, to);
+    if (m != 3 || nv != 4 || via[0] != 0 || via[1] != 256 || via[3] != 288) VIA_FAIL("first (not 3 gateways and a list of 4)");
+    via[0] = 0; via[1] = 256; via[2] = 272; via[3] = 288; nv = 4;
+    m = n4_via_next(f256, 4, 256, 0, 2, via, &nv, to);
+    if (m != 1 || to[0] != 304 || nv != 5 || via[4] != 304) VIA_FAIL("mid (256 sends to a gateway on the list, or misses 304)");
+    nv = 0;
+    m = n4_via_next(f256, 4, 256, 272, 288, via, &nv, to);
+    if (m != 2 || to[0] != 0 || to[1] != 304) VIA_FAIL("skip (src or origin was sent to)");
+    for (INT i = 0; i <= N4_VIA_MAX; i++) via[i] = (UH)(1000 + i);
+    nv = N4_VIA_MAX;
+    m = n4_via_next(f256, 4, 256, 0, 2, via, &nv, to);
+    if (m != 3 || nv != N4_VIA_MAX || via[N4_VIA_MAX] != 1000 + N4_VIA_MAX) VIA_FAIL("full (the list ran over, or the frame stopped)");
+    {
+        static N4_RELAY_VIA in, got;
+        const UH head = (UH)(sizeof(in.r) + sizeof(in.nvia));
+        in.nvia = 2; in.via[0] = 256; in.via[1] = 272;
+        n4_via_read(&got, &in.r, (UH)(head + 4));
+        if (got.nvia != 2 || got.via[1] != 272) VIA_FAIL("read (a whole list was not taken)");
+        n4_via_read(&got, &in.r, (UH)(head + 3));
+        if (got.nvia != 0) VIA_FAIL("read (a list cut short was taken)");
+        in.nvia = N4_VIA_MAX + 1;
+        n4_via_read(&got, &in.r, 0xFFFF);
+        if (got.nvia != 0) VIA_FAIL("read (a list longer than the most was taken)");
+        in.nvia = 0;
+        n4_via_read(&got, &in.r, (UH)sizeof(in.r));
+        if (got.nvia != 0) VIA_FAIL("read (no list, but one was read)");
+    }
+#undef VIA_FAIL
+    if (fails == 0) say("[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)\r\n");
+    else            say("[n5via] RED\r\n");
+    return fails;
+}
 INT kdds_wide_self_test(void (*emit)(const char *))
 {
     void (*say)(const char *) = emit ? emit : kd_puts;
@@ -1437,6 +1586,8 @@ INT kdds_wide_self_test(void (*emit)(const char *))
     }
     if (fails == 0) say("[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)\r\n");
     kdds_n5kf_self_test(say);
+    kdds_n5gw_self_test(say);
+    kdds_n5via_self_test(say);
     return fails;
 #endif
 }

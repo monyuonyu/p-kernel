@@ -1864,6 +1864,10 @@ jobs:
           grep -aF '[kdds-wide] PASS' kdds_wide.log
           # N5-KDDS-WIDE fix (research/n5-entry.md 19): the wide peers of the N4 stages
           grep -aF '[n5kf] PASS' kdds_wide.log
+          # N5-KDDS-GW-WIDE (research/n5-entry.md 20): a gateway announces itself to far wide peers too
+          grep -aF '[n5gw] PASS' kdds_wide.log
+          # and a 0x02 does not go back to gateways it was already sent to
+          grep -aF '[n5via] PASS' kdds_wide.log
           # R-KDDSQ stage 1: kdds_sub_next keeps unread messages, oldest first (kdds-queue.md; its
           # negatives are in the step "kdds queue and the pfs announce reader go red ...")
           (printf 'kdds queue\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_queue.log || true
@@ -2550,11 +2554,16 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_KDW_NO_REGION >/dev/null
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide_nc.log || true
           grep -aF '[kdds-wide] FAIL region' kdds_wide_nc.log
-          # [n5kf] goes red when the N4 region stage leaves the wide members out (-DN5KF_NC_REGION_NARROW)
+          # [n5kf] goes red when the N4 region stage leaves the wide members out (-DN5KF_NC_REGION_NARROW);
+          # [n5gw] when a gateway announces itself to narrow peers only (-DN5GW_NC_ANN_NARROW);
+          # [n5via] when a 0x02 between gateways carries no list (-DN5GW_NC_NO_VIA). One build:
+          # each flag touches its own function, each line below names its own check
           make -C boot/linux_x86_64 clean >/dev/null
-          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN5KF_NC_REGION_NARROW >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DN5KF_NC_REGION_NARROW -DN5GW_NC_ANN_NARROW -DN5GW_NC_NO_VIA" >/dev/null
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5kf_nc.log || true
           grep -aF '[n5kf] FAIL region' n5kf_nc.log
+          grep -aF '[n5gw] FAIL far' n5kf_nc.log
+          grep -aF '[n5via] FAIL mid' n5kf_nc.log
           grep -aF '[kdds-wide] PASS' n5kf_nc.log
 
       - name: "kdds queue and the pfs announce reader go red when nothing is kept (-DKDDS_NC_NO_QUEUE) or the reader takes the last one only (-DPFSR_NC_ANN_LATEST, R-KDDSQ; -DMH_NC_POLL_LATEST, mind/have, X3H; -DMT_NC_TEACH_LATEST -DMQ_NC_WANT_LATEST, X3F)"
@@ -5459,7 +5468,9 @@ jobs:
           grep -aq '^\[n4-hier\] ALL PASS' n4_hier.log
           N4H_CFLAGS=-DN4_NC_FLAT N4H_PORT=7782 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_flat.log || true
           grep -aq '^\[n4-hier\] H1 FAIL' n4_hier_flat.log
-          N4H_CFLAGS=-DN4_NC_NO_DEDUP N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
+          # with the list (n5-entry.md section 20) no repeat arises here; the window is what
+          # holds when a gateway from before floods, so this negative goes without the list
+          N4H_CFLAGS="-DN4_NC_NO_DEDUP -DN5GW_NC_NO_VIA" N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
           grep -aq '^\[n4-hier\] H2n FAIL' n4_hier_nodedup.log
       # 2026-12-12 (ROADMAP N5, research/n5-entry.md §3): the judge of the
       # per-node cost curve on records made in the test (seconds). The runs
@@ -5481,7 +5492,7 @@ jobs:
           python3 tests/host/n5_kdds_check.py --self-test
       # 2026-12-20 (N5-KDDS-WIDE fix, research/n5-entry.md 19): the judge of the
       # live arms K5 K6 K6w on made-up records (the live run, 96 nodes, is not in CI)
-      - name: "[n5kf-self] N5-KDDS-WIDE fix judge (K5 K6 K6w, the coordinator kept out of K5)"
+      - name: "[n5kf-self] N5-KDDS-WIDE fix judge (K5 K6 K6w, the coordinator kept out of K5; K8 K9 of the wide gateways)"
         run: python3 tests/host/n5kf_check.py --self-test
 
   distributed-samples-localhost:
@@ -5830,6 +5841,12 @@ jobs:
       # the test (seconds). The run (run_b6s6_live.sh, 13 nodes per shelf) is hours: not in CI.
       - name: "[b6l-self] B6S6-LIVE judge PRE V NC (each line reddens on its own break; A4 is the mean of 4)"
         run: python3 tests/llm/b6l_selftest.py
+      # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
+      # first: the judge G0..G3 on made-up records, then the harness and the judge on a
+      # fake kernel (~1 min: green, and red for the right gate four ways). The run on
+      # the real model (run_organ.sh, 145 MB, the kernel has no `organ` yet): not in CI.
+      - name: "[organ-self] [organ-fake] organ judge G0 G1 G2 G3 and its live harness (each gate reddens on its own break)"
+        run: python3 tests/llm/organ_check.py --self-test && timeout 300 python3 tests/llm/organ_fake_test.py
       # 2026-12-20 (research/b6s6-live2.md §6): the LIVE2 seed hook of the
       # -DB6L_TEST_HOOK build, 3 fresh nodes for 2 DMN passes (~70 s on the
       # audit box): the default seed twice = the same b1_held, seed 1 differs.
