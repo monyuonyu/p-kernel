@@ -407,8 +407,12 @@ static INT n4_wide_pick(const pk_node_t *alive, INT n, pk_node_t self, pk_node_t
 static INT n4_ann_wide(pk_node_t *far, INT nf, const pk_node_t *alive, INT n, pk_node_t self,
                        BOOL (*member)(pk_node_t))
 {
+#if !defined(N5GW_NC_ANN_NARROW)
+    return nf + n4_wide_pick(alive, n, self, PK_NODE_NONE, PK_NODE_NONE, FALSE, FALSE, member, far + nf);
+#else
     (void)far; (void)alive; (void)n; (void)self; (void)member;
-    return nf;                              /* today: narrow peers only */
+    return nf;                              /* falsifier: narrow peers only */
+#endif
 }
 
 /* does c take a 0x02? a narrow id: what SWIM says (bit 3); a wide id: when
@@ -752,7 +756,8 @@ INT kdds_handle_count(void)
 /* ------------------------------------------------------------------ */
 /* N4 gateways learn of each other (research/n4-gw.md). A gateway (its  */
 /* region's coordinator) sends a small 0x03 frame every N4_GW_PERIOD_MS */
-/* to k random far peers that speak N4 (SWIM bit 3); an ordinary node   */
+/* to k random far peers that speak N4 (SWIM bit 3, or an alive wide id: */
+/* n4_ann_wide, -DN5GW_NC_ANN_NARROW leaves them out); an ordinary node  */
 /* passes a 0x03 it receives to its own gateway (a near send); a        */
 /* gateway keeps the sender in its table and answers a new one directly.*/
 /* A row not heard for N4_GW_STALE_MS is "far, unknown", never DEAD.     */
