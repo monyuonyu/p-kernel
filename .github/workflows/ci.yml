@@ -1866,6 +1866,8 @@ jobs:
           grep -aF '[n5kf] PASS' kdds_wide.log
           # N5-KDDS-GW-WIDE (research/n5-entry.md 20): a gateway announces itself to far wide peers too
           grep -aF '[n5gw] PASS' kdds_wide.log
+          # and a 0x02 does not go back to gateways it was already sent to
+          grep -aF '[n5via] PASS' kdds_wide.log
           # R-KDDSQ stage 1: kdds_sub_next keeps unread messages, oldest first (kdds-queue.md; its
           # negatives are in the step "kdds queue and the pfs announce reader go red ...")
           (printf 'kdds queue\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_queue.log || true
@@ -2553,13 +2555,15 @@ jobs:
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee kdds_wide_nc.log || true
           grep -aF '[kdds-wide] FAIL region' kdds_wide_nc.log
           # [n5kf] goes red when the N4 region stage leaves the wide members out (-DN5KF_NC_REGION_NARROW);
-          # [n5gw] when a gateway announces itself to narrow peers only (-DN5GW_NC_ANN_NARROW). One build:
+          # [n5gw] when a gateway announces itself to narrow peers only (-DN5GW_NC_ANN_NARROW);
+          # [n5via] when a 0x02 between gateways carries no list (-DN5GW_NC_NO_VIA). One build:
           # each flag touches its own function, each line below names its own check
           make -C boot/linux_x86_64 clean >/dev/null
-          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DN5KF_NC_REGION_NARROW -DN5GW_NC_ANN_NARROW" >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DN5KF_NC_REGION_NARROW -DN5GW_NC_ANN_NARROW -DN5GW_NC_NO_VIA" >/dev/null
           (printf 'kdds wide\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee n5kf_nc.log || true
           grep -aF '[n5kf] FAIL region' n5kf_nc.log
           grep -aF '[n5gw] FAIL far' n5kf_nc.log
+          grep -aF '[n5via] FAIL mid' n5kf_nc.log
           grep -aF '[kdds-wide] PASS' n5kf_nc.log
 
       - name: "kdds queue and the pfs announce reader go red when nothing is kept (-DKDDS_NC_NO_QUEUE) or the reader takes the last one only (-DPFSR_NC_ANN_LATEST, R-KDDSQ; -DMH_NC_POLL_LATEST, mind/have, X3H; -DMT_NC_TEACH_LATEST -DMQ_NC_WANT_LATEST, X3F)"
@@ -5464,7 +5468,9 @@ jobs:
           grep -aq '^\[n4-hier\] ALL PASS' n4_hier.log
           N4H_CFLAGS=-DN4_NC_FLAT N4H_PORT=7782 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_flat.log || true
           grep -aq '^\[n4-hier\] H1 FAIL' n4_hier_flat.log
-          N4H_CFLAGS=-DN4_NC_NO_DEDUP N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
+          # with the list (n5-entry.md section 20) no repeat arises here; the window is what
+          # holds when a gateway from before floods, so this negative goes without the list
+          N4H_CFLAGS="-DN4_NC_NO_DEDUP -DN5GW_NC_NO_VIA" N4H_PORT=7783 timeout 900 bash tests/unbounded/run_n4_hier.sh | tee n4_hier_nodedup.log || true
           grep -aq '^\[n4-hier\] H2n FAIL' n4_hier_nodedup.log
       # 2026-12-12 (ROADMAP N5, research/n5-entry.md §3): the judge of the
       # per-node cost curve on records made in the test (seconds). The runs
