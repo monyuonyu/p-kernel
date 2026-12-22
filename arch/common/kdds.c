@@ -903,6 +903,15 @@ typedef struct {
     UH   seq;                      /* its publish number                 */
     KDDS_PKT inner;                /* the 0x01 frame, unchanged          */
 } __attribute__((packed)) N4_RELAY_PKT;
+/* N5-KDDS-GW-WIDE (n5-entry.md §20): between gateways the 0x02 carries the
+ * gateways it was already sent to, so they do not flood each other. Sent cut
+ * to nvia entries; a node from before reads only the N4_RELAY_PKT part. */
+#define N4_VIA_MAX      32
+typedef struct {
+    N4_RELAY_PKT r;
+    UH   nvia;
+    UH   via[N4_VIA_MAX];
+} __attribute__((packed)) N4_RELAY_VIA;
 static struct { UH orig, seq; UB fwd, used; } n4_win[N4_WIN];
 static UW n4_win_next, n4_rel_tx, n4_rel_own, n4_rel_rx, n4_rel_dup, n4_fwd_max;  /* own: not carried */
 
@@ -971,6 +980,23 @@ static UW n4_to_far(const KDDS_PKT *pkt, BOOL old_only, UB carry)
     }
     /* N5-KDDS-WIDE: a far wide peer only when flat (else its own gateway) */
     return sent + n4_to_wide(pkt, PK_NODE_NONE, PK_NODE_NONE, FALSE, old_only, carry);
+}
+
+/* to: the gateways out of my fresh ones that this 0x02 still has to go to (not
+ * me, skip1, skip2, nor on the list it came with: via, *nv); then I and they
+ * join the list (what fits: a gateway left off it may get a second copy, which
+ * its window drops). Pure, for `kdds wide` [n5via]. */
+static INT n4_via_next(const pk_node_t *fresh, INT nf, pk_node_t self, pk_node_t skip1, pk_node_t skip2,
+                       UH *via, INT *nv, pk_node_t *to)
+{
+    INT m = 0;
+    (void)via; (void)nv;                    /* today: no list */
+    for (INT i = 0; i < nf; i++) {
+        pk_node_t g = fresh[i];
+        if (g == self || g == skip1 || g == skip2) continue;
+        to[m++] = g;
+    }
+    return m;
 }
 
 /* the 0x02 at hop to every fresh gateway I know but skip1/skip2; count sent */
@@ -1453,6 +1479,37 @@ static INT kdds_n5gw_self_test(void (*say)(const char *))
     else            say("[n5gw] RED\r\n");
     return fails;
 }
+/* `kdds wide` [n5via] (n5-entry.md §20): which gateways a 0x02 goes on to.
+ *   [first]  the origin's gateway 0, no list: 256, 272, 288; list 0 256 272 288
+ *   [mid]    256 got that list and knows 0, 272, 288, 304: 304 only (0 did not
+ *            know it); list + 304, 256 not twice
+ *   [skip]   src and origin are never sent to, list or not
+ *   [full]   a full list stays inside its bounds and the frame still goes on
+ * Falsifier: -DN5GW_NC_NO_VIA ([first] [mid] red). */
+static INT kdds_n5via_self_test(void (*say)(const char *))
+{
+    INT fails = 0, m, nv = 0;
+    static const pk_node_t f0[3] = { 256, 272, 288 }, f256[4] = { 0, 272, 288, 304 };
+    pk_node_t to[4];
+    UH via[N4_VIA_MAX + 1];
+#define VIA_FAIL(s) do { say("[n5via] FAIL " s "\r\n"); fails++; } while (0)
+    m = n4_via_next(f0, 3, 0, PK_NODE_NONE, 2, via, &nv, to);
+    if (m != 3 || nv != 4 || via[0] != 0 || via[1] != 256 || via[3] != 288) VIA_FAIL("first (not 3 gateways and a list of 4)");
+    via[0] = 0; via[1] = 256; via[2] = 272; via[3] = 288; nv = 4;
+    m = n4_via_next(f256, 4, 256, 0, 2, via, &nv, to);
+    if (m != 1 || to[0] != 304 || nv != 5 || via[4] != 304) VIA_FAIL("mid (256 sends to a gateway on the list, or misses 304)");
+    nv = 0;
+    m = n4_via_next(f256, 4, 256, 272, 288, via, &nv, to);
+    if (m != 2 || to[0] != 0 || to[1] != 304) VIA_FAIL("skip (src or origin was sent to)");
+    for (INT i = 0; i <= N4_VIA_MAX; i++) via[i] = (UH)(1000 + i);
+    nv = N4_VIA_MAX;
+    m = n4_via_next(f256, 4, 256, 0, 2, via, &nv, to);
+    if (m != 3 || nv != N4_VIA_MAX || via[N4_VIA_MAX] != 1000 + N4_VIA_MAX) VIA_FAIL("full (the list ran over, or the frame stopped)");
+#undef VIA_FAIL
+    if (fails == 0) say("[n5via] PASS (a 0x02 goes on only to gateways it has not been sent to)\r\n");
+    else            say("[n5via] RED\r\n");
+    return fails;
+}
 INT kdds_wide_self_test(void (*emit)(const char *))
 {
     void (*say)(const char *) = emit ? emit : kd_puts;
@@ -1479,6 +1536,7 @@ INT kdds_wide_self_test(void (*emit)(const char *))
     if (fails == 0) say("[kdds-wide] PASS (wide peers: not self, not narrow, region members only for a REGION topic)\r\n");
     kdds_n5kf_self_test(say);
     kdds_n5gw_self_test(say);
+    kdds_n5via_self_test(say);
     return fails;
 #endif
 }
