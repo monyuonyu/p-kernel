@@ -5841,6 +5841,12 @@ jobs:
       # the test (seconds). The run (run_b6s6_live.sh, 13 nodes per shelf) is hours: not in CI.
       - name: "[b6l-self] B6S6-LIVE judge PRE V NC (each line reddens on its own break; A4 is the mean of 4)"
         run: python3 tests/llm/b6l_selftest.py
+      # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
+      # first: the judge G0..G3 on made-up records, then the harness and the judge on a
+      # fake kernel (~1 min: green, and red for the right gate four ways). The run on
+      # the real model (run_organ.sh, 145 MB, the kernel has no `organ` yet): not in CI.
+      - name: "[organ-self] [organ-fake] organ judge G0 G1 G2 G3 and its live harness (each gate reddens on its own break)"
+        run: python3 tests/llm/organ_check.py --self-test && timeout 300 python3 tests/llm/organ_fake_test.py
       # 2026-12-20 (research/b6s6-live2.md §6): the LIVE2 seed hook of the
       # -DB6L_TEST_HOOK build, 3 fresh nodes for 2 DMN passes (~70 s on the
       # audit box): the default seed twice = the same b1_held, seed 1 differs.
