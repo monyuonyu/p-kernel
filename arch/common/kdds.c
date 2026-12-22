@@ -1521,7 +1521,7 @@ static INT kdds_n5gw_self_test(void (*say)(const char *))
  *   [skip]   src and origin are never sent to, list or not
  *   [full]   a full list stays inside its bounds and the frame still goes on
  *   [read]   a received list: whole, cut short, longer than the most, none
- * Falsifier: -DN5GW_NC_NO_VIA ([first] [mid] red). */
+ * Falsifier: -DN5GW_NC_NO_VIA ([first] [mid] [full] red). */
 static INT kdds_n5via_self_test(void (*say)(const char *))
 {
     INT fails = 0, m, nv = 0;

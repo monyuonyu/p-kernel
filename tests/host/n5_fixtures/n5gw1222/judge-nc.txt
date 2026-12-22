@@ -1,0 +1,9 @@
+[n5kf] K5 PASS A=0.000 B=0.000 (B <= 1.25 x A)
+[n5kf] K6 PASS A-short=- B-short=-
+[n5kf] K6w PASS A-short=- B-short=-
+[n5kf] K8 FAIL A-bad=['1.55'] B-bad=['4.66']
+[n5kf] K9 FAIL A-bad=['256'] B-bad=['256', '272', '288']
+[n5kf] gateways A 256:320/542 gw=0?>0? far/pub=1.55(<=1.25) | B 256:960/537 gw=0?>0? 272:0/517 gw=0?>0? 288:0/517 gw=0?>0? far/pub=4.66(<=3.75)
+[n5kf] read A dup=0 coord_wide_per_pub=1.00 | B dup=0 coord_wide_per_pub=3.00
+[n5kf] VERDICT RED (K8 K9)
+rc=1
