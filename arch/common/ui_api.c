@@ -73,7 +73,7 @@ static void ui_event_refill(void)
     for (int t = 0; t < 17; t++) {
         g_ui_bucket[t] = 4;
         if (g_ui_suppress[t]) {
-            ui_event_append_raw(EV_SUMMARY, (U1)ui_node_id(), GALAXY_NODE_NONE,
+            ui_event_append_raw(EV_SUMMARY, pk_node_v1((pk_node_t)ui_node_id()), GALAXY_NODE_NONE,
                                 (U2)t, g_ui_suppress[t]);
             g_ui_suppress[t] = 0;
         }
@@ -164,14 +164,14 @@ int ui_snapshot(UI_SNAPSHOT *out)
 
     _Static_assert(DNODE_MAX <= UI_PEER_MAX, "UI_PEER_MAX must cover DNODE_MAX");
 
-    U1 me = (U1)ui_node_id();
+    pk_node_t me = (pk_node_t)ui_node_id();   /* a wide self has no world-table row: the reads below give -1 */
     int pr = world_peer_pressure(me); if (pr < 0) pr = 0;
     int th = world_peer_threat(me);   if (th < 0) th = 0;
     int dv = world_peer_device(me);   if (dv < 0) dv = 0;
 
     out->me_id = me;
     out->device = (U4)dv;
-    out->region = (U1)region_id();
+    out->region = pk_node_v1(region_id());
     out->dmn = (U1)dmn_state_get();
     out->pending = (U4)r3_facts_pending();
     out->rounds = (U4)dmn_r3_rounds();
@@ -212,7 +212,7 @@ int ui_snapshot(UI_SNAPSHOT *out)
     }
 
     for (INT n = 0; n < DNODE_MAX && out->peer_count < UI_PEER_MAX; n++) {
-        if ((U1)n == me) continue;
+        if ((pk_node_t)n == me) continue;
         U1 st = dnode_state(n);
         if (st == DNODE_UNKNOWN && !world_peer_known((U1)n)) continue;
 

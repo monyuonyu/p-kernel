@@ -136,8 +136,29 @@ static UB my_incarnation        = 0;
  * pk_node_incarn_note: the test restores my_incarnation, but a write to
  * node.incarn would stay (nodes test 3 -> 258). Bare: no note, no counter. */
 static INT sw_selftest_depth = 0;
-#define SW_SELFTEST_ENTER() (sw_selftest_depth++)
-#define SW_SELFTEST_LEAVE() (sw_selftest_depth--)
+/* The gossip queue is put back too, entries and count: a self-test leaves its
+ * crafted rumours in gq[], and with only gq_cnt restored a live node sent them
+ * to its real peers (audit-147 had fixed that in v2cap and n4cap alone). */
+static GOSSIP_QUEUED sw_selftest_gq[GOSSIP_Q_MAX];
+static INT           sw_selftest_gq_cnt;
+static void sw_selftest_enter(void)
+{
+    if (sw_selftest_depth++ != 0) return;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) sw_selftest_gq[i] = gq[i];
+    sw_selftest_gq_cnt = gq_cnt;
+    PK_NOSW_LEAVE();
+}
+static void sw_selftest_leave(void)
+{
+    if (--sw_selftest_depth != 0) return;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) gq[i] = sw_selftest_gq[i];
+    gq_cnt = sw_selftest_gq_cnt;
+    PK_NOSW_LEAVE();
+}
+#define SW_SELFTEST_ENTER() sw_selftest_enter()
+#define SW_SELFTEST_LEAVE() sw_selftest_leave()
 #else
 #define SW_SELFTEST_ENTER() ((void)0)
 #define SW_SELFTEST_LEAVE() ((void)0)

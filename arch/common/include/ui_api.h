@@ -31,7 +31,7 @@ typedef struct {
 } UI_PEER;
 
 typedef struct {
-    U1 me_id;
+    pk_node_t me_id;
     U1 region;
     U1 dmn;
     U1 training;

@@ -614,6 +614,17 @@ void region_supernode_test(void)
     super_fail = 0;
     rg_puts("[region-super] supernode selection cert (N-2 slice 1)\r\n");
 
+#ifdef _TK_HOSTED_LIBC_
+    {   /* a full row ring gives no row (-1): nothing to put the views in */
+        static const pk_node_t id[] = { 1, 2, 3, 5, 7 };
+        for (INT i = 0; i < 5; i++)
+            if (RG_T_IX(id[i]) < 0) {
+                rg_puts("[region-super] FAIL: no row left for the test ids (row ring full)\r\n");
+                return;
+            }
+    }
+#endif
+
     /* Synthetic converged view A:
      *   members  = {1,2,5,7}        (node 1 present)
      *   capable  = {2,5,7}          (node 1 present but NOT capable)

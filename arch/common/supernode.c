@@ -19,6 +19,7 @@
 #include "drpc.h"
 #include "netstack.h"
 #include "kernel.h"
+#include <time.h>      /* clock_gettime: the first seq of a run */
 
 /* N-3: the rendezvous rx handler, defined at the foot of this file. snf_rx
  * dispatches the NP_* magics here (same SNF_PORT, no second bind). */
@@ -192,7 +193,7 @@ INT snf_send(pk_node_t dst, const UB *payload, UH len)
     UH seq = snf_seq_ctr++;
     if (snf_seq_ctr == 0) snf_seq_ctr = 1;
 
-    if (tgt == sn) {
+    if (tgt != dst) {   /* not "tgt == sn": dst may be the supernode itself = DIRECT */
         /* route THROUGH the supernode: SNF_FWD to S; S re-forwards to dst, B
          * ACKs end-to-end (relayed B->S->A). ACK/retry hardening: the relay is
          * a broadcast medium, so A's FIRST unicast to S cold-misses ARP and
@@ -387,6 +388,12 @@ void snf_rx(UW src_ip, UH src_port, const UB *data, UH len)
 void snf_install(void)
 {
     if (!snf_bound && drpc_my_node != 0xFF) {
+        /* a restarted node must not reuse the seqs of its last run: the peers'
+         * dedup rings still hold them and would ACK without delivering */
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        snf_seq_ctr = (UH)((UW)ts.tv_sec * 1009u + (UW)(ts.tv_nsec >> 16));
+        if (snf_seq_ctr == 0) snf_seq_ctr = 1;
         udp_bind(SNF_PORT, snf_rx);
         snf_bound = 1;
         sn_puts("[supernode-fwd] bound port "); sn_putdec(SNF_PORT);
@@ -851,6 +858,7 @@ typedef struct {
     NP_PKT req_lo;      /* the NP_REQ from the lo-id peer                     */
     NP_PKT req_hi;      /* the NP_REQ from the hi-id peer                     */
     UB    have_lo, have_hi;
+    UW    since;        /* when the slot was opened (tk_get_otm ms)          */
 } NP_PAIR;
 static NP_PAIR np_pairs[NP_PAIRS];
 
@@ -904,15 +912,20 @@ static void np_broker_req(UW src_ip, const NP_PKT *req)
     for (INT i = 0; i < NP_PAIRS; i++)
         if (np_pairs[i].used && np_pairs[i].lo == lo && np_pairs[i].hi == hi) {
             slot = &np_pairs[i]; break; }
-    if (!slot)
-        for (INT i = 0; i < NP_PAIRS; i++)
-            if (!np_pairs[i].used) {
+    if (!slot) {
+        /* a free slot, else the oldest one: a pair whose partner never asks
+         * would otherwise hold its slot for ever */
+        SYSTIM t; tk_get_otm(&t);
+        slot = &np_pairs[0];
+        for (INT i = 0; i < NP_PAIRS; i++) {
+            if (!np_pairs[i].used) { slot = &np_pairs[i]; break; }
+            if ((UW)(t.lo - np_pairs[i].since) > (UW)(t.lo - slot->since))
                 slot = &np_pairs[i];
-                slot->used = 1; slot->lo = lo; slot->hi = hi;
-                slot->have_lo = slot->have_hi = 0;
-                break;
-            }
-    if (!slot) return;                 /* table full -> peers fall back to relay */
+        }
+        slot->used = 1; slot->lo = lo; slot->hi = hi;
+        slot->have_lo = slot->have_hi = 0;
+        slot->since = t.lo;
+    }
 
     /* record this req under the correct side. */
     if (req->a == lo) { slot->req_lo = *req; slot->have_lo = 1; }
