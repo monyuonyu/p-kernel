@@ -117,6 +117,7 @@ volatile UW  dmn_log_interval   = DMN_LOG_INTERVAL_DEFAULT;
 
 static UB  dmn_sn_held    = 0;    /* last S_n that actually moved the threshold */
 static UB  dmn_sn_have    = 0;    /* deadband seeded?                           */
+static UW  dmn_base_held  = 0;    /* the base dmn_eff_thresh was computed from   */
 static UW  dmn_eff_thresh = DMN_IDLE_THRESHOLD_DEFAULT;  /* last effective value */
 
 /* Map a held S_n (0..255) to an effective idle threshold in [FLOOR, base].
@@ -140,13 +141,16 @@ static UW dmn_effective_idle_threshold(void)
     if (!dmn_sn_have) {
         dmn_sn_have    = 1;
         dmn_sn_held    = sn;
-        dmn_eff_thresh = dmn_thresh_for_sn(dmn_idle_threshold, sn);
+        dmn_base_held  = dmn_idle_threshold;
+        dmn_eff_thresh = dmn_thresh_for_sn(dmn_base_held, sn);
         return dmn_eff_thresh;
     }
     UW d = (sn >= dmn_sn_held) ? (UW)(sn - dmn_sn_held) : (UW)(dmn_sn_held - sn);
-    if (d >= DMN_SN_DEADBAND) {                  /* moved enough to re-modulate */
-        dmn_sn_held    = sn;
-        dmn_eff_thresh = dmn_thresh_for_sn(dmn_idle_threshold, sn);
+    if (d >= DMN_SN_DEADBAND) dmn_sn_held = sn;  /* moved enough to re-modulate */
+    /* a new base (`dmn set idle`) counts at once, also under a steady S_n */
+    if (d >= DMN_SN_DEADBAND || dmn_base_held != dmn_idle_threshold) {
+        dmn_base_held  = dmn_idle_threshold;
+        dmn_eff_thresh = dmn_thresh_for_sn(dmn_base_held, dmn_sn_held);
     }
     return dmn_eff_thresh;
 }
@@ -410,7 +414,7 @@ static void dmn_idle_work(void)
     }
 
     /* dmn_log_interval パルスに 1 回だけ詳細ログを出す */
-    if (dmn_stats.idle_runs % dmn_log_interval != 1) return;
+    if ((dmn_stats.idle_runs - 1) % dmn_log_interval != 0) return;   /* 1 = 毎回 */
 
     static const char *lname[] = { "FULL", "REDUCED", "SOLO" };
     UB lv = degrade_level();
