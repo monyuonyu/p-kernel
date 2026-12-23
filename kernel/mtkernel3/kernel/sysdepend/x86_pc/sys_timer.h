@@ -52,8 +52,10 @@ Inline void knl_start_hw_timer( void )
 {
 	UINT div = (UINT)(PIT_BASE_HZ * (unsigned long)TIMER_PERIOD / 1000UL);
 
-	/* Ch0, lobyte/hibyte, mode 3（レートジェネレータ）, バイナリ */
-	knl_outb(PIT_CMD, 0x36);
+	/* Ch0, lobyte/hibyte, mode 2（レートジェネレータ）, バイナリ
+	 *	mode 3（方形波）はカウンタが 2 ずつ減って 1 周期に 2 周し、
+	 *	knl_get_hw_timer_nsec() が経過時間を読めない。 */
+	knl_outb(PIT_CMD, 0x34);
 	knl_outb(PIT_CH0, (UB)(div & 0xFF));
 	knl_outb(PIT_CH0, (UB)((div >> 8) & 0xFF));
 
@@ -102,7 +104,7 @@ Inline UW knl_get_hw_timer_nsec( void )
 	period_counts = (UINT)(PIT_BASE_HZ * (unsigned long)TIMER_PERIOD / 1000UL);
 	elapsed = period_counts - count;
 
-	return (UW)((elapsed * 1000UL) / (PIT_BASE_HZ / 1000000UL));
+	return (UW)(elapsed * 838UL);	/* 1 カウント = 10^9 / 1193182 = 838.1 ns */
 }
 
 #endif /* _SYSDEPEND_TARGET_SYSTIMER_ */

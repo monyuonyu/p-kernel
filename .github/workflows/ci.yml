@@ -259,6 +259,15 @@ jobs:
           FPB_EXTRA=-DPK_FP_NO_CRSAVE bash tests/aarch64/run_fp_bare.sh | tee fpb_nocr.log || true
           grep -aq '^\[fpb\] FAIL F6' fpb_nocr.log
           if grep -aqE '^\[fpb\] FAIL (F3|F5)' fpb_nocr.log; then echo "F3/F5 red too"; exit 1; fi
+      # 2026-12-23: the RPi 3 image had only been linked since the 3.0 swap and
+      # stopped before the shell; and the RTL8139 drivers against raw frames
+      # (one frame above 1514 bytes stopped all reception). About 1 min together.
+      - name: Raspberry Pi 3 image reaches the shell on QEMU raspi3b
+        run: bash tests/aarch64/run_rpi3_boot.sh
+      - name: RTL8139 receive ring and padding on bare x86 + AArch64
+        run: |
+          bash tests/x86/run_rtl8139_rx.sh x86
+          bash tests/x86/run_rtl8139_rx.sh aarch64
       - name: contract suite v2 on bare x86 (plain green, 11 NCs red)
         run: bash tests/x86/run_tk_conform.sh
       - name: contract suite v2 on bare AArch64 (plain green, 11 NCs red)
@@ -2787,7 +2796,7 @@ jobs:
           cd boot/linux
           timeout 120 sh -c "printf 'tkconf\nexit\n' | \
             qemu-aarch64 -L /usr/aarch64-linux-gnu ./p-kernel" | tee tkconf_a64.log
-          grep -aF '[tkc] 133 PASS / 0 FAIL' tkconf_a64.log
+          grep -aF '[tkc] 137 PASS / 0 FAIL' tkconf_a64.log
       - name: compute pool under the exit dispatch on hosted aarch64 (BLOCKING)
         # Advisory until 2026-11-30 (1 hang in 15 local runs, cause not found);
         # BLOCKING from 2026-11-22: 230/230 PASS, 0 hangs in this job's image
@@ -2912,7 +2921,8 @@ jobs:
         # Last in the job: `make rpi3` starts with `make clean`. The RPi3
         # link was broken from MC-2.1 (06-20) to 2026-10-04 unnoticed
         # (mc2_smp.c needs _stack_top_cpu1..3, linker.rpi3.ld had none).
-        # Booting on the real board is not tested here.
+        # Its boot is tested in tk-conform's run_rpi3_boot.sh (QEMU), not on
+        # the real board.
         run: make -C boot/aarch64 rpi3
 
   ring3-survival:
@@ -5345,11 +5355,17 @@ jobs:
     # dispatch doesn't complete under software-only QEMU" shape already on
     # record for run_smp0.sh at the time (14/15 red on GitHub Actions; that
     # turned out to be a real BKL race, fixed 2026-11-19, smp0 is blocking
-    # since 2026-11-20 -- whether smp2-5 share it is not measured) -- NOT wired here, deliberately, per BACKLOG D5 and
+    # since 2026-11-20). 2026-12-23: the cause of smp2-5 was another one, the
+    # dispatcher on CPU 1 taking CPU 0's schedtsk (cpu_support.S); with that fixed
+    # smp2 is green and wired below, and the certs of smp3 and smp4 PASS; what
+    # is red there is the scripts' own controls (smp3: its deadlock falsifier
+    # fails with rc=-7 instead of hanging, and it pins an old .text sha; smp4:
+    # its race falsifier does not disturb the hash). smp5 half (ii) needs the
+    # cross-CPU wake-up hook, which the 3.0 core does not call. NOT wired here, per BACKLOG D5 and
     # pkernel-baton.md's judgment-pending list. continue-on-error mirrors
     # run_smp0.sh's own precedent: these are QEMU-TCG-only aarch64 SMP certs on
     # a runner class already shown to be unreliable for this shape of test.
-    name: "MC-2 SMP-partition certs + ②.1a cross-preempt (aarch64 QEMU, run_mc2_*.sh / run_smp1.sh)"
+    name: "MC-2 SMP-partition certs + ②.1a cross-preempt (aarch64 QEMU, run_mc2_*.sh / run_smp1.sh / run_smp2.sh)"
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # BLOCKING from 2026-11-22 (advisory until 2026-11-30, the precedent above):
@@ -5375,6 +5391,10 @@ jobs:
         env:
           SMP1_TIMEOUT: 45
         run: sh tests/aarch64/run_smp1.sh
+      - name: run_smp2.sh (②.2a [smp-2tasks-prod] two real tasks on two CPUs, -smp 8)
+        env:
+          SMP2_TIMEOUT: 45
+        run: sh tests/aarch64/run_smp2.sh
 
   distributed-samples-localhost-2:
     # 2026-09-24, second batch of the never-wired samples (BACKLOG D5-e):
@@ -6002,6 +6022,7 @@ jobs:
         run: |
           bash tests/host/run_net_rx_unit.sh
           bash tests/host/run_mesh_unit.sh
+          bash tests/host/run_timer_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
       # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real
       # round-trip (mouthd + a fake slow curl, localhost only) and what its cert

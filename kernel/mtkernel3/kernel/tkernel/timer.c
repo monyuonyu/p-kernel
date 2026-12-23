@@ -20,7 +20,7 @@
  */
 
 #include "kernel.h"
-#include "task.h"		/* p-kernel 拡張: knl_rotate_ready_queue_run() の宣言 */
+#include "task.h"		/* p-kernel 拡張: knl_rotate_ready_queue() の宣言 */
 #include "timer.h"
 #include "../sysdepend/sys_timer.h"
 
@@ -257,7 +257,13 @@ EXPORT void knl_timer_handler( void )
 		}
 		if ( knl_ctxtsk->remaining_slice == 0 ) {
 			knl_ctxtsk->remaining_slice = knl_ctxtsk->time_slice;
-			knl_rotate_ready_queue_run();
+			/* 回すのは実行中タスクの優先度の列。同じ tick で
+			 * 上の優先度のタスクが起きていると、最高優先度の
+			 * 列（knl_rotate_ready_queue_run）はそのタスクの列で、
+			 * 実行中タスクが自分の列の先頭に残る。 */
+			if ( knl_ctxtsk->state == TS_READY ) {
+				knl_rotate_ready_queue(knl_ctxtsk->priority);
+			}
 		}
 	}
 

@@ -35,7 +35,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-EXPECT=133
+EXPECT=137
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 rc_all=0
