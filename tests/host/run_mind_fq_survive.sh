@@ -16,6 +16,9 @@
 #                explains "sky" -> "blue" (the record does not wait for the weights)
 #   F4 pending   the early arm's fact is PENDING in life 2 and still consolidates:
 #                after `mind wait 150` ("wait: drained") the explain says RETAINED
+#   F6 answer    the early arm again: `mind ask sky` after that sleep -> "blue". The
+#                old life saved no weights, and the first sleep trained all-zero ones:
+#                RETAINED, but the answer was wrong (F4 alone was green)
 #   F5 seq       life 2 then `mind teach sea green`: its local seq is the next one
 #                (not 1 again, which would collide with the restored fact's seq)
 #   C1 ask       life 2 `mind ask sky` -> "blue" (what 1-1 already shows; a control
@@ -106,7 +109,7 @@ grep -aqF '[teach-arrival]' "$E1" || VOID="no [teach-arrival] in 120 s"
 grep -aqF '[dmn] sleep: persisted rw[]' "$E1" && VOID="the weights were persisted before the kill"
 stop_kernel
 E2="$LOGDIR/e-life2.log"
-life2 "$E" "$E2" 'mind explain sky' 'mind wait 150' 'mind explain sky'
+life2 "$E" "$E2" 'mind explain sky' 'mind wait 150' 'mind explain sky' 'mind ask sky'
 if [ -n "$VOID" ]; then res f3-early FAIL "VOID: $VOID"
 elif grep -aqF "$EXPL" "$E2"; then res f3-early PASS
 else res f3-early FAIL "$(grep -a 'current:' "$E2" | head -1)"; fi
@@ -117,6 +120,8 @@ C1="$(grep -a 'consolidated:' "$E2" | sed -n 1p)"; C2="$(grep -a 'consolidated:'
 if echo "$C1" | grep -qF 'PENDING' && echo "$C2" | grep -qF 'RETAINED' && grep -aqF '[mind] wait: drained' "$E2"
 then res f4-pending PASS "${C1#*consolidated: } -> ${C2#*consolidated: }"
 else res f4-pending FAIL "[$C1] [$C2]"; fi
+if grep -aqE 'ask "sky" -> "blue"' "$E2"; then res f6-answer PASS
+else res f6-answer FAIL "$(grep -aoE 'ask "sky" -> .*' "$E2" | head -1)"; fi
 
 echo "[mind-fq] logs: $LOGDIR"
 if [ -z "$REDS" ]; then echo "[mind-fq] ALL PASS"; exit 0; fi
