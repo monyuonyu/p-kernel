@@ -69,8 +69,12 @@ __attribute__((weak)) UW intero_conscience_count_hook(void) { return 0; }
 static INTERO_COMPONENTS comp;       /* latest per-axis 0..255 pressures        */
 static UW   scalar_ewma;             /* the S_n EWMA state (0..255)             */
 static UB   dom_axis = INTERO_AXIS_MAX;
-static UW   fault_base;              /* ring3_faults_reaped at init (window base) */
-static UW   conscience_base;         /* conscience refusals at init (window base) */
+/* window bases of the counted axes: an axis reads (count now - base), and
+ * io_window_roll moves the base up, so the pressure goes down again. */
+static UW   threat_base[REFLEX_NUM_CLASSES];
+static UW   fault_base;
+static UW   conscience_base;
+static UW   window_ms;               /* start of the current window */
 static UB   inited;
 
 /* cert-only deterministic injection (see intero_test_force) */
@@ -93,6 +97,30 @@ static UW io_ewma_step(UW old, UW sample)
 
 static UB io_clamp255(UW v) { return (UB)(v > 255u ? 255u : v); }
 
+static UW io_now_ms(void) { SYSTIM t; tk_get_otm(&t); return (UW)t.lo; }
+
+/* the counts are monotone since boot; interoception.md wants them over a time
+ * window. At the end of each window half of what is above the base is let go,
+ * so an event counts fully at first and is forgotten after a few windows. */
+#ifndef IO_WINDOW_MS
+#define IO_WINDOW_MS   60000u
+#endif
+static UW io_above(UW now, UW base) { return now >= base ? now - base : 0u; }
+static UW io_let_go(UW now, UW base) { return now >= base ? base + (now - base + 1u) / 2u : now; }
+
+static void io_window_roll(void)
+{
+    UW k = (io_now_ms() - window_ms) / IO_WINDOW_MS;
+    if (k == 0) return;
+    window_ms += k * IO_WINDOW_MS;
+    for (UW i = 0; i < k && i < 32u; i++) {
+        for (INT c = 0; c < REFLEX_NUM_CLASSES; c++)
+            threat_base[c] = io_let_go(reflex_threat_experience((UB)c), threat_base[c]);
+        fault_base      = io_let_go(intero_fault_count_hook(), fault_base);
+        conscience_base = io_let_go(intero_conscience_count_hook(), conscience_base);
+    }
+}
+
 /* ── per-axis normalizers (interoception.md §2.1; §2.4 honest bands) ────────
  * The bands below are FIRST-CUT linear maps from each source's natural integer
  * to the 0..255 pressure scale. They are intentionally simple and documented
@@ -100,12 +128,13 @@ static UB io_clamp255(UW v) { return (UB)(v > 255u ? 255u : v); }
  * from a measured curve without touching the bus. */
 
 /* threat: reflex_threat_experience(cls) is a monotone firing count per class.
- * We take the max class and saturate — any sustained guarding reads as high. */
+ * We take the max class over the window and saturate — any sustained guarding
+ * reads as high. */
 static UB io_norm_threat(void)
 {
     UW mx = 0;
     for (INT c = 0; c < REFLEX_NUM_CLASSES; c++) {
-        UW e = reflex_threat_experience((UB)c);
+        UW e = io_above(reflex_threat_experience((UB)c), threat_base[c]);
         if (e > mx) mx = e;
     }
     /* a handful of guard firings already means "this body keeps getting hit". */
@@ -146,12 +175,11 @@ static UB io_norm_surprise(void)
     return io_clamp255(miss * 255u / 1000u);
 }
 
-/* fault: monotone ring3 fault-reap increment since init (windowed at the bus).
+/* fault: monotone ring3 fault-reap increment, windowed at the bus.
  * Each reaped self-crash is a sharp pain; a few saturate. */
 static UB io_norm_fault(void)
 {
-    UW now = intero_fault_count_hook();
-    UW inc = (now >= fault_base) ? (now - fault_base) : 0u;
+    UW inc = io_above(intero_fault_count_hook(), fault_base);
     return io_clamp255(inc * 64u);
 }
 
@@ -161,13 +189,12 @@ static UB io_norm_degrade(void)
     return io_clamp255((UW)degrade_level() * 96u);
 }
 
-/* conscience: monotone refusal increment since init (windowed at the bus). Each
+/* conscience: monotone refusal increment, windowed at the bus. Each
  * refusal-of-harm is a sharp deliberative pain; a few saturate — the mind reads
  * as uneasy after being asked for harm (interoception.md §2 / conscience §1.3). */
 static UB io_norm_conscience(void)
 {
-    UW now = intero_conscience_count_hook();
-    UW inc = (now >= conscience_base) ? (now - conscience_base) : 0u;
+    UW inc = io_above(intero_conscience_count_hook(), conscience_base);
     return io_clamp255(inc * 64u);
 }
 
@@ -210,6 +237,7 @@ void intero_sample(void)
         return;
     }
 
+    io_window_roll();
     comp.threat     = io_norm_threat();
     comp.latency    = io_norm_latency();
     comp.surprise   = io_norm_surprise();
@@ -232,6 +260,7 @@ void intero_note(UB axis, UW raw)
 {
     if (!inited) intero_init();
     (void)raw;   /* the normalizers read the authoritative live source directly */
+    io_window_roll();
 
     switch (axis) {
     case INTERO_AX_THREAT:     comp.threat     = io_norm_threat();     break;
@@ -270,8 +299,11 @@ void intero_init(void)
     comp.conscience = 0;
     scalar_ewma = 0;
     dom_axis    = INTERO_AXIS_MAX;
+    for (INT c = 0; c < REFLEX_NUM_CLASSES; c++)
+        threat_base[c] = reflex_threat_experience((UB)c);
     fault_base  = intero_fault_count_hook();
     conscience_base = intero_conscience_count_hook();
+    window_ms   = io_now_ms();
     inited      = 1;
 #ifdef _TK_HOSTED_LIBC_
     force_axis  = INTERO_AX_THREAT;  /* survival-loop L0 (B): back to THREAT pin */

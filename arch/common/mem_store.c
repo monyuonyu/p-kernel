@@ -310,14 +310,32 @@ ER mem_restore(void)
 
     UW hdr[2];
     if (vfs_read(fd, hdr, sizeof(hdr)) != sizeof(hdr)) { vfs_close(fd); return E_IO; }
-    ring_count = (INT)hdr[0];
-    ring_head  = (INT)hdr[1];
-    if (ring_count > MEM_RING_SIZE) ring_count = MEM_RING_SIZE;
 
-    vfs_read(fd, ring,          sizeof(MEM_ENTRY) * ring_count);
-    vfs_read(fd, personas,      sizeof(personas));
-    vfs_read(fd, persona_valid, sizeof(persona_valid));
+    /* 壊れたファイル (書きかけなど) は使わない: 範囲外の count / head は
+     * ring[] の外への読み書きになる */
+    if (hdr[0] > MEM_RING_SIZE || hdr[1] >= MEM_RING_SIZE) {
+        vfs_close(fd);
+        ms_puts("[mem] memory.bin damaged - not used\r\n");
+        return E_IO;
+    }
+    INT cnt  = (INT)hdr[0];
+    INT body = (INT)sizeof(MEM_ENTRY) * cnt;
+    if (vfs_read(fd, ring, body) != body) {
+        vfs_close(fd);
+        ms_puts("[mem] memory.bin cut short - not used\r\n");
+        return E_IO;
+    }
+    if (vfs_read(fd, personas, sizeof(personas)) != (INT)sizeof(personas) ||
+        vfs_read(fd, persona_valid, sizeof(persona_valid)) != (INT)sizeof(persona_valid))
+        for (INT i = 0; i < MEM_USER_MAX; i++) persona_valid[i] = 0;
     vfs_close(fd);
+
+    /* 文字列は必ず NUL で終わらせる */
+    for (INT i = 0; i < cnt; i++) ring[i].text[MEM_TEXT_MAX - 1] = '\0';
+    for (INT i = 0; i < MEM_USER_MAX; i++)
+        personas[i].name[sizeof(personas[i].name) - 1] = '\0';
+    ring_count = cnt;
+    ring_head  = (INT)hdr[1];
 
     ms_puts("[mem] restored  entries="); ms_putdec((UW)ring_count); ms_puts("\r\n");
     return E_OK;

@@ -6041,6 +6041,13 @@ jobs:
       # persist.c, ide.c whole, no QEMU), and the stack frames of sfs.c.
       - name: "File system of the bare x86 kernel (host unit tests)"
         run: bash tests/host/run_x86_fs.sh
+      # heal, interocept, tensor, kdds, chat, mem_store, ga and ed25519 as host unit tests
+      # (~20 s), then one node: a noted event leaves the trained brain alone, signed
+      # weights install, and self-tests give the adopted signers back (~15 s).
+      - name: Cell units and the trained brain ([cell-unit], [cell-brain])
+        run: |
+          timeout 300 bash tests/host/run_cell_unit.sh
+          timeout 260 bash tests/host/run_cell_brain.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).

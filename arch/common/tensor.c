@@ -3,8 +3,8 @@
  *  Kernel-managed tensor memory
  *
  *  Uses a static pool of descriptors and a single shared bump-allocator
- *  data region.  Bump pointer rewinds when the last-allocated block is
- *  freed (LIFO pattern matches inference pipeline usage).
+ *  data region.  Bump pointer rewinds to the end of the highest live
+ *  block on every free.
  *
  *  All data is 32-byte aligned — ready for future SIMD / DMA use.
  */
@@ -117,13 +117,18 @@ ER tk_del_tensor(ID tid)
     TENSOR_DESC *d = &desc_pool[tid];
     if (!d->in_use) { tk_sig_sem(pool_sem, 1); return E_NOEXS; }
 
-    /* Reclaim data space if this was the last bump allocation */
-    UW offset  = (UW)((UB *)d->data - data_pool);
-    UW aligned = align_up(d->nbytes);
-    if (offset + aligned == data_top)
-        data_top = offset;
-
     d->in_use = 0;
+
+    /* Reclaim down to the end of the highest live block. Not only when this
+     * was the last allocation: SYS_AI_WAIT deletes the input before the
+     * output, and the input's block was then lost for good. */
+    data_top = 0;
+    for (INT i = 0; i < TENSOR_POOL_SIZE; i++) {
+        if (!desc_pool[i].in_use) continue;
+        UW end = (UW)((UB *)desc_pool[i].data - data_pool)
+                 + align_up(desc_pool[i].nbytes);
+        if (end > data_top) data_top = end;
+    }
     tk_sig_sem(pool_sem, 1);
     return E_OK;
 }

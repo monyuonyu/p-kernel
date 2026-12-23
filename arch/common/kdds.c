@@ -116,9 +116,29 @@ static W topic_find(const char *name)
     return -1;
 }
 
+/* 空きがないとき: ハンドルのないトピックを 1 つ捨てて空ける (いなければ -1)。
+ * 網から届いた名前ごとにトピックができ、ハンドルがなければ誰も閉じないので、
+ * 捨てないと知らない名前が表を埋め、以後の kdds_open が全部失敗する。 */
+static W topic_reclaim(void)
+{
+    static W next;                       /* 毎回同じ場所を捨てない */
+    for (W k = 0; k < KDDS_TOPIC_MAX; k++) {
+        W i = (next + k) % KDDS_TOPIC_MAX, h = 0;
+        while (h < KDDS_HANDLE_MAX &&
+               !(kdds_handles[h].open && kdds_handles[h].topic_idx == i)) h++;
+        if (h < KDDS_HANDLE_MAX) continue;
+        next = (i + 1) % KDDS_TOPIC_MAX;
+        kdds_topics[i].open = 0;
+        return i;
+    }
+    return -1;
+}
+
 /* 名前でトピックを検索する。見つからなければ新規スロットを確保する。
+ * 呼び出し側は PK_NOSW の中 (検索と確保の間に他のタスクが同じスロットを
+ * 取らないように)。reclaim: 満杯なら topic_reclaim で空ける。
  * 返り値: インデックス (0..KDDS_TOPIC_MAX-1) または -1 (失敗) */
-static W topic_find_or_create(const char *name, W qos, W scope)
+static W topic_find_or_create(const char *name, W qos, W scope, BOOL reclaim)
 {
     /* 既存検索 — 見つかればスコープを更新 (REGION への昇格を許す) */
     {
@@ -129,20 +149,20 @@ static W topic_find_or_create(const char *name, W qos, W scope)
         }
     }
     /* 空きスロット確保 */
-    for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
-        if (!kdds_topics[i].open) {
-            /* 別の名前だったスロット: 前のトピックの data_seq を引き継ぐと、
-             * replica.c が相手の新しいデータを古いと判定してしまう */
-            if (!kd_streq(kdds_topics[i].name, name)) kdds_topics[i].data_seq = 0;
-            kd_strcpy(kdds_topics[i].name, name, KDDS_NAME_MAX);
-            kdds_topics[i].data_len = 0;
-            kdds_topics[i].qos      = (UB)qos;
-            kdds_topics[i].scope    = (UB)scope;
-            kdds_topics[i].open     = 1;
-            return i;
-        }
-    }
-    return -1;   /* テーブルが満杯 */
+    W i = 0;
+    while (i < KDDS_TOPIC_MAX && kdds_topics[i].open) i++;
+    if (i == KDDS_TOPIC_MAX) i = reclaim ? topic_reclaim() : -1;
+    if (i < 0) return -1;   /* テーブルが満杯 */
+
+    /* 別の名前だったスロット: 前のトピックの data_seq を引き継ぐと、
+     * replica.c が相手の新しいデータを古いと判定してしまう */
+    if (!kd_streq(kdds_topics[i].name, name)) kdds_topics[i].data_seq = 0;
+    kd_strcpy(kdds_topics[i].name, name, KDDS_NAME_MAX);
+    kdds_topics[i].data_len = 0;
+    kdds_topics[i].qos      = (UB)qos;
+    kdds_topics[i].scope    = (UB)scope;
+    kdds_topics[i].open     = 1;
+    return i;
 }
 
 /* ------------------------------------------------------------------ */
@@ -239,47 +259,53 @@ UH kdds_topic_count(W handle)
 
 static W kdds_open_core(const char *name, W qos, W scope, int blocking)
 {
-    W tidx = topic_find_or_create(name, qos, scope);
-    if (tidx < 0) {
-        kd_puts("[kdds] topic table full\r\n");
-        return -1;
-    }
-
-    /* ハンドルスロット確保 */
-    for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
-        if (!kdds_handles[h].open) {
-            ID sem = -1;
-            if (blocking) {
-                /* subscriber 用セマフォを作成する */
-                T_CSEM cs = {
-                    .exinf   = NULL,
-                    .sematr  = TA_TFIFO,
-                    .isemcnt = 0,
-                    .maxsem  = 64
-                };
-                sem = tk_cre_sem(&cs);
-                if (sem < E_OK) return (W)sem;
-            }
-
+    /* トピックとハンドルのスロット確保は 1 つの区間 (pk_nosw.h): 別のタスクが
+     * 同じ空きを取ったり、まだハンドルのないこのトピックを捨てたりしない。
+     * セマフォはハンドルを取ってから区間の外で作る。 */
+    W h = 0;
+    PK_NOSW_ENTER();
+    W tidx = topic_find_or_create(name, qos, scope, TRUE);
+    if (tidx >= 0) {
+        while (h < KDDS_HANDLE_MAX && kdds_handles[h].open) h++;
+        if (h < KDDS_HANDLE_MAX) {
             kdds_handles[h].topic_idx = tidx;
-            kdds_handles[h].sub_sem   = sem;
+            kdds_handles[h].sub_sem   = -1;
             kdds_handles[h].owner     = 0;   /* 既定: 所有者なし (カーネル所有)。
                                               * ring3 デーモンのハンドルは
                                               * SYS_TOPIC_OPEN が kdds_set_owner()
                                               * で所有タスクを刻む。 */
             kdds_handles[h].open      = 1;
             KQ_OPEN(h);
-
-            kd_puts("[kdds] open  topic=\""); kd_puts(name);
-            kd_puts("\"  handle="); kd_putdec((UW)h);
-            if (!blocking) kd_puts(" (poll)");
-            kd_puts("\r\n");
-            return h;
         }
     }
+    PK_NOSW_LEAVE();
+    if (tidx < 0) {
+        kd_puts("[kdds] topic table full\r\n");
+        return -1;
+    }
+    if (h == KDDS_HANDLE_MAX) {
+        kd_puts("[kdds] handle table full\r\n");
+        return -1;
+    }
 
-    kd_puts("[kdds] handle table full\r\n");
-    return -1;
+    if (blocking) {
+        /* subscriber 用セマフォを作成する */
+        T_CSEM cs = {
+            .exinf   = NULL,
+            .sematr  = TA_TFIFO,
+            .isemcnt = 0,
+            .maxsem  = 64
+        };
+        ID sem = tk_cre_sem(&cs);
+        if (sem < E_OK) { kdds_close(h); return (W)sem; }
+        kdds_handles[h].sub_sem = sem;
+    }
+
+    kd_puts("[kdds] open  topic=\""); kd_puts(name);
+    kd_puts("\"  handle="); kd_putdec((UW)h);
+    if (!blocking) kd_puts(" (poll)");
+    kd_puts("\r\n");
+    return h;
 }
 
 W kdds_open_scoped(const char *name, W qos, W scope)
@@ -683,6 +709,7 @@ void kdds_close(W handle)
         kdds_handles[handle].sub_sem = -1;
     }
 
+    PK_NOSW_ENTER();                           /* 確保 (kdds_open_core) と対 */
     W tidx = kdds_handles[handle].topic_idx;
     kdds_handles[handle].owner = 0;
     kdds_handles[handle].open = 0;
@@ -696,6 +723,7 @@ void kdds_close(W handle)
         }
     }
     if (!still_used) kdds_topics[tidx].open = 0;
+    PK_NOSW_LEAVE();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1183,6 +1211,11 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->magic != KDDS_MAGIC || pkt->version != KDDS_VERSION) return;
     if (pkt->type  != KDDS_DATA_PKT) return;
     if (pkt->data_len == 0 || pkt->data_len > KDDS_DATA_MAX) return;
+    /* a name without its NUL would be cut when stored and never be found
+     * again: every such frame would take one more topic */
+    INT nul = 0;
+    while (nul < KDDS_NAME_MAX && pkt->name[nul]) nul++;
+    if (nul == KDDS_NAME_MAX) return;
 #if defined(_TK_HOSTED_LIBC_) && defined(N5_KDDS_TEST)
     if (pkt->data_len >= 2 && kd_streq(pkt->name, "n5kf/t")) {
         UW s = (UW)pkt->data[0] | ((UW)pkt->data[1] << 8);
@@ -1200,14 +1233,14 @@ void kdds_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
      * (以前は find_or_create が既存スロットのスコープも GLOBAL に上書きして
      *  いた: REGION スコープで開いた pfs/ann 等が、最初の受信パケットで
      *  こっそり GLOBAL 配送へ昇格してしまい、region 局所性が壊れていた。) */
+    PK_NOSW_ENTER();                           /* pk_nosw.h: see kdds_pub */
     W tidx = topic_find(pkt->name);
     if (tidx < 0)
         tidx = topic_find_or_create(pkt->name, KDDS_QOS_LATEST_ONLY,
-                                    KDDS_SCOPE_GLOBAL);
-    if (tidx < 0) return;
+                                    KDDS_SCOPE_GLOBAL, FALSE);
+    if (tidx < 0) { PK_NOSW_LEAVE(); return; }
 
     KDDS_TOPIC *t = &kdds_topics[tidx];
-    PK_NOSW_ENTER();                           /* pk_nosw.h: see kdds_pub */
     KQ_SAVE(tidx);
     kd_memcpy(t->data, pkt->data, pkt->data_len);
     t->data_len = pkt->data_len;

@@ -1024,6 +1024,9 @@ void drpc_task(INT stacd, void *exinf)
         for (pk_node_t n = 0; n < DNODE_MAX; n++) {
             if (n == drpc_my_node) continue;
             UB st = DROW(n).state;
+            /* heal acts once per death; back alive (also by SWIM gossip), the
+             * next death counts again */
+            if (st == DNODE_ALIVE) heal_on_node_alive(n);
             if (st == DNODE_UNKNOWN || st == DNODE_DEAD) continue;
 
             DROW(n).missed++;
