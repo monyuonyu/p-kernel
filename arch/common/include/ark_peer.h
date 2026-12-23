@@ -10,7 +10,9 @@
  *   ark peer ask <node>    ask the node for its record (10 s): NEW / NEWER /
  *                          STALE / refused (...) / no answer
  *   ark peer list          the pins
- *   ark peer forget <node> the person forgets a pin (a reinstalled node)
+ *   ark peer forget <node> the person forgets a pin (a reinstalled node), and its name
+ *   ark peer name <node> [name]  the person's own name for a pinned device (none: taken
+ *                          away). Kept in ark.names next to ark.pins, never sent
  * A node with no ark.key does not answer (asking never makes a key on the peer).
  * A record is taken only from the node asked, while the ask is open. */
 #ifndef PKERNEL_ARK_PEER_H
@@ -35,5 +37,14 @@ INT ark_peer_ask(UW node, void (*pr)(const char *));
 INT ark_peer_drop(UW node, void (*pr)(const char *));
 /* 4b-2: copy the pinned peers (node, ark public key), at most max; how many */
 INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max);
+/* the person's name for a pinned device; len 0 takes it away. 0 = kept, -1 = not
+ * written, -3 = an ask is open, -4 = not pinned (a name needs the key), -5 = not a name */
+INT ark_peer_name_set(UW node, const char *s, INT len);
+/* the same from the page: "<node> <name>" or "<node>"; -5 also when it is neither */
+INT ark_peer_name_http(const char *b, INT len);
+/* the name for JSON (`"` and `\` escaped, NUL ended), its length, 0 = none: of a pinned
+ * node, or (ark not NULL, node unused) of the pinned device with that ark public key */
+#define ARKPEER_NAME_JSON (2 * 48 + 1)
+INT ark_peer_name_json(UW node, const U1 *ark, char out[ARKPEER_NAME_JSON]);
 
 #endif

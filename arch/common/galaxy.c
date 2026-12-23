@@ -34,6 +34,7 @@
 #include "r3_vocab.h"    /* LM-8 (IX.3/IX.10): word<->id, GET /vocab        */
 #include "lm_self.h"     /* LM_SELF_REF / LM_SELF_ENTRY — /self.json       */
 #include "pfs_dag.h"     /* pfs_dag_read — lazy self lineage read          */
+#include "ark_peer.h"    /* the person's names for devices: /ark/peer/name  */
 #include "ark_profile.h" /* ark-profile v1: /manifesto, /profile, consent  */
 #include "swarm_stop.h"  /* 0-14 S2 stage 2b: POST /teach obeys the stop   */
 #include "modver.h"      /* module-version registry — GET /modules.json    */
@@ -1464,7 +1465,7 @@ IMPORT INT ark_key_backup_hex(char out[65]);
 IMPORT INT ark_key_backup_done(void);
 IMPORT INT ark_key_backup_is_done(void);
 IMPORT INT ark_heir_http_set(const char *hex);
-IMPORT INT ark_heir_http_get(char out[65]);
+IMPORT INT ark_heir_http_get(char out[65], char name[ARKPEER_NAME_JSON]);
 IMPORT INT ark_heir_http_dep(char *o, UW cap);
 IMPORT INT ark_heir_http_give(const char *b, INT len);
 IMPORT INT ark_heir_http_peers(char *o, UW cap);
@@ -1537,7 +1538,8 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
         return;
     }
-    INT is_heir = gx_streq(p, "/heir") ? 1 : gx_streq(p, "/heir/peers") ? 2 : gx_streq(p, "/heir/deposit") ? 3 : 0;
+    INT is_heir = gx_streq(p, "/heir") ? 1 : gx_streq(p, "/heir/peers") ? 2 : gx_streq(p, "/heir/deposit") ? 3
+                : gx_streq(p, "/peer/name") ? 4 : 0;
     if (!is_heir && !(p[0]=='/'&&p[1]=='r'&&p[2]=='e'&&p[3]=='c'&&(p[4]==0||p[4]=='/'||p[4]=='.'))) {
         gx_ark_status(slot, "404 Not Found", "not found"); return;
     }
@@ -1568,8 +1570,19 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         else gx_ark_written(slot, r, 0, 0);
         return;
     }
+    if (is_heir == 4) {                             /* the person's name for a device: "<node> <name>" */
+        if (!q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "POST only; the names are in /ark/heir/peers"); return; }
+        INT r = ark_peer_name_http(q->body, q->clen);
+        if (r == 0) gx_ark_status(slot, "200 OK", "ok");
+        else if (r == -5) gx_ark_status(slot, "400 Bad Request", "<node> <name>: 1 to 48 bytes, no control characters or direction marks");
+        else if (r == -4) gx_ark_status(slot, "409 Conflict", "the key of that device is not known yet");
+        else if (r == -3) gx_ark_status(slot, "503 Service Unavailable", "a device is being asked; try again");
+        else gx_ark_status(slot, "500 Internal Server Error", "not written");
+        return;
+    }
     if (is_heir) {                                  /* /ark/heir: the heir's public key */
-        char hx[65];
+        char hx[65], nm[ARKPEER_NAME_JSON];
+        nm[0] = 0;
         if (q->is_post) {
             INT r = gx_body_is(q, "clear") ? ark_heir_http_set(0)
                   : (q->body_len >= 64 && (q->body_len == 64 || q->body[64] == '\n' || q->body[64] == '\r'))
@@ -1578,13 +1591,14 @@ static void gx_ark_route(INT slot, GX_REQ *q)
             else if (r == -3) gx_ark_status(slot, "400 Bad Request", "64 hex (the heir's public key) or clear");
             else gx_ark_written(slot, r, 0, 0);
         } else {
-            INT r = ark_heir_http_get(hx);
+            INT r = ark_heir_http_get(hx, nm);
             char dp[160];                           /* the deposit: n k epoch stale alive checked */
             INT dr = r < 0 ? r : ark_heir_http_dep(dp, sizeof dp);
             if (r < 0 || dr < 0) gx_ark_written(slot, r < 0 ? r : dr, 0, 0);
             else {
                 gx_resp_head(slot, "200 OK", "application/json");
-                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\""); }
+                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\"");
+                              if (nm[0]) { gx_qs(slot, ",\"name\":\""); gx_qs(slot, nm); gx_qs(slot, "\""); } }
                 else gx_qs(slot, "{\"heir\":null");
                 gx_qs(slot, ",\"deposit\":"); gx_qs(slot, dp); gx_qs(slot, "}\n");
             }

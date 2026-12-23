@@ -267,6 +267,10 @@
   #argivelist label{display:flex;align-items:center;gap:8px;margin:0;padding:9px 6px;font-size:13px;
     color:#cdd6f4;border-bottom:1px solid #181825;cursor:pointer}
   #argivelist input{width:auto;margin:0;flex:none}
+  #argivelist .gvrow{display:flex;align-items:center;gap:8px}
+  #argivelist .gvrow label{flex:1;min-width:0;overflow-wrap:anywhere}
+  #argivelist .gvrow button{flex:none;font-size:12px;padding:5px 10px;background:#181825;color:#cdd6f4;
+    border:1px solid #313244;border-radius:6px;cursor:pointer}
   #molist .morow{padding:9px 6px;border-bottom:1px solid #181825;font-size:12px;color:#cdd6f4;
     display:flex;justify-content:space-between;align-items:center;gap:10px}
   #molist .morow button{background:#181825;color:#cdd6f4;border:1px solid #313244;
@@ -556,6 +560,9 @@ Object.assign(I18N.en,{
   gv_noanswer:"Device {d} did not answer, so nothing was deposited this time. Try again when it is running, or pick another.",
   gv_refused:"Device {d} has a different key from before, so nothing was deposited this time. Ask its owner whether they reinstalled it.",
   gv_error:"The shares could not be deposited. Try again.",
+  gv_nm:" ({n})", gv_name:"Name", hr_nm:"Your name for their device: {n}.",
+  gv_nameask:"Your own name for device {d}. It stays on this device and is not shown to anyone else. Leave it empty to remove it.",
+  gv_namebad:"Use a shorter name (up to 48 bytes) on one line.",
   hr_clearask:"Cancel? The person you chose will not receive your records any more. Shares already given to them cannot be taken back.",
   mo_h:"When your words helped", mo_none:"none yet",
   mo_line:"The words you taught, “{k} → {v}”, answered a question on another device ({d})",
@@ -603,6 +610,9 @@ Object.assign(I18N.ja,{
   gv_noanswer:"端末 {d} から返事が無かったので、今回は預けませんでした。動いているときにもう一度試すか、別の端末を選んでください。",
   gv_refused:"端末 {d} の鍵が前と違うので、今回は預けませんでした。入れ直したのかどうか、持ち主に確かめてください。",
   gv_error:"預けられませんでした。もう一度試してください。",
+  gv_nm:"（{n}）", gv_name:"呼び名", hr_nm:"その人の端末の呼び名は「{n}」です。",
+  gv_nameask:"端末 {d} の呼び名。この端末の中だけに残り、ほかの人には見えません。空にすると消えます。",
+  gv_namebad:"1 行で、もっと短い呼び名にしてください（日本語で 16 文字まで）。",
   hr_clearask:"取り消しますか？ 選んだ人は、あなたの記録を受け取れなくなります。もう渡した分け前は取り戻せません。",
   mo_h:"あなたの言葉が役に立った瞬間", mo_none:"まだありません",
   mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
@@ -2354,7 +2364,7 @@ async function arLoad(){
 // many are enough, how many run now (the node asks SWIM at the GET), the last check.
 function hrText(j){
   if(!j || !j.heir) return S("hr_none");
-  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8)), d=/*HR-DEP*/j.deposit;
+  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8))+(j.name?" "+S("hr_nm").split("{n}").join(j.name):""), d=/*HR-DEP*/j.deposit;
   if(!d) return t+" "+S("hr_nodep");
   if(d.stale) return t+" "+S("hr_stale");
   if(/*HR-REPICK*/d.repick) return t+" "+S("hr_repick");
@@ -2373,6 +2383,22 @@ async function hrLoad(){
 // none is ticked for the person. The node asks each one for its key first, which takes
 // seconds: the answer of the POST only says it began, the state says how it ended.
 let gvRows=[], gvTimer=0, gvLast="";
+// The person's own names ("name" in the reply, only for a device whose key is known;
+// POST /ark/peer/name). The number always stays in front of the name: the number is
+// what the owner of the device can confirm.
+let gvNames=new Map();
+function gvNum(n,nm){ return /*NM-NUM*/n+(nm?S("gv_nm").split("{n}").join(nm):""); }
+function gvWho(n){ return gvNum(String(n),gvNames.get(n)); }
+function gvDev(n){ return S("gv_dev").split("{d}").join(gvWho(n)); }
+async function gvName(n){
+  const v=prompt(S("gv_nameask").split("{d}").join(n), gvNames.get(n)||"");
+  if(v===null) return;
+  try{
+    const r=await fetch("/ark/peer/name",{method:"POST",body:(n+" "+v.trim()).trim()});
+    if(r.ok){ arErr(""); hrLoad(); }
+    else arErr(r.status===400 ? S("gv_namebad") : S("ae_fail")+" ("+r.status+")");
+  }catch(_){ arErr(S("ae_fail")); }
+}
 async function gvLoad(heir){
   clearTimeout(gvTimer);
   const $=id=>document.getElementById(id);
@@ -2383,16 +2409,24 @@ async function gvLoad(heir){
   $("argive").style.display="";
   const keep=new Set([...document.querySelectorAll("#argivelist input:checked")].map(e=>+e.value));
   gvRows=j.peers.filter(x=>x.alive);
+  gvNames=new Map(j.peers.filter(x=>x.name).map(x=>[x.node,x.name]));
   const few=gvRows.length<3, asking=j.state==="asking";
   $("argivet").textContent = few ? S("gv_alone") : S("gv_t").split("{me}").join(j.me);
   const box=$("argivelist"); box.innerHTML="";
   if(!few) for(const x of gvRows){
     const l=document.createElement("label"), c=document.createElement("input");
     c.type="checkbox"; c.value=String(x.node); c.checked=/*GV-TICK*/keep.has(x.node); c.disabled=asking;
-    l.append(c, S("gv_dev").split("{d}").join(x.node)); box.appendChild(l);
+    const t=gvDev(x.node);
+    l.append(c, /*NM-TEXT*/t);
+    const row=document.createElement("div"); row.className="gvrow"; row.appendChild(l);
+    if(x.pinned){
+      const b=document.createElement("button"); b.textContent=S("gv_name"); b.dataset.node=x.node;
+      b.disabled=asking; b.onclick=()=>gvName(x.node); row.appendChild(b);
+    }
+    box.appendChild(row);
   }
   $("argiveset").style.display = few ? "none" : ""; $("argiveset").disabled=asking;
-  $("argivest").textContent = j.state==="idle" ? "" : S("gv_"+j.state).split("{d}").join(j.at);
+  $("argivest").textContent = j.state==="idle" ? "" : S("gv_"+j.state).split("{d}").join(gvWho(j.at));
   if(asking) gvTimer=setTimeout(()=>gvLoad(true),2000);
   else if(gvLast==="asking" && j.state==="done"){ gvLast="done"; hrLoad(); }   // the new numbers
   gvLast=j.state;
@@ -2400,7 +2434,7 @@ async function gvLoad(heir){
 document.getElementById("argiveset").onclick=async()=>{
   const pick=[...document.querySelectorAll("#argivelist input:checked")].map(e=>+e.value);
   if(pick.length<3 || pick.length>5){ arErr(S("gv_pick")); return; }
-  if(!confirm(S("gv_ask").split("{d}").join(pick.map(n=>S("gv_dev").split("{d}").join(n)).join(", ")))) return;
+  if(!confirm(S("gv_ask").split("{d}").join(pick.map(gvDev).join(", ")))) return;
   try{
     const r=await fetch("/ark/heir/deposit",{method:"POST",body:/*GV-PICK*/pick.join(" ")});
     if(r.ok){ arErr(""); gvLast="asking"; gvLoad(true); } else arErr(S("ae_fail")+" ("+r.status+")");
