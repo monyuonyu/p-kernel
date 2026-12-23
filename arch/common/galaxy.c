@@ -39,6 +39,7 @@
 #include "modver.h"      /* module-version registry — GET /modules.json    */
 #include "interocept.h"  /* interoception: me.s_n / me.s_axis (the mood)    */
 #include "gx_sha1.h"     /* §3.7 chat-ws: RFC 6455 handshake (SHA1+base64) */
+#include "tool_pick.h"   /* track D, D1: "open the calculator" (a fixed table) */
 #include "kernel.h"
 #include <tmonitor.h>    /* tm_putstring — the boot-time KAT verdict line   */
 
@@ -459,6 +460,9 @@ static void gx_sse_event(INT slot, const UI_EVENT *e)
 /*     - a chat reply STREAM: zero or more {"type":"tok","text":"<chunk>"}*/
 /*       frames (as the resident baby generates), then exactly one        */
 /*       {"type":"done"}.  text is JSON-escaped raw bytes.                */
+/*     - or, for a message that asks for a tool (tool_pick.c, a fixed    */
+/*       table; the student is not asked and did not choose), one         */
+/*       {"type":"tool","kind":"calc"|"note"|"timer","sec":N} then done.*/
 /*   client->server (TEXT, MASKED per RFC 6455) JSON objects:            */
 /*     - {"t":"chat","text":"<free-text message>"}  -> the resident       */
 /*       student speaks (its OWN byte-level generation; pure-A, the       */
@@ -514,16 +518,40 @@ static void ws_str(const char *s)
     }
 }
 
+/* the length of the UTF-8 character at s (n bytes left), 0 = not a whole one */
+static INT gx_utf8_len(const unsigned char *s, INT n)
+{
+    unsigned char c = s[0];
+    INT k = c < 0x80 ? 1 : (c >= 0xC2 && c <= 0xDF) ? 2 : (c & 0xF0) == 0xE0 ? 3
+          : (c >= 0xF0 && c <= 0xF4) ? 4 : 0;
+    if (k == 0 || k > n) return 0;
+    for (INT i = 1; i < k; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && s[1] < 0xA0) || (c == 0xED && s[1] > 0x9F) ||      /* overlong, */
+        (c == 0xF0 && s[1] < 0x90) || (c == 0xF4 && s[1] > 0x8F)) return 0; /* surrogate */
+    return k;
+}
+
 /* JSON-escape a run of raw BYTES (length n) into the stage. Same escapes as
  * ws_str but length-delimited, for the chat tok stream where the baby emits
- * arbitrary bytes (partial UTF-8, control chars). Bytes >= 0x20 (incl. the
- * high half of multibyte UTF-8 sequences) pass through verbatim so the page
- * can reassemble them; control bytes < 0x20 (other than the named ones) are
- * shown as a space so they can't break the frame. */
+ * arbitrary bytes (partial UTF-8, control chars). Control bytes < 0x20 (other
+ * than the named ones) are shown as a space so they can't break the frame.
+ * A byte that is not part of a whole UTF-8 character becomes U+FFFD: a WebSocket
+ * TEXT frame must be valid UTF-8 (RFC 6455 8.1), and a browser that gets another
+ * one drops the connection. Until 2026-12-23 the bytes went out as they were, so
+ * a baby's reply closed the page's socket and was never shown. */
 static void ws_strn(const char *s, INT n)
 {
     for (INT i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
+#ifndef GX_NC_RAW_UTF8              /* falsifier: the bytes as they are -> T4 red */
+        if (c >= 0x80) {
+            INT k = gx_utf8_len((const unsigned char *)s + i, n - i);
+            if (k == 0) { ws_s("\xEF\xBF\xBD"); continue; }
+            for (INT q = 0; q < k; q++) ws_putc(s[i + q]);
+            i += k - 1;
+            continue;
+        }
+#endif
         if (c == '"' || c == '\\') { ws_putc('\\'); ws_putc((char)c); }
         else if (c == '\n') ws_s("\\n");
         else if (c == '\r') ws_s("\\r");
@@ -950,8 +978,15 @@ static void gx_serve_page(INT slot)
 {
     /* the page can exceed GX_OUTBUF; write headers then stream the body
      * straight through galaxy_io_write in chunks (best-effort; a browser
-     * reads it). */
-    gx_resp_head(slot, "200 OK", "text/html");
+     * reads it).
+     * frame-src 'none' (track D, D1): a tool runs in a srcdoc frame. Its sandbox and
+     * its own CSP do not stop it from moving ITSELF to another address, with data in
+     * the URL; the page's frame-src does (measured in Chromium 151, audit-306). */
+    gx_qs(slot, "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n"
+#ifndef TOOL_NC_NO_FRAME_SRC        /* falsifier -> T5-nav red */
+                "Content-Security-Policy: frame-src 'none'\r\n"
+#endif
+                "Connection: close\r\n\r\n");
     gx_flush(slot);
     UW off = 0;
     while (off < galaxy_page_len) {
@@ -1327,6 +1362,23 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
         char text[256];
         INT tl = gx_json_field(msg, n, "text", text, (INT)sizeof text);
         if (tl < 0) tl = 0;
+
+        /* track D, D1: a message that asks for a tool gets the tool. A fixed table
+         * decides (tool_pick.c); the frame carries no words, so nothing here can
+         * pass for the student's own voice. */
+        int sec = 0, kind = tool_pick(text, (int)tl, &sec);
+        if (kind != TOOL_NONE) {
+            ws_reset();
+            ws_s("{\"type\":\"tool\",\"kind\":\"");
+            ws_s(kind == TOOL_CALC ? "calc" : kind == TOOL_NOTE ? "note" : "timer");
+            ws_s("\",\"sec\":"); ws_dec((UW)sec);
+            ws_s("}");
+            gx_ws_send_stage(slot);
+            ws_reset();
+            ws_s("{\"type\":\"done\"}");
+            gx_ws_send_stage(slot);
+            return;
+        }
 
         g_chat_slot = slot;
         int produced = student_chat_generate(text, (int)tl, gx_chat_chunk, 0);
