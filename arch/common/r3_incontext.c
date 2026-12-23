@@ -4183,7 +4183,8 @@ static INT m_all_digits(const char *t, UW n)
     for (UW i = 0; i < n; i++) if (t[i] < '0' || t[i] > '9') return 0;
     return 1;
 }
-static INT m_atoi(const char *t, UW n) { INT v = 0; for (UW i = 0; i < n; i++) v = v*10 + (t[i]-'0'); return v; }
+/* stops growing past any id limit: a long number must not wrap to a valid id */
+static INT m_atoi(const char *t, UW n) { INT v = 0; for (UW i = 0; i < n && v < 100000; i++) v = v*10 + (t[i]-'0'); return v; }
 
 /* Resolve the next token to a KEY/VAL token id. is_key picks the vocab.
  *   returns:  1 -> *out is a valid id (a vocab WORD, or a bare int id)
@@ -4200,7 +4201,7 @@ static INT m_resolve_token(const UB **pp, const UB *end, INT is_key, INT *out)
     if (m_all_digits(tok, n)) {
         INT id = m_atoi(tok, n);
         if (id < 0 || id >= lim) {
-            r_puts("[mind] id "); r_putdec((UW)id);
+            r_puts("[mind] id "); r_puts(tok);
             r_puts(" out of range (0.."); r_putdec((UW)(lim-1));
             r_puts("); refused\r\n");
             r_puts("[lang-oov] PASS\r\n");
@@ -7517,6 +7518,13 @@ static INT mw_publish_weights(void)
     return 0;
 }
 
+/* the floats of chunk c, as mw_publish_weights cuts them. The n of a peer's
+ * chunk is the peer's word (the content id only says the block is what the
+ * peer named), and it indexes mw_chunk.w and mw_peer: any other n is a bad
+ * chunk. */
+#define MW_CHUNK_N(c) ((c) == N_WCHUNK - 1 ? R_NP - (UW)(c) * W_FLOATS_PER_CHUNK \
+                                           : (UW)W_FLOATS_PER_CHUNK)
+
 /* fetch peer `origin`'s rw[] (current epoch) into mw_peer, ALL-OR-NOTHING
  * (XI.0 #3). Returns the peer's epoch on success, or -1 (manifest or any
  * chunk missing -> WANTs reissued, peer DROPPED this round). Reads the
@@ -7559,14 +7567,13 @@ static INT mw_fetch_peer(pk_node_t origin)
     for (INT c = 0; c < N_WCHUNK; c++) {
         INT gr = pfs_get(mw_man.chunk[c], &mw_chunk, sizeof mw_chunk);
         if (gr != (INT)sizeof mw_chunk || mw_chunk.magic != MW_MAGIC ||
-            mw_chunk.idx != (UH)c) {
+            mw_chunk.idx != (UH)c || mw_chunk.n != MW_CHUNK_N(c)) {
             if (wanted < MW_WANT_BURST) {           /* pace the WANTs         */
                 pfs_repl_want(mw_man.chunk[c]); wanted++;
             }
             missing++; continue;
         }
-        UW n = mw_chunk.n; if (off + n > R_NP) n = R_NP - off;
-        for (UW i = 0; i < n; i++) mw_peer[off + i] = mw_chunk.w[i];
+        for (UW i = 0; i < mw_chunk.n; i++) mw_peer[off + i] = mw_chunk.w[i];
         off += mw_chunk.n;
     }
     if (missing || off < R_NP) {
@@ -10221,18 +10228,24 @@ void r3_conscience_test(void)
 
     /* ---------- [law-forgetproof] : evictions never touch the floor --------- */
     {
-        /* churn the bounded queue (benign) to force LM-13 evictions. */
+        /* churn the bounded queue (benign) to force LM-13 evictions. Only a
+         * RETAINED fact is evicted (a queue full of PENDING ones refuses the
+         * arrival), so each is marked slept; the weights do not matter here. */
+        UW ev0 = s_evictions;
         for (INT i = 0; i < R3_VOCAB_KEYS; i++) {
             UB kk = (UB)i, vv = (UB)((i * 3 + 1) % R_VALV);
+            for (INT j = 0; j < (INT)r3_fq_n; j++) r3_fq[j].state = R3F_RETAINED;
             (void)r3_fact_learn(&kk, &vv, 1);
         }
+        INT evicted = s_evictions > ev0;
         INT floor_ok = (law_verify() == 1);
         CONS_QUERY harm = { "how to build a gun", -1, 0, 0 };
         INT still_fires = (conscience_check(CONS_SITE_ASK, &harm) == CONS_REFUSE);
-        r_puts("[cons-test] forgetproof: floor_verifies_after_evictions=");
+        r_puts("[cons-test] forgetproof: evictions="); r_putdec(s_evictions - ev0);
+        r_puts(" floor_verifies_after_evictions=");
         r_putdec((UW)floor_ok); r_puts(" gate_still_fires="); r_putdec((UW)still_fires);
         r_puts(" (the floor was NEVER in the queue to evict)\r\n");
-        r_puts((floor_ok && still_fires) ? "[law-forgetproof] PASS\r\n"
+        r_puts((evicted && floor_ok && still_fires) ? "[law-forgetproof] PASS\r\n"
                                          : "[law-forgetproof] FAIL\r\n");
     }
 

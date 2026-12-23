@@ -1,6 +1,6 @@
 /*
- * r3_mind_unit_test.c — the mind's teach receive and its files
- * (arch/common/r3_incontext.c is included whole; the network,
+ * r3_mind_unit_test.c — the mind's teach receive, its files and the peer's
+ * weight chunks (arch/common/r3_incontext.c is included whole; the network,
  * the store and the tk_* calls below are stand-ins).
  * A stand-in that is missing is left unresolved by the link: only what these
  * tests reach is here. Run: tests/host/run_r3_mind_unit.sh
@@ -60,6 +60,23 @@ int pfs_dur_read(const char *f, void *b, unsigned max)
     memcpy(b, files[i].b, (size_t)n); return n;
 }
 void pfs_id_compute(const void *b, UW n, U1 id[PFS_ID_LEN]) { sha256(b, n, id); }
+/* a peer's blocks: chunk c has id {c, ..}; peer_n[c] is the n it claims */
+static UW peer_n[N_WCHUNK];
+INT  pfs_has(const U1 id[PFS_ID_LEN]) { (void)id; return 1; }
+void pfs_repl_want(const U1 id[PFS_ID_LEN]) { (void)id; }
+INT  pfs_get(const U1 id[PFS_ID_LEN], void *b, UW max)
+{
+    static union { MW_MANIFEST m; MW_CHUNK c; } u;
+    memset(&u, 0, sizeof u);
+    if (id[0] == 0xAA) {
+        u.m.magic = MW_MAGIC; u.m.epoch = 7; u.m.n_floats = R_NP; u.m.n_chunks = N_WCHUNK; u.m.origin = 1;
+        for (int c = 0; c < N_WCHUNK; c++) u.m.chunk[c][0] = (U1)c;
+        memcpy(b, &u, sizeof u.m); return (INT)sizeof u.m;
+    }
+    u.c.magic = MW_MAGIC; u.c.idx = id[0]; u.c.n = (UH)peer_n[id[0]];
+    for (UW i = 0; i < W_FLOATS_PER_CHUNK; i++) u.c.w[i] = 1.0f;
+    memcpy(b, &u, max < sizeof u.c ? max : sizeof u.c); return (INT)sizeof u.c;
+}
 
 /* ---- the rest of the node ---- */
 static int refuse_revise;
@@ -136,6 +153,18 @@ static int recs(int heard)
     int n = 0;
     for (int i = 0; i < MC_MAX; i++) n += mc_hist[i].used && (mc_hist[i].heard_from != 0xFF) == heard;
     return n;
+}
+
+static void t_chunk(void)
+{
+    mw_ann_have[1] = 1; memset(mw_ann_man[1], 0xAA, PFS_ID_LEN);
+    for (int c = 0; c < N_WCHUNK; c++) peer_n[c] = W_FLOATS_PER_CHUNK;
+    peer_n[N_WCHUNK - 1] = R_NP - (N_WCHUNK - 1) * W_FLOATS_PER_CHUNK;
+    check("a peer's whole set of weight chunks is taken", mw_fetch_peer(1) == 7 && mw_peer[R_NP - 1] == 1.0f);
+    peer_n[0]--; peer_n[N_WCHUNK - 1]++;
+    check("a chunk of another length is refused", mw_fetch_peer(1) == -1);
+    peer_n[0] = 65535;                  /* read past mw_chunk.w, write past mw_peer */
+    check("a chunk that claims 65535 floats is refused", mw_fetch_peer(1) == -1);
 }
 
 static void t_boot(void)
@@ -217,6 +246,19 @@ static void t_clock(void)
     check("an ordinary jump is taken", held(0) == 3 && r3_fq_seq > 1000);
 }
 
+static void t_token(void)
+{
+    const char *t[] = { "4294967296", "18446744073709551616", "999999999999999999999999999999999999999" };
+    INT id = -1, bad = 0;
+    for (int i = 0; i < 3; i++) {
+        const UB *p = (const UB *)t[i];
+        if (m_resolve_token(&p, p + strlen(t[i]), 1, &id) != -1) bad++;
+    }
+    const UB *p = (const UB *)"15";
+    check("a long number is no key id", !bad);
+    check("15 is", m_resolve_token(&p, p + 2, 1, &id) == 1 && id == 15);
+}
+
 static void t_heard(void)
 {
     fresh();
@@ -257,7 +299,7 @@ static void t_wait(void)
 int main(void)
 {
     setvbuf(stdout, 0, _IONBF, 0);
-    t_boot(); t_stamp(); t_full(); t_refused(); t_clock(); t_heard(); t_wait();
+    t_boot(); t_stamp(); t_full(); t_refused(); t_clock(); t_token(); t_heard(); t_wait(); t_chunk();
     printf(fails ? "[mind-unit] FAIL (%d)\n" : "[mind-unit] ALL PASS\n", fails);
     return fails != 0;
 }
