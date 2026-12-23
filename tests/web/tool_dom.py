@@ -240,8 +240,10 @@ def main():
             br = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
             print("[tool-dom] note chromium %s" % br.version, flush=True)
             pg = br.new_context(viewport={"width": 411, "height": 800}, locale="ja-JP").new_page()
-            pg.on("console", lambda m: print("[tool-dom] note console: %s" % m.text[:160], flush=True)
-                  if m.type == "error" else None)
+            # the browser's own errors, without the node's pass and without T5's refusals
+            pg.on("console", lambda m: print("[tool-dom] note console: %s"
+                  % m.text.replace(tok, "<pass>")[:240], flush=True)
+                  if m.type == "error" and str(SINK) not in m.text else None)
             pg.on("pageerror", lambda e: print("[tool-dom] note pageerror: %s" % str(e)[:200], flush=True))
             pg.goto(BASE + "/#t=" + tok, wait_until="load")
             # the first run's pictures and consent cover the page: close them (the ark

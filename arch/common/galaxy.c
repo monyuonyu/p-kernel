@@ -518,15 +518,8 @@ static void ws_str(const char *s)
     }
 }
 
-/* JSON-escape a run of raw BYTES (length n) into the stage. Same escapes as
- * ws_str but length-delimited, for the chat tok stream where the baby emits
- * arbitrary bytes (partial UTF-8, control chars). Control bytes < 0x20 (other
- * than the named ones) are shown as a space so they can't break the frame.
- * A byte that is not part of a whole UTF-8 character becomes U+FFFD: a WebSocket
- * TEXT frame must be valid UTF-8 (RFC 6455 8.1), and a browser that gets another
- * one drops the connection. Until 2026-12-23 the bytes went out as they were, so
- * a baby's reply closed the page's socket and was never shown. */
-static INT gx_utf8_len(const unsigned char *s, INT n)    /* 0 = not a character */
+/* the length of the UTF-8 character at s (n bytes left), 0 = not a whole one */
+static INT gx_utf8_len(const unsigned char *s, INT n)
 {
     unsigned char c = s[0];
     INT k = c < 0x80 ? 1 : (c >= 0xC2 && c <= 0xDF) ? 2 : (c & 0xF0) == 0xE0 ? 3
@@ -538,6 +531,14 @@ static INT gx_utf8_len(const unsigned char *s, INT n)    /* 0 = not a character 
     return k;
 }
 
+/* JSON-escape a run of raw BYTES (length n) into the stage. Same escapes as
+ * ws_str but length-delimited, for the chat tok stream where the baby emits
+ * arbitrary bytes (partial UTF-8, control chars). Control bytes < 0x20 (other
+ * than the named ones) are shown as a space so they can't break the frame.
+ * A byte that is not part of a whole UTF-8 character becomes U+FFFD: a WebSocket
+ * TEXT frame must be valid UTF-8 (RFC 6455 8.1), and a browser that gets another
+ * one drops the connection. Until 2026-12-23 the bytes went out as they were, so
+ * a baby's reply closed the page's socket and was never shown. */
 static void ws_strn(const char *s, INT n)
 {
     for (INT i = 0; i < n; i++) {
