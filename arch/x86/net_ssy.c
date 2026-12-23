@@ -20,7 +20,9 @@
 #include "p_syscall.h"
 #include "netstack.h"
 #include "vfs.h"
+#include "pk_nosw.h"
 #include "net_ssy.h"
+#include "user_range.h"   /* ISO-USERPTR: the packets and buffers are ring-3 pointers */
 #include <syscall.h>
 #include <tmonitor.h>
 
@@ -75,6 +77,7 @@ static const udp_recv_fn udp_cbs[UDP_BIND_MAX] = {
 
 typedef struct {
     TCP_CONN *conn;
+    UB        busy;         /* taken: connected, or a connect is waiting */
     ID        owner_tid;    /* task that called SYS_TCP_CONNECT       */
 } USR_TCP_SLOT;
 
@@ -96,10 +99,15 @@ static void net_cleanupfn(ID tskid)
     }
     /* Close all TCP connections owned by this task */
     for (INT i = 0; i < USR_TCP_MAX; i++) {
-        if (usr_tcp[i].conn != NULL && usr_tcp[i].owner_tid == tskid) {
-            tcp_close(usr_tcp[i].conn);
-            tcp_free(usr_tcp[i].conn);
-            usr_tcp[i].conn = NULL;
+        if (usr_tcp[i].busy && usr_tcp[i].owner_tid == tskid) {
+            /* conn is set as soon as the connect starts, so a task killed
+             * while it waits for the peer does not leak its connection */
+            if (usr_tcp[i].conn != NULL) {
+                tcp_close(usr_tcp[i].conn);
+                tcp_free(usr_tcp[i].conn);
+                usr_tcp[i].conn = NULL;
+            }
+            usr_tcp[i].busy = 0;
         }
     }
 }
@@ -143,14 +151,17 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_UDP_SEND: {
         PK_UDP_SEND *pk = (PK_UDP_SEND *)(UW)arg0;
-        if (!pk) return -1;
+        if (!pk || !user_range_ok(pk, sizeof(*pk)) ||
+            (pk->len && !user_range_ok((const void *)(UW)pk->buf_ptr, pk->len)))
+            return -1;
         return udp_send(pk->dst_ip, pk->src_port, pk->dst_port,
                         (const UB *)pk->buf_ptr, pk->len);
     }
 
     case SYS_UDP_RECV: {
         PK_UDP_RECV *pk = (PK_UDP_RECV *)(UW)arg0;
-        if (!pk) return -1;
+        if (!pk || !user_range_ok(pk, sizeof(*pk)) ||
+            !user_range_ok((const void *)(UW)pk->buf_ptr, pk->buflen)) return -1;
 
         INT slot = -1;
         for (INT i = 0; i < UDP_BIND_MAX; i++) {
@@ -197,32 +208,43 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TCP_CONNECT: {
         PK_TCP_CONNECT *pk = (PK_TCP_CONNECT *)(UW)arg0;
-        if (!pk) return -1;
+        if (!pk || !user_range_ok(pk, sizeof(*pk))) return -1;
 
+        /* Take the slot before the connect waits (up to 10 s): another task
+         * must not get the same handle meanwhile. */
         INT slot = -1;
+        PK_NOSW_ENTER();
         for (INT i = 0; i < USR_TCP_MAX; i++) {
-            if (!usr_tcp[i].conn) { slot = i; break; }
+            if (!usr_tcp[i].busy) {
+                usr_tcp[i].busy      = 1;
+                usr_tcp[i].conn      = NULL;
+                usr_tcp[i].owner_tid = knl_ctxtsk->tskid;
+                slot = i;
+                break;
+            }
         }
+        PK_NOSW_LEAVE();
         if (slot < 0) return -1;
 
-        TCP_CONN *conn = NULL;
-        if (tcp_connect(pk->dst_ip, pk->dst_port, &conn) < 0 || !conn)
+        if (tcp_connect(pk->dst_ip, pk->dst_port, &usr_tcp[slot].conn) < 0) {
+            usr_tcp[slot].conn = NULL;
+            usr_tcp[slot].busy = 0;
             return -1;
-
-        usr_tcp[slot].conn      = conn;
-        usr_tcp[slot].owner_tid = knl_ctxtsk->tskid;
+        }
         return slot;
     }
 
     case SYS_TCP_WRITE: {
         INT h = (INT)arg0;
         if (h < 0 || h >= USR_TCP_MAX || !usr_tcp[h].conn) return -1;
+        if (!user_range_ok((const void *)(UW)arg1, (UH)arg2)) return -1;
         return tcp_write(usr_tcp[h].conn, (const UB *)(UW)arg1, (UH)arg2);
     }
 
     case SYS_TCP_READ: {
         PK_TCP_READ *pk = (PK_TCP_READ *)(UW)arg0;
-        if (!pk) return -1;
+        if (!pk || !user_range_ok(pk, sizeof(*pk)) || pk->buflen < 0 ||
+            !user_range_ok((const void *)(UW)pk->buf_ptr, (UW)pk->buflen)) return -1;
         INT h = pk->handle;
         if (h < 0 || h >= USR_TCP_MAX || !usr_tcp[h].conn) return -1;
         return tcp_read(usr_tcp[h].conn, (UB *)(UW)pk->buf_ptr,
@@ -235,6 +257,7 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
         tcp_close(usr_tcp[h].conn);
         tcp_free(usr_tcp[h].conn);
         usr_tcp[h].conn = NULL;
+        usr_tcp[h].busy = 0;
         return 0;
     }
 
@@ -267,6 +290,7 @@ void net_ssy_init(void)
     for (INT i = 0; i < UDP_BIND_MAX; i++) usr_udp[i].in_use = 0;
     for (INT i = 0; i < USR_TCP_MAX;  i++) {
         usr_tcp[i].conn      = NULL;
+        usr_tcp[i].busy      = 0;
         usr_tcp[i].owner_tid = 0;
     }
 

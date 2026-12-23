@@ -638,15 +638,17 @@ INT tcp_connect(UW ip, UH port, TCP_CONN **out)
     c->rx_len      = 0;
     c->state       = TCP_SYN_SENT;
     c->active      = 1;
+    *out = c;       /* from here on the owner can free it if we are killed */
 
     tcp_send_raw(c, TCP_SYN, NULL, 0);
 
     /* Wait up to 10 s for ESTABLISHED */
     for (INT i = 0; i < 100; i++) {
         tk_wai_sem(c->sem, 1, 100);
-        if (c->state == TCP_ESTABLISHED) { *out = c; return 0; }
+        if (c->state == TCP_ESTABLISHED) return 0;
         if (c->state == TCP_CLOSED || c->state == TCP_CLOSED_RST) break;
     }
+    *out = NULL;
     tcp_free(c);
     return -1;
 }
@@ -711,7 +713,7 @@ void tcp_free(TCP_CONN *c)
 /* UDP                                                                 */
 /* ------------------------------------------------------------------ */
 
-#define UDP_MAX_SOCKS  8
+#define UDP_MAX_SOCKS  16   /* the kernel binds 7 at boot, raft 1, net_ssy up to 4 */
 
 static struct {
     UH          port;
