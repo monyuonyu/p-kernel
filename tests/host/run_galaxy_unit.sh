@@ -20,7 +20,7 @@ unit() {  # <test> <more sources and flags>...
     else echo "$t: build FAIL"; rc=1; fi
 }
 unit ai_job_unit_test
-unit galaxy_unit_test -no-pie -Wl,--unresolved-symbols=ignore-all
+unit galaxy_unit_test "$C/tool_pick.c" -no-pie -Wl,--unresolved-symbols=ignore-all
 for f in ark_crypto ed25519 ark_depo ark_reshare ark_shamir; do      # apart: their headers are the host's
     gcc -std=gnu11 -g -O1 -w -no-pie -D_TK_HOSTED_LIBC_ -I"$C/include" -c -o "$W/$f.o" "$C/$f.c" || rc=1
 done
