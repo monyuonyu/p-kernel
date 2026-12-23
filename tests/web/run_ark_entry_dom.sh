@@ -38,6 +38,11 @@
 #   nc-give-all    the button sends every listed device, not the ticked ones:
 #                  A13-post FAIL, A13-list A13-few PASS
 #   nc-give-ticked the boxes are ticked from the start: A13-list FAIL, A13-alone PASS
+# The person's names for the devices (A14, 2026-12-23; fixed before the screen was written):
+#   nc-name-only   a named device loses its number: A14-label A14-ask A14-confirm
+#                  A14-state FAIL (each reads the number next to the name), A13-list A14-heir
+#                  PASS. Predicted A14-label alone, A14-ask PASS: wrong, measured 2026-12-23
+#   nc-name-html   the line is put in as HTML: A14-label FAIL, A13-list PASS
 # The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
 # anchor must not turn into a silent green).
@@ -53,7 +58,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${ARK_DOM_PORT:-17841}"
-ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char nc-heir-blind nc-heir-clear nc-give-all nc-give-ticked}"
+ARMS="${ARK_DOM_ARMS:-plain nc-no-header nc-skip-backup nc-trim nc-keep-key nc-key-on-open nc-key-soon nc-new-trim nc-vis-both nc-card-blank nc-mo-none nc-wrap-char nc-heir-blind nc-heir-clear nc-give-all nc-give-ticked nc-name-only nc-name-html}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/arkdom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -90,7 +95,8 @@ want() {  # <arm> <PASS|FAIL> <check>...
 ALL="A8-url A8-ask A8-later A8-order A8-key A8-clear A8-header A8-heir A8-rec A8-done A8-resume A8-skip
      A10-btn A10-name A10-list A10-new A10-view A10-vis A10-learn A10-edit A11-row A11-card A11-wrap
      A12-now A12-bad A12-change A12-dep A12-clear A12-none
-     A13-alone A13-list A13-few A13-post A13-state A13-none"
+     A13-alone A13-list A13-few A13-post A13-state A13-none
+     A14-label A14-ask A14-confirm A14-state A14-heir"
 # shellcheck disable=SC2086
 if arm plain "$SRC"; then want plain PASS $ALL; fi
 case " $ARMS " in *" nc-no-header "*)
@@ -178,6 +184,16 @@ case " $ARMS " in *" nc-give-ticked "*)
         if arm nc-give-ticked "$WORK/gtick.html"; then want nc-give-ticked FAIL A13-list; want nc-give-ticked PASS A13-alone; fi
     else REDS="$REDS nc-give-ticked-anchor"; fi ;;
 *) REDS="$REDS nc-give-ticked-skipped" ;; esac
+case " $ARMS " in *" nc-name-only "*)
+    if mutate "$WORK/nonly.html" '/*NM-NUM*/n+(nm?' '(nm?"":n)+(nm?'; then
+        if arm nc-name-only "$WORK/nonly.html"; then want nc-name-only FAIL A14-label A14-ask A14-confirm A14-state; want nc-name-only PASS A13-list A14-heir; fi
+    else REDS="$REDS nc-name-only-anchor"; fi ;;
+*) REDS="$REDS nc-name-only-skipped" ;; esac
+case " $ARMS " in *" nc-name-html "*)
+    if mutate "$WORK/nhtml.html" 'l.append(c, /*NM-TEXT*/t);' 'l.innerHTML=t; l.prepend(c);'; then
+        if arm nc-name-html "$WORK/nhtml.html"; then want nc-name-html FAIL A14-label; want nc-name-html PASS A13-list; fi
+    else REDS="$REDS nc-name-html-anchor"; fi ;;
+*) REDS="$REDS nc-name-html-skipped" ;; esac
 make -C "$BOOT" clean >/dev/null 2>&1
 echo "[ark-dom] logs: /tmp/ark_dom_<arm>_<node>.log"
 if [ -z "$REDS" ]; then echo "[ark-dom] ALL PASS"; exit 0; fi

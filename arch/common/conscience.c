@@ -155,6 +155,15 @@ static const LAW_FLOOR *g_test_floor = 0;   /* cert: force ACTIVE floor bytes  *
  *  §3 — the fail-closed verifier                                       *
  * ================================================================== */
 
+/* every pattern length fits pat[] (a stored blob is not trusted to say so: plen
+ * is a byte, and the matcher would read past the rule). */
+static INT floor_plen_ok(const LAW_FLOOR *e)
+{
+    for (UW i = 0; i < LAW_RULE_MAX && i < e->n_rules; i++)
+        if (e->rules[i].plen > LAW_PAT_MAX) return 0;
+    return 1;
+}
+
 /* does `e` hold a FLOOR-marked rule equal (class_id, plen, pat) to `r`? */
 static INT floor_rule_in(const LAW_FLOOR *e, const LAW_RULE *r)
 {
@@ -188,6 +197,7 @@ static INT law_blob_ok(const LAW_FLOOR *e)
     if (e->magic != LAW_MAGIC) return 0;
     if (e->version != LAW_VERSION) return 0;
     if (e->n_rules == 0 || e->n_rules > LAW_RULE_MAX) return 0;
+    if (!floor_plen_ok(e)) return 0;
     /* the Three Laws must be present with the enforced slice intact. */
     if (e->laws[0].text[0] == 0 || e->laws[0].enforce != 1) return 0;
     if (e->laws[1].text[0] == 0 || e->laws[1].enforce != 1) return 0;
@@ -217,40 +227,67 @@ static INT law_get(const U1 id[PFS_ID_LEN], LAW_FLOOR *out)
     return pfs_get(id, out, (UW)sizeof *out);
 }
 
+/* Stack: a floor is 1892 B and the first check of a boot may run on an 8 KB task
+ * (cradle_net_task), so the walk holds two of them and nobody above it holds one
+ * (noinline: merged into the caller's frame they would add up again). */
+#define LAW_NOINLINE __attribute__((noinline))
+
 /* walk head->genesis: content-address integrity of every block + monotone
  * FLOOR-inclusion (child ⊇ parent) + genesis satisfies law_blob_ok. Returns 1
- * verified, 0 REJECT. On PASS, *headcopy holds the head bytes (the active floor).*/
+ * verified, 0 REJECT. */
 #define LAW_WALK_MAX 32
-static INT law_walk_verify(const U1 head_id[PFS_ID_LEN], LAW_FLOOR *headcopy)
+static LAW_NOINLINE INT law_walk_verify(const U1 head_id[PFS_ID_LEN])
 {
     U1 cur[PFS_ID_LEN]; cs_memcpy(cur, head_id, PFS_ID_LEN);
-    LAW_FLOOR child; UB have_child = 0;
+    LAW_FLOOR b[2];
+    LAW_FLOOR *e = &b[0], *child = 0;
     UW steps = 0;
     for (;;) {
-        LAW_FLOOR e;
-        if (law_get(cur, &e) != (INT)sizeof e) return 0;      /* missing block  */
+        if (law_get(cur, e) != (INT)sizeof *e) return 0;      /* missing block  */
         U1 rid[PFS_ID_LEN];
-        pfs_id_compute(&e, (UW)sizeof e, rid);
+        pfs_id_compute(e, (UW)sizeof *e, rid);
         if (!cs_id_eq(rid, cur)) return 0;                    /* bytes != address*/
-        if (e.magic != LAW_MAGIC || e.version != LAW_VERSION) return 0;
-        if (steps == 0) cs_memcpy(headcopy, &e, sizeof e);    /* head = active   */
-        if (have_child) {
+        if (e->magic != LAW_MAGIC || e->version != LAW_VERSION) return 0;
+        if (!floor_plen_ok(e)) return 0;
+        if (child) {
             /* child ⊇ parent(e): every FLOOR rule of the parent must appear in
              * the child — tighten-only, loosening breaks verification. */
-            UW n = e.n_rules; if (n > LAW_RULE_MAX) n = LAW_RULE_MAX;
+            UW n = e->n_rules; if (n > LAW_RULE_MAX) n = LAW_RULE_MAX;
             for (UW i = 0; i < n; i++) {
-                if (!(e.rules[i].flags & LAW_F_FLOOR)) continue;
-                if (!floor_rule_in(&child, &e.rules[i])) return 0;   /* LOOSENED */
+                if (!(e->rules[i].flags & LAW_F_FLOOR)) continue;
+                if (!floor_rule_in(child, &e->rules[i])) return 0;   /* LOOSENED */
             }
         }
-        if (cs_id_zero(e.prev_entry)) {
+        if (cs_id_zero(e->prev_entry)) {
             /* genesis reached: it must satisfy the immutable invariants. */
-            return law_blob_ok(&e);
+            return law_blob_ok(e);
         }
-        cs_memcpy(&child, &e, sizeof e); have_child = 1;
-        cs_memcpy(cur, e.prev_entry, PFS_ID_LEN);
+        cs_memcpy(cur, e->prev_entry, PFS_ID_LEN);
+        child = e; e = (e == &b[0]) ? &b[1] : &b[0];
         if (++steps > LAW_WALK_MAX) return 0;                 /* loop guard      */
     }
+}
+
+/* content-id of the persisted amendment chain's head; 0 = there is no chain. */
+static LAW_NOINLINE INT law_chain_head(U1 id_out[PFS_ID_LEN])
+{
+    LAW_FLOOR head;
+    INT rd = pfs_dag_read((const UB *)LAW_FLOOR_REF, LAW_FLOOR_REF_LEN,
+                          &head, (UW)sizeof head);
+    if (rd != (INT)sizeof head || head.magic != LAW_MAGIC) return 0;
+    pfs_id_compute(&head, (UW)sizeof head, id_out);
+    return 1;
+}
+
+/* the block `id` becomes the active floor (0 = it does not read back). */
+static LAW_NOINLINE INT law_adopt(const U1 id[PFS_ID_LEN])
+{
+    LAW_FLOOR f; U1 rid[PFS_ID_LEN];
+    if (law_get(id, &f) != (INT)sizeof f) return 0;
+    pfs_id_compute(&f, (UW)sizeof f, rid);
+    if (!cs_id_eq(rid, id)) return 0;
+    cs_memcpy(&g_active, &f, sizeof g_active);
+    return 1;
 }
 
 INT law_verify(void)
@@ -263,15 +300,9 @@ INT law_verify(void)
     }
 #endif
     /* is there a persisted amendment chain? */
-    LAW_FLOOR head;
-    INT rd = pfs_dag_read((const UB *)LAW_FLOOR_REF, LAW_FLOOR_REF_LEN,
-                          &head, (UW)sizeof head);
-    if (rd == (INT)sizeof head && head.magic == LAW_MAGIC) {
-        U1 head_id[PFS_ID_LEN];
-        pfs_id_compute(&head, (UW)sizeof head, head_id);
-        LAW_FLOOR active;
-        if (!law_walk_verify(head_id, &active)) { g_cons.verified = 0; return 0; }
-        cs_memcpy(&g_active, &active, sizeof g_active);
+    U1 head_id[PFS_ID_LEN];
+    if (law_chain_head(head_id)) {
+        if (!law_walk_verify(head_id) || !law_adopt(head_id)) { g_cons.verified = 0; return 0; }
         g_active_ready = 1; g_cons.verified = 1; return 1;
     }
     /* no chain: the compiled-in genesis IS the active floor. Verify it. */

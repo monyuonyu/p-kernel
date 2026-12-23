@@ -186,6 +186,15 @@ jobs:
           make -C boot/x86 clean >/dev/null
           rc=0; EXTRA_CFLAGS="-DKLOAD_NO_PUSH_GATE -DKLOAD_NO_DRAIN_GATE" bash tests/x86/run_kload_leak.sh || rc=$?
           echo "rc=$rc"; test "$rc" = 3
+      # System calls of ring-3 programs (own tasks and handlers in ring 3, kernel
+      # addresses refused, nothing left behind) and the stage-1 loader (disk,
+      # warm reset, netboot). Both under a minute after the build.
+      - name: "[ring3-sys] ring-3 programs: probe and RTOS samples (bare x86)"
+        run: |
+          make -C boot/x86 clean >/dev/null
+          bash tests/x86/run_ring3_sys.sh
+      - name: "[kloader-boot] loader: disk, warm reset, netboot (bare x86)"
+        run: bash tests/x86/run_kloader_boot.sh
 
   tk-conform-bare:
     # The contract suite v2 on bare-metal x86 AND AArch64 under QEMU (inbox #5,
@@ -1327,7 +1336,7 @@ jobs:
           timeout 60 tests/host/run_ark_life.sh nc | tee ark_life_nc.log
           grep -aF '[ark-life] NC RED as expected' ark_life_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
-          # TOFU pin table; nc: NOSIG, NOPIN, NONODE red on their checks only. ~5 s.
+          # TOFU pin table; nc: NOSIG, NOPIN, NONODE, NAME_RAW red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
           grep -aF '[ark-pub] ALL PASS' ark_pub.log
           timeout 60 tests/host/run_ark_pub.sh nc | tee ark_pub_nc.log
@@ -1427,6 +1436,14 @@ jobs:
           make -C boot/linux_x86_64 -j4 >/dev/null
           timeout 600 tests/host/run_ark_give.sh | tee ark_give.log
           grep -aF '[ark-give] ALL PASS' ark_give.log
+      # ark-handover.md 4e (#52 5): the person's own names for devices (relay + 3 nodes): N1 no
+      # name on a number whose key is not known, N2 on the page and in `ark peer list`, N3 what
+      # is refused, N4 the heir line, N5 a restart, N6 on this node only, N7 another device
+      # under the same number does not inherit it. The negatives are in n2-negatives. ~1 min.
+      - name: ark names for devices, bound to the key, on this node only (N1-N7)
+        run: |
+          timeout 600 tests/host/run_ark_name.sh | tee ark_name.log
+          grep -aF '[ark-name] ALL PASS' ark_name.log
       # ark-handover.md section 8 4c-3a: the owner's signed sign of life (AKSL) sent to the
       # custodians after a deposit (relay + 4 nodes): C1 B C D keep their block by themselves,
       # C2 an unpinned owner is refused and a pinned custodian takes the newer seq, C3 a new
@@ -1629,6 +1646,15 @@ jobs:
           grep -aF '[selfc-save-run] ALL PASS' selfc_save_run.log
           timeout 300 bash samples/11_distributed/run_selfc_propagate.sh < /dev/null
           timeout 300 bash samples/14_genome/sprout.sh < /dev/null
+      # The supervisor of the units (deaths counted over respawns, a retire in
+      # the back-off, late replies on the germ socket, kdds_sub on BEST_EFFORT,
+      # what `selfc test` leaves behind) and the names (the head after 64
+      # versions, too long names and lines, the record before and after `net`).
+      # Every check was red on the code before it. ~30 s.
+      - name: selfc supervisor and names (selfc-proc)
+        run: |
+          timeout 200 bash tests/host/run_selfc_proc.sh | tee selfc_proc.log
+          grep -aF '[selfc-proc] ALL PASS' selfc_proc.log
       # ROADMAP 2-2 first cut (research/selfc-perm-split.md): save writes only,
       # adopt pins a version, sign and retire are their own verbs. One node,
       # ~70 s a run. Negatives: SELFC_NC_SAVE_RUNS (save accepts) turns q1 red,
@@ -2265,6 +2291,21 @@ jobs:
             ARK_GIVE_EXPECT_RED="${nc#*:}" timeout 600 tests/host/run_ark_give.sh | tee "ark_give_${nc%%:*}.log" || true
             grep -aF "[ark-give] NC RED as expected" "ark_give_${nc%%:*}.log"
           done
+          # ark names: any bytes taken (N3) / bound to the number, not the key (N7) / not written (N5 N6 N7)
+          # (written out, not a loop: build_all.sh builds the make lines as they stand here, audit-307)
+          name_nc() {
+            ARK_NAME_EXPECT_RED="$2" timeout 600 tests/host/run_ark_name.sh | tee "ark_name_$1.log" || true
+            grep -aF "[ark-name] NC RED as expected" "ark_name_$1.log"
+          }
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NAME_RAW >/dev/null
+          name_nc ARKP_NC_NAME_RAW "N3"
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_NAME_NC_BY_NODE >/dev/null
+          name_nc ARK_NAME_NC_BY_NODE "N7"
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_NAME_NC_NO_SAVE >/dev/null
+          name_nc ARK_NAME_NC_NO_SAVE "N5 N6 N7"
           # ARK-RESPLIT-PICKED: the weekly check forgets the picks (splits again over the pinned E) -> G6
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_PICK_NC_ALL_PINNED >/dev/null
@@ -3549,6 +3590,11 @@ jobs:
         run: |
           timeout 300 bash samples/25_survival_fs/allpoints.sh | tee ark_allpoints.log
           grep -aF '[ark-allpoints] ALL PASS' ark_allpoints.log
+      # Failing writes and flushes, a lost superblock, payloads that look like ARK
+      # headers (arkfs.c); the lesson bridge (cradle_net.c) and the floor's verifier
+      # (conscience.c) against a restarted or lying peer. Host unit tests, seconds.
+      - name: ARK faults, lesson bridge and floor verifier (host unit tests)
+        run: bash tests/host/run_ark_unit.sh
       # ark-entry.md 2.3: a full ARK log is compacted on a p-fs put (hosted
       # pfs_ark_put); 20 blocks into 64 sectors all survive a remount (master
       # before: 10). Red with -DPFS_ARK_NO_AUTOCOMPACT. ~1 min each.
@@ -5994,7 +6040,7 @@ jobs:
     # in 39953421360, and hit 15 min (cancelled = a new red for promote) in
     # 39994098268; the cert itself takes seconds
     # 30 -> 45 (2026-11-21): the A8 step builds the hosted node 3 times (~1-2 min each)
-    timeout-minutes: 60  # run_ark_entry_dom.sh has 16 arms now (2026-12-18): its limit 1500 -> 2400 s;
+    timeout-minutes: 60  # run_ark_entry_dom.sh has 18 arms now (16 on 2026-12-18): its limit 1500 -> 2400 s;
     # BLOCKING from 2026-11-22 (ci/exceptions-1130; advisory until 2026-11-30):
     # 36 of 37 CI runs 11-08..11-21 success, the 1 red was 64d51ff2's real
     # build break (fixed, audit-211); 0.4-10.8 min in 11 runs (timeout 45).
@@ -6006,14 +6052,29 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Consent-card DOM cert (galaxy.html, 411px phone viewport)
         run: bash tests/web/run_consent_dom.sh
+      # The page alone against a stand-in node: byte limits, zoom, stars behind the camera,
+      # the records screen, one drawing loop; and its text table = tools/galaxy/i18n_data.py.
+      - name: The page alone (P1-P9, headless Chromium) and its text table
+        run: |
+          python3 tools/galaxy/build_i18n.py --check
+          timeout 120 python3 tests/web/galaxy_page_dom.py | tee gx_page.log
+          grep -aF '[gx-page] ALL PASS' gx_page.log
       # ark-entry.md 7.3 A8 / 7.2 4: the real hosted node (its built-in galaxy.html) in
       # headless Chromium: consent -> key backup -> heir -> first record, the pass on
       # every request, the record byte for byte. Two negatives mutate galaxy.html inside
       # the script (no token header; the entry starts on the heir step). ~3 builds.
-      - name: Ark entry first screens, records and the heir line (A8 A10-A13, headless Chromium against a real node)
+      - name: Ark entry first screens, records, the heir line and the devices' names (A8 A10-A14, headless Chromium against a real node)
         run: |
           timeout 2400 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
+      # track D, D1 (research/generative-desktop.md 4): "open the calculator" typed into
+      # the chat of a real node opens one; note and timer; questions open nothing; the
+      # tool's frame reaches neither the page nor the network. 6 falsifiers inside the
+      # script (one full build + 6 small ones).
+      - name: The galaxy's tools (T1-T5, headless Chromium against a real node)
+        run: |
+          timeout 1200 bash tests/web/run_tool_dom.sh | tee tool_dom.log
+          grep -aF '[tool-dom] ALL PASS' tool_dom.log
       # ark-entry.md 7.14 (audit-208, fix/galaxy-sse-slots): a closed SSE stream frees
       # its slot at once and a full table lets the oldest SSE give way; plain must be
       # ALL PASS and the falsifiers GX_NC_SSE_NO_READ / GX_NC_NO_EVICT turn S1-keep /
@@ -6028,6 +6089,12 @@ jobs:
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j2 >/dev/null
           mkdir -p gx_ws && timeout 110 sudo python3 tests/host/galaxy_ws_full.py boot/linux_x86_64/p-kernel gx_ws 17566
+      # What a person types reaches the node whole, and every WebSocket frame is UTF-8 (host
+      # unit tests of galaxy.c and ark_rec.c, then the node built above).
+      - name: Galaxy texts, languages and record lists (unit tests and a real node)
+        run: |
+          timeout 200 bash tests/host/run_galaxy_unit.sh
+          mkdir -p gx_live && timeout 110 python3 tests/host/galaxy_live.py boot/linux_x86_64/p-kernel gx_live 17567
       # What a peer sends must not write outside /shared, take a closed port or lose TCP
       # bytes (host unit tests of sfs.c and netstack.c, bare-metal code), and SWIM's
       # indirect probe must save a node that only a helper can reach.

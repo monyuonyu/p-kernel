@@ -339,10 +339,13 @@ CORE_INC  = -I$(ROOT)/arch/x86/include -I$(ROOT)/arch/common/include \
 CORE_CFLAGS = $(CFLAGS) -D_APP_X86_ -D_X86_PC_ -DPK_NOSW_OFF $(CORE_INC) \
               -ffunction-sections -fdata-sections
 CORE_DIR  = 12_ring3/03_core_mind
+# The ELF must have the kernel's struct layouts and weight count, so a changed
+# header rebuilds it too.
+CORE_HDRS = $(wildcard $(ROOT)/arch/common/include/*.h $(ROOT)/arch/x86/include/*.h)
 
 $(CORE_DIR)/core_mind.elf: $(S)/12_ring3/03_core_mind/core_mind.c \
                            $(ROOT)/arch/common/moe.c $(ROOT)/arch/common/dtr.c \
-                           ushim.c user.ld
+                           ushim.c user.ld $(CORE_HDRS)
 	mkdir -p $(CORE_DIR)
 	$(CC) $(CORE_CFLAGS) -c $(S)/12_ring3/03_core_mind/core_mind.c -o $(CORE_DIR)/core_mind.o
 	$(CC) $(CORE_CFLAGS) -c $(ROOT)/arch/common/moe.c -o $(CORE_DIR)/moe_user.o

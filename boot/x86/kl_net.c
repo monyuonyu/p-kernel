@@ -506,11 +506,19 @@ typedef struct __attribute__((packed)) {
     u16 chunk_len;
     u8  data[KLOAD_CHUNK_SIZE];
 } KLOAD_PKT;
+#define KLOAD_HDR_LEN  (sizeof(KLOAD_PKT) - KLOAD_CHUNK_SIZE)
 
 /* 受信状態 */
 static u32  kload_total   = 0;
 static u32  kload_written = 0;
 static int  kload_active  = 0;
+static u32  kload_chunks  = 0;   /* 必要なチャンク数 */
+static u32  kload_got     = 0;   /* 届いたチャンク数 (重複を除く) */
+
+/* 届いたチャンクの印。UDP に再送は無いので、最後のチャンクが届いた
+ * ことは全部届いたことを意味しない。欠けていれば次のプッシュを待つ。 */
+#define KLOAD_MAX_CHUNKS (12 * 1024)    /* 12 MB = PKERNEL_MAX_SIZE */
+static u8   kload_map[KLOAD_MAX_CHUNKS / 8];
 
 static u8 rx_frame[1536];
 
@@ -576,7 +584,16 @@ static u32 process_frame(u8 *dst, u32 max_size)
     if (pkt->version != KLOAD_VERSION) return 0;
 
     if (pkt->type == KLOAD_START) {
-        kload_total   = pkt->total_size;
+        u32 total = pkt->total_size;
+        if (total == 0 || total > max_size ||
+            total > KLOAD_MAX_CHUNKS * KLOAD_CHUNK_SIZE) {
+            kn_puts("[kl_net] image too large, refused\n");
+            return 0;
+        }
+        kn_memset(kload_map, 0, sizeof(kload_map));
+        kload_chunks  = (total + KLOAD_CHUNK_SIZE - 1) / KLOAD_CHUNK_SIZE;
+        kload_got     = 0;
+        kload_total   = total;
         kload_written = 0;
         kload_active  = 1;
         /* kn_memset は呼ばない: 8MB クリアでリングバッファが溢れるため
@@ -585,16 +602,22 @@ static u32 process_frame(u8 *dst, u32 max_size)
     }
 
     if (pkt->type == KLOAD_CHUNK && kload_active) {
-        u32 offset = pkt->chunk_idx * KLOAD_CHUNK_SIZE;
-        u16 clen   = pkt->chunk_len;
-        if (offset + clen > max_size) return 0;
+        u32 idx = pkt->chunk_idx;
+        if (idx >= kload_chunks) return 0;
+        u32 offset = idx * KLOAD_CHUNK_SIZE;
+        u32 clen   = kload_total - offset;
+        if (clen > KLOAD_CHUNK_SIZE) clen = KLOAD_CHUNK_SIZE;
+        if (pkt->chunk_len != clen || udp_data_len < KLOAD_HDR_LEN + clen)
+            return 0;
+        if (kload_map[idx / 8] & (1u << (idx % 8))) return 0;  /* 重複 */
 
         kn_memcpy((u8 *)dst + offset, pkt->data, clen);
 
-        if (offset + clen > kload_written)
-            kload_written = offset + clen;
+        kload_map[idx / 8] |= (u8)(1u << (idx % 8));
+        kload_got++;
+        kload_written += clen;
 
-        if (kload_written >= kload_total) {
+        if (kload_got == kload_chunks) {
             kn_puts("[kl_net] kernel received!  size=");
             kn_putdec(kload_written);
             kn_puts("\n");

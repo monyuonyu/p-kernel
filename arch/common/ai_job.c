@@ -245,7 +245,7 @@ ID tk_cre_ai_job(const AI_JOB_SPEC *spec)
 ER tk_wai_ai_job(ID jid, TMO tmout)
 {
     if (jid < 0 || jid >= (ID)AI_JOB_POOL_SIZE) return E_ID;
-    if (job_pool[jid].state == 0) return E_NOEXS;
+    if (job_pool[jid].state == 0 || job_pool[jid].state == 4) return E_NOEXS;
     return tk_wai_sem(job_pool[jid].done_sem, 1, tmout);
 }
 
@@ -255,7 +255,22 @@ ER tk_del_ai_job(ID jid)
 
     tk_wai_sem(job_pool_sem, 1, TMO_FEVR);
     AI_JOB *j = &job_pool[jid];
-    if (j->state == 0) { tk_sig_sem(job_pool_sem, 1); return E_NOEXS; }
+    if (j->state == 0 || j->state == 4) { tk_sig_sem(job_pool_sem, 1); return E_NOEXS; }
+    if (j->state == 2) {         /* the worker is in it: it frees the slot when done */
+        j->state = 4;
+        tk_sig_sem(job_pool_sem, 1);
+        return E_OK;
+    }
+    if (j->state == 1) {         /* still queued: out of the queue too, or the worker
+                                  * runs a freed slot and leaves it taken for ever */
+        INT w = job_q_head, r = job_q_head, n = job_q_cnt;
+        for (; n > 0; n--, r = (r + 1) % AI_JOB_POOL_SIZE) {
+            if (job_queue[r] == (INT)jid) { job_q_cnt--; continue; }
+            job_queue[w] = job_queue[r];
+            w = (w + 1) % AI_JOB_POOL_SIZE;
+        }
+        job_q_tail = w;          /* job_queue_sem stays one ahead: the worker finds nothing */
+    }
     if (j->done_sem > 0) { tk_del_sem(j->done_sem); j->done_sem = 0; }
     j->state = 0;
     tk_sig_sem(job_pool_sem, 1);
@@ -318,15 +333,22 @@ void ai_worker_task(INT stacd, void *exinf)
         INT slot = job_queue[job_q_head];
         job_q_head = (job_q_head + 1) % AI_JOB_POOL_SIZE;
         job_q_cnt--;
+        AI_JOB *j = &job_pool[slot];
+        j->state  = 2;   /* running */
 
         tk_sig_sem(job_pool_sem, 1);
 
-        AI_JOB *j = &job_pool[slot];
-        j->state  = 2;   /* running */
         j->result = execute_job(j);
-        j->state  = 3;   /* done    */
 
-        tk_sig_sem(j->done_sem, 1);   /* notify waiter */
+        tk_wai_sem(job_pool_sem, 1, TMO_FEVR);
+        if (j->state == 4) {          /* deleted while it ran */
+            if (j->done_sem > 0) { tk_del_sem(j->done_sem); j->done_sem = 0; }
+            j->state = 0;
+        } else {
+            j->state = 3;             /* done    */
+            tk_sig_sem(j->done_sem, 1);   /* notify waiter */
+        }
+        tk_sig_sem(job_pool_sem, 1);
     }
 }
 

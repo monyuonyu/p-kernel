@@ -36,6 +36,8 @@ typedef struct {
 
 static FS_FD_SLOT fs_fds[FS_MAX_FD];
 
+IMPORT ID user_proc_of(ID tid);     /* syscall.c */
+
 /* readdir scratch buffer (avoids a large stack allocation) */
 #define READDIR_BUF_MAX  32
 static VFS_DIRENT readdir_kbuf[READDIR_BUF_MAX];
@@ -120,6 +122,28 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         vfs_close(vfd);
         fd_release(vfd);
         return 0;
+    }
+
+    case SYS_DUP: {
+        /* arg0=fd */
+        if (!vfs_ready) return -1;
+        INT vfd = vfs_dup(TO_VFS_FD(arg0));
+        if (vfd < 0) return -1;
+        fd_record(vfd, knl_ctxtsk->tskid);
+        return TO_POSIX_FD(vfd);
+    }
+
+    case SYS_DUP2: {
+        /* arg0=old fd, arg1=new fd — never over another program's file */
+        INT nv = TO_VFS_FD(arg1);
+        if (!vfs_ready || nv < 0 || nv >= FS_MAX_FD) return -1;
+        if (fs_fds[nv].in_use &&
+            user_proc_of(fs_fds[nv].owner_tid) != user_proc_of(knl_ctxtsk->tskid))
+            return -1;
+        INT vfd = vfs_dup2(TO_VFS_FD(arg0), nv);
+        if (vfd < 0) return -1;
+        fd_record(vfd, knl_ctxtsk->tskid);
+        return TO_POSIX_FD(vfd);
     }
 
     case SYS_LSEEK: {

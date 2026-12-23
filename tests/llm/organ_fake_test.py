@@ -67,11 +67,11 @@ def node():
             while got is None and tries < 8:
                 n = time.monotonic()
                 sk.sendto(json.dumps({'pos': sent, 'new': h[sent:], 'n': n}).encode(), ('127.0.0.1', base + back))
-                # 1 s, not 0.1: a loaded runner stalls a live back for 100 ms, and a switch
+                # 0.5 s, not 0.1: a loaded runner stalls a live back for 100 ms, and a switch
                 # for that is a red the script under test did not earn
                 try:
                     while got is None:              # an answer to an older request is dropped
-                        sk.settimeout(max(0.001, n + 1.0 - time.monotonic()))
+                        sk.settimeout(max(0.001, n + 0.5 - time.monotonic()))
                         r = json.loads(sk.recv(65535))
                         got = r if r[1] == n else None
                 except (OSError, ValueError):

@@ -58,6 +58,7 @@ void pk_nosw_enter(void) {}
 void pk_nosw_leave(void) {}
 static TCB me;
 TCB *knl_ctxtsk = &me;
+ID user_proc_of(ID tid) { return tid; }        /* syscall.c: no child tasks here */
 KDDS_TOPIC kdds_topics[KDDS_TOPIC_MAX];
 
 /* ---- mkfs --------------------------------------------------------- */

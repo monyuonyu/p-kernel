@@ -72,4 +72,18 @@ const uint8_t *arkp_ark_pub(const arkp_pins *t, uint32_t node);
 /* the person forgets the node's pin: 1 if there was one */
 int arkp_forget(arkp_pins *t, uint32_t node);
 
+/* the names the person gives to devices ("Mom's phone"). A name belongs to the
+ * device's Ed25519 key, not to its number: another device under the same number
+ * must not inherit it, since the person picks by name who keeps their shares.
+ * 1..ARKP_NAME_MAX bytes of UTF-8, no control characters, no line or paragraph
+ * separators, no direction marks (they would redraw the number next to the name),
+ * no invisible U+200B or U+FEFF, not only blanks. Never sent to anyone. */
+#define ARKP_NAME_MAX 48
+typedef struct { uint8_t ed_pub[32]; uint8_t len; char s[ARKP_NAME_MAX]; } arkp_name;
+typedef struct { arkp_name e[ARKP_PIN_MAX]; int n; } arkp_names;
+/* 0; len 0 takes the name away; ARKP_E_ARG (not a name) or ARKP_E_FULL, and the
+ * table unchanged */
+int arkp_name_set(arkp_names *t, const uint8_t ed_pub[32], const char *s, int len);
+const arkp_name *arkp_name_get(const arkp_names *t, const uint8_t ed_pub[32]);
+
 #endif

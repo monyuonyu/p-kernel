@@ -20,6 +20,9 @@
  *   [arkh-h4-none]     (4c-5) a self/heir with no heirs: the waiting offer is not
  *                      released, the former heir offering again is refused
  *   [arkh-multi]       two heirs in one self/heir: both offers kept, both released
+ *   [arkh-rows]        ten heirs one after another, each offering while it is
+ *                      the heir: every one is kept and released, the row of one that is
+ *                      no longer an heir is used again
  *   [arkh-args]        W < 30 days refused (nothing changes), too many heirs, NULLs,
  *                      poll for a key without an offer = NONE
  * Falsifiers (run_ark_heir.sh nc), ark-handover.md §5's six builds:
@@ -221,6 +224,24 @@ int main(void)
         int rd = arkh_poll(&c, K[3], T0 + W + 100);
         snprintf(line, sizeof line, "[arkh-multi] see %d, offers %d %d, released %d %d", s, oc, od, rc, rd);
         check(s == ARKH_NEWER && oc == ARKH_KEPT && od == ARKH_KEPT && rc == ARKH_RELEASE && rd == ARKH_RELEASE, line);
+    }
+
+    /* [arkh-rows] */
+    {
+        setup(&c);
+        int kept = 0, rel = 0, two = 0;
+        for (int i = 0; i < 10; i++) {
+            uint8_t h[2][ARKH_KEY_LEN];
+            memset(h[0], 0x10 + i, ARKH_KEY_LEN); memset(h[1], 0x40, ARKH_KEY_LEN);
+            uint64_t t = T0 + (uint64_t)i * 2 * W;
+            arkh_see_heir(&c, 10 + (uint32_t)i, (const uint8_t (*)[ARKH_KEY_LEN])h, 2, W, t);
+            if (i == 0) arkh_offer(&c, h[1], 10, (const uint8_t (*)[ARKH_KEY_LEN])h, 2, t);
+            kept += arkh_offer(&c, h[0], 10, (const uint8_t (*)[ARKH_KEY_LEN])h, 2, t) == ARKH_KEPT;
+            rel += arkh_poll(&c, h[0], t + W) == ARKH_RELEASE;
+            two += arkh_poll(&c, h[1], t + W) != ARKH_NONE;      /* an heir all the time: its row stays */
+        }
+        snprintf(line, sizeof line, "[arkh-rows] 10 heirs in turn: kept %d, released %d, the row of a lasting heir %d", kept, rel, two);
+        check(kept == 10 && two == 10 && rel == 10, line);
     }
 
     /* [arkh-args] */

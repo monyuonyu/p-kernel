@@ -195,11 +195,30 @@ EXPORT BOOL sio_data_ready(void)
 UB  sio_ungetch_byte = 0;
 int sio_ungetch_full = 0;
 
+/* node_ident.c calls this before it execs the node again */
+EXPORT void sio_console_restore(void)
+{
+    sio_restore_termios();
+}
+
+/* the line did not fit: refuse all of it (its rest used to run as the next
+ * command, and a cut `pfs put` stored a short block). Returns 0 = no line. */
+static INT line_too_long(UB *buf, INT maxlen)
+{
+    char m[96];
+    int n = snprintf(m, sizeof m, "[shell] line longer than %d bytes: not run\r\n",
+                     maxlen - 1);
+    sio_send_frame((const UB *)m, n);
+    buf[0] = '\0';
+    return 0;
+}
+
 EXPORT INT sio_read_line(UB *buf, INT maxlen)
 {
     INT pos = 0;
+    INT over = 0;            /* characters typed past the end of buf */
     int eof_polls = 0;
-    while (pos < maxlen - 1) {
+    for (;;) {
         UB ch;
         if (sio_ungetch_full) {
             ch = sio_ungetch_byte;
@@ -221,6 +240,7 @@ EXPORT INT sio_read_line(UB *buf, INT maxlen)
                 if (eof_polls > 100) {
                     /* > 1 sec of no stdin and no input ever buffered
                      * → safe to call this a real EOF. */
+                    if (over > 0) return line_too_long(buf, maxlen);
                     if (pos == 0) {
                         /* Keep running forever so the node stays
                          * alive even with no stdin. */
@@ -236,19 +256,18 @@ EXPORT INT sio_read_line(UB *buf, INT maxlen)
         }
         if (ch == '\r' || ch == '\n') {
             sio_send_frame((const UB *)"\r\n", 2);
+            if (over > 0) return line_too_long(buf, maxlen);
             buf[pos] = '\0';
             return pos;
         }
         if (ch == 0x7F || ch == 0x08) {
             if (pos > 0) {
-                pos--;
+                if (over > 0) over--; else pos--;
                 sio_send_frame((const UB *)"\b \b", 3);
             }
             continue;
         }
         sio_send_frame(&ch, 1);
-        buf[pos++] = ch;
+        if (pos < maxlen - 1) buf[pos++] = ch; else over++;
     }
-    buf[pos] = '\0';
-    return pos;
 }

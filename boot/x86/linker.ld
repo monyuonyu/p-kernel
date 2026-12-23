@@ -18,10 +18,14 @@ SECTIONS {
         *(.data)
     }
 
+    /* ロードイメージはここまで（kloader_task.c が送るのもこの手前まで）。
+     * [__bss_start, __bss_end) は start.S がゼロクリアする */
+    __bss_start = .;
     .bss : {
         *(COMMON)
         *(.bss)
     }
+    __bss_end = .;
 
     .noinit (NOLOAD) : {
         *(.noinit)

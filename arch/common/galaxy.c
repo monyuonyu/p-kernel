@@ -34,11 +34,13 @@
 #include "r3_vocab.h"    /* LM-8 (IX.3/IX.10): word<->id, GET /vocab        */
 #include "lm_self.h"     /* LM_SELF_REF / LM_SELF_ENTRY — /self.json       */
 #include "pfs_dag.h"     /* pfs_dag_read — lazy self lineage read          */
+#include "ark_peer.h"    /* the person's names for devices: /ark/peer/name  */
 #include "ark_profile.h" /* ark-profile v1: /manifesto, /profile, consent  */
 #include "swarm_stop.h"  /* 0-14 S2 stage 2b: POST /teach obeys the stop   */
 #include "modver.h"      /* module-version registry — GET /modules.json    */
 #include "interocept.h"  /* interoception: me.s_n / me.s_axis (the mood)    */
 #include "gx_sha1.h"     /* §3.7 chat-ws: RFC 6455 handshake (SHA1+base64) */
+#include "tool_pick.h"   /* track D, D1: "open the calculator" (a fixed table) */
 #include "kernel.h"
 #include <tmonitor.h>    /* tm_putstring — the boot-time KAT verdict line   */
 
@@ -205,6 +207,24 @@ static UB gx_my_id(void)
     return (UB)ui_node_id();
 }
 
+/* one UTF-8 character at s (n bytes left, n > 0): its length 1..4, 0 = s[0] does not begin a
+ * valid one (RFC 3629), -1 = valid so far but cut by the end. */
+static INT gx_utf8_len(const char *s, INT n)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char c = p[0], lo = 0x80, hi = 0xBF;     /* the range of the second byte */
+    if (c < 0x80) return 1;
+    if (c < 0xC2 || c > 0xF4) return 0;
+    INT len = c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    if (c == 0xE0) lo = 0xA0; else if (c == 0xED) hi = 0x9F;
+    else if (c == 0xF0) lo = 0x90; else if (c == 0xF4) hi = 0x8F;
+    for (INT i = 1; i < len; i++, lo = 0x80, hi = 0xBF) {
+        if (i >= n) return -1;
+        if (p[i] < lo || p[i] > hi) return 0;
+    }
+    return len;
+}
+
 /* emit a JSON-escaped string body (no surrounding quotes). Bounds: the
  * caller passes a length; control chars and "/\\ are escaped. Used for the
  * star-name (handle) + the human chapter's name/msg. The bytes are emitted
@@ -293,6 +313,8 @@ static void gx_build_galaxy_json(INT slot)
          * measurement yet; the page treats 0 as "far, unknown". */
         gx_qs(slot, ",\"rtt\":");       gx_qdec(slot, (UW)p->rtt_ms);
         gx_qs(slot, "}");
+        /* 64 peers do not fit in one out-buffer (from about 38 the end was lost) */
+        if (g_cli[slot].ob_len > GX_OUTBUF - 256) gx_flush(slot);
     }
     gx_qs(slot, "],\"dropped\":");  gx_qdec(slot, (UW)gx_snap.dropped);
     gx_qs(slot, "}");
@@ -458,7 +480,12 @@ static void gx_sse_event(INT slot, const UI_EVENT *e)
 /*       backdrop keeps streaming throughout a chat.                     */
 /*     - a chat reply STREAM: zero or more {"type":"tok","text":"<chunk>"}*/
 /*       frames (as the resident baby generates), then exactly one        */
-/*       {"type":"done"}.  text is JSON-escaped raw bytes.                */
+/*       {"type":"done"}.  text is JSON-escaped UTF-8 (an invalid byte is */
+/*       sent as U+FFFD: a TEXT frame that is not UTF-8 ends the          */
+/*       connection, RFC 6455 8.1).                                       */
+/*     - or, for a message that asks for a tool (tool_pick.c, a fixed    */
+/*       table; the student is not asked and did not choose), one         */
+/*       {"type":"tool","kind":"calc"|"note"|"timer","sec":N} then done.*/
 /*   client->server (TEXT, MASKED per RFC 6455) JSON objects:            */
 /*     - {"t":"chat","text":"<free-text message>"}  -> the resident       */
 /*       student speaks (its OWN byte-level generation; pure-A, the       */
@@ -499,38 +526,36 @@ static void ws_dec(UW v)
     while (v && i > 0) { buf[--i] = (char)('0' + v % 10); v /= 10; }
     ws_s(&buf[i]);
 }
-/* JSON-escape a word into the stage (the vocab words are clean ASCII, but
- * escape defensively so a future vocabulary can't break the frame). */
-static void ws_str(const char *s)
-{
-    for (INT i = 0; s[i]; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (c == '"' || c == '\\') { ws_putc('\\'); ws_putc((char)c); }
-        else if (c == '\n') ws_s("\\n");
-        else if (c == '\r') ws_s("\\r");
-        else if (c == '\t') ws_s("\\t");
-        else if (c < 0x20)  ws_putc(' ');
-        else ws_putc((char)c);
-    }
-}
+/* U+FFFD for a byte that is no UTF-8: the browser must close the connection on a
+ * TEXT frame that is not valid UTF-8 (RFC 6455 8.1). */
+static void ws_bad(void) { ws_s("\xEF\xBF\xBD"); }
 
-/* JSON-escape a run of raw BYTES (length n) into the stage. Same escapes as
- * ws_str but length-delimited, for the chat tok stream where the baby emits
- * arbitrary bytes (partial UTF-8, control chars). Bytes >= 0x20 (incl. the
- * high half of multibyte UTF-8 sequences) pass through verbatim so the page
- * can reassemble them; control bytes < 0x20 (other than the named ones) are
- * shown as a space so they can't break the frame. */
-static void ws_strn(const char *s, INT n)
+/* JSON-escape a run of raw BYTES (length n) into the stage: the baby emits arbitrary
+ * bytes, and an old profile may hold a handle cut inside a character. Control bytes
+ * < 0x20 (other than the named ones) are shown as a space so they can't break the
+ * frame. With `more` a character cut by the end is left for the next run. Returns
+ * the bytes taken (n, or up to 3 less). */
+static INT ws_strn(const char *s, INT n, INT more)
 {
-    for (INT i = 0; i < n; i++) {
+    INT i = 0;
+    while (i < n) {
         unsigned char c = (unsigned char)s[i];
+#ifdef GX_NC_RAW_UTF8               /* falsifier: the bytes as they are -> T4 red */
+        INT len = 1; (void)more;
+#else
+        INT len = gx_utf8_len(s + i, n - i);
+#endif
+        if (len < 0 && more) break;
+        if (len <= 0) { ws_bad(); i++; continue; }
         if (c == '"' || c == '\\') { ws_putc('\\'); ws_putc((char)c); }
         else if (c == '\n') ws_s("\\n");
         else if (c == '\r') ws_s("\\r");
         else if (c == '\t') ws_s("\\t");
         else if (c < 0x20)  ws_putc(' ');
-        else ws_putc((char)c);
+        else for (INT k = 0; k < len; k++) ws_putc(s[i + k]);
+        i += len;
     }
+    return i;
 }
 
 /* frame the staged payload as ONE server TEXT frame (FIN=1, unmasked) and
@@ -582,12 +607,7 @@ static void gx_ws_build_state(void)
     ws_reset();
     ws_s("{\"type\":\"state\",\"me\":{\"id\":"); ws_dec((UW)gx_snap.me_id);
     ws_s(",\"star\":\"");
-    for (INT i = 0; gx_snap.star[i]; i++) {         /* inline escape (bounded)*/
-        unsigned char c = (unsigned char)gx_snap.star[i];
-        if (c == '"' || c == '\\') { ws_putc('\\'); ws_putc((char)c); }
-        else if (c < 0x20) ws_putc(' ');
-        else ws_putc((char)c);
-    }
+    { INT sn = 0; while (gx_snap.star[sn]) sn++; (void)ws_strn(gx_snap.star, sn, 0); }
     ws_s("\",\"device\":");  ws_dec((UW)gx_snap.device);
     ws_s(",\"region\":");    ws_dec((UW)gx_snap.region);
     ws_s(",\"dmn\":");       ws_dec((UW)gx_snap.dmn);
@@ -710,13 +730,14 @@ static INT gx_next_event(U4 *cursor, UI_EVENT *ev, U4 *retry)
 /* HTTP request parsing (§3.6) — first line + Content-Length only       */
 /* ------------------------------------------------------------------ */
 
-/* request-line guard + headers + body. ark-profile.md §7.2 raises the
- * POST limit to 2 KB for the one /profile route (handle+name+1 KB msg,
- * URL-encoded); 3072 leaves room for the request line + headers above a
- * 2 KB body. /teach and /ask stay bounded at GX_POST_SMALL (256). */
-#define GX_REQ_MAX     3072
+/* request-line guard + headers + body. The one large POST here is /profile
+ * (ark-profile.md §7.2): handle+name+1 KB msg, and URL-encoded every byte of a
+ * kana or a Cyrillic letter is 3 (a 2 KB limit refused 230 kana). The rest of
+ * GX_REQ_MAX is for the request line + headers. /teach and /ask stay bounded at
+ * GX_POST_SMALL (256). */
 #define GX_POST_SMALL  256     /* /teach, /ask body cap                   */
-#define GX_POST_PROF   2048    /* /profile body cap (§7.2)                */
+#define GX_POST_PROF   (3 * (ARK_HANDLE_MAX + ARK_NAME_MAX + ARK_MSG_MAX) + 128) /* /profile body cap: the fields full + ack, mid, names */
+#define GX_REQ_MAX     (GX_POST_PROF + 2048)
 
 typedef struct {
     INT  is_post;
@@ -846,9 +867,10 @@ static INT gx_hexv(char c)
 }
 
 /* Extract a URL-encoded form field `name=value` from a &-delimited body
- * into out (NUL-terminated, bounded by outmax-1). Returns the decoded
- * length, or -1 if the field is absent. '+' -> space, %XX -> byte. The
- * profile fields (handle/name/msg) are stored AS DECODED — never verified
+ * into out (NUL-terminated, bounded by outmax-1; a longer one is cut between
+ * characters, never inside one). Returns the decoded length, or -1 if the
+ * field is absent. '+' -> space, %XX -> byte. The profile fields
+ * (handle/name/msg) are stored AS DECODED — never verified
  * (ark-profile.md §3.3: 誰もそれを検証しません). */
 static INT gx_form_field(const char *b, INT n, const char *name,
                          char *out, INT outmax)
@@ -870,6 +892,9 @@ static INT gx_form_field(const char *b, INT n, const char *name,
                 else { out[o++] = c; j++; }
             } else { out[o++] = c; j++; }
         }
+        if (j < n && b[j] != '&')                     /* cut by outmax */
+            for (INT k = o > 3 ? o - 3 : 0; k < o; k++)
+                if (gx_utf8_len(out + k, o - k) < 0) { o = k; break; }
         out[o] = 0;
         return o;
     }
@@ -892,6 +917,28 @@ static void gx_copy_tok(const char *s, INT n, char *out, INT outmax)
     out[o] = 0;
 }
 
+/* a language tag -> table index, or -1. Browsers name Chinese by region (zh-CN, zh-TW),
+ * the table by script (zh-Hans, zh-Hant); a bare "zh" stays unmapped (§7.5). The page's
+ * bestLang does the same. */
+static INT gx_lang_find(const char *tag)
+{
+    static const struct { const char *sub, *code; } zh[] = {
+        { "hans", "zh-Hans" }, { "hant", "zh-Hant" }, { "cn", "zh-Hans" }, { "sg", "zh-Hans" },
+        { "tw", "zh-Hant" }, { "hk", "zh-Hant" }, { "mo", "zh-Hant" } };
+    char t[24]; INT n = 0;
+    for (; tag[n] && n < (INT)sizeof t - 1; n++)
+        t[n] = tag[n] >= 'A' && tag[n] <= 'Z' ? (char)(tag[n] + 32) : tag[n] == '_' ? '-' : tag[n];
+    t[n] = 0;
+    if (t[0] == 'z' && t[1] == 'h' && t[2] == '-')
+        for (UW k = 0; k < sizeof zh / sizeof zh[0]; k++)      /* the script subtag first */
+            for (INT i = 2; t[i]; i++) {
+                if (t[i] != '-') continue;
+                INT m = 0; while (zh[k].sub[m] && t[i + 1 + m] == zh[k].sub[m]) m++;
+                if (!zh[k].sub[m] && (t[i + 1 + m] == 0 || t[i + 1 + m] == '-')) return ark_manifesto_find(zh[k].code);
+            }
+    return ark_manifesto_find(tag);
+}
+
 /* extract lang=<code> from a raw query string -> idx, or -1 if absent. */
 static INT gx_lang_from_query(const char *qy)
 {
@@ -899,7 +946,7 @@ static INT gx_lang_from_query(const char *qy)
         if ((i == 0 || qy[i-1] == '&') &&
             qy[i]=='l' && qy[i+1]=='a' && qy[i+2]=='n' && qy[i+3]=='g' && qy[i+4]=='=') {
             char code[24]; gx_copy_tok(qy + i + 5, 23, code, (INT)sizeof code);
-            return ark_manifesto_find(code);
+            return gx_lang_find(code);
         }
     }
     return -1;
@@ -916,7 +963,7 @@ static INT gx_lang_from_accept(const char *al)
         if (!al[i]) break;
         char tag[24]; gx_copy_tok(al + i, 23, tag, (INT)sizeof tag);
         if (tag[0]) {
-            INT idx = ark_manifesto_find(tag);
+            INT idx = gx_lang_find(tag);
             if (idx >= 0) return idx;
         }
         /* advance past this tag to the next comma */
@@ -953,8 +1000,15 @@ static void gx_serve_page(INT slot)
 {
     /* the page can exceed GX_OUTBUF; write headers then stream the body
      * straight through galaxy_io_write in chunks (best-effort; a browser
-     * reads it). */
-    gx_resp_head(slot, "200 OK", "text/html");
+     * reads it).
+     * frame-src 'none' (track D, D1): a tool runs in a srcdoc frame. Its sandbox and
+     * its own CSP do not stop it from moving ITSELF to another address, with data in
+     * the URL; the page's frame-src does (measured in Chromium 151, audit-306). */
+    gx_qs(slot, "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n"
+#ifndef TOOL_NC_NO_FRAME_SRC        /* falsifier -> T5-nav red */
+                "Content-Security-Policy: frame-src 'none'\r\n"
+#endif
+                "Connection: close\r\n\r\n");
     gx_flush(slot);
     UW off = 0;
     while (off < galaxy_page_len) {
@@ -1280,26 +1334,48 @@ static INT g_chat_slot = -1;
 /* the chunk sink the resident-baby bridge calls as it generates: frame this run
  * of reply bytes as ONE {"type":"tok"} WS frame and FLUSH it, so the slow
  * baby's text appears progressively on the page rather than all at the end.
- * Bytes are JSON-escaped (arbitrary byte stream -> ws_strn). On an outbuf-full
- * we simply stop flushing this chunk (the next drain retries); we never wedge
- * the task. */
+ * Bytes are JSON-escaped (arbitrary byte stream -> ws_strn); a character cut by the
+ * end of a chunk waits in g_chat_tail for the next one (each frame must be UTF-8 by
+ * itself), and one cut by the end of the reply is not shown. On an outbuf-full we
+ * simply stop flushing this chunk (the next drain retries); we never wedge the task. */
+static char g_chat_tail[4];
+static INT  g_chat_tailn;                   /* 0 when a reply starts (gx_chat_say) */
 static void gx_chat_chunk(void *ctx, const char *bytes, INT n)
 {
     (void)ctx;
+    static char run[512];                   /* escaped or U+FFFD: 3 times this fits the stage */
     INT slot = g_chat_slot;
-    if (slot < 0 || n <= 0) return;
-    ws_reset();
-    ws_s("{\"type\":\"tok\",\"text\":\"");
-    ws_strn(bytes, n);
-    ws_s("\"}");
-    if (gx_ws_send_stage(slot) < 0) return;           /* outbuf full: drop chunk */
-    gx_flush(slot);                                   /* progressive: push now   */
+    if (slot < 0) return;
+    while (n > 0) {
+        INT m = 0;
+        while (m < g_chat_tailn) { run[m] = g_chat_tail[m]; m++; }
+        while (n > 0 && m < (INT)sizeof run) { run[m++] = *bytes++; n--; }
+        ws_reset();
+        ws_s("{\"type\":\"tok\",\"text\":\"");
+        INT took = ws_strn(run, m, 1);
+        ws_s("\"}");
+        g_chat_tailn = m - took;
+        for (INT i = 0; i < g_chat_tailn; i++) g_chat_tail[i] = run[took + i];
+        if (took == 0) continue;
+        if (gx_ws_send_stage(slot) < 0) return;       /* outbuf full: drop chunk */
+        gx_flush(slot);                               /* progressive: push now   */
+    }
+}
+
+/* the resident baby answers text[0..tl) on slot; the bytes it made, <= 0 = no baby */
+static INT gx_chat_say(INT slot, const char *text, INT tl)
+{
+    g_chat_slot = slot; g_chat_tailn = 0;
+    int produced = student_chat_generate(text, (int)tl, gx_chat_chunk, 0);
+    g_chat_slot = -1;
+    return (INT)produced;
 }
 
 #ifdef _TK_HOSTED_LIBC_
 /* CONSULT frame sink: frontier.c hands us COMPLETE WS-JSON frames (it owns the
  * framing incl. the load-bearing src:"frontier" label). We stage each frame RAW
- * (no re-escaping) and flush it progressively — the SAME staged sink the student
+ * (no re-escaping; only bytes that are no UTF-8, such as a reply cut inside a
+ * character, are replaced) and flush it progressively — the SAME staged sink the student
  * uses (gx_ws_send_stage → the /ws pipe). */
 static void gx_consult_frame(void *ctx, const char *frame, INT n)
 {
@@ -1307,7 +1383,11 @@ static void gx_consult_frame(void *ctx, const char *frame, INT n)
     INT slot = g_chat_slot;
     if (slot < 0 || n <= 0) return;
     ws_reset();
-    for (INT i = 0; i < n; i++) ws_putc(frame[i]);
+    for (INT i = 0; i < n; ) {
+        INT len = gx_utf8_len(frame + i, n - i);
+        if (len <= 0) { ws_bad(); i++; continue; }
+        while (len-- > 0) ws_putc(frame[i++]);
+    }
     if (gx_ws_send_stage(slot) < 0) return;           /* outbuf full: drop frame */
     gx_flush(slot);
 }
@@ -1317,6 +1397,8 @@ static void gx_consult_frame(void *ctx, const char *frame, INT n)
  * chat verb this may queue several frames (the streamed reply) then done. */
 static void gx_ws_on_message(INT slot, const char *msg, INT n)
 {
+    /* 240 characters of #chatin, 3 bytes each at most; static: the stack lesson */
+    static char text[240 * 3 + 1];
     char t[16];
     INT tn = gx_json_field(msg, n, "t", t, (INT)sizeof t);
     if (tn <= 0) return;                              /* no verb -> ignore    */
@@ -1327,13 +1409,27 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
          * NO consent gate / NO vocab / NO OOV: this is the baby talking, not a
          * fact being written (teaching happens via the existing /teach path
          * and DMN sleep, not the chat box). */
-        char text[256];
         INT tl = gx_json_field(msg, n, "text", text, (INT)sizeof text);
         if (tl < 0) tl = 0;
 
-        g_chat_slot = slot;
-        int produced = student_chat_generate(text, (int)tl, gx_chat_chunk, 0);
-        g_chat_slot = -1;
+        /* track D, D1: a message that asks for a tool gets the tool. A fixed table
+         * decides (tool_pick.c); the frame carries no words, so nothing here can
+         * pass for the student's own voice. */
+        int sec = 0, kind = tool_pick(text, (int)tl, &sec);
+        if (kind != TOOL_NONE) {
+            ws_reset();
+            ws_s("{\"type\":\"tool\",\"kind\":\"");
+            ws_s(kind == TOOL_CALC ? "calc" : kind == TOOL_NOTE ? "note" : "timer");
+            ws_s("\",\"sec\":"); ws_dec((UW)sec);
+            ws_s("}");
+            gx_ws_send_stage(slot);
+            ws_reset();
+            ws_s("{\"type\":\"done\"}");
+            gx_ws_send_stage(slot);
+            return;
+        }
+
+        INT produced = gx_chat_say(slot, text, tl);
 
         if (produced <= 0) {
             /* no resident baby (or a hard error): a single gentle placeholder
@@ -1354,7 +1450,6 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
          * act — the student already answered via {"t":"chat"}; the human chose
          * to open the second mouth. Every frontier byte arrives LABELED; the
          * mind's own voice is never pre-empted by the rented one (§2.3). */
-        char text[256];
         INT tl = gx_json_field(msg, n, "text", text, (INT)sizeof text);
         if (tl < 0) tl = 0;
 
@@ -1375,9 +1470,7 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
              * own voice — never a fake citation, never a wedge. */
             tm_putstring((UB *)frontier_degrade_note());
             tm_putstring((UB *)"\r\n");
-            g_chat_slot = slot;
-            int produced = student_chat_generate(text, (int)tl, gx_chat_chunk, 0);
-            g_chat_slot = -1;
+            INT produced = gx_chat_say(slot, text, tl);
             if (produced <= 0) {
                 ws_reset();
                 ws_s("{\"type\":\"tok\",\"text\":\"…\"}");
@@ -1409,13 +1502,13 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
 IMPORT INT ark_rec_http_put(INT no, const U1 *b, UW len, UW *out_no, UW *out_seq);
 IMPORT INT ark_rec_http_flag(UW no, INT vis, INT learn, UW *out_seq);
 IMPORT INT ark_rec_http_get(UW no, const U1 **out, UW *len);
-IMPORT INT ark_rec_http_list(char *o, UW cap);
+IMPORT INT ark_rec_http_list(UW from, char *o, UW cap);
 IMPORT INT r3_moments_json(char *o, UW cap);       /* r3_incontext.c, the moment card M7 */
 IMPORT INT ark_key_backup_hex(char out[65]);
 IMPORT INT ark_key_backup_done(void);
 IMPORT INT ark_key_backup_is_done(void);
 IMPORT INT ark_heir_http_set(const char *hex);
-IMPORT INT ark_heir_http_get(char out[65]);
+IMPORT INT ark_heir_http_get(char out[65], char name[ARKPEER_NAME_JSON]);
 IMPORT INT ark_heir_http_dep(char *o, UW cap);
 IMPORT INT ark_heir_http_give(const char *b, INT len);
 IMPORT INT ark_heir_http_peers(char *o, UW cap);
@@ -1488,7 +1581,8 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
         return;
     }
-    INT is_heir = gx_streq(p, "/heir") ? 1 : gx_streq(p, "/heir/peers") ? 2 : gx_streq(p, "/heir/deposit") ? 3 : 0;
+    INT is_heir = gx_streq(p, "/heir") ? 1 : gx_streq(p, "/heir/peers") ? 2 : gx_streq(p, "/heir/deposit") ? 3
+                : gx_streq(p, "/peer/name") ? 4 : 0;
     if (!is_heir && !(p[0]=='/'&&p[1]=='r'&&p[2]=='e'&&p[3]=='c'&&(p[4]==0||p[4]=='/'||p[4]=='.'))) {
         gx_ark_status(slot, "404 Not Found", "not found"); return;
     }
@@ -1519,8 +1613,19 @@ static void gx_ark_route(INT slot, GX_REQ *q)
         else gx_ark_written(slot, r, 0, 0);
         return;
     }
+    if (is_heir == 4) {                             /* the person's name for a device: "<node> <name>" */
+        if (!q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "POST only; the names are in /ark/heir/peers"); return; }
+        INT r = ark_peer_name_http(q->body, q->clen);
+        if (r == 0) gx_ark_status(slot, "200 OK", "ok");
+        else if (r == -5) gx_ark_status(slot, "400 Bad Request", "<node> <name>: 1 to 48 bytes, no control characters or direction marks");
+        else if (r == -4) gx_ark_status(slot, "409 Conflict", "the key of that device is not known yet");
+        else if (r == -3) gx_ark_status(slot, "503 Service Unavailable", "a device is being asked; try again");
+        else gx_ark_status(slot, "500 Internal Server Error", "not written");
+        return;
+    }
     if (is_heir) {                                  /* /ark/heir: the heir's public key */
-        char hx[65];
+        char hx[65], nm[ARKPEER_NAME_JSON];
+        nm[0] = 0;
         if (q->is_post) {
             INT r = gx_body_is(q, "clear") ? ark_heir_http_set(0)
                   : (q->body_len >= 64 && (q->body_len == 64 || q->body[64] == '\n' || q->body[64] == '\r'))
@@ -1529,13 +1634,14 @@ static void gx_ark_route(INT slot, GX_REQ *q)
             else if (r == -3) gx_ark_status(slot, "400 Bad Request", "64 hex (the heir's public key) or clear");
             else gx_ark_written(slot, r, 0, 0);
         } else {
-            INT r = ark_heir_http_get(hx);
+            INT r = ark_heir_http_get(hx, nm);
             char dp[160];                           /* the deposit: n k epoch stale alive checked */
             INT dr = r < 0 ? r : ark_heir_http_dep(dp, sizeof dp);
             if (r < 0 || dr < 0) gx_ark_written(slot, r < 0 ? r : dr, 0, 0);
             else {
                 gx_resp_head(slot, "200 OK", "application/json");
-                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\""); }
+                if (r == 1) { gx_qs(slot, "{\"heir\":\""); gx_qs(slot, hx); gx_qs(slot, "\"");
+                              if (nm[0]) { gx_qs(slot, ",\"name\":\""); gx_qs(slot, nm); gx_qs(slot, "\""); } }
                 else gx_qs(slot, "{\"heir\":null");
                 gx_qs(slot, ",\"deposit\":"); gx_qs(slot, dp); gx_qs(slot, "}\n");
             }
@@ -1545,7 +1651,11 @@ static void gx_ark_route(INT slot, GX_REQ *q)
     p += 4;                                         /* after "/rec" */
     if (gx_streq(p, ".json")) {
         if (q->is_post) { gx_ark_status(slot, "405 Method Not Allowed", "GET only"); return; }
-        INT n = ark_rec_http_list(gx_arkjson, sizeof gx_arkjson);
+        UW from = 0;                                /* ?from=<no>: the "next" of the page before */
+        const char *f = q->query;
+        if (f[0]=='f'&&f[1]=='r'&&f[2]=='o'&&f[3]=='m'&&f[4]=='=')
+            for (f += 5; *f >= '0' && *f <= '9' && from < 100000000u; f++) from = from * 10 + (UW)(*f - '0');
+        INT n = ark_rec_http_list(from, gx_arkjson, sizeof gx_arkjson);
         if (n < 0) gx_ark_status(slot, n == -9 ? "503 Service Unavailable" : "500 Internal Server Error", "the list is not ready");
         else gx_send_raw(slot, "application/json", gx_arkjson, (UW)n);
         return;
@@ -1901,13 +2011,13 @@ static INT gx_route(INT slot, GX_REQ *q)
         if (kl > 0 && k < 0) {
             gx_resp_head(slot, "403 Forbidden", "application/json");
             gx_qs(slot, "{\"refused\":\"oov\",\"which\":\"key\",\"word\":\"");
-            gx_qs(slot, kw); gx_qs(slot, "\"}");
+            gx_json_str(slot, kw, kl); gx_qs(slot, "\"}");
             return 0;
         }
         if (vl > 0 && v < 0) {
             gx_resp_head(slot, "403 Forbidden", "application/json");
             gx_qs(slot, "{\"refused\":\"oov\",\"which\":\"answer\",\"word\":\"");
-            gx_qs(slot, vw); gx_qs(slot, "\"}");
+            gx_json_str(slot, vw, vl); gx_qs(slot, "\"}");
             return 0;
         }
         if (k >= 0 && v >= 0) {
@@ -1941,7 +2051,7 @@ static INT gx_route(INT slot, GX_REQ *q)
         if (kl > 0 && k < 0) {
             gx_resp_head(slot, "403 Forbidden", "application/json");
             gx_qs(slot, "{\"refused\":\"oov\",\"which\":\"key\",\"word\":\"");
-            gx_qs(slot, kw); gx_qs(slot, "\"}");
+            gx_json_str(slot, kw, kl); gx_qs(slot, "\"}");
             return 0;
         }
         if (k >= 0) {

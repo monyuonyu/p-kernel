@@ -176,15 +176,41 @@ int selfc_proxy_dly_tsk(unsigned int ms)
     return 0;
 }
 
+/* One request and its reply. The reply carries the request's number: after a
+ * recv that timed out (the parent was busy for over a second) the late reply is
+ * still queued, and without the number every later call would read the reply of
+ * the call before it. The parent answers in order, so older ones are skipped.
+ * Returns the reply's payload bytes (*r is its header), or -1. */
+static U1 selfc_child_req = 0;
+
+static int child_call(U1 op, U4 arg, const void *payload, U2 plen,
+                      SELFC_FRAME_HDR *r, void *out, int outmax)
+{
+    U1 rbuf[sizeof(SELFC_FRAME_HDR) + SELFC_FRAME_PAYLOAD_MAX];
+    U1 no = ++selfc_child_req;
+    if (child_send(op, no, arg, payload, plen) < 0) return -1;
+    for (;;) {
+        ssize_t got = recv(selfc_child_fd, rbuf, sizeof rbuf, 0);
+        if (got < (ssize_t)sizeof *r) return -1;       /* timeout / closed */
+        memcpy(r, rbuf, sizeof *r);
+        if (r->op == op && r->flags == no) break;
+        /* a late OPEN reply: nobody holds that handle, give it back */
+        if (r->op == SELFC_SYS_OPEN && (W)(U4)r->arg >= 0)
+            child_send(SELFC_SYS_CLOSE, 0, r->arg, NULL, 0);
+    }
+    int dlen = (int)r->len;
+    if (dlen > outmax) dlen = outmax;
+    if (dlen > 0) memcpy(out, rbuf + sizeof *r, (size_t)dlen);
+    return dlen;
+}
+
 int selfc_proxy_kdds_open(const char *name, int qos)
 {
     if (!selfc_in_child || !name) return -1;
     U2 nl = (U2)strnlen(name, SELFC_FRAME_PAYLOAD_MAX);
-    if (child_send(SELFC_SYS_OPEN, (U1)qos, 0, name, nl) < 0) return -1;
-    /* the parent validates the topic + opens; the child gets a handle back */
     SELFC_FRAME_HDR r;
-    ssize_t got = recv(selfc_child_fd, &r, sizeof r, 0);
-    if (got != (ssize_t)sizeof r || r.op != SELFC_SYS_OPEN) return -1;
+    /* the parent validates the topic + opens; the child gets a handle back */
+    if (child_call(SELFC_SYS_OPEN, (U4)qos, name, nl, &r, NULL, 0) < 0) return -1;
     return (int)(W)(U4)r.arg;             /* handle, or -1 if the parent refused */
 }
 
@@ -192,26 +218,17 @@ int selfc_proxy_kdds_pub(int h, const void *data, int len)
 {
     if (!selfc_in_child || h < 0 || !data || len < 0) return -1;
     if (len > SELFC_FRAME_PAYLOAD_MAX) len = SELFC_FRAME_PAYLOAD_MAX;
-    if (child_send(SELFC_SYS_PUB, 0, (U4)h, data, (U2)len) < 0) return -1;
     SELFC_FRAME_HDR r;
-    ssize_t got = recv(selfc_child_fd, &r, sizeof r, 0);
-    if (got != (ssize_t)sizeof r || r.op != SELFC_SYS_PUB) return -1;
+    if (child_call(SELFC_SYS_PUB, (U4)h, data, (U2)len, &r, NULL, 0) < 0) return -1;
     return (int)(W)(U4)r.arg;
 }
 
 int selfc_proxy_kdds_sub(int h, void *buf, int buflen, int timeout_ms)
 {
     if (!selfc_in_child || h < 0 || !buf || buflen < 0) return -1;
-    if (child_send(SELFC_SYS_SUB, 0, (U4)h, &timeout_ms, (U2)sizeof timeout_ms) < 0)
-        return -1;
-    U1 rbuf[sizeof(SELFC_FRAME_HDR) + SELFC_FRAME_PAYLOAD_MAX];
-    ssize_t got = recv(selfc_child_fd, rbuf, sizeof rbuf, 0);
-    if (got < (ssize_t)sizeof(SELFC_FRAME_HDR)) return -1;
-    SELFC_FRAME_HDR r; memcpy(&r, rbuf, sizeof r);
-    if (r.op != SELFC_SYS_SUB) return -1;
-    int dlen = (int)r.len;
-    if (dlen > buflen) dlen = buflen;
-    if (dlen > 0) memcpy(buf, rbuf + sizeof r, (size_t)dlen);
+    SELFC_FRAME_HDR r;
+    if (child_call(SELFC_SYS_SUB, (U4)h, &timeout_ms, (U2)sizeof timeout_ms,
+                   &r, buf, buflen) < 0) return -1;
     return (int)(W)(U4)r.arg;             /* bytes, or <0 on miss/timeout */
 }
 
@@ -320,7 +337,7 @@ static void child_sandbox_and_run(void (*entry)(void), int child_fd,
 typedef struct {
     char  name[SELFC_NAME_MAX + 1];
     int   used;
-    pid_t pid;            /* running germ pid, -1 = none                     */
+    volatile pid_t pid;   /* running germ pid, -1 = none                     */
     int   wire_fd;        /* parent end of the socketpair, -1 = none         */
     void (*entry)(void);  /* current resolved entry (COW source for fork)    */
     U4    running_seq;    /* unit version currently running                  */
@@ -332,14 +349,19 @@ typedef struct {
     int   dead;           /* unit DEAD (seq 1 BAD, §1.4 rule 4)              */
     /* kdds handle confinement: a handle the unit opened is bound to its     */
     /* unit/<name>/ namespace; the parent owns the real handle.              */
-    W     kh[8];          /* parent-side kdds handles (index = child handle) */
+    W     kh[8];          /* parent-side kdds handles (index = child handle), -1 = closed */
     int   nkh;
     /* pending-launch request (set by selfc_germ_launch from the SHELL task;
      * the SUPERVISOR task performs the actual fork() — forking from the shell
      * task corrupts the shell's stdin). */
-    int   want_spawn;
+    volatile int want_spawn;
     U4    pending_seq;
-    int   stopping;       /* 2-3: `retire` killed it; the death is no rollback */
+    volatile int stopping; /* 2-3: `retire` stops it; the death is no rollback */
+    /* the supervisor is between two germs of this unit (reap, resolve, fork):
+     * pid is -1 or about to change, but the slot is not free */
+    volatile int busy;
+    volatile int respawn; /* waiting out the back-off until respawn_at       */
+    UW    respawn_at;
     int   evaluating;     /* 2-5: an eval run — observe only, no BAD/rollback */
     int   eval_fresh;     /* 2-5: the slot was taken by the eval (freed after) */
     int   eval_reuse;     /* 2-5: run 2 forks run 1's compiled image again    */
@@ -390,6 +412,12 @@ static void mark_bad(SELFC_SUP *s, U4 seq)
     if (s->nbad < (int)(sizeof s->bad / sizeof s->bad[0])) s->bad[s->nbad++] = seq;
 }
 
+/* not free for a launch or an eval: running, queued, or between two germs */
+static int sup_busy(const SELFC_SUP *s)
+{
+    return s->pid > 0 || s->want_spawn || s->busy || s->respawn;
+}
+
 /* ---- parent-side capability validation: the topic allowlist (§1.2) --- */
 /* a unit may open only topics under unit/<name>/ . */
 static int topic_allowed(const SELFC_SUP *s, const char *topic, int tlen)
@@ -433,13 +461,26 @@ static void sup_drain_frames(SELFC_SUP *s)
             break;
         }
         case SELFC_SYS_OPEN: {
-            SELFC_FRAME_HDR r; r.op = SELFC_SYS_OPEN; r.flags = 0; r.len = 0; r.arg = (U4)-1;
+            SELFC_FRAME_HDR r; r.op = SELFC_SYS_OPEN; r.flags = h.flags; r.len = 0; r.arg = (U4)-1;
             char topic[KDDS_NAME_MAX];
             int tl = (int)h.len; if (tl >= (int)sizeof topic) tl = (int)sizeof topic - 1;
             memcpy(topic, pl, tl); topic[tl] = '\0';
-            if (topic_allowed(s, topic, tl) && s->nkh < (int)(sizeof s->kh / sizeof s->kh[0])) {
-                W real = kdds_open_poll(topic, (W)h.flags);
-                if (real >= 0) { s->kh[s->nkh] = real; r.arg = (U4)s->nkh; s->nkh++; }
+            int slot = 0;
+            while (slot < s->nkh && s->kh[slot] >= 0) slot++;    /* a closed one first */
+            if (topic_allowed(s, topic, tl) && h.arg <= KDDS_QOS_LATEST_ONLY
+                && slot < (int)(sizeof s->kh / sizeof s->kh[0])) {
+                /* not kdds_open_poll: kdds_sub on a BEST_EFFORT topic takes the
+                 * handle's semaphore (the SUB below polls it, never waits) */
+                W real = kdds_open(topic, (W)h.arg);
+                if (real >= 0) {
+                    s->kh[slot] = real; r.arg = (U4)slot;
+                    if (slot == s->nkh) s->nkh++;
+                }
+            } else if (topic_allowed(s, topic, tl)) {
+                tm_printf((const UB *)"[unit:%s] OPEN '%s' REFUSED "
+                          "(qos %u, or all %d handles in use)\n",
+                          (const UB *)s->name, (const UB *)topic, (unsigned)h.arg,
+                          (int)(sizeof s->kh / sizeof s->kh[0]));
             } else {
                 tm_printf((const UB *)"[unit:%s] OPEN '%s' REFUSED "
                           "(topic outside unit/%s/ — selfc-ring3 §1.2)\n",
@@ -449,7 +490,7 @@ static void sup_drain_frames(SELFC_SUP *s)
             break;
         }
         case SELFC_SYS_PUB: {
-            SELFC_FRAME_HDR r; r.op = SELFC_SYS_PUB; r.flags = 0; r.len = 0; r.arg = (U4)-1;
+            SELFC_FRAME_HDR r; r.op = SELFC_SYS_PUB; r.flags = h.flags; r.len = 0; r.arg = (U4)-1;
             int hi = (int)h.arg;
             if (hi >= 0 && hi < s->nkh)
                 r.arg = (U4)(int)kdds_pub(s->kh[hi], pl, (W)h.len);
@@ -458,7 +499,7 @@ static void sup_drain_frames(SELFC_SUP *s)
         }
         case SELFC_SYS_SUB: {
             U1 obuf[sizeof(SELFC_FRAME_HDR) + KDDS_DATA_MAX];
-            SELFC_FRAME_HDR r; r.op = SELFC_SYS_SUB; r.flags = 0; r.len = 0; r.arg = (U4)-1;
+            SELFC_FRAME_HDR r; r.op = SELFC_SYS_SUB; r.flags = h.flags; r.len = 0; r.arg = (U4)-1;
             int hi = (int)h.arg;
             if (hi >= 0 && hi < s->nkh) {
                 UB data[KDDS_DATA_MAX];
@@ -471,6 +512,14 @@ static void sup_drain_frames(SELFC_SUP *s)
             }
             memcpy(obuf, &r, sizeof r);
             send(s->wire_fd, obuf, sizeof r + r.len, MSG_NOSIGNAL);
+            break;
+        }
+        case SELFC_SYS_CLOSE: {              /* no reply */
+            int hi = (int)h.arg;
+            if (hi >= 0 && hi < s->nkh && s->kh[hi] >= 0) {
+                kdds_close(s->kh[hi]);
+                s->kh[hi] = -1;
+            }
             break;
         }
         default:
@@ -488,15 +537,29 @@ static void sup_drain_frames(SELFC_SUP *s)
 static void sup_release_germ(SELFC_SUP *s)
 {
     if (s->wire_fd >= 0) { close(s->wire_fd); s->wire_fd = -1; }
-    for (int i = 0; i < s->nkh; i++) kdds_close(s->kh[i]);
+    for (int i = 0; i < s->nkh; i++) if (s->kh[i] >= 0) kdds_close(s->kh[i]);
     s->nkh = 0;
     s->pid = -1;
+}
+
+/* a version starts (launch or rollback, not a respawn of the same one): its
+ * probation and its death count begin here (§1.4 rules 1 and 3). */
+static void sup_new_version(SELFC_SUP *s)
+{
+    s->probation_until = sp_now_ms() + selfc_probation_ms;
+    s->deaths = 0;
 }
 
 /* fork a germ for (entry, name, seq); fills s->pid + s->wire_fd. 0 = ok. */
 static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
 {
     if (selfc_in_child) _exit(0);       /* a child must never fork (see pump) */
+    if (s->stopping) {                  /* retired since the last germ ended */
+        s->stopping = 0;
+        tm_printf((const UB *)"[selfc-proc] '%s'@%u stopped (retired)\n",
+                  (const UB *)s->name, (unsigned)seq);
+        return -1;
+    }
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) < 0) {
         tm_printf((const UB *)"[selfc-proc] socketpair failed\n");
@@ -540,9 +603,8 @@ static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
     s->wire_fd = sv[0];
     s->entry   = entry;
     s->running_seq = seq;
-    s->probation_until = sp_now_ms() + selfc_probation_ms;
-    s->deaths  = 0;
     s->nkh     = 0;
+    if (s->stopping) kill(s->pid, SIGKILL);   /* retired during the fork */
     return 0;
 }
 
@@ -585,6 +647,7 @@ static void sup_rollback(SELFC_SUP *s)
     world_note_rebuild();
     tm_printf((const UB *)"[selfc-proc] rollback '%s' %u->%u — restarting the "
               "previous version\n", (const UB *)s->name, (unsigned)from, (unsigned)seq);
+    sup_new_version(s);
     if (sup_spawn(s, (void (*)(void))entry, seq) == 0) {
         (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, seq, 0);
     }
@@ -671,9 +734,10 @@ static void sup_on_death(SELFC_SUP *s, int status, const struct rusage *ru)
             tm_printf((const UB *)"[selfc-proc] '%s'@%u transient death %d/%d "
                       "— respawn after %ums\n", (const UB *)s->name,
                       (unsigned)s->running_seq, s->deaths, SELFC_MAX_DEATHS, (unsigned)backoff);
-            tk_dly_tsk((INT)backoff);
-            if (sup_spawn(s, s->entry, s->running_seq) == 0)
-                (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, s->running_seq, 0);
+            /* selfc_proc_pump respawns it: a sleep here would hold up every
+             * other unit's frames for the whole back-off */
+            s->respawn_at = now + backoff;
+            s->respawn    = 1;
         }
     }
 }
@@ -705,6 +769,7 @@ static int sup_do_spawn_request(SELFC_SUP *s)
         if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;   /* 2-5: unmeasured */
         return -1;
     }
+    sup_new_version(s);
     if (sup_spawn(s, (void (*)(void))entry, seq) < 0) {
         if (s->evaluating) s->ev.state = SELFC_EV_NOSTART;
         return -1;
@@ -729,11 +794,12 @@ int selfc_germ_launch(const char *name, U4 unit_seq)
     if (!name) return -1;
     SELFC_SUP *s = sup_alloc(name);
     if (!s) { tm_printf((const UB *)"[selfc-proc] supervisor table full\n"); return -1; }
-    if (s->pid > 0 || s->want_spawn) {
+    if (sup_busy(s)) {
         tm_printf((const UB *)"[selfc-proc] '%s' already germinating/running\n",
                   (const UB *)name);
         return -1;
     }
+    s->stopping    = 0;
     s->pending_seq = unit_seq;
     s->want_spawn  = 1;         /* the supervisor task picks this up */
     return 0;
@@ -758,17 +824,29 @@ void selfc_proc_pump(void)
     for (int i = 0; i < SELFC_SUP_MAX; i++) {
         SELFC_SUP *s = &sup[i];
         if (!s->used) continue;
-        if (s->want_spawn && s->pid <= 0) sup_do_spawn_request(s);  /* fork here */
+        if (s->want_spawn && s->pid <= 0) {
+            s->busy = 1;
+            sup_do_spawn_request(s);                                /* fork here */
+            s->busy = 0;
+        } else if (s->respawn && (W)(sp_now_ms() - s->respawn_at) >= 0) {
+            s->busy = 1;
+            s->respawn = 0;
+            if (sup_spawn(s, s->entry, s->running_seq) == 0)
+                (void)lm_self_append_unit_event(LM_UNIT_EV_GERM, s->running_seq, 0);
+            s->busy = 0;
+        }
         if (s->pid <= 0) continue;
         sup_drain_frames(s);
         int status;
         struct rusage ru;
         memset(&ru, 0, sizeof ru);
+        s->busy = 1;
         pid_t r = wait4(s->pid, &status, WNOHANG, &ru);   /* 2-5: + rusage */
         if (r == s->pid) {
             sup_drain_frames(s);          /* drain any last frames */
             sup_on_death(s, status, &ru); /* may rollback -> sup_spawn (in-task) */
         }
+        s->busy = 0;
     }
 }
 
@@ -791,6 +869,11 @@ int selfc_sup_running_seq(const char *name)
     if (!s || s->pid <= 0) return -1;
     return (int)s->running_seq;
 }
+int selfc_sup_is_busy(const char *name)
+{
+    SELFC_SUP *s = sup_find(name);
+    return s && sup_busy(s);
+}
 int selfc_sup_seq_is_bad(const char *name, U4 seq)
 {
     SELFC_SUP *s = sup_find(name);
@@ -807,17 +890,20 @@ int selfc_sup_is_dead(const char *name)
     return (s && s->dead) ? 1 : 0;
 }
 /* ROADMAP 2-3: `selfc retire` stops the running germ of <name> (and drops a
- * pending launch). The supervisor reaps it and does not roll back. Returns 1
- * if a germ was signalled. Called from the shell task; the kill is async. */
+ * pending launch or respawn; when the supervisor is just between two germs,
+ * sup_spawn sees `stopping`). The supervisor reaps it and does not roll back.
+ * Returns 1 if a germ was signalled or is being stopped. Called from the
+ * shell task; the kill is async. */
 int selfc_sup_stop(const char *name)
 {
     if (selfc_in_child) _exit(0);
     SELFC_SUP *s = sup_find(name);
     if (!s) return 0;
     s->want_spawn = 0;
-    if (s->pid <= 0) return 0;
+    s->respawn    = 0;
+    if (s->pid <= 0 && !s->busy) return 0;
     s->stopping = 1;
-    kill(s->pid, SIGKILL);
+    if (s->pid > 0) kill(s->pid, SIGKILL);
     return 1;
 }
 /* ROADMAP 2-5: queue one eval run of <name>@<seq> with a CPU budget of
@@ -831,7 +917,7 @@ int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again)
     int fresh = (was == NULL) || (again && was->eval_fresh);
     SELFC_SUP *s = sup_alloc(name);
     if (!s) { tm_printf((const UB *)"[selfc-proc] supervisor table full\n"); return -1; }
-    if (s->pid > 0 || s->want_spawn) {
+    if (sup_busy(s)) {
         tm_printf((const UB *)"[selfc-proc] '%s' already germinating/running — "
                   "not evaluated\n", (const UB *)name);
         if (fresh) s->used = 0;
@@ -844,6 +930,7 @@ int selfc_sup_eval_start(const char *name, U4 seq, UW cpu_s, int again)
     s->eval_fresh  = fresh;
     s->eval_reuse  = again;
     s->eval_cpu_s  = cpu_s ? cpu_s : SELFC_RLIMIT_CPU_S;
+    s->stopping    = 0;
     s->pending_seq = seq;
     s->want_spawn  = 1;
     return 0;
@@ -856,7 +943,8 @@ int selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out)
         if (out) { memset(out, 0, sizeof *out); out->state = SELFC_EV_NOSTART; }
         return 1;
     }
-    if (s->ev.state == SELFC_EV_RUNNING) return 0;
+    /* busy: the supervisor is still putting the slot away (run 2 needs it) */
+    if (s->ev.state == SELFC_EV_RUNNING || s->busy) return 0;
     if (out) *out = s->ev;
     s->evaluating = 0;
     return 1;
@@ -865,7 +953,7 @@ int selfc_sup_eval_poll(const char *name, SELFC_EVAL_RUN *out)
 void selfc_sup_eval_done(const char *name)
 {
     SELFC_SUP *s = sup_find(name);
-    if (s && s->eval_fresh && !s->evaluating && s->pid <= 0 && !s->want_spawn) {
+    if (s && s->eval_fresh && !s->evaluating && !sup_busy(s)) {
         memset(s, 0, sizeof *s);
         s->pid = -1; s->wire_fd = -1;
     }
@@ -883,24 +971,26 @@ void selfc_sup_set_cpu_budget(UW s) { selfc_rlimit_cpu_s = s ? s : SELFC_RLIMIT_
 void selfc_sup_reset(void)
 {
     if (selfc_in_child) _exit(0);       /* a child must never reap/kill germs */
-    /* SIGKILL every germ first, then reap WITHOUT blocking indefinitely: a
-     * blocking waitpid could stall the shell task if a child is mid-syscall.
-     * Poll WNOHANG with a bounded yield budget; SIGKILL is delivered promptly. */
+    /* Stop every germ the way `retire` does and let the supervisor task reap
+     * it (bounded): a reap here raced the supervisor's, which took the SIGKILL
+     * for a death in probation (version BAD, a rollback germ nobody watched). */
+    int live = 0;
     for (int i = 0; i < SELFC_SUP_MAX; i++)
-        if (sup[i].used && sup[i].pid > 0) kill(sup[i].pid, SIGKILL);
+        if (sup[i].used) (void)selfc_sup_stop(sup[i].name);
+    for (int t = 0; t < 100; t++) {             /* up to ~5 s (a compile) */
+        live = 0;
+        for (int i = 0; i < SELFC_SUP_MAX; i++)
+            if (sup[i].used && sup_busy(&sup[i])) live++;
+        if (!live) break;
+        tk_dly_tsk(50);
+    }
     for (int i = 0; i < SELFC_SUP_MAX; i++) {
-        if (sup[i].used && sup[i].pid > 0) {
-            int st, reaped = 0;
-            for (int t = 0; t < 50; t++) {       /* up to ~500ms */
-                if (waitpid(sup[i].pid, &st, WNOHANG) == sup[i].pid) { reaped = 1; break; }
-                tk_dly_tsk(10);
-            }
-            (void)reaped;
-        }
-        if (sup[i].wire_fd >= 0) close(sup[i].wire_fd);
+        if (sup[i].used && sup_busy(&sup[i])) continue;   /* still the supervisor's */
+        if (sup[i].used) sup_release_germ(&sup[i]);
         memset(&sup[i], 0, sizeof sup[i]);
         sup[i].pid = -1; sup[i].wire_fd = -1;
     }
+    if (live) return;                   /* the sweep below would take its reap */
     /* sweep up ANY orphan germ (incl. COW children the fork/scheduler hazard
      * may have spawned outside the table): SIGKILL the process group's stray
      * children and reap them non-blocking, so none linger holding inherited

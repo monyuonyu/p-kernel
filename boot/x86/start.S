@@ -22,7 +22,19 @@ multiboot_header:           # QEMU Multiboot スキャン用 (8KB 以内に配�
 
 _start_real:
     cli                 # 割り込み無効化
-    
+
+    # .bss をゼロクリア（EAX/EBX は Multiboot 情報なので壊さない）。
+    # QEMU -kernel は ELF を読むときに済ませてくれるが、kloader が読む
+    # 生イメージには .bss が無く、再起動後の RAM には前回の値が残る。
+    cld
+    mov %eax, %edx
+    mov $__bss_start, %edi
+    mov $__bss_end, %ecx
+    sub %edi, %ecx
+    xor %eax, %eax
+    rep stosb
+    mov %edx, %eax
+
     # Multiboot情報を保存（64ビット移行前）
     # EAX = マジック番号, EBX = Multiboot情報構造体のアドレス
     mov %eax, multiboot_magic
@@ -285,6 +297,7 @@ gdt64_start:
     .quad 0                         # [5] ring3データ  — gdt_user.c で設定 (selector 0x28)
     .quad 0                         # [6] 64-bit TSS lo — gdt_user.c で設定 (selector 0x30)
     .quad 0                         # [7] 64-bit TSS hi — gdt_user.c で設定
+    .quad 0                         # [8] ユーザー TLS — gdt_user.c で設定 (selector 0x40)
 gdt64_end:
 
 gdt64_descriptor:

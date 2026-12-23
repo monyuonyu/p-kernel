@@ -19,6 +19,10 @@
 #include "fpu.h"
 #include "gdt_user.h"
 #include "user_range.h"   /* ISO-USERPTR — user_range_ok() kernel-range guard */
+#include "user_obj.h"     /* mailbox / msgbuf / pools: links in kernel memory */
+#include "userspace.h"    /* user_exec */
+#include "dproc.h"        /* dproc_exit_by_tid */
+#include "pk_nosw.h"
 #include "kdds.h"
 #include "edf.h"
 #include "dtr.h"
@@ -54,6 +58,7 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 
 typedef struct {
     UB   in_use;
+    ID   proc;      /* main task of the program that submitted it    */
     ID   jid;       /* kernel AI job ID                              */
     ID   in_tid;    /* input  tensor (4-byte int8 FLAT)             */
     ID   out_tid;   /* output tensor (1-byte int8 = class)          */
@@ -116,6 +121,10 @@ ID stdin_get_exit_sem(void) { return stdin_exit_sem; }
 /* recording alone — the ring-3 task must really have run and        */
 /* returned the value.                                               */
 /* ----------------------------------------------------------------- */
+ID          user_proc_of(ID tid);               /* defined below */
+static void user_child_forget(ID tid);
+static void user_kill_task(ID tid, BOOL del);
+
 #define USER_EXIT_NONE   (-9999)   /* no user task has exited yet     */
 #define USER_EXIT_FAULT  (-86)     /* task was reaped by a ring3 fault */
 
@@ -139,8 +148,17 @@ W user_last_exit_code(void) { return user_last_exit; }
  * contexts: the CPU may currently be running on the victim's CR3
  * (the dispatcher never switches CR3; only user_exec does), and
  * destroying the live tables would hand them to the next exec.      */
+static void user_children_teardown(ID proc);
+static void pipe_teardown(ID proc);
+static void usr_ai_teardown(ID proc);
+
 void user_proc_teardown(ID tid)
 {
+    /* First stop everything else that still runs the program's code */
+    user_children_teardown(tid);
+    pipe_teardown(tid);
+    usr_ai_teardown(tid);
+    user_obj_teardown(tid);
     /* Release subsystem resources (sockets, fds, etc.) */
     knl_ssy_cleanup(tid);
     /* KDDS-HANDLE-LEAK fix (wave-56): close any K-DDS topic handles the
@@ -152,11 +170,6 @@ void user_proc_teardown(ID tid)
 #ifndef KDDS_LEAK_DISEASE_CONTROL    /* matched-control build: omit the cure */
     kdds_close_by_owner(tid);
 #endif
-    /* Unblock shell relay loop */
-    if (stdin_active) {
-        stdin_active = FALSE;
-        tk_sig_sem(stdin_exit_sem, 1);
-    }
     /* Free process page tables and restore kernel address space */
     {
         UW proc_cr3 = paging_get_task_cr3(tid);
@@ -168,15 +181,36 @@ void user_proc_teardown(ID tid)
     }
     /* Drop the per-task FPU image: a reused tid starts clean */
     fpu_task_reset(tid);
+    /* Unblock the shell relay loop — last: the shell outranks us and may
+     * load the next program as soon as it is signalled. */
+    if (stdin_active) {
+        stdin_active = FALSE;
+        tk_sig_sem(stdin_exit_sem, 1);
+    }
 }
 
 /* Common tail of SYS_EXIT: full teardown, then exit the task.
  * Runs in the VICTIM's own context (syscall or fault-reap path).
- * NEVER returns (tk_ext_tsk dispatches the next task).              */
+ * When a child task (SYS_TK_CRE_TSK) exits or faults here, the whole
+ * program ends, its main task included.
+ * The task is deleted, not just ended: a DORMANT task nobody deletes
+ * keeps its TCB and kernel stack for ever.
+ * NEVER returns (tk_exd_tsk dispatches the next task).              */
 static void user_proc_unwind(void)
 {
-    user_proc_teardown(knl_ctxtsk->tskid);
-    tk_ext_tsk();
+    ID cur  = knl_ctxtsk->tskid;
+    ID proc = user_proc_of(cur);
+
+    /* EXITED also for spawn / guard / init.rc programs: a row left RUNNING
+     * keeps its slot and is started again when this node dies. */
+    dproc_exit_by_tid(proc);
+    if (proc != cur) user_kill_task(proc, FALSE);
+    user_proc_teardown(proc);
+    if (proc != cur) {
+        tk_del_tsk(proc);
+        user_child_forget(cur);
+    }
+    tk_exd_tsk();
 }
 
 /* Called from exception_handler (boot/x86/idt.c) when a fault came
@@ -213,72 +247,317 @@ void user_fault_reap(void)
 
 typedef struct {
     BOOL in_use;
+    ID   proc;              /* main task of the program that made it */
+    UW   gen;               /* new for every pipe: tells a reused slot */
     ID   sem_data;          /* count = bytes available to read */
     ID   sem_space;         /* count = free bytes in buffer    */
     UB   buf[PIPE_BUFSZ];
     volatile UB wptr;       /* next write index (wraps at 256) */
     volatile UB rptr;       /* next read  index (wraps at 256) */
+    volatile UH count;      /* bytes in the buffer */
     BOOL write_end_open;    /* FALSE after write end closed (= EOF) */
+    BOOL read_end_open;     /* FALSE after read end closed */
 } PIPE_SLOT;
 
 static PIPE_SLOT pipes[PIPE_MAX];
+static UW        pipe_gen;
 
 #define IS_PIPE_FD(fd)     ((fd) >= PIPE_FD_BASE && (fd) < PIPE_FD_BASE + PIPE_MAX*2)
 #define PIPE_IDX(fd)       (((fd) - PIPE_FD_BASE) / 2)
 #define IS_PIPE_WRITE(fd)  (((fd) - PIPE_FD_BASE) % 2 == 1)
 
-/* ----------------------------------------------------------------- */
-/* Stack pool for user-created tasks (8 slots × 4 KiB)              */
-/* ----------------------------------------------------------------- */
-#define USR_TASK_MAX   8
-#define USR_TASK_STKSZ 4096
-
-static UB   usr_stacks[USR_TASK_MAX][USR_TASK_STKSZ];
-static BOOL usr_stack_inuse[USR_TASK_MAX];
-
-static void *alloc_user_stack(void)
+/* A token of sem_data / sem_space normally stands for one byte.  Closing
+ * one end posts one extra token to wake a waiter on the other end; it
+ * finds no byte (no space) behind it, passes the token on and gives up. */
+static W pipe_write(INT pi, const UB *buf, W len)
 {
-    for (INT i = 0; i < USR_TASK_MAX; i++) {
-        if (!usr_stack_inuse[i]) {
-            usr_stack_inuse[i] = TRUE;
-            return usr_stacks[i];
-        }
+    PIPE_SLOT *p = &pipes[pi];
+    if (!p->in_use || !p->write_end_open) return -1;
+    UW gen = p->gen;
+    W  n   = 0;
+    while (n < len) {
+        if (!p->read_end_open) break;
+        if (tk_wai_sem(p->sem_space, 1, TMO_FEVR) != E_OK) break;
+        if (!p->in_use || p->gen != gen) break;       /* pipe is gone */
+        if (!p->read_end_open) { tk_sig_sem(p->sem_space, 1); break; }
+        PK_NOSW_ENTER();
+        p->buf[p->wptr++] = buf[n++];
+        p->count++;
+        PK_NOSW_LEAVE();
+        tk_sig_sem(p->sem_data, 1);
     }
-    return NULL;
+    return (n == 0 && len > 0) ? -1 : n;
 }
 
-/* Called when a user-created task exits to free its stack slot */
-static void free_user_stack(void *stk)
+static W pipe_read(INT pi, UB *buf, W len)
 {
-    for (INT i = 0; i < USR_TASK_MAX; i++) {
-        if (usr_stacks[i] == (UB *)stk) {
-            usr_stack_inuse[i] = FALSE;
-            return;
+    PIPE_SLOT *p = &pipes[pi];
+    if (!p->in_use || !p->read_end_open) return -1;
+    UW gen = p->gen;
+    W  n   = 0;
+    while (n < len) {
+        if (tk_wai_sem(p->sem_data, 1, TMO_POL) != E_OK) {
+            if (n > 0 || !p->write_end_open) break;   /* what we have / EOF */
+            if (tk_wai_sem(p->sem_data, 1, TMO_FEVR) != E_OK) break;
         }
+        if (!p->in_use || p->gen != gen) break;       /* pipe is gone */
+        PK_NOSW_ENTER();
+        BOOL got = p->count > 0;
+        if (got) { buf[n++] = p->buf[p->rptr++]; p->count--; }
+        PK_NOSW_LEAVE();
+        if (!got) { tk_sig_sem(p->sem_data, 1); break; }  /* EOF token */
+        tk_sig_sem(p->sem_space, 1);
+    }
+    return n;
+}
+
+/* Close one end (or both); the slot and its semaphores go with the last */
+static W pipe_close(INT pi, BOOL wr_end, BOOL rd_end)
+{
+    PIPE_SLOT *p = &pipes[pi];
+    if (!p->in_use) return -1;
+    if (wr_end && !rd_end && !p->write_end_open) return -1;
+    if (rd_end && !wr_end && !p->read_end_open)  return -1;
+    PK_NOSW_ENTER();
+    if (wr_end && p->write_end_open) {
+        p->write_end_open = FALSE;
+        tk_sig_sem(p->sem_data, 1);
+    }
+    if (rd_end && p->read_end_open) {
+        p->read_end_open = FALSE;
+        tk_sig_sem(p->sem_space, 1);
+    }
+    if (!p->write_end_open && !p->read_end_open) {
+        tk_del_sem(p->sem_data);
+        tk_del_sem(p->sem_space);
+        p->in_use = FALSE;
+    }
+    PK_NOSW_LEAVE();
+    return 0;
+}
+
+static void pipe_teardown(ID proc)
+{
+    for (INT i = 0; i < PIPE_MAX; i++)
+        if (pipes[i].in_use && pipes[i].proc == proc)
+            pipe_close(i, TRUE, TRUE);
+}
+
+/* The program is over: take back AI jobs nobody waited for */
+static void usr_ai_free(INT slot)
+{
+    tk_del_ai_job(usr_ai[slot].jid);
+    /* output first: the tensor pool takes data back from its end */
+    tk_del_tensor(usr_ai[slot].out_tid);
+    tk_del_tensor(usr_ai[slot].in_tid);
+    usr_ai[slot].in_use = 0;
+}
+
+static void usr_ai_teardown(ID proc)
+{
+    for (INT i = 0; i < USR_AI_MAX; i++) {
+        if (!usr_ai[i].in_use || usr_ai[i].proc != proc) continue;
+        tk_wai_ai_job(usr_ai[i].jid, 1000);   /* the worker writes into them */
+        usr_ai_free(i);
     }
 }
 
-/* Wrapper that frees stack then calls tk_ext_tsk */
-static void user_task_wrapper(INT stacd, void *exinf);
+/* ----------------------------------------------------------------- */
+/* Tasks and handlers created by ring-3 programs                     */
+/*                                                                   */
+/* The function address comes from the program, so it is entered in   */
+/* ring 3 only: every one gets a kernel task (own kernel stack) that  */
+/* IRETs to it with a stack in the program's memory and the program's */
+/* page tables.  Calling it straight from the kernel would run user   */
+/* code in ring 0.                                                    */
+/*                                                                   */
+/* Cyclic / alarm handlers: the kernel handler only starts such a     */
+/* task (priority USR_HDR_PRI, above the program's own tasks).  If    */
+/* the previous run is not over yet, that activation is dropped.      */
+/*                                                                   */
+/* A slot lives as long as the task exists (tk_del_tsk, tk_exd_tsk or */
+/* the end of the program), so an ended task can be started again.    */
+/* ----------------------------------------------------------------- */
+#define USR_TASK_MAX   USER_CSTACK_NUM
+#define USR_HDR_PRI    1
+
+enum { UC_FREE = 0, UC_TASK, UC_CYC, UC_ALM, UC_ORPHAN };
 
 typedef struct {
-    FP    real_task;
-    void *real_exinf;
-    void *stack_base;
-    ID    tskid;        /* kernel task ID — used for cleanup on ext_tsk */
+    UB    kind;
+    ID    tskid;        /* kernel task ID                             */
+    ID    proc;         /* main task of the program                   */
+    ID    hid;          /* UC_CYC / UC_ALM: kernel handler ID          */
+    UW    entry;        /* ring-3 function                            */
+    void *exinf;
 } USR_TASK_CTX;
 
 static USR_TASK_CTX usr_ctx[USR_TASK_MAX];
 
-static void user_task_wrapper(INT stacd, void *exinf)
+static USR_TASK_CTX *user_child(ID tid)
 {
-    USR_TASK_CTX *ctx = (USR_TASK_CTX *)exinf;
-    ctx->real_task(stacd, ctx->real_exinf);
-    /* real_task returned normally (did NOT call tk_ext_tsk via syscall) */
-    void *stk = ctx->stack_base;
-    ctx->real_task = NULL;   /* free ctx slot */
-    free_user_stack(stk);
-    tk_ext_tsk();
+    for (INT i = 0; i < USR_TASK_MAX; i++)
+        if (usr_ctx[i].kind != UC_FREE && usr_ctx[i].tskid == tid)
+            return &usr_ctx[i];
+    return NULL;
+}
+
+/* Main task of the program `tid` belongs to */
+ID user_proc_of(ID tid)
+{
+    USR_TASK_CTX *c = user_child(tid);
+    return c ? c->proc : tid;
+}
+
+/* The caller's own child, not a handler task */
+static USR_TASK_CTX *user_own_child(ID tid)
+{
+    USR_TASK_CTX *c = user_child(tid);
+    return (c && c->kind == UC_TASK &&
+            c->proc == user_proc_of(knl_ctxtsk->tskid)) ? c : NULL;
+}
+
+/* Kernel side of a child task: build the call frame, go to ring 3 */
+static void user_child_main(INT stacd, void *exinf)
+{
+    USR_TASK_CTX *c = (USR_TASK_CTX *)exinf;
+    UW top = USER_CSTACK_BASE + ((UW)(c - usr_ctx) + 1) * USER_CSTACK_SIZE;
+
+    /* A task function may simply return: it returns to these bytes */
+    static const UB ret_stub[] = {
+        0xB8, SYS_TK_EXT_TSK & 0xFF, SYS_TK_EXT_TSK >> 8, 0, 0, /* mov $nr,%eax */
+        0xCD, 0x80,                                             /* int $0x80    */
+        0xEB, 0xFE                                              /* jmp .        */
+    };
+    UB *stub = (UB *)(top - 16);
+    for (UINT i = 0; i < sizeof(ret_stub); i++) stub[i] = ret_stub[i];
+
+    UW *sp = (UW *)(top - 36);      /* 16-byte aligned call, as the ABI asks */
+    sp[0] = (UW)stub;
+    sp[1] = (UW)stacd;
+    sp[2] = (UW)c->exinf;
+    user_exec(c->entry, (UW)sp, USER_DS);   /* does not return */
+}
+
+/* What a task that ends leaves behind apart from its slot */
+static void user_child_cleanup(ID tid)
+{
+    knl_ssy_cleanup(tid);           /* sockets, fds */
+#ifndef KDDS_LEAK_DISEASE_CONTROL
+    kdds_close_by_owner(tid);
+#endif
+}
+
+static void user_child_forget(ID tid)
+{
+    USR_TASK_CTX *c = user_child(tid);
+    user_child_cleanup(tid);
+    paging_set_task_cr3(tid, 0);    /* borrowed from the main task */
+    if (c) c->kind = UC_FREE;
+}
+
+/* Stop a task that is not the caller, and delete it if asked to */
+static void user_kill_task(ID tid, BOOL del)
+{
+    for (INT i = 0; i < 100; i++) {
+        ER er = tk_ter_tsk(tid);
+        if (del) er = tk_del_tsk(tid);
+        if (er != E_OBJ) return;
+        T_RTSK r;
+        if (!del && tk_ref_tsk(tid, &r) == E_OK && r.tskstat == TTS_DMT) return;
+        tk_dly_tsk(10);     /* it holds a kernel object lock: let it finish */
+    }
+}
+
+static ID user_child_create(UB kind, UW entry, void *exinf, INT pri)
+{
+    USR_TASK_CTX *c = NULL;
+    ID proc = user_proc_of(knl_ctxtsk->tskid);
+
+    if (!user_range_ok((const void *)entry, 1)) return (ID)-1;
+
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < USR_TASK_MAX; i++) {
+        if (usr_ctx[i].kind == UC_FREE) {
+            c = &usr_ctx[i];
+            c->kind  = kind;
+            c->tskid = 0;           /* no task yet */
+            c->hid   = 0;
+            c->proc  = proc;
+            break;
+        }
+    }
+    PK_NOSW_LEAVE();
+    if (!c) return (ID)-1;
+    c->entry = entry;
+    c->exinf = exinf;
+
+    T_CTSK ctsk;
+    ctsk.exinf   = c;
+    ctsk.tskatr  = TA_HLNG | TA_RNG0;   /* starts ring0, IRETs to ring3 */
+    ctsk.task    = user_child_main;
+    ctsk.itskpri = (PRI)pri;
+    ctsk.stksz   = 8192;                /* kernel stack, as in elf_exec */
+    ctsk.bufptr  = NULL;
+#if USE_OBJECT_NAME
+    ctsk.dsname[0] = '\0';
+#endif
+    ID tid = tk_cre_tsk(&ctsk);
+    if (tid < E_OK) { c->kind = UC_FREE; return tid; }
+    paging_set_task_cr3(tid, paging_get_task_cr3(proc));
+    paging_set_task_brk(tid, 0);
+    c->tskid = tid;
+    return tid;
+}
+
+/* Kernel cyclic / alarm handler: exinf = the task that runs the user's */
+static void user_hdr_fire(void *exinf)
+{
+    tk_sta_tsk((ID)(UW)exinf, 0);   /* E_OBJ: the last run is not over */
+}
+
+/* Delete a handler of the caller's program */
+static W user_hdr_delete(UB kind, ID hid)
+{
+    ID proc = user_proc_of(knl_ctxtsk->tskid);
+    for (INT i = 0; i < USR_TASK_MAX; i++) {
+        USR_TASK_CTX *c = &usr_ctx[i];
+        if (c->kind != kind || c->hid != hid || c->proc != proc) continue;
+        W r = (kind == UC_CYC) ? (W)tk_del_cyc(hid) : (W)tk_del_alm(hid);
+        if (c->tskid == knl_ctxtsk->tskid) {
+            c->kind = UC_ORPHAN;    /* a handler deleting itself ends later */
+        } else {
+            ID tid = c->tskid;
+            user_kill_task(tid, TRUE);
+            user_child_forget(tid);
+        }
+        return r;
+    }
+    return (W)E_NOEXS;
+}
+
+/* Stop and delete all children of a program except the running task */
+static void user_children_teardown(ID proc)
+{
+    BOOL found;
+    do {        /* a child still running can create another one */
+        found = FALSE;
+        for (INT i = 0; i < USR_TASK_MAX; i++) {
+            USR_TASK_CTX *c = &usr_ctx[i];
+            if (c->kind == UC_FREE || c->proc != proc) continue;
+            if (c->kind == UC_CYC && c->hid > 0) tk_del_cyc(c->hid);
+            if (c->kind == UC_ALM && c->hid > 0) tk_del_alm(c->hid);
+            c->hid = 0;
+            ID tid = c->tskid;
+            if (tid == knl_ctxtsk->tskid) continue;
+            if (tid > 0) {
+                user_kill_task(tid, TRUE);
+                user_child_forget(tid);
+            }
+            c->kind = UC_FREE;
+            found = TRUE;
+        }
+    } while (found);
 }
 
 /* ----------------------------------------------------------------- */
@@ -286,7 +565,7 @@ static void user_task_wrapper(INT stacd, void *exinf)
 /* ----------------------------------------------------------------- */
 void syscall_init(void)
 {
-    for (INT i = 0; i < USR_TASK_MAX; i++) usr_stack_inuse[i] = FALSE;
+    for (INT i = 0; i < USR_TASK_MAX; i++) usr_ctx[i].kind    = UC_FREE;
     for (INT i = 0; i < USR_AI_MAX;   i++) usr_ai[i].in_use   = 0;
     /* UDP/TCP state initialised by net_ssy_init() in usermain */
 
@@ -335,6 +614,13 @@ static void sout_num(W n)
 #define TO_VFS_FD(fd)    ((fd) - 3)
 #define TO_POSIX_FD(vfd) ((vfd) + 3)
 
+/* Highest heap end of the program that owns this heap */
+static UW user_brk_max(UW cur_brk)
+{
+    /* native: below the child stacks; Linux ELF: end of region B */
+    return (cur_brk < USER_RA_HI) ? USER_CSTACK_BASE : USER_RB_HI;
+}
+
 /* ----------------------------------------------------------------- */
 /* syscall_dispatch                                                   */
 /* ----------------------------------------------------------------- */
@@ -342,8 +628,11 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 {
     /* Linux set_robust_list (#258 = 0x102) conflicts with p-kernel
      * SYS_TK_EXT_TSK (0x102).  Stub here to prevent musl's libc init
-     * from accidentally triggering tk_ext_tsk() and killing the task. */
-    if (nr == 258) return 0;
+     * from accidentally triggering tk_ext_tsk() and killing the task —
+     * for the main task of a Linux ELF only (its heap starts in region B):
+     * from everybody else 0x102 is the T-Kernel call. */
+    if (nr == 258 && paging_get_task_brk(knl_ctxtsk->tskid) >= USER_RB_LO)
+        return 0;
 
     switch (nr) {
 
@@ -361,15 +650,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         if (!user_range_ok(buf, (UW)len)) return -1;
         if (IS_STD_FD(arg0)) { serial_write(buf, len); return len; }
         if (IS_PIPE_FD(arg0) && IS_PIPE_WRITE(arg0)) {
-            INT pi = PIPE_IDX(arg0);
-            if (!pipes[pi].in_use) return -1;
-            W written = 0;
-            while (written < len) {
-                if (tk_wai_sem(pipes[pi].sem_space, 1, TMO_FEVR) != E_OK) break;
-                pipes[pi].buf[pipes[pi].wptr++] = (UB)buf[written++];
-                tk_sig_sem(pipes[pi].sem_data, 1);
-            }
-            return written;
+            return pipe_write(PIPE_IDX(arg0), (const UB *)buf, len);
         }
         if (!vfs_ready) return -1;
         return vfs_write(TO_VFS_FD(arg0), buf, (UW)len);
@@ -393,24 +674,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
             return (W)n;
         }
         if (IS_PIPE_FD(arg0) && !IS_PIPE_WRITE(arg0)) {
-            INT pi = PIPE_IDX(arg0);
-            if (!pipes[pi].in_use) return -1;
-            UB *dst = (UB *)buf;
-            INT n = 0;
-            while (n < len) {
-                ER er = tk_wai_sem(pipes[pi].sem_data, 1, TMO_POL);
-                if (er != E_OK) {
-                    /* no data — if write end is closed, return EOF */
-                    if (!pipes[pi].write_end_open) break;
-                    if (n > 0) break;  /* return what we have */
-                    /* block waiting for data or EOF */
-                    er = tk_wai_sem(pipes[pi].sem_data, 1, TMO_FEVR);
-                    if (er != E_OK) break;
-                }
-                dst[n++] = pipes[pi].buf[pipes[pi].rptr++];
-                tk_sig_sem(pipes[pi].sem_space, 1);
-            }
-            return (W)n;
+            return pipe_read(PIPE_IDX(arg0), (UB *)buf, len);
         }
         if (IS_STD_FD(arg0)) return -1;
         if (!vfs_ready) return -1;
@@ -425,16 +689,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     case SYS_CLOSE: {
         if (IS_STD_FD(arg0)) return 0;
         if (IS_PIPE_FD(arg0)) {
-            INT pi = PIPE_IDX(arg0);
-            if (!pipes[pi].in_use) return -1;
-            if (IS_PIPE_WRITE(arg0)) {
-                /* closing write end — signal EOF to readers */
-                pipes[pi].write_end_open = FALSE;
-                tk_sig_sem(pipes[pi].sem_data, 1); /* unblock any waiting reader */
-            } else {
-                pipes[pi].in_use = FALSE;  /* read end closed — free slot */
-            }
-            return 0;
+            BOOL wr = IS_PIPE_WRITE(arg0);
+            return pipe_close(PIPE_IDX(arg0), wr, !wr);
         }
         /* fd release via fs_ssy_call */
         return fs_ssy_call(SYS_CLOSE, arg0, 0, 0);
@@ -538,18 +794,16 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         if (IS_STD_FD(arg0)) return arg0;   /* dup(0/1/2) = itself */
         if (IS_PIPE_FD(arg0)) return -1;    /* pipe dup not supported */
         if (!vfs_ready) return -1;
-        INT vfd = vfs_dup(TO_VFS_FD(arg0));
-        if (vfd < 0) return -1;
-        return TO_POSIX_FD(vfd);
+        /* via fs_ssy_call: the new fd is owned and closed at exit as well */
+        return fs_ssy_call(SYS_DUP, arg0, 0, 0);
     }
 
     case SYS_DUP2: {
         /* arg0=old fd, arg1=new fd  (only newfd≥3 supported) */
         if (arg1 < 3 || IS_PIPE_FD(arg1)) return -1;
         if (arg0 == arg1) return arg1;
-        INT vfd = vfs_dup2(TO_VFS_FD(arg0), TO_VFS_FD(arg1));
-        if (vfd < 0) return -1;
-        return TO_POSIX_FD(vfd);
+        if (!vfs_ready) return -1;
+        return fs_ssy_call(SYS_DUP2, arg0, arg1, 0);
     }
 
     case SYS_PIPE: {
@@ -560,16 +814,26 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* Find a free pipe slot */
         for (INT i = 0; i < PIPE_MAX; i++) {
             if (!pipes[i].in_use) {
+                pipes[i].in_use = TRUE;
+                pipes[i].proc   = user_proc_of(knl_ctxtsk->tskid);
+                pipes[i].gen    = ++pipe_gen;
                 T_CSEM cs = { .exinf = NULL, .sematr = TA_TFIFO,
                               .isemcnt = 0, .maxsem = PIPE_BUFSZ };
                 pipes[i].sem_data  = tk_cre_sem(&cs);
                 T_CSEM cs2 = { .exinf = NULL, .sematr = TA_TFIFO,
                                .isemcnt = PIPE_BUFSZ, .maxsem = PIPE_BUFSZ };
                 pipes[i].sem_space = tk_cre_sem(&cs2);
+                if (pipes[i].sem_data < E_OK || pipes[i].sem_space < E_OK) {
+                    if (pipes[i].sem_data  >= E_OK) tk_del_sem(pipes[i].sem_data);
+                    if (pipes[i].sem_space >= E_OK) tk_del_sem(pipes[i].sem_space);
+                    pipes[i].in_use = FALSE;
+                    return -1;
+                }
                 pipes[i].wptr      = 0;
                 pipes[i].rptr      = 0;
+                pipes[i].count     = 0;
                 pipes[i].write_end_open = TRUE;
-                pipes[i].in_use    = TRUE;
+                pipes[i].read_end_open  = TRUE;
                 fds[0] = PIPE_FD_BASE + 2 * i;       /* read end  */
                 fds[1] = PIPE_FD_BASE + 2 * i + 1;   /* write end */
                 return 0;
@@ -633,13 +897,13 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     case 192: {
         /* We ignore flags and treat all mmap2 as anonymous MAP_PRIVATE */
         UW size  = ((UW)arg1 + 0xFFFUL) & ~0xFFFUL;   /* page-align */
-        ID tid   = knl_ctxtsk->tskid;
-        UW cur   = paging_get_task_brk(tid);
-        UW next  = cur + size;
-        /* Upper limit: end of PD[71] (0x09000000) which is the top of the
-         * Linux-ELF mapped region; native ELF heap is well below this. */
-        if (size == 0 || next > 0x09000000UL)
+        ID tid   = user_proc_of(knl_ctxtsk->tskid);
+        UW cur   = (paging_get_task_brk(tid) + 0xFFFUL) & ~0xFFFUL;
+        UW max   = user_brk_max(cur);
+        /* `max - cur` and not `cur + size`: that sum wraps near 4 GB */
+        if (size == 0 || cur > max || size > max - cur)
             return -12;   /* ENOMEM */
+        UW next  = cur + size;
         paging_set_task_brk(tid, next);
         return (W)cur;   /* pointer to new mapping */
     }
@@ -739,16 +1003,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
                 sio_send_frame((const UB *)iov[i].base, (INT)iov[i].len);
                 r = (W)iov[i].len;
             } else if (IS_PIPE_FD(posix_fd) && IS_PIPE_WRITE(posix_fd)) {
-                INT pi = PIPE_IDX(posix_fd);
-                if (!pipes[pi].in_use) return total > 0 ? total : -1;
-                r = 0;
-                const UB *b = (const UB *)iov[i].base;
-                for (UW k = 0; k < iov[i].len; k++) {
-                    if (tk_wai_sem(pipes[pi].sem_space, 1, TMO_FEVR) != E_OK) break;
-                    pipes[pi].buf[pipes[pi].wptr++] = b[k];
-                    tk_sig_sem(pipes[pi].sem_data, 1);
-                    r++;
-                }
+                r = pipe_write(PIPE_IDX(posix_fd), (const UB *)iov[i].base,
+                               (W)iov[i].len);
             } else {
                 if (!vfs_ready) return total > 0 ? total : -1;
                 r = (W)vfs_write(TO_VFS_FD(posix_fd), iov[i].base, (UW)iov[i].len);
@@ -811,7 +1067,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     /* Returns new brk on success, current brk on failure.          */
     /* ------------------------------------------------------------- */
     case 45: {
-        ID tid      = knl_ctxtsk->tskid;
+        ID tid      = user_proc_of(knl_ctxtsk->tskid);
         UW cur_brk  = paging_get_task_brk(tid);
         UW new_brk  = (UW)arg0;
 
@@ -820,10 +1076,9 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
             return (W)cur_brk;
         }
         /* Clamp to safe range.
-         * Native ELFs: heap in 0x500000–0xFFFFFF (PD[2..7]).
-         * Linux ELFs:  heap in 0x08050000–0x08FFFFFF (PD[64..71]).
-         * Upper bound = end of PD[71] = 0x09000000. */
-        if (new_brk < 0x400000UL || new_brk > 0x09000000UL) {
+         * Native ELFs: heap up to the child stacks (USER_CSTACK_BASE).
+         * Linux ELFs:  heap in 0x08050000–0x08FFFFFF (PD[64..71]). */
+        if (new_brk < 0x400000UL || new_brk > user_brk_max(cur_brk)) {
             return (W)cur_brk;   /* refuse — return current brk */
         }
         paging_set_task_brk(tid, new_brk);
@@ -851,43 +1106,11 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         if (!pk || !user_range_ok(pk, sizeof(*pk))) return -1;  /* ISO-USERPTR */
         if (!pk->task) return -1;
 
-        /* find a free stack slot */
-        void *stk = alloc_user_stack();
-        if (!stk) return -1;
-
-        /* find a free ctx slot */
-        INT ci = -1;
-        for (INT i = 0; i < USR_TASK_MAX; i++) {
-            if (usr_ctx[i].real_task == NULL) { ci = i; break; }
-        }
-        if (ci < 0) { free_user_stack(stk); return -1; }
-
-        usr_ctx[ci].real_task  = pk->task;
-        usr_ctx[ci].real_exinf = pk->exinf;
-        usr_ctx[ci].stack_base = stk;
-
+        /* The stack is always USER_CSTACK_SIZE (pk->stksz only ever could
+         * ask for less) and lies in the program's memory. */
         INT pri = (pk->pri > 0 && pk->pri < NUM_PRI) ? pk->pri : NUM_PRI/2;
-        INT stksz = (pk->stksz > 0) ? pk->stksz : USR_TASK_STKSZ;
-        if (stksz > USR_TASK_STKSZ) stksz = USR_TASK_STKSZ;
-
-        T_CTSK ctsk;
-        ctsk.exinf    = &usr_ctx[ci];
-        ctsk.tskatr   = TA_HLNG | TA_USERBUF;
-        ctsk.task     = user_task_wrapper;
-        ctsk.itskpri  = (PRI)pri;
-        ctsk.stksz    = (W)stksz;
-        ctsk.bufptr   = stk;
-#if USE_OBJECT_NAME
-        ctsk.dsname[0] = '\0';
-#endif
-
-        ID tid = tk_cre_tsk(&ctsk);
-        if (tid < 0) {
-            usr_ctx[ci].real_task = NULL;
-            free_user_stack(stk);
-            return -1;
-        }
-        usr_ctx[ci].tskid = tid;
+        ID tid = user_child_create(UC_TASK, (UW)pk->task, pk->exinf, pri);
+        if (tid < E_OK) return -1;
 
         /* Apply scheduling policy */
         TCB *tcb = get_tcb(tid);
@@ -913,15 +1136,17 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_EXT_TSK: {
         ID cur = knl_ctxtsk->tskid;
-        knl_ssy_cleanup(cur);   /* release sockets etc. */
-        for (INT i = 0; i < USR_TASK_MAX; i++) {
-            if (usr_ctx[i].real_task != NULL && usr_ctx[i].tskid == cur) {
-                free_user_stack(usr_ctx[i].stack_base);
-                usr_ctx[i].real_task = NULL;
-                break;
-            }
+        USR_TASK_CTX *c = user_child(cur);
+        if (!c) {                       /* main task: the program ends */
+            user_last_exit = 0;
+            user_proc_unwind();
         }
-        tk_ext_tsk();
+        user_child_cleanup(cur);
+        if (c->kind == UC_ORPHAN) {     /* a handler that deleted itself */
+            user_child_forget(cur);
+            tk_exd_tsk();
+        }
+        tk_ext_tsk();                   /* DORMANT: tk_sta_tsk works again */
         return 0;
     }
 
@@ -943,23 +1168,31 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     case SYS_TK_CHG_SLT: {
         /* arg0=tid, arg1=slice_ms */
         ID tid = (ID)arg0;
+        if (tid == TSK_SELF) tid = knl_ctxtsk->tskid;
+        if (tid < 1 || tid > CFN_MAX_TSKID) return (W)E_ID;
         INT ticks = ((INT)arg1 + 9) / 10;
         if (ticks < 1)   ticks = 1;
         if (ticks > 255) ticks = 255;
         TCB *tcb = get_tcb(tid);
+        if (tcb->state == TS_NONEXIST) return (W)E_NOEXS;
         tcb->time_slice      = (UH)ticks;
         tcb->remaining_slice = (UH)ticks;
         return 0;
     }
 
     case SYS_TK_DEL_TSK: {
-        /* arg0=tid — delete a DORMANT task and free its TCB slot */
-        return (W)tk_del_tsk((ID)arg0);
+        /* arg0=tid — delete a DORMANT task and free its TCB slot.
+         * Only the program's own children: their slot is kept here. */
+        if (!user_own_child((ID)arg0)) return (W)E_NOEXS;
+        W r = (W)tk_del_tsk((ID)arg0);
+        if (r >= E_OK) user_child_forget((ID)arg0);
+        return r;
     }
 
     case SYS_TK_REF_TSK: {
         /* arg0=tid, arg1=PK_REF_TSK* */
         ID tid = (ID)arg0;
+        if (tid == TSK_SELF) tid = knl_ctxtsk->tskid;
         PK_REF_TSK *out = (PK_REF_TSK *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RTSK rtsk;
@@ -1185,6 +1418,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         usr_ai[slot].jid     = jid;
         usr_ai[slot].in_tid  = in_tid;
         usr_ai[slot].out_tid = out_tid;
+        usr_ai[slot].proc    = user_proc_of(knl_ctxtsk->tskid);
         usr_ai[slot].in_use  = 1;
         return slot;
     }
@@ -1206,10 +1440,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         }
 
         /* Cleanup */
-        tk_del_ai_job(usr_ai[slot].jid);
-        tk_del_tensor(usr_ai[slot].in_tid);
-        tk_del_tensor(usr_ai[slot].out_tid);
-        usr_ai[slot].in_use = 0;
+        usr_ai_free(slot);
 
         return (er == E_OK) ? result : (W)er;
     }
@@ -1314,29 +1545,25 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_CRE_MBX: {
         /* arg0 = mbxatr (TA_TFIFO=0, TA_TPRI=1, TA_MPRI=2) */
-        T_CMBX pk;
-        pk.exinf  = NULL;
-        pk.mbxatr = (ATR)arg0;
-        return (W)tk_cre_mbx(&pk);
+        return user_obj_cre_mbx(user_proc_of(knl_ctxtsk->tskid), (ATR)arg0);
     }
 
     case SYS_TK_DEL_MBX:
-        return (W)tk_del_mbx((ID)arg0);
+        return user_obj_del_mbx((ID)arg0);
 
     case SYS_TK_SND_MBX:
         /* arg0=mbxid, arg1=T_MSG* */
-        /* ISO-USERPTR: the kernel links into this user message header. */
-        if (!user_range_ok((void *)(UW)arg1, sizeof(T_MSG))) return -1;
-        return (W)tk_snd_mbx((ID)arg0, (T_MSG *)(UW)arg1);
+        /* ISO-USERPTR: checked there; nothing is linked into user memory. */
+        return user_obj_snd_mbx((ID)arg0, (void *)(UW)arg1);
 
     case SYS_TK_RCV_MBX: {
         /* arg0=mbxid, arg1=T_MSG** (out), arg2=tmout_ms */
-        T_MSG *msg = NULL;
+        void *msg = NULL;
         /* ISO-USERPTR: arg1 is a user out-pointer the kernel writes. */
         if (!user_range_ok((void *)(UW)arg1, sizeof(T_MSG *))) return -1;
-        ER er = tk_rcv_mbx((ID)arg0, &msg, (TMO)arg2);
-        if (er < E_OK) return (W)er;
-        *(T_MSG **)(UW)arg1 = msg;
+        W er = user_obj_rcv_mbx((ID)arg0, &msg, (TMO)arg2);
+        if (er < E_OK) return er;
+        *(void **)(UW)arg1 = msg;
         return 0;
     }
 
@@ -1348,17 +1575,13 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_CRE_MBF* */
         PK_CRE_MBF *upk = (PK_CRE_MBF *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
-        T_CMBF pk;
-        pk.exinf  = NULL;
-        pk.mbfatr = (ATR)upk->mbfatr | TA_USERBUF;
-        pk.bufsz  = (SZ)upk->bufsz;
-        pk.maxmsz = (INT)upk->maxmsz;
-        pk.bufptr = (void *)(UW)upk->buf_ptr;
-        return (W)tk_cre_mbf(&pk);
+        return user_obj_cre_mbf(user_proc_of(knl_ctxtsk->tskid),
+                                (ATR)upk->mbfatr, (W)upk->bufsz,
+                                (W)upk->maxmsz, (void *)(UW)upk->buf_ptr);
     }
 
     case SYS_TK_DEL_MBF:
-        return (W)tk_del_mbf((ID)arg0);
+        return user_obj_del_mbf((ID)arg0);
 
     case SYS_TK_SND_MBF: {
         /* arg0 = PK_SND_MBF* (mbfid, msg_ptr, msgsz, tmout) */
@@ -1373,11 +1596,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_RCV_MBF:
         /* arg0=mbfid, arg1=buf_ptr, arg2=tmout_ms — returns received size.
-         * ISO-USERPTR: the kernel writes the received message into buf_ptr.
-         * The message size is bounded by the mbf's maxmsz (set at create
-         * time, not visible here); reject at least a kernel-range base. */
-        if (!user_range_ok((void *)(UW)arg1, 1)) return -1;
-        return (W)tk_rcv_mbf((ID)arg0, (void *)(UW)arg1, (TMO)arg2);
+         * ISO-USERPTR: buf_ptr must have room for the largest message. */
+        return user_obj_rcv_mbf((ID)arg0, (void *)(UW)arg1, (TMO)arg2);
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: variable memory pool                         */
@@ -1387,29 +1607,21 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_CRE_MPL* */
         PK_CRE_MPL *upk = (PK_CRE_MPL *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
-        T_CMPL pk;
-        pk.exinf  = NULL;
-        pk.mplatr = (ATR)upk->mplatr | TA_USERBUF;
-        pk.mplsz  = (SZ)upk->mplsz;
-        pk.bufptr = (void *)(UW)upk->buf_ptr;
-        return (W)tk_cre_mpl(&pk);
+        return user_obj_cre_mpl(user_proc_of(knl_ctxtsk->tskid),
+                                (ATR)upk->mplatr, (W)upk->mplsz,
+                                (void *)(UW)upk->buf_ptr);
     }
 
     case SYS_TK_DEL_MPL:
-        return (W)tk_del_mpl((ID)arg0);
+        return user_obj_del_mpl((ID)arg0);
 
-    case SYS_TK_GET_MPL: {
+    case SYS_TK_GET_MPL:
         /* arg0=mplid, arg1=blksz, arg2=tmout_ms — returns block ptr or err */
-        void *blk = NULL;
-        ER er = tk_get_mpl((ID)arg0, (SZ)arg1, &blk, (TMO)arg2);
-        if (er < E_OK) return (W)er;
-        return (W)(UW)blk;
-    }
+        return user_obj_get_mpl((ID)arg0, (W)arg1, (TMO)arg2);
 
     case SYS_TK_REL_MPL:
         /* arg0=mplid, arg1=blk_ptr (a block GET_MPL handed back) */
-        if (!user_range_ok((void *)(UW)arg1, 1)) return -1;  /* ISO-USERPTR */
-        return (W)tk_rel_mpl((ID)arg0, (void *)(UW)arg1);
+        return user_obj_rel_mpl((ID)arg0, (void *)(UW)arg1);
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: fixed memory pool                            */
@@ -1419,30 +1631,21 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_CRE_MPF* */
         PK_CRE_MPF *upk = (PK_CRE_MPF *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
-        T_CMPF pk;
-        pk.exinf  = NULL;
-        pk.mpfatr = (ATR)upk->mpfatr | TA_USERBUF;
-        pk.mpfcnt = (SZ)upk->mpfcnt;
-        pk.blfsz  = (SZ)upk->blfsz;
-        pk.bufptr = (void *)(UW)upk->buf_ptr;
-        return (W)tk_cre_mpf(&pk);
+        return user_obj_cre_mpf(user_proc_of(knl_ctxtsk->tskid),
+                                (ATR)upk->mpfatr, (W)upk->mpfcnt,
+                                (W)upk->blfsz, (void *)(UW)upk->buf_ptr);
     }
 
     case SYS_TK_DEL_MPF:
-        return (W)tk_del_mpf((ID)arg0);
+        return user_obj_del_mpf((ID)arg0);
 
-    case SYS_TK_GET_MPF: {
+    case SYS_TK_GET_MPF:
         /* arg0=mpfid, arg1=tmout_ms — returns block ptr or err */
-        void *blf = NULL;
-        ER er = tk_get_mpf((ID)arg0, &blf, (TMO)arg1);
-        if (er < E_OK) return (W)er;
-        return (W)(UW)blf;
-    }
+        return user_obj_get_mpf((ID)arg0, (TMO)arg1);
 
     case SYS_TK_REL_MPF:
         /* arg0=mpfid, arg1=blf_ptr (a block GET_MPF handed back) */
-        if (!user_range_ok((void *)(UW)arg1, 1)) return -1;  /* ISO-USERPTR */
-        return (W)tk_rel_mpf((ID)arg0, (void *)(UW)arg1);
+        return user_obj_rel_mpf((ID)arg0, (void *)(UW)arg1);
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: cyclic handler                               */
@@ -1453,17 +1656,27 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_CRE_CYC *upk = (PK_CRE_CYC *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
         if (!upk->cychdr) return -1;
+        ID tid = user_child_create(UC_CYC, (UW)upk->cychdr, NULL, USR_HDR_PRI);
+        if (tid < E_OK) return -1;
         T_CCYC pk;
-        pk.exinf   = NULL;
+        pk.exinf   = (void *)(UW)tid;
         pk.cycatr  = (ATR)upk->cycatr | TA_HLNG;
-        pk.cychdr  = (FP)(UW)upk->cychdr;
+        pk.cychdr  = (FP)user_hdr_fire;
         pk.cyctim  = (RELTIM)upk->cyctim_ms;
         pk.cycphs  = (RELTIM)upk->cycphs_ms;
-        return (W)tk_cre_cyc(&pk);
+        ID hid = tk_cre_cyc(&pk);
+        USR_TASK_CTX *c = user_child(tid);
+        if (hid < E_OK) {
+            user_kill_task(tid, TRUE);
+            user_child_forget(tid);
+        } else if (c) {
+            c->hid = hid;
+        }
+        return (W)hid;
     }
 
     case SYS_TK_DEL_CYC:
-        return (W)tk_del_cyc((ID)arg0);
+        return user_hdr_delete(UC_CYC, (ID)arg0);
 
     case SYS_TK_STA_CYC:
         return (W)tk_sta_cyc((ID)arg0);
@@ -1480,15 +1693,25 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_CRE_ALM *upk = (PK_CRE_ALM *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
         if (!upk->almhdr) return -1;
+        ID tid = user_child_create(UC_ALM, (UW)upk->almhdr, NULL, USR_HDR_PRI);
+        if (tid < E_OK) return -1;
         T_CALM pk;
-        pk.exinf  = NULL;
+        pk.exinf  = (void *)(UW)tid;
         pk.almatr = (ATR)upk->almatr | TA_HLNG;
-        pk.almhdr = (FP)(UW)upk->almhdr;
-        return (W)tk_cre_alm(&pk);
+        pk.almhdr = (FP)user_hdr_fire;
+        ID hid = tk_cre_alm(&pk);
+        USR_TASK_CTX *c = user_child(tid);
+        if (hid < E_OK) {
+            user_kill_task(tid, TRUE);
+            user_child_forget(tid);
+        } else if (c) {
+            c->hid = hid;
+        }
+        return (W)hid;
     }
 
     case SYS_TK_DEL_ALM:
-        return (W)tk_del_alm((ID)arg0);
+        return user_hdr_delete(UC_ALM, (ID)arg0);
 
     case SYS_TK_STA_ALM:
         /* arg0=almid, arg1=almtim_ms */
@@ -1502,7 +1725,13 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     /* ------------------------------------------------------------- */
 
     case SYS_TK_TER_TSK:
-        return (W)tk_ter_tsk((ID)arg0);
+    {
+        /* own children only, as SYS_TK_DEL_TSK */
+        if (!user_own_child((ID)arg0)) return (W)E_NOEXS;
+        W r = (W)tk_ter_tsk((ID)arg0);
+        if (r >= E_OK) user_child_cleanup((ID)arg0);
+        return r;
+    }
 
     case SYS_TK_SUS_TSK:
         return (W)tk_sus_tsk((ID)arg0);
@@ -1671,8 +1900,14 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_CAL_POR* */
         PK_CAL_POR *upk = (PK_CAL_POR *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
-        /* ISO-USERPTR: msg_ptr is a user call-message buffer (read+reply). */
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, (UW)upk->cmsgsz)) return -1;
+        /* ISO-USERPTR: msg_ptr is a user call-message buffer; the reply (up
+         * to the port's maxrmsz) is written back into it. */
+        T_RPOR rpor;
+        ER er = tk_ref_por((ID)upk->porid, &rpor);
+        if (er < E_OK) return (W)er;
+        UW need = ((UW)upk->cmsgsz > (UW)rpor.maxrmsz)
+                  ? (UW)upk->cmsgsz : (UW)rpor.maxrmsz;
+        if (!user_range_ok((void *)(UW)upk->msg_ptr, need)) return -1;
         return (W)tk_cal_por((ID)upk->porid, (UINT)upk->calptn,
                               (void *)(UW)upk->msg_ptr,
                               (INT)upk->cmsgsz, (TMO)upk->tmout);
@@ -1683,8 +1918,11 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_ACP_POR *upk = (PK_ACP_POR *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
         /* ISO-USERPTR: msg_ptr receives the accepted call message (kernel
-         * writes up to the port's maxcmsz, not visible here → base check). */
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, 1)) return -1;
+         * writes up to the port's maxcmsz). */
+        T_RPOR rpor;
+        ER er = tk_ref_por((ID)upk->porid, &rpor);
+        if (er < E_OK) return (W)er;
+        if (!user_range_ok((void *)(UW)upk->msg_ptr, (UW)rpor.maxcmsz)) return -1;
         RNO rdvno = 0;
         W r = (W)tk_acp_por((ID)upk->porid, (UINT)upk->acpptn,
                               &rdvno, (void *)(UW)upk->msg_ptr,
@@ -1796,14 +2034,11 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_EXD_TSK: {
         ID cur = knl_ctxtsk->tskid;
-        knl_ssy_cleanup(cur);   /* release sockets etc. */
-        for (INT i = 0; i < USR_TASK_MAX; i++) {
-            if (usr_ctx[i].real_task != NULL && usr_ctx[i].tskid == cur) {
-                free_user_stack(usr_ctx[i].stack_base);
-                usr_ctx[i].real_task = NULL;
-                break;
-            }
+        if (!user_child(cur)) {         /* main task: the program ends */
+            user_last_exit = 0;
+            user_proc_unwind();
         }
+        user_child_forget(cur);
         tk_exd_tsk();
         return 0;
     }

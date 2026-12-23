@@ -388,7 +388,8 @@ void raft_init(void)
     /* node 0: 300ms, node 1: 350ms, ... */
     elect_tmo_max = next_elect_tmo();
 
-    udp_bind(RAFT_PORT, raft_rx);
+    if (udp_bind(RAFT_PORT, raft_rx) != 0)
+        rf_puts("[raft] WARN: no free UDP slot - this node hears no peer\r\n");
     rf_puts("[raft] initialized  port="); rf_putdec(RAFT_PORT);
     rf_puts("  elect_tmo="); rf_putdec((UW)elect_tmo_max * RAFT_TICK_MS);
     rf_puts("ms\r\n");

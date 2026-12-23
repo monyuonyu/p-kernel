@@ -4,9 +4,12 @@
 #
 # Does a bare x86 node push its live RAM to anyone who sends one BEACON?
 # kloader_beacon_rx (arch/common/kloader_task.c) queues the sender's IP with
-# no check of who it is, and kloader_push_ip sends 0x100000.._kernel_end over
-# plain UDP. On x86 that range holds .data/.bss, so sign.c's node_sk (the
-# node's Ed25519 secret key) goes out too.
+# no check of who it is, and kloader_push_ip sends the running image over
+# plain UDP. That used to be 0x100000.._kernel_end, .bss with sign.c's node_sk
+# (the node's Ed25519 secret key) included; since the push stops where .bss
+# begins it is .text...data. It is still this node's RAM: ANY chunk sent to an
+# unknown sender counts as a leak here, and if node_sk ever lies in the pushed
+# range again kload_leak.py looks for it as before.
 #
 #   1. build boot/x86 (default kernel), read node_sk / node_have_key from
 #      bootloader.bin (the ELF QEMU boots; see run_killchurn.sh on why)
@@ -18,7 +21,8 @@
 #
 # exit 0 = nothing came back, the node logged the beacon, and afterwards it
 #          still answers `kload` with both doors shut (expected since the fix),
-#      3 = LEAK (the secret key reached the unknown sender) — master as of
+#      3 = LEAK (the unknown sender received the push; not 1, which a Python
+#          error in kload_leak.py exits with too) — master as of
 #          2026-10-14; since the fix (auto-push off by default, `kload
 #          autopush on` at the console) only with both -DKLOAD_NO_PUSH_GATE
 #          and -DKLOAD_NO_DRAIN_GATE (the receive gate and, since kload-drain,
@@ -28,8 +32,7 @@
 # KL_WAIT (seconds, default 300) bounds "nothing came back"; the push starts
 # within a few seconds of the beacon (kloader_task polls every 5 s).
 # ---------------------------------------------------------------------------
-# The push is the whole 0x100000.._kernel_end (about 16 MB in 1 KB chunks,
-# one tick per 4 chunks): about 2-3 minutes, node_sk is near the end.
+# The push is about 0.6 MB in 1 KB chunks, one tick per 4 chunks.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -45,11 +48,12 @@ echo "[build] boot/x86 (default kernel) ..."
 ( cd "$BOOT" && make all disk ) > "$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log"; echo "[kload-leak] build FAILED"; exit 2; }
 
 sym() { "$NM" "$BOOT/bootloader.bin" | awk -v s="$1" '$3==s {print "0x"$1}'; }
-SK="$(sym node_sk)"; PK="$(sym node_pk)"; HAVE="$(sym node_have_key)"; KEND="$(sym _kernel_end)"
-[ -n "$SK" ] && [ -n "$PK" ] && [ -n "$HAVE" ] && [ -n "$KEND" ] || { echo "[kload-leak] symbols missing (node_sk=$SK node_have_key=$HAVE _kernel_end=$KEND)"; exit 2; }
+SK="$(sym node_sk)"; PK="$(sym node_pk)"; HAVE="$(sym node_have_key)"; KEND="$(sym __bss_start)"
+[ -n "$SK" ] && [ -n "$PK" ] && [ -n "$HAVE" ] && [ -n "$KEND" ] || { echo "[kload-leak] symbols missing (node_sk=$SK node_have_key=$HAVE __bss_start=$KEND)"; exit 2; }
 SK_OFF=$(( SK - 0x100000 )); PK_OFF=$(( PK - 0x100000 )); HAVE_OFF=$(( HAVE - 0x100000 ))
-echo "[kload-leak] node_sk=$SK node_have_key=$HAVE _kernel_end=$KEND (push base 0x100000)"
-[ "$SK_OFF" -ge 0 ] && [ "$(( SK + 64 ))" -le "$(( KEND ))" ] || { echo "[kload-leak] node_sk is outside the pushed range - nothing to leak here"; exit 0; }
+echo "[kload-leak] node_sk=$SK node_have_key=$HAVE pushed range 0x100000..$KEND"
+KEYARGS="$SK_OFF 64 $HAVE_OFF $PK_OFF"
+[ "$SK_OFF" -ge 0 ] && [ "$(( SK + 64 ))" -le "$(( KEND ))" ] || KEYARGS=""   # any chunk is the leak
 
 cp "$BOOT/disk.img" "$WORK/disk.img" 2>/dev/null || true
 mkfifo "$WORK/in"
@@ -74,7 +78,7 @@ sleep 3
 printf 'sign test\r' >&3
 wait_for "node keygen entropy" 120 || { tail -20 "$WORK/serial.log"; echo "[kload-leak] no key (sign test did not run)"; exit 2; }
 
-python3 "$HERE/kload_leak.py" "$BPORT" 7386 "$WORK/img.bin" "${KL_WAIT:-300}" "$SK_OFF" 64 "$HAVE_OFF" "$PK_OFF"
+python3 "$HERE/kload_leak.py" "$BPORT" 7386 "$WORK/img.bin" "${KL_WAIT:-300}" $KEYARGS
 rc=$?
 grep -a 'kloader_task\] \(BEACON\|auto-push\)' "$WORK/serial.log" | head -3
 # "nothing came back" is only green if the beacon really reached the node
