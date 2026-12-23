@@ -843,6 +843,13 @@ jobs:
         run: |
           timeout 120 tests/host/run_relay_unicast.sh | tee relay_unicast.log
           grep -aF '[relay-unicast] CERT ALL PASS (4 links)' relay_unicast.log
+      # [relay-xport]: UDP / TCP relay links with one nonce counter, reconnect,
+      # contact that expires; [lan-mesh] net_lan.c; [sio] a slow terminal.
+      # ~25 s, x86_64 and aarch64 copies, no kernel.
+      - name: Relay transport, LAN and console unit tests
+        run: |
+          timeout 180 tests/host/run_relay_xport.sh | tee relay_xport.log
+          grep -aF '[relay-xport] CERT ALL PASS (2 arch copies)' relay_xport.log
       - name: Scaling-law society-of-minds ensemble cert (scaling-law.md §6)
         run: |
           cd boot/linux_x86_64

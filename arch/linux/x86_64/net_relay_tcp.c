@@ -94,6 +94,9 @@ extern int pkernel_default_node_id(void);
 #define DEFAULT_PORT       7400
 #define KEEPALIVE_SEC      15            /* mirror net_relay.c (slice 1)       */
 #define CONNECT_TMO_MS     3000          /* bounded TCP connect wait           */
+#define ECHO_TMO_MS        30000         /* a keepalive unanswered this long: the stream is dead */
+#define RETRY_MIN_MS       1000          /* reconnect back-off, doubled per failure */
+#define RETRY_MAX_MS       30000
 
 #define REL_REGISTER       1
 #define REL_DATA           2
@@ -105,7 +108,6 @@ static int my_node_id    = 1;
 static int wire_version  = RELAY_VER_V1;   /* upgraded to V2 if key loaded */
 static u8  key[KEY_LEN];
 static struct sockaddr_in relay_addr;
-static u64    next_nonce   = 0;
 static time_t last_send_ts = 0;
 
 /* connect-anywhere SLICE 4 — relay-transport auto-fallback hooks.
@@ -116,6 +118,87 @@ static time_t last_send_ts = 0;
  * during the UDP/TCP race so a dead relay can't stretch the adopt window. */
 static int relay_contacted = 0;
 static int connect_tmo_ms  = CONNECT_TMO_MS;
+
+/* The replay window is per node id at the relay, not per transport: one counter
+ * for both links (net_relay.c). */
+extern unsigned long long net_relay_nonce(void);
+extern void net_relay_nonce_start(int clock);
+
+/* G4 inbound-auth policy, as in net_relay.c */
+static int relay_strict     = 0;    /* PKERNEL_RELAY_STRICT: drop v1 in */
+static int v1_permit_warned = 0;
+
+/* A lost stream is opened again from tcp_reconnect_step(), without blocking. */
+static int tcp_ready    = 0;        /* the settings below are parsed and good    */
+static int tcp_want     = 0;        /* this link should be up                    */
+static int conn_fd      = -1;       /* connect() in progress                     */
+static u64 conn_t0      = 0;        /* when it started                           */
+static u64 retry_at     = 0;        /* not before this                           */
+static int retry_ms     = RETRY_MIN_MS;
+static u64 echo_wait_ms = 0;        /* first keepalive since the last frame came in; 0 = none */
+
+static u64 now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (u64)ts.tv_sec * 1000ULL + (u64)(ts.tv_nsec / 1000000L);
+}
+
+/* Low-stack logger for the task paths (see rl_append in net_relay.c): text and,
+ * if e != 0, the errno number. */
+static void tcp_log(const char *s, int e)
+{
+    static char t[192];
+    size_t n = 16, l = strlen(s);
+    PK_NOSW_ENTER();
+    memcpy(t, "[net_relay_tcp] ", 16);
+    if (l > sizeof(t) - 40) l = sizeof(t) - 40;
+    memcpy(t + n, s, l); n += l;
+    if (e > 0) {
+        char d[12]; int k = 0;
+        while (e) { d[k++] = (char)('0' + e % 10); e /= 10; }
+        memcpy(t + n, " (errno ", 8); n += 8;
+        while (k > 0) t[n++] = d[--k];
+        t[n++] = ')';
+    }
+    t[n++] = '\n';
+    (void)!write(2, t, n);
+    PK_NOSW_LEAVE();
+}
+
+/* The stream is gone (or can no longer be trusted): close it and let
+ * tcp_reconnect_step() open the next one. */
+static void tcp_drop(const char *why, int e)
+{
+    int fd;
+    PK_NOSW_ENTER();
+    fd = tcp_fd;
+    tcp_fd = -1;
+    if (fd >= 0) {
+        close(fd);
+        relay_contacted = 0;
+        retry_at = now_ms() + (u64)retry_ms;
+        retry_ms = (retry_ms * 2 > RETRY_MAX_MS) ? RETRY_MAX_MS : retry_ms * 2;
+        tcp_log(why, e);
+    }
+    PK_NOSW_LEAVE();
+}
+
+/* Wait until fd can be written, at most ms. The kernel's 100 Hz SIGALRM ends
+ * every poll() with EINTR (SA_RESTART does not cover poll), so an interrupted
+ * wait goes on until the deadline. >0 ready, 0 time is up, <0 error. */
+static int wait_writable(int fd, int ms)
+{
+    u64 end = now_ms() + (u64)ms;
+    for (;;) {
+        u64 now = now_ms();
+        struct pollfd p = { .fd = fd, .events = POLLOUT, .revents = 0 };
+        int r = poll(&p, 1, now < end ? (int)(end - now) : 0);
+        if (r > 0) return r;
+        if (r < 0 && errno != EINTR) return r;
+        if (now >= end) return 0;
+    }
+}
 
 /* Per-connection reassembler for the single relay stream. STATIC — never on
  * a task stack (see feedback_hosted_relay_stack_overflow). */
@@ -205,26 +288,6 @@ static int ct_eq(const u8 *a, const u8 *b, int n)
     return d == 0;
 }
 
-/* N2c stage 3 (research/n2c-identity.md §11): a node that drew its wide id
- * from its key takes nonces from the wall clock in the same scale as the
- * start value (seconds << 24, plus the microseconds in that scale), and never
- * less than the last + 1. The relay and every receiver keep ONE replay window
- * per sender id, so two nodes under one id with counters from their own start
- * second cut each other: the later start passes and the other is neither heard
- * nor hears (measured 11-21). On one clock both pass, so the collision can be
- * seen and redrawn. */
-static int nonce_clock;
-static u64 mint_nonce(void)
-{
-    if (nonce_clock) {
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        u64 t = ((u64)ts.tv_sec << 24) + (((u64)(ts.tv_nsec / 1000) << 24) / 1000000u);
-        if (t > next_nonce) next_nonce = t;
-    }
-    return next_nonce++;
-}
-
 /* HMAC-SHA256 over (ver, type, src, dst, nonce, payload), truncated to 16 B.
  * Byte-identical to net_relay.c / relay.c so a TCP node and a UDP node share
  * one authenticated wire through the relay. */
@@ -305,7 +368,7 @@ static int build_packet(unsigned char *buf,
         if (payload && plen > 0) memcpy(buf + HEAD_LEN, payload, (size_t)plen);
         return HEAD_LEN + plen;
     }
-    u64 nonce = mint_nonce();
+    u64 nonce = net_relay_nonce();
     store_u64_le(buf + HEAD_LEN, nonce);
     compute_mac(wide ? RELAY_VER_V3 : RELAY_VER_V2, type, src, dst, nonce, payload, plen,
                 buf + HEAD_LEN + 8);
@@ -380,10 +443,10 @@ static int write_all(const unsigned char *buf, int len)
         ssize_t w = send(tcp_fd, buf + off, (size_t)(len - off), MSG_NOSIGNAL);
         if (w > 0) { off += (int)w; continue; }
         if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            struct pollfd p = { .fd = tcp_fd, .events = POLLOUT, .revents = 0 };
-            if (poll(&p, 1, 1000) <= 0) return -1;
+            if (wait_writable(tcp_fd, 1000) <= 0) return -1;
             continue;
         }
+        if (w < 0 && errno == EINTR) continue;
         return -1;   /* EPIPE / ECONNRESET / etc. */
     }
     return 0;
@@ -396,12 +459,8 @@ static void send_framed(const unsigned char *pkt, int pktlen)
     static unsigned char out[TCP_FRAME_LENPFX + MAX_PKT];
     int total = tcp_frame_encode(out, pkt, pktlen);
     if (total < 0) return;
-    if (write_all(out, total) < 0) {
-        dprintf(2, "[net_relay_tcp] stream write failed (%s) — closing\n",
-                strerror(errno));
-        close(tcp_fd);
-        tcp_fd = -1;
-    }
+    if (write_all(out, total) < 0)
+        tcp_drop("stream write failed — closing", errno);
 }
 
 /* pk_nosw.h: the three senders below fill a static buf, take the shared
@@ -425,6 +484,7 @@ static void send_keepalive(void)
     int n = build_packet(buf, REL_KEEPALIVE, (unsigned)my_node_id, 0, NULL, 0);
     send_framed(buf, n);
     last_send_ts = time(NULL);
+    if (echo_wait_ms == 0) echo_wait_ms = now_ms();   /* the relay echoes it */
     PK_NOSW_LEAVE();
 }
 
@@ -438,19 +498,22 @@ static void tcp_tick(void)
 
 /* --- public API --------------------------------------------------------- */
 
-int net_relay_tcp_init(void)
+/* Read the settings (no socket). After it returned > 0, net_relay_tcp_open()
+ * can bring the link up at any time. */
+int net_relay_tcp_prepare(void)
 {
     const char *env_id  = getenv("PKERNEL_NODE_ID");
     const char *env_key = getenv("PKERNEL_RELAY_KEY");
+    int by_clock = 0;
 
-    relay_contacted = 0;   /* SLICE 4: a fresh init starts un-contacted */
+    tcp_ready = 0;
 
     if (env_id) my_node_id = atoi(env_id);
     else {   /* N2c stage 3: the same wide id as net_relay.c (node_ident.c) */
         extern int pk_node_wide_id(void);
         my_node_id = pk_node_wide_id();
 #ifndef N2C_NC_NONCE_COUNT
-        nonce_clock = (my_node_id != 0);
+        by_clock = (my_node_id != 0);
 #endif
         if (!my_node_id) my_node_id = pkernel_default_node_id();
     }
@@ -493,44 +556,116 @@ int net_relay_tcp_init(void)
                    "wire (relay must run with --insecure)\n");
     }
 
-    if (pick_endpoint(&relay_addr) < 0) return -1;
+    {
+        const char *env_strict = getenv("PKERNEL_RELAY_STRICT");
+        relay_strict = (env_strict && *env_strict && env_strict[0] != '0');
+    }
 
-    tcp_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (tcp_fd < 0) {
-        dprintf(2, "[net_relay_tcp] socket: %s\n", strerror(errno));
+    if (pick_endpoint(&relay_addr) < 0) return -1;
+    net_relay_nonce_start(by_clock);
+    tcp_ready = 1;
+    return my_node_id;
+}
+
+/* A new non-blocking socket with connect() under way (or done, on loopback).
+ * -1 = failed at once, errno says why. */
+static int connect_start(void)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    /* TCP_NODELAY: our frames are small and latency-sensitive. */
+    { int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)); }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(fd, (struct sockaddr *)&relay_addr, sizeof(relay_addr)) < 0 &&
+        errno != EINPROGRESS) {
+        int e = errno;
+        close(fd);
+        errno = e;
         return -1;
     }
-    /* TCP_NODELAY: our frames are small and latency-sensitive. */
-    { int one = 1; setsockopt(tcp_fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)); }
+    return fd;
+}
+
+/* connect() on fd has ended: 0 = connected, else the errno. */
+static int connect_result(int fd)
+{
+    int soerr = 0; socklen_t sl = sizeof(soerr);
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) < 0) return errno;
+    return soerr;
+}
+
+static void stream_begin(int fd)
+{
+    tcp_reasm_init(&rx_reasm);
+    relay_contacted = 0;
+    echo_wait_ms    = 0;
+    tcp_fd          = fd;
+    send_register();
+}
+
+/* While the link should be up but is not: start a connect, or look whether the
+ * one under way has ended. Never blocks; called from recv and from the
+ * heartbeat's probe, so it is one no-switch region. */
+static void tcp_reconnect_step(void)
+{
+    if (tcp_fd >= 0 || !tcp_want) return;
+    PK_NOSW_ENTER();
+    if (tcp_fd < 0 && tcp_want) {
+        u64 now = now_ms();
+        int failed = 0;
+        if (conn_fd < 0) {
+            if (now >= retry_at) {
+                conn_fd = connect_start();
+                conn_t0 = now;
+                failed  = (conn_fd < 0);
+            }
+        } else {
+            struct pollfd p = { .fd = conn_fd, .events = POLLOUT, .revents = 0 };
+            if (poll(&p, 1, 0) > 0) {
+                int fd = conn_fd;
+                conn_fd = -1;
+                if (connect_result(fd) == 0) {
+                    tcp_log("connected to the relay again", 0);
+                    stream_begin(fd);
+                    send_keepalive();        /* its echo is the contact */
+                } else {
+                    close(fd);
+                    failed = 1;
+                }
+            } else if (now - conn_t0 >= CONNECT_TMO_MS) {
+                close(conn_fd);
+                conn_fd = -1;
+                failed = 1;
+            }
+        }
+        if (failed) {
+            retry_at = now + (u64)retry_ms;
+            retry_ms = (retry_ms * 2 > RETRY_MAX_MS) ? RETRY_MAX_MS : retry_ms * 2;
+        }
+    }
+    PK_NOSW_LEAVE();
+}
+
+int net_relay_tcp_init(void)
+{
+    if (net_relay_tcp_prepare() < 0) return -1;
 
     /* Non-blocking connect with a bounded POLLOUT wait so a dead relay never
      * hangs the task indefinitely. */
-    int flags = fcntl(tcp_fd, F_GETFL, 0);
-    fcntl(tcp_fd, F_SETFL, flags | O_NONBLOCK);
-    int cr = connect(tcp_fd, (struct sockaddr *)&relay_addr, sizeof(relay_addr));
-    if (cr < 0 && errno == EINPROGRESS) {
-        struct pollfd p = { .fd = tcp_fd, .events = POLLOUT, .revents = 0 };
-        int pr = poll(&p, 1, connect_tmo_ms);
-        if (pr <= 0) {
-            dprintf(2, "[net_relay_tcp] connect timed out\n");
-            close(tcp_fd); tcp_fd = -1; return -1;
-        }
-        int soerr = 0; socklen_t sl = sizeof(soerr);
-        getsockopt(tcp_fd, SOL_SOCKET, SO_ERROR, &soerr, &sl);
-        if (soerr != 0) {
-            dprintf(2, "[net_relay_tcp] connect failed: %s\n", strerror(soerr));
-            close(tcp_fd); tcp_fd = -1; return -1;
-        }
-    } else if (cr < 0) {
+    int fd = connect_start();
+    if (fd < 0) {
         dprintf(2, "[net_relay_tcp] connect: %s\n", strerror(errno));
-        close(tcp_fd); tcp_fd = -1; return -1;
+        return -1;
     }
-
-    tcp_reasm_init(&rx_reasm);
-
-    /* Initial nonce: wall-clock seconds in the upper bits so a restart always
-     * exceeds the relay's stored max_nonce (same contract as net_relay.c). */
-    next_nonce = ((u64)time(NULL) << 24) | 1;
+    if (wait_writable(fd, connect_tmo_ms) <= 0) {
+        dprintf(2, "[net_relay_tcp] connect timed out\n");
+        close(fd); return -1;
+    }
+    int soerr = connect_result(fd);
+    if (soerr != 0) {
+        dprintf(2, "[net_relay_tcp] connect failed: %s\n", strerror(soerr));
+        close(fd); return -1;
+    }
 
     {
         char ipbuf[INET_ADDRSTRLEN];
@@ -540,7 +675,9 @@ int net_relay_tcp_init(void)
                 wire_version);
     }
 
-    send_register();
+    tcp_want = 1;
+    retry_ms = RETRY_MIN_MS;
+    stream_begin(fd);
     return my_node_id;
 }
 
@@ -578,7 +715,7 @@ int net_relay_tcp_send(const void *frame, int len)
 
 int net_relay_tcp_recv(void *out, int maxlen)
 {
-    if (tcp_fd < 0) return 0;
+    if (tcp_fd < 0) { tcp_reconnect_step(); return 0; }
     tcp_tick();
 
     static unsigned char pkt[MAX_PKT];
@@ -590,21 +727,27 @@ int net_relay_tcp_recv(void *out, int maxlen)
         if (flen < 0) {
             /* Framed length exceeds our packet buffer — corrupt/hostile peer.
              * Drop the stream rather than desync forever. */
-            dprintf(2, "[net_relay_tcp] oversized frame — closing stream\n");
-            close(tcp_fd); tcp_fd = -1; return 0;
+            tcp_drop("oversized frame — closing stream", 0);
+            return 0;
         }
         if (flen == 0) {
             /* 2. Need more bytes: non-blocking read of the next chunk. */
             ssize_t n = recv(tcp_fd, chunk, sizeof(chunk), MSG_DONTWAIT);
             if (n == 0) {                       /* peer closed the stream */
-                dprintf(2, "[net_relay_tcp] relay closed stream\n");
-                close(tcp_fd); tcp_fd = -1; return 0;
+                tcp_drop("relay closed stream", 0);
+                return 0;
             }
             if (n < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    /* Everything read and still no echo: the path died without
+                     * a FIN (NAT drop, network change). */
+                    if (echo_wait_ms != 0 && now_ms() - echo_wait_ms >= ECHO_TMO_MS)
+                        tcp_drop("no answer from the relay — closing stream", 0);
+                    return 0;
+                }
                 if (errno == EINTR) continue;
-                dprintf(2, "[net_relay_tcp] recv: %s — closing\n", strerror(errno));
-                close(tcp_fd); tcp_fd = -1; return 0;
+                tcp_drop("recv failed — closing", errno);
+                return 0;
             }
             tcp_reasm_push(&rx_reasm, chunk, (int)n);
             continue;   /* loop back and try to pop a frame */
@@ -641,6 +784,14 @@ int net_relay_tcp_recv(void *out, int maxlen)
             if (!ct_eq(want, pkt + HEAD_LEN + 8, HMAC_TRUNC_LEN)) continue;
             rx_nonce = nonce;
             rx_have_nonce = 1;
+        } else if (wire_version == RELAY_VER_V2) {
+            /* v1 frame while we hold a key: unauthenticated (as net_relay.c) */
+            if (relay_strict) continue;
+            if (!v1_permit_warned) {
+                v1_permit_warned = 1;
+                tcp_log("WARNING: permissive mode accepted an unauthenticated v1 "
+                        "frame (set PKERNEL_RELAY_STRICT=1 to drop)", 0);
+            }
         }
 
         /* SLICE 4: the FIRST complete, authenticated framed packet popped off
@@ -650,6 +801,8 @@ int net_relay_tcp_recv(void *out, int maxlen)
          * still counts: a quiet mesh that only echoes keepalives must still be
          * able to adopt TCP. A bare connect() never reaches this point. */
         relay_contacted = 1;
+        echo_wait_ms    = 0;
+        retry_ms        = RETRY_MIN_MS;
 
         /* Control frames (keepalive echoes, stray REGISTERs) never carry data
          * and must not consume a data nonce slot. */
@@ -672,6 +825,8 @@ int net_relay_tcp_node_id(void) { return my_node_id; }
  *
  * net_relay_tcp_contacted()      : 1 once the stream has delivered its first
  *                                  authenticated framed packet (relay_contacted).
+ * net_relay_tcp_open()           : bring the link up from the background (no
+ *                                  blocking connect); needs _prepare() once.
  * net_relay_tcp_probe()          : FORCE one keepalive frame NOW so the relay
  *                                  echoes it length-framed and the next
  *                                  net_relay_tcp_recv() pops it -> contact.
@@ -682,11 +837,29 @@ int net_relay_tcp_node_id(void) { return my_node_id; }
  * net_relay_tcp_set_connect_tmo(): lower the bounded connect wait for the race
  *                                  (RACE_CONNECT_TMO_MS); ignored if ms<=0. */
 int  net_relay_tcp_contacted(void) { return relay_contacted; }
-void net_relay_tcp_probe(void)      { if (tcp_fd >= 0) send_keepalive(); }
+void net_relay_tcp_open(void)
+{
+    if (!tcp_ready) return;
+    retry_at = 0;
+    retry_ms = RETRY_MIN_MS;
+    tcp_want = 1;
+    tcp_reconnect_step();
+}
+void net_relay_tcp_probe(void)
+{
+    if (tcp_fd >= 0) send_keepalive();
+    else             tcp_reconnect_step();
+}
 void net_relay_tcp_reregister(void) { if (tcp_fd >= 0) send_register(); }
 void net_relay_tcp_close(void)
 {
-    if (tcp_fd >= 0) { close(tcp_fd); tcp_fd = -1; }
+    PK_NOSW_ENTER();
+    int a = tcp_fd, b = conn_fd;
+    tcp_want = 0;
+    tcp_fd = conn_fd = -1;
+    if (a >= 0) close(a);
+    if (b >= 0) close(b);
     relay_contacted = 0;
+    PK_NOSW_LEAVE();
 }
 void net_relay_tcp_set_connect_tmo(int ms) { if (ms > 0) connect_tmo_ms = ms; }

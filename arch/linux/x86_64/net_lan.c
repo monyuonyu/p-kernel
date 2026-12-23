@@ -571,16 +571,17 @@ int net_lan_recv(void *out, int maxlen)
             }
         }
 
-        /* Authenticated (or permissively-accepted): LEARN the source so
-         * subsequent sends go direct-unicast. */
-        learn_peer(&from);
-
         if (type != REL_DATA && type != REL_BROADCAST) continue;
 
         if (rx_have_nonce && !rx_replay_ok(src, rx_nonce)) {
             replay_drop_count++;
             continue;
         }
+
+        /* Authenticated and fresh (or permissively-accepted): LEARN the source
+         * so subsequent sends go direct-unicast. After the replay check: one
+         * recorded packet resent from many ports must not fill the table. */
+        learn_peer(&from);
 
         int payload_len = (int)n - hdr;
         if (payload_len > maxlen) payload_len = maxlen;

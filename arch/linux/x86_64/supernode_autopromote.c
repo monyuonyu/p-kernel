@@ -29,8 +29,9 @@
 /* libc bits we need without dragging in <unistd.h>/<time.h> (same discipline
  * net_relay.c uses: this TU is built under the T-Kernel runtime). */
 extern char  *getenv(const char *);
-extern long   time(long *);
 extern long   write(int, const void *, unsigned long);
+/* time.c: monotonic, so a step of the wall clock does not fake or stretch a dwell */
+extern unsigned long long arch_get_time_ms(void);
 
 /* ---- reflexive-address signal (NEW hosted shim in net_relay.c, §C.1.a) ---- */
 extern int  net_relay_contacted(void);          /* relay answered us (SLICE 4) */
@@ -149,9 +150,9 @@ static long       sap_mock_now   = 0;   /* mock monotonic seconds               
 static int        sap_mock_forced= 0;   /* mock PKERNEL_SUPERNODE=1              */
 static SAP_SIGNALS sap_mock_sig;        /* cert-controlled signal vector        */
 static int        sap_step_calls = 0;   /* observability: # sap_step invocations */
-#define SAP_NOW()  (sap_use_mock ? sap_mock_now : (long)time((long *)0))
+#define SAP_NOW()  (sap_use_mock ? sap_mock_now : (long)(arch_get_time_ms() / 1000))
 #else
-#define SAP_NOW()  ((long)time((long *)0))
+#define SAP_NOW()  ((long)(arch_get_time_ms() / 1000))
 #endif
 
 /* FORCE > measured (§C.5): PKERNEL_SUPERNODE=1 stays ALWAYS-capable. Read the
