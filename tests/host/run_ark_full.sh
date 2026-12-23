@@ -20,6 +20,8 @@
 #   128 sectors N=28 (not run before this line was written). [ark-full] PASS
 #   iff both pass.
 # Negative control: a build with -DPFS_ARK_NO_AUTOCOMPACT must be [ark-full] FAIL.
+# Also: an all-zero image is formatted, one with other data in it is refused
+# aloud and not changed (2 more lines, part of the verdict).
 # Record only: ARK_FULL_OVER=1 also puts 60 into 64 sectors and prints how many
 # went in and that the first 5 still read back (no line judged).
 #
@@ -66,6 +68,20 @@ case_() {   # $1 sectors  $2 n
 }
 case_ 64 14
 case_ 128 28
+
+# An image with no superblock was "disabled" without a word. All zeros (the
+# first boot ended between the ftruncate and the superblock write): formatted,
+# and a put survives a remount. Anything else in it: left alone, and said.
+truncate -s 1M "$d/z.img"
+run "$d/z.img" "$d/z-w.log" put 1 2048; run "$d/z.img" "$d/z-r.log" get 1 2048
+if grep -aq '^\[pfs\] durable(ark): formatted image' "$d/z-w.log" \
+   && grep -aqxF "[pfs] get: $(text 1)" "$d/z-r.log"; then echo "[ark-full] ok   an all-zero image is formatted"
+else echo "[ark-full] bad  an all-zero image is not used"; fails=$((fails + 1)); fi
+truncate -s 1M "$d/x.img"; printf 'not zero' | dd of="$d/x.img" bs=1 seek=70000 conv=notrunc 2>/dev/null
+cp "$d/x.img" "$d/x0.img"; run "$d/x.img" "$d/x-w.log" put 1 2048
+if grep -aq '^\[pfs\] durable(ark): cannot mount image' "$d/x-w.log" \
+   && cmp -s "$d/x.img" "$d/x0.img"; then echo "[ark-full] ok   an image with other data is not touched, and it says so"
+else echo "[ark-full] bad  an image with other data: no word, or it was changed"; fails=$((fails + 1)); fi
 
 if [ "${ARK_FULL_OVER:-0}" = 1 ]; then
     run "$d/o.img" "$d/o-w.log" put 60 64

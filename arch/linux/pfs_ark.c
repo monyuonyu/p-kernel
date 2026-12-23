@@ -205,6 +205,22 @@ INT pfs_ark_mount_or_reformat(ARK_BDEV *bd, int *reformatted,
 #endif /* ARKFS_GAP_SKIP_VERCHECK */
 }
 
+/* 1 if the whole image reads as zeros: a first boot that ended between the
+ * ftruncate and the superblock write leaves the file at its full size and empty.
+ * All of it is read (not only the superblocks), so nothing with data in it is
+ * ever formatted here. */
+static int ark_image_blank(void)
+{
+    static unsigned char b[64 * ARK_SECTOR];
+    for (U4 lba = 0; lba < ark_total; ) {
+        U4 n = ark_total - lba < 64u ? ark_total - lba : 64u;
+        if (ark_dev_read(0, lba, n, b) != ARK_OK) return 0;
+        for (size_t i = 0; i < (size_t)n * ARK_SECTOR; i++) if (b[i]) return 0;
+        lba += n;
+    }
+    return 1;
+}
+
 /* Mount (or first-time format) the ARK image named by $PKERNEL_ARK_IMG and
  * arm the backend. Called from pfs_block.c::pfs_durable_restore at boot when
  * the ARK backend is selected. Blocks are served LAZILY through pfs_get's
@@ -266,7 +282,18 @@ int pfs_ark_restore(void (*emit)(const char *))
          * so the cert can drive the SAME code on a RAM bdev). */
         int reformatted = 0;
         r = pfs_ark_mount_or_reformat(&ark_bd, &reformatted, emit);
+        if (r != ARK_OK && ark_image_blank()) {
+            r = ark_format(&ark_bd);
+            if (r == ARK_OK) r = ark_mount(&ark_bd);
+            reformatted = 1;
+        }
         if (r != ARK_OK) {
+            if (emit) {
+                char msg[96];
+                snprintf(msg, sizeof msg, "[pfs] durable(ark): cannot mount image (%d) "
+                         "— disabled (memory-only)\r\n", (int)r);
+                emit(msg);
+            }
             close(ark_fd); ark_fd = -1; ark_state = 0;
             return 0;
         }
