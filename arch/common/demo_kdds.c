@@ -33,6 +33,7 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 static const char *demo_arch = "unknown";
 static W   demo_pub_h = -1;
 static W   demo_sub_h = -1;
+static UB  demo_sub_up = 0;
 static UB  demo_running = 0;
 
 static void d_puts(const char *s)
@@ -116,16 +117,18 @@ void cmd_kdemo(const char *arch_label)
 
     demo_arch = (arch_label && *arch_label) ? arch_label : "unknown";
 
-    demo_pub_h = kdds_open(DEMO_TOPIC, KDDS_QOS_BEST_EFFORT);
-    demo_sub_h = kdds_open(DEMO_TOPIC, KDDS_QOS_BEST_EFFORT);
+    /* a retry after a failure goes on with what the last try got */
+    if (demo_pub_h < 0) demo_pub_h = kdds_open(DEMO_TOPIC, KDDS_QOS_BEST_EFFORT);
+    if (demo_sub_h < 0) demo_sub_h = kdds_open(DEMO_TOPIC, KDDS_QOS_BEST_EFFORT);
     if (demo_pub_h < 0 || demo_sub_h < 0) {
         d_puts("[kdemo] kdds_open failed\r\n");
         return;
     }
 
-    if (create_demo_task((FP)demo_sub_task, DEMO_SUB_PRI) < E_OK) {
+    if (!demo_sub_up && create_demo_task((FP)demo_sub_task, DEMO_SUB_PRI) < E_OK) {
         d_puts("[kdemo] sub task spawn failed\r\n"); return;
     }
+    demo_sub_up = 1;
     if (create_demo_task((FP)demo_pub_task, DEMO_PUB_PRI) < E_OK) {
         d_puts("[kdemo] pub task spawn failed\r\n"); return;
     }
