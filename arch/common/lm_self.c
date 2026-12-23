@@ -107,6 +107,7 @@ INT lm_self_sign_entry(const U1 entry_id[PFS_ID_LEN], U4 seq);
 
 #define LM_SELF_N      8          /* chain length under test          */
 #define LM_SELF_WALK_MAX  (LM_SELF_N + 4)   /* walk loop guard         */
+#define LM_SELF_LIVE_WALK 65536             /* the same for the live chain */
 
 /* the node's current "dtr/weights" content-id -- the model_ver carried
  * on every entry (III.3: "the self knows which brain it was running"):
@@ -392,7 +393,7 @@ U4 lm_self_head_seq(void)
 }
 
 /* selfc-ring3 §5.3 — walk the live "self/lin" chain head->genesis, verify it
- * hash-chains end-to-end (reusing the wave-22 self_walk verifier), and count
+ * hash-chains end-to-end (the checks of the wave-22 self_walk), and count
  * the unit-lifecycle events by kind. The walk yields ids head-first; we read
  * each entry's age_ms and decode the event. Returns 1 if the chain verifies,
  * 0 (fail-closed) otherwise; *germ/*reap/*roll receive the event counts and
@@ -417,20 +418,30 @@ INT lm_self_unit_lineage_check(INT *n_germ, INT *n_reap, INT *n_roll,
     U1 head_id[PFS_ID_LEN];
     pfs_id_compute(&head, (UW)rd, head_id);
 
-    INT ok = 0;
-    static U1 ids[LM_SELF_WALK_MAX][PFS_ID_LEN];
-    UW len = self_walk(self_get_pfs, 0, head_id, &ok, ids);
-    if (ok_chain) *ok_chain = ok;
-    if (!ok) return 0;                  /* fail-closed: a broken chain REJECTs */
-
-    for (UW i = 0; i < len; i++) {
+    /* self_walk stops at LM_SELF_WALK_MAX (12, the chain under test); a live
+     * chain is longer (every `body` read appends one). So its checks are made
+     * here with the live bound, as in lm_self_events. Fail-closed: a broken
+     * chain REJECTs and gives no counts. */
+    INT cnt[3] = { 0, 0, 0 };
+    for (UW steps = 0; !self_id_zero(head_id); steps++) {
         LM_SELF_ENTRY e;
-        if (self_get_pfs(0, ids[i], &e, sizeof e) != (INT)sizeof e) continue;
+        U1 rid[PFS_ID_LEN];
+        if (steps >= LM_SELF_LIVE_WALK) return 0;                  /* loop guard */
+        INT g = self_get_pfs(0, head_id, &e, (UW)sizeof e);
+        if (g != (INT)sizeof e && g != LM_SELF_ENTRY_V1_SIZE) return 0;
+        pfs_id_compute(&e, (UW)g, rid);
+        if (!self_id_eq(rid, head_id) || e.magic != LM_SELF_MAGIC) return 0;
+        if (e.version != (g == (INT)sizeof e ? LM_SELF_VER : 1)) return 0;
         UB kind = (UB)LM_UNIT_EV_KIND(e.age_ms);
-        if (kind == LM_UNIT_EV_GERM     && n_germ) (*n_germ)++;
-        else if (kind == LM_UNIT_EV_REAP     && n_reap) (*n_reap)++;
-        else if (kind == LM_UNIT_EV_ROLLBACK && n_roll) (*n_roll)++;
+        if (kind == LM_UNIT_EV_GERM)          cnt[0]++;
+        else if (kind == LM_UNIT_EV_REAP)     cnt[1]++;
+        else if (kind == LM_UNIT_EV_ROLLBACK) cnt[2]++;
+        self_memcpy(head_id, e.prev_entry, PFS_ID_LEN);
     }
+    if (ok_chain) *ok_chain = 1;
+    if (n_germ) *n_germ = cnt[0];
+    if (n_reap) *n_reap = cnt[1];
+    if (n_roll) *n_roll = cnt[2];
     return 1;
 }
 
@@ -442,7 +453,7 @@ INT lm_self_unit_lineage_check(INT *n_germ, INT *n_reap, INT *n_roll,
  * self_walk's checks (bytes hash to the id, magic, version per width) with
  * a bound of LM_SELF_EV_WALK entries and keeps the newest LM_SELF_EV_KEEP
  * matches; *dropped (if given) gets how many older matches did not fit. */
-#define LM_SELF_EV_WALK  65536
+#define LM_SELF_EV_WALK  LM_SELF_LIVE_WALK
 #define LM_SELF_EV_KEEP  256
 INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx)
 {
