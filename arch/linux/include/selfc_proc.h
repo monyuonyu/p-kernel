@@ -33,6 +33,7 @@
 #define SELFC_SYS_OPEN   2     /* kdds_open  (topic confined to unit/<name>)*/
 #define SELFC_SYS_PUB    3     /* kdds_pub                                   */
 #define SELFC_SYS_SUB    4     /* kdds_sub                                   */
+#define SELFC_SYS_CLOSE  5     /* give back a handle whose OPEN reply came late (no reply) */
 /* tk_dly_tsk is child-local (clock_nanosleep) — NO frame.                  */
 /* tk_slp_tsk is REMOVED from the v1 table (no cross-process wakeup, §1.2). */
 
@@ -40,9 +41,9 @@
 
 typedef struct {
     U1  op;        /* SELFC_SYS_*                                  */
-    U1  flags;     /* op-specific (e.g. kdds qos for OPEN)         */
+    U1  flags;     /* the request's number, copied into its reply  */
     U2  len;       /* payload byte count (<= SELFC_FRAME_PAYLOAD_MAX) */
-    U4  arg;       /* op-specific (e.g. handle for PUB/SUB)        */
+    U4  arg;       /* op-specific (qos for OPEN, handle for PUB/SUB) */
 } __attribute__((packed)) SELFC_FRAME_HDR;   /* 8 bytes */
 
 _Static_assert(sizeof(SELFC_FRAME_HDR) == 8, "SELFC_FRAME_HDR wire must be 8B");
@@ -83,6 +84,7 @@ extern volatile int selfc_last_signaled;  /* WIFSIGNALED of the last reap */
 
 /* cert hooks (selfc test): per-name running seq, BAD marks, deaths.       */
 int  selfc_sup_running_seq(const char *name);  /* current seq, -1 if none  */
+int  selfc_sup_is_busy(const char *name);  /* running, queued or between two germs */
 int  selfc_sup_seq_is_bad(const char *name, U4 seq);
 int  selfc_sup_deaths(const char *name);
 int  selfc_sup_is_dead(const char *name);      /* unit DEAD (seq1 BAD)      */

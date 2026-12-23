@@ -1638,6 +1638,15 @@ jobs:
           grep -aF '[selfc-save-run] ALL PASS' selfc_save_run.log
           timeout 300 bash samples/11_distributed/run_selfc_propagate.sh < /dev/null
           timeout 300 bash samples/14_genome/sprout.sh < /dev/null
+      # The supervisor of the units (deaths counted over respawns, a retire in
+      # the back-off, late replies on the germ socket, kdds_sub on BEST_EFFORT,
+      # what `selfc test` leaves behind) and the names (the head after 64
+      # versions, too long names and lines, the record before and after `net`).
+      # Every check was red on the code before it. ~30 s.
+      - name: selfc supervisor and names (selfc-proc)
+        run: |
+          timeout 200 bash tests/host/run_selfc_proc.sh | tee selfc_proc.log
+          grep -aF '[selfc-proc] ALL PASS' selfc_proc.log
       # ROADMAP 2-2 first cut (research/selfc-perm-split.md): save writes only,
       # adopt pins a version, sign and retire are their own verbs. One node,
       # ~70 s a run. Negatives: SELFC_NC_SAVE_RUNS (save accepts) turns q1 red,
