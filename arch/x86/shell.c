@@ -1133,7 +1133,7 @@ static void cmd_ls(const char *arg)
         return;
     }
 
-    VFS_DIRENT entries[32];
+    static VFS_DIRENT entries[32];      /* 8 KB, as much as the shell stack */
     INT n = vfs_readdir(path, entries, 32);
     if (n < 0) {
         vga_set_color(VGA_LIGHT_RED, VGA_BLACK);

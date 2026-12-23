@@ -14,24 +14,27 @@
  *    name_escaped: トピック名の '/' を '_' に置換
  *    例:  "sensor/watchdog" → /kd_sensor_watchdog.dat
  *
- *  レコード形式 (PERSIST_RECORD, 168 bytes):
+ *  レコード形式 (PERSIST_RECORD, 232 bytes。バージョン 1 は data が 128B の
+ *  168 bytes で、読むことはできる):
  *    magic    4B   PERSIST_MAGIC
  *    version  1B   PERSIST_VERSION
  *    qos      1B   KDDS_QOS_*
  *    data_len 2B   有効データバイト数
  *    name    32B   トピック名 (null terminated)
- *    data   128B   最新データ
+ *    data   192B   最新データ (KDDS_DATA_MAX)
  */
 
 #pragma once
 #include "kernel.h"
+#include "kdds.h"         /* KDDS_DATA_MAX */
 
 /* ------------------------------------------------------------------ */
 /* 定数                                                                */
 /* ------------------------------------------------------------------ */
 
 #define PERSIST_MAGIC      0x544B4450UL   /* "PDKT" LE */
-#define PERSIST_VERSION    1
+#define PERSIST_VERSION    2
+#define PERSIST_V1_DATA    128            /* バージョン 1 の data[] の大きさ */
 #define PERSIST_INTERVAL_S 30             /* 自動保存間隔 (秒) */
 
 /* ------------------------------------------------------------------ */
@@ -44,8 +47,8 @@ typedef struct {
     UB   qos;             /* KDDS_QOS_*                        */
     UH   data_len;        /* data[] の有効バイト数             */
     char name[32];        /* トピック名 (null terminated)      */
-    UB   data[128];       /* 最新データ                        */
-} __attribute__((packed)) PERSIST_RECORD;   /* 168 bytes */
+    UB   data[KDDS_DATA_MAX]; /* 最新データ                    */
+} __attribute__((packed)) PERSIST_RECORD;   /* 232 bytes */
 
 /* ------------------------------------------------------------------ */
 /* 統計                                                                */
