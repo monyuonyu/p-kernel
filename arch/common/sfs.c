@@ -282,6 +282,26 @@ void sfs_boot_sync(void)
 /* sfs_rx — UDP 受信コールバック                                       */
 /* ------------------------------------------------------------------ */
 
+/* 受信したパスの検査: SFS_PATH_MAX 以内に null 終端があり、"/shared/" の
+ * 下の名前で、".." の要素を含まないこと。これが無いと、隣のノードが
+ * /shared/ の外のファイル (/KL.BIN など) を書き換え・削除できる。 */
+static BOOL sfs_rx_path_ok(const char *path)
+{
+    INT plen = 0;
+    while (plen < SFS_PATH_MAX && path[plen]) plen++;
+    if (plen == SFS_PATH_MAX) return FALSE;
+
+    const char *root = SFS_ROOT;
+    INT r = 0;
+    while (root[r]) { if (path[r] != root[r]) return FALSE; r++; }
+    if (path[r] != '/' || path[r + 1] == 0) return FALSE;
+
+    for (INT i = r; i < plen; i++)
+        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.'
+            && (path[i + 3] == '/' || path[i + 3] == 0)) return FALSE;
+    return TRUE;
+}
+
 void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 {
     (void)dst_port;
@@ -293,10 +313,8 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->version != SFS_VERSION) return;
     if (pkt->src_node == drpc_my_node) return;   /* 自分からのエコー防止 */
 
-    /* パスの null 終端を確認 */
-    INT plen = 0;
-    while (plen < SFS_PATH_MAX && pkt->path[plen]) plen++;
-    if (plen == 0 && pkt->type != SFS_SYNC_REQ) return;
+    /* 相手が送ってきたパスは /shared/ の中だけを受け付ける */
+    if (pkt->type != SFS_SYNC_REQ && !sfs_rx_path_ok(pkt->path)) return;
 
     switch (pkt->type) {
 
@@ -332,6 +350,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         if (!sf_streq(sfs_rx_state.path, pkt->path)) break;
         if (pkt->chunk_idx != sfs_rx_state.next_chunk) break;  /* 順序外は破棄 */
         if (pkt->chunk_len == 0 || pkt->chunk_len > SFS_CHUNK_SIZE) break;
+        if (len < sizeof(SFS_PKT) - SFS_CHUNK_SIZE + pkt->chunk_len) break;  /* 届いた長さを超える */
         if (sfs_rx_state.received + pkt->chunk_len > SFS_MAX_FILE_SIZE) break;
 
         sf_memcpy(sfs_rx_state.buf + sfs_rx_state.received,

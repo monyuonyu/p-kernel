@@ -1136,6 +1136,12 @@ static void gossip_apply(const SWIM_PKT *pkt)
 static ID probe_sem          = -1;     /* signalled by swim_rx on ACK    */
 static UH probe_seq          = 1;
 static pk_node_t probe_waiting_node = 0xFF;   /* node currently being probed    */
+
+/* Helper side of SWIM_PING_REQ: whom to pass the target's ACK on to.
+ * seq 0 = free; the oldest entry is overwritten (its asker has timed out). */
+#define SWIM_FWD_MAX 8
+static struct { UW asker_ip; UH seq; pk_node_t target; } swim_fwd[SWIM_FWD_MAX];
+static UB swim_fwd_next;
 #if defined(_TK_HOSTED_LIBC_)
 static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer);   /* WIDE-RTT trace, below */
 #endif
@@ -1460,19 +1466,37 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
 #endif
             tk_sig_sem(probe_sem, 1);
         }
+        /* The target answered a PING we sent for someone else: pass it on */
+        for (INT i = 0; pkt->seq != 0 && i < SWIM_FWD_MAX; i++) {
+            if (swim_fwd[i].seq != pkt->seq || swim_fwd[i].target != pkt->probe_target
+                || pkt->src_node != pkt->probe_target) continue;
+            SWIM_PKT ack = { 0 };
+            ack.magic        = SWIM_MAGIC;
+            ack.version      = SWIM_VERSION;
+            ack.type         = SWIM_ACK;
+            ack.seq          = pkt->seq;
+            ack.src_node     = pk_node_v1(drpc_my_node);
+            ack.probe_target = pkt->probe_target;
+            swim_fwd[i].seq  = 0;
+            swim_send(swim_fwd[i].asker_ip, &ack);
+        }
         break;
     }
 
     case SWIM_PING_REQ: {
         /*
          * Helper role: probe probe_target on behalf of src_node.
-         * Forward SWIM_PING with original seq so the target's ACK
-         * (sent back to us) can be forwarded to the original prober.
-         * Simplification: we forward the PING; if the target is alive
-         * it will send ACK to us, and we forward it to the requester.
+         * Send it a SWIM_PING with the original seq. If the target is alive
+         * its ACK comes back to us, and the SWIM_ACK case above passes it on
+         * to the asker remembered here.
          */
         pk_node_t target = pkt->probe_target;
-        if (target >= DNODE_MAX || target == drpc_my_node) break;
+        if (target >= DNODE_MAX || target == drpc_my_node || pkt->seq == 0) break;
+
+        swim_fwd[swim_fwd_next].asker_ip = src_ip;
+        swim_fwd[swim_fwd_next].seq      = pkt->seq;
+        swim_fwd[swim_fwd_next].target   = target;
+        swim_fwd_next = (UB)((swim_fwd_next + 1) % SWIM_FWD_MAX);
 
         /* Ping the target */
         SWIM_PKT fwd = { 0 };
@@ -1483,14 +1507,6 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         fwd.src_node     = pk_node_v1(drpc_my_node);
         fwd.probe_target = pk_node_v1(target);
         swim_send(swim_node_ip(target), &fwd);
-
-        /*
-         * Note: target's SWIM_ACK comes back to us (we sent the PING).
-         * swim_rx will receive the ACK → if seq matches probe_seq and
-         * probe_waiting_node matches, it wakes the original prober's sem.
-         * This works because the original prober keeps probe_waiting_node
-         * set while waiting on probe_sem.
-         */
         break;
     }
     }
@@ -1673,6 +1689,9 @@ void swim_task(INT stacd, void *exinf)
         probe_waiting_node = target;
         probe_seq++;
         if (probe_seq == 0) probe_seq = 1;
+        /* Drop a wakeup left by the last round's late or second ACK: it would
+         * count as an answer from this target. */
+        while (tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK) ;
 
         SWIM_PKT ping = { 0 };
         ping.magic        = SWIM_MAGIC;

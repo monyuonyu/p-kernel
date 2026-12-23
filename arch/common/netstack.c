@@ -554,9 +554,10 @@ static void tcp_input(const IP_HDR *iph, const UB *seg, INT seg_len)
 
     case TCP_ESTABLISHED:
         if (seq == c->rcv_nxt) {
+            INT n = 0;
             if (data_len > 0) {
                 INT space = TCP_RX_BUF - (INT)c->rx_len;
-                INT n = data_len < space ? data_len : space;
+                n = data_len < space ? data_len : space;
                 for (INT i = 0; i < n; i++)
                     c->rx_buf[c->rx_len + i] = data[i];
                 c->rx_len  += (UW)n;
@@ -564,7 +565,9 @@ static void tcp_input(const IP_HDR *iph, const UB *seg, INT seg_len)
                 tcp_send_raw(c, TCP_ACK, NULL, 0);
                 tk_sig_sem(c->sem, 1);
             }
-            if (flags & TCP_FIN) {
+            /* the FIN comes after the data: if part of the data did not fit,
+             * leave both to the peer's retransmission */
+            if ((flags & TCP_FIN) && n == data_len) {
                 c->rcv_nxt++;
                 c->state = TCP_CLOSE_WAIT;
                 tcp_send_raw(c, TCP_ACK, NULL, 0);
@@ -717,8 +720,17 @@ static struct {
     UB          active;
 } udp_socks[UDP_MAX_SOCKS];
 
+/* fn == NULL releases the port. 0 = ok; -1 = no free slot, or the port is
+ * bound to another function. */
 INT udp_bind(UH port, udp_recv_fn fn)
 {
+    for (INT i = 0; i < UDP_MAX_SOCKS; i++) {
+        if (udp_socks[i].active && udp_socks[i].port == port) {
+            if (!fn) { udp_socks[i].active = 0; return 0; }
+            return udp_socks[i].fn == fn ? 0 : -1;
+        }
+    }
+    if (!fn) return 0;
     for (INT i = 0; i < UDP_MAX_SOCKS; i++) {
         if (!udp_socks[i].active) {
             udp_socks[i].port     = port;
@@ -843,6 +855,7 @@ INT udp_send(UW dst_ip, UH src_port, UH dst_port,
 static ID  dns_sem    = 0;
 static UW  dns_result = 0;
 static UB  dns_ok     = 0;
+static UH  dns_id     = 0x1234;     /* ID of the query being waited for */
 
 /*
  * Encode "google.com" → \x06google\x03com\x00
@@ -886,7 +899,10 @@ static void dns_recv_cb(UW src_ip, UH src_port,
 {
     (void)src_ip; (void)src_port;
 
-    if (dlen >= 12) {
+    /* a late answer to an earlier query is not this query's answer */
+    if (dlen < 12 || (UH)((data[0] << 8) | data[1]) != dns_id) return;
+
+    {
         UH flags   = (UH)((data[2] << 8) | data[3]);
         UH ancount = (UH)((data[6] << 8) | data[7]);
 
@@ -923,7 +939,9 @@ INT dns_query(const char *hostname, UW *out_ip)
 
     static UB qbuf[256];
     /* DNS header */
-    qbuf[0]=0x12; qbuf[1]=0x34;    /* ID */
+    dns_id++;                      /* from here on an earlier answer is ignored */
+    while (tk_wai_sem(dns_sem, 1, TMO_POL) == E_OK) ;   /* and its wakeup dropped */
+    qbuf[0]=(UB)(dns_id >> 8); qbuf[1]=(UB)dns_id;
     qbuf[2]=0x01; qbuf[3]=0x00;    /* Flags: QR=0, RD=1 */
     qbuf[4]=0x00; qbuf[5]=0x01;    /* QDCOUNT=1 */
     qbuf[6]=0x00; qbuf[7]=0x00;    /* ANCOUNT=0 */

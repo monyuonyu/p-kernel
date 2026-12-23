@@ -5978,6 +5978,13 @@ jobs:
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j2 >/dev/null
           mkdir -p gx_ws && timeout 110 sudo python3 tests/host/galaxy_ws_full.py boot/linux_x86_64/p-kernel gx_ws 17566
+      # What a peer sends must not write outside /shared, take a closed port or lose TCP
+      # bytes (host unit tests of sfs.c and netstack.c, bare-metal code), and SWIM's
+      # indirect probe must save a node that only a helper can reach.
+      - name: Receive paths of sfs and netstack, SWIM indirect probe
+        run: |
+          bash tests/host/run_net_rx_unit.sh
+          mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).

@@ -131,6 +131,9 @@ static W topic_find_or_create(const char *name, W qos, W scope)
     /* 空きスロット確保 */
     for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
         if (!kdds_topics[i].open) {
+            /* 別の名前だったスロット: 前のトピックの data_seq を引き継ぐと、
+             * replica.c が相手の新しいデータを古いと判定してしまう */
+            if (!kd_streq(kdds_topics[i].name, name)) kdds_topics[i].data_seq = 0;
             kd_strcpy(kdds_topics[i].name, name, KDDS_NAME_MAX);
             kdds_topics[i].data_len = 0;
             kdds_topics[i].qos      = (UB)qos;
