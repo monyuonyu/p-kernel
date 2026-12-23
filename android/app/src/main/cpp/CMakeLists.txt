@@ -168,6 +168,7 @@ set(COMMON_SRC
     ${ARCH_CO}/ui_api.c
     ${ARCH_CO}/galaxy.c
     ${ARCH_CO}/gx_sha1.c
+    ${ARCH_CO}/tool_pick.c
     ${ARCH_CO}/spec.c
     ${ARCH_CO}/retrieval.c
     ${ARCH_CO}/dkva.c
