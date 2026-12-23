@@ -1241,12 +1241,18 @@ void dtr_task(INT stacd, void *exinf)
         dt_puts(": stage0/TP-requester ready\r\n");
 
         /* Node0 は dtr_infer() が呼ばれたときだけ動く。
-         * ここでは FULL mode の result 受信ループのみ常駐。 */
+         * ここでは FULL mode の result 受信ループのみ常駐。
+         * LATEST_ONLY は値が 1 つでも残っていれば kdds_sub(-1) が待たずに同じ値を
+         * 返し続けるので、新しい値でなければ必ず寝る (でないと、この優先度 6 の
+         * ループが回り続けて下のタスクを全部止める。壊れた値 1 個でも同じ)。 */
         for (;;) {
             DTR_RESULT res;
             W r = kdds_sub(h_res_sub, &res, (W)sizeof(res), -1);
-            if (r < (W)sizeof(DTR_RESULT)) continue;
-            if (res.magic != DTR_RESULT_MAGIC) continue;
+            if (r < (W)sizeof(DTR_RESULT) || res.magic != DTR_RESULT_MAGIC ||
+                __builtin_memcmp(&res, &dtr_last_result, sizeof(res)) == 0) {
+                tk_dly_tsk(5);
+                continue;
+            }
             dtr_last_result = res;
             tk_sig_sem(dtr_result_sem, 1);
             dtr_stats.distributed++;
@@ -1393,7 +1399,7 @@ W dtr_infer(const B input[4])
         for (INT i = 0; i < SEQ; i++) inp_pkt.input[i] = input[i];
         kdds_pub(h_input_pub, &inp_pkt, (W)sizeof(inp_pkt));
 
-        dt_puts("[dtr] TP: req="); dt_putdec(dtr_req_counter);
+        dt_puts("[dtr] TP: req="); dt_putdec(inp_pkt.req_id);
         dt_puts(" head0 done, waiting head1...\r\n");
 
         /* Step 3: head1 を待つ (50ms × 16 = 800ms) */
@@ -1404,7 +1410,7 @@ W dtr_infer(const B input[4])
             W r = kdds_sub(h_head1_sub, &head1_pkt, (W)sizeof(head1_pkt), 0);
             if (r >= (W)sizeof(DTR_HEAD_ACT) &&
                 head1_pkt.magic == DTR_HEAD_MAGIC &&
-                head1_pkt.req_id == dtr_req_counter) {
+                head1_pkt.req_id == inp_pkt.req_id) {   /* 共有カウンタは他の呼び手が進める */
                 er = E_OK; break;
             }
             tk_dly_tsk(50);
@@ -1562,10 +1568,13 @@ W dtr_infer(const B input[4])
             for (INT i = 0; i < DM; i++) act.act[i] = l0_out[i];
             kdds_pub(h_l0_pub, &act, (W)sizeof(act));
 
-            dt_puts("[dtr] Pipeline: req="); dt_putdec(dtr_req_counter);
+            dt_puts("[dtr] Pipeline: req="); dt_putdec(act.req_id);
             dt_puts(" Attn done, waiting LN+FFN+Cls...\r\n");
 
             ER er = tk_wai_sem(dtr_result_sem, 1, (TMO)DTR_INFER_TMO);
+            /* 前の (間に合わなかった) 結果や他ノード宛の結果は読み飛ばす */
+            for (INT k = 0; er == E_OK && dtr_last_result.req_id != act.req_id; k++)
+                er = k < 8 ? tk_wai_sem(dtr_result_sem, 1, (TMO)DTR_INFER_TMO) : E_TMOUT;
             if (er != E_OK) {
                 dt_puts("[dtr] Pipeline: timeout\r\n");
                 dtr_stats.timeouts++;
