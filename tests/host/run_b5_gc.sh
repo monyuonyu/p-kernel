@@ -8,7 +8,9 @@
 # PKERNEL_PFS_DIR) at every round head; heads are numbered from the first head
 # after the start (G1) as 1.
 #   G0 (precondition) at least 15 of the 20 merges say "members 5 fetched 4"
-#      (the rounds really ran)
+#      (the rounds really ran), and at least 8 of the 10 between head K and
+#      head K+2: a round that stops after head K leaves the store flat, so G1
+#      would be green because nothing ran
 #   G1 on every node, the store at head K+2 <= 1.1 x the store at head K
 #      (D-G1). master 11-21: 11.41 MB -> 30.26 MB (2.65x), feat/b5-zmv
 #      5.17 -> 11.52 MB (2.23x) = red
@@ -95,7 +97,8 @@ for k in 1 2 3 4 5; do wf "$W/n$k.log" 'student_region_task up' 180 || echo "[b5
 for k in 1 2 3 4 5; do say $k "baby 1 0.00$k 32"; done
 for k in 1 2 3 4 5; do wf "$W/n$k.log" 'held-out loss \(after\)' 300 || echo "[b5-gc] node $k: no trained line"; done
 now=$(date +%s); G1=$(( (now + 20 + P - 1) / P ))
-: > "$W/heads.txt"; : > "$W/own.txt"
+: > "$W/heads.txt"; : > "$W/own.txt"; : > "$W/merges.txt"
+merges_now() { cat "$W"/n?.log | grep -a '\[baby\] auto: gen' | grep -c 'members 5 fetched 4'; }
 for r in $(seq 0 "$NR"); do
     h=$(( (G1 + r) * P )); t=$(( h - 1 - $(date +%s) )); [ $t -gt 0 ] && sleep $t
     line="$((r + 1))"
@@ -104,6 +107,7 @@ for r in $(seq 0 "$NR"); do
     for k in 1 2 3 4 5; do grep -aq 'own generation two back' "$W/n$k.log" && own=$((own + 1)); done
     echo "$line" >> "$W/heads.txt"
     echo "$own" >> "$W/own.txt"
+    merges_now >> "$W/merges.txt"
     echo "[b5-gc] head $line (nodes with an own cleanup: $own)"
     # B5GC_RESTART=1 (R1): node 1 dies (kill -9, a phone's process death) half a
     # round after head 3 = after it published and merged gen 3, and comes back on
@@ -122,17 +126,17 @@ for r in $(seq 0 "$NR"); do
 done
 for k in 1 2 3 4 5; do say $k exit; done
 sleep 2
-merges=$(cat "$W"/n?.log | grep -a '\[baby\] auto: gen' | grep -c 'members 5 fetched 4')
-echo "[b5-gc] merges with members 5 fetched 4: $merges of 20"
+merges=$(merges_now)
+echo "[b5-gc] merges with members 5 fetched 4: $merges of $((NR * 5))"
 bad=0
-if [ "$merges" -ge 15 ]; then echo "[b5-gc] G0 PASS"; else echo "[b5-gc] G0 FAIL (the rounds did not run)"; bad=1; fi
 K=$(awk 'NR >= 2 && $1 == 5 {print NR; exit}' "$W/own.txt")
 if [ -z "$K" ]; then K=2; echo "[b5-gc] no head with an own cleanup on all 5 nodes: K = 2"
 else echo "[b5-gc] first head with an own cleanup on all 5 nodes: K = $K"; fi
 g1=PASS
 if [ $((K + 2)) -gt $((NR + 1)) ]; then
-    echo "[b5-gc] G1 FAIL (not enough heads: K $K, last head $((NR + 1)))"; g1=FAIL
+    echo "[b5-gc] G1 FAIL (not enough heads: K $K, last head $((NR + 1)))"; g1=FAIL; mk=0
 else
+    mk=$(( $(sed -n "$((K + 2))p" "$W/merges.txt") - $(sed -n "${K}p" "$W/merges.txt") ))
     hk=$(sed -n "${K}p" "$W/heads.txt"); hk2=$(sed -n "$((K + 2))p" "$W/heads.txt")
     for k in 1 2 3 4 5; do
         a=$(echo "$hk" | cut -d' ' -f$((k + 1))); b=$(echo "$hk2" | cut -d' ' -f$((k + 1)))
@@ -142,6 +146,8 @@ else
         [ "$ok" = 1 ] || g1=FAIL
     done
 fi
+echo "[b5-gc] merges between head $K and head $((K + 2)): $mk of 10"
+if [ "$merges" -ge 15 ] && [ "$mk" -ge 8 ]; then echo "[b5-gc] G0 PASS"; else echo "[b5-gc] G0 FAIL (the rounds did not run)"; bad=1; fi
 echo "[b5-gc] G1 $g1"
 [ "$g1" = PASS ] || bad=1
 over=$(cat "$W"/n?.log | grep -acE 'not all here|cannot be read|student fetch: gave up')

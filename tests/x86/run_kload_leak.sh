@@ -18,7 +18,7 @@
 #
 # exit 0 = nothing came back, the node logged the beacon, and afterwards it
 #          still answers `kload` with both doors shut (expected since the fix),
-#      1 = LEAK (the secret key reached the unknown sender) — master as of
+#      3 = LEAK (the secret key reached the unknown sender) — master as of
 #          2026-10-14; since the fix (auto-push off by default, `kload
 #          autopush on` at the console) only with both -DKLOAD_NO_PUSH_GATE
 #          and -DKLOAD_NO_DRAIN_GATE (the receive gate and, since kload-drain,

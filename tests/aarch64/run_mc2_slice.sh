@@ -69,6 +69,9 @@ run_qemu() {
 
 # -------------------------------------------------------------------------
 echo "=== [mc2-slice] : standalone pk_slice_bm partition unit-check ==="
+# the falsifier builds are not tracked by make (EXTRA_CFLAGS): without this the last one
+# stays in boot/aarch64 as an up-to-date kernel.elf for the next `make run`
+trap 'make -C "$BOOT" clean >/dev/null 2>&1' EXIT
 cd "$BOOT"
 make clean >/dev/null 2>&1
 make EXTRA_CFLAGS="-DMC2_SLICE_SELFTEST" >/dev/null 2>&1 \

@@ -37,7 +37,9 @@ run() {  # <tag> <log> <commands...>: one process on the PFS dir <tag>.dir
     printf '%s\n' "$@" exit > "$WORK/in.txt"
     timeout "${RUN_TMO:-180}" env PKERNEL_PFS_DIR="$WORK/$tag.dir" "$BOOT/p-kernel" < "$WORK/in.txt" 2>&1 \
         | tr -d '\r' | sed 's/^\(p-kernel> \)*//' > "$log"
-    echo "[exit-reached]" >> "$log"
+    # only a process that ended by itself: 139 = a crash, 124 = cut by timeout
+    local rc=${PIPESTATUS[0]}
+    if [ "$rc" = 0 ]; then echo "[exit-reached]" >> "$log"; else echo "[exit-rc] $rc" >> "$log"; fi
 }
 rep() { grep -ao '^\[cradle-replay\] n=.*' "$1" | sed -n "${2}p"; }
 

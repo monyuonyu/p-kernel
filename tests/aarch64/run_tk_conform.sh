@@ -49,6 +49,10 @@ EOF
     f=$(tr -d '\r' < "$log" | grep -ac '^\[tkc\] FAIL ')
     echo "  pass=$p fail=$f (expect $EXPECT/0 for GREEN)"
     if [ "$p" -eq "$EXPECT" ] && [ "$f" -eq 0 ]; then v=GREEN; else v=RED; fi
+    # RED needs a check that failed: a kernel that never boots has no FAIL line of one
+    if [ "$5" = RED ] && [ "$v" = RED ] && ! tr -d '\r' < "$log" | grep -a '^\[tkc\] FAIL ' | grep -aqv '^\[tkc\] FAIL setup'; then
+        v="RED-without-a-failed-check"
+    fi
     if [ "$v" = "$5" ]; then echo "[result] $1 $v (expected)"
     else echo "[result] $1 $v (UNEXPECTED)"; rc_all=1; fi
     echo ""

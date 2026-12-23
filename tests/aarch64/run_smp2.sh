@@ -48,8 +48,9 @@ BOOT="$HERE/../../boot/aarch64"
 QEMU="qemu-system-aarch64"
 TIMEOUT_S="${SMP2_TIMEOUT:-60}"
 
+# -nic none: see run_mc2_slice.sh (no efi-virtio.rom on the CI image).
 QEMU_SMP_FLAGS="-M virt -cpu cortex-a53 -smp 8 -m 256M -kernel kernel.elf \
-                -serial stdio -display none -no-reboot"
+                -serial stdio -display none -no-reboot -nic none"
 
 fail() { echo "[smp2] FAIL: $*" >&2; exit 1; }
 

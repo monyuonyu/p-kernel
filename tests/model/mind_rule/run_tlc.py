@@ -222,7 +222,7 @@ def main():
         print(f"[tlc] {name:<13} {got:<10} states {states:>9}  {dt:6.0f} s  "
               f"expect {expect:<11} {'as-expected' if ok else 'NOT-AS-EXPECTED'}", flush=True)
     print(f"[tlc] out {out}  not-as-expected {bad}")
-    return 0
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

@@ -139,10 +139,13 @@ else red Q2 "check='$C2' deposit='$DP2' nodes='$NODES' key ${K1:0:16} -> ${K2:0:
 ans() { clean "$d/lf.log" | grep -a "\[ark-claim\] from=$1 owner=0 " | tail -1; }
 na() { count "$d/lf.log" "\\[ark-claim\\] from=$1 owner=0 "; }
 offer() { local c; c=$(na "$1"); echo "ark heir claim 0 $1" >&8; wait_more "$d/lf.log" "\\[ark-claim\\] from=$1 owner=0 " 30 "$c"; }
+# offer after the clock is past W until the share comes (as run_ark_epoch_live.sh): the answer
+# to the offer before the clock moved (wait) can come late and be read as the newer one
+got() { local i=0; while [ "$i" -lt 8 ]; do offer "$1"; ans "$1" | grep -q " got " && return 0; sleep 2; i=$((i + 1)); done; return 1; }
 offer 1; offer 2
 echo "ark heir clock 180" >&4; echo "ark heir clock 180" >&5
 wait_for "$d/lb.log" '\[ark-cust\] clock' 10; wait_for "$d/lc.log" '\[ark-cust\] clock' 10
-offer 1; offer 2
+got 1; got 2
 nr=$(count "$d/lf.log" '\[ark-claim\] recover owner=0 ')
 ng=$(count "$d/lf.log" '^\[ark-heir\] restore (done|error)')
 echo "ark heir recover 0" >&8

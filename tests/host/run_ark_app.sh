@@ -59,6 +59,7 @@ arm() {  # <name> <cflags> [part: lock]
     timeout 600 python3 "$HERE/ark_app.py" "$BOOT/p-kernel" "$WORK/$1" "$PORT" > "$WORK/$1.out" 2>&1
     sed "s/^\[ark-app\] /[ark-app] $1 /" "$WORK/$1.out"
     cp "$WORK/$1/node.log" "/tmp/ark_app_$1.log" 2>/dev/null
+    return 0    # the arm ran: a failed copy must not skip its checks (`if arm ...; then want`)
 }
 is() {  # <arm> <check> <PASS|FAIL>
     grep -q "^\[ark-app\] $2 $3" "$WORK/$1.out"

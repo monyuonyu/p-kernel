@@ -256,6 +256,7 @@ if [ "${N3C_DNODE:-0}" = 1 ]; then
         echo "$paused" | grep -aqE "\[swim\] (gossip: )?node $VID -> DEAD" || continue
         echo "$paused" | grep -a '^\[swim\] slots ' | tail -1 | grep -aq " $VID\( \|$\)" && continue
         c11n=$((c11n + 1))
+        kill -0 "${PID[$i]}" 2>/dev/null || { c11bad="$c11bad $i(dead)"; continue; }
         after=$(tail -n +"$((L4[$i] + 1))" "$LOG/node$i.log" | tr -d '\r')
         bad=$(echo "$after" | grep -acE "node $VID (recovered|discovered)")
         echo "$after" | grep -aq "node $VID back at incarnation" && c11back=$((c11back + 1))
@@ -287,6 +288,12 @@ fi
 [ "$c1" -eq "$N" ] && r C1 PASS "($N/$N nodes $((P - 1))<=U<=$P, C=$P)" || r C1 FAIL "($c1/$N nodes with a [swim] slots line, C=$P and $((P - 1))<=U<=$P)"
 [ "$c2" -eq "$N" ] && r C2 PASS "($N/$N refused > 0)" || r C2 FAIL "($c2/$N nodes refused > 0)"
 [ "$c3" -eq "$N" ] && r C3 PASS "($N/$N >= $((P - 2)) ALIVE)" || r C3 FAIL "($c3/$N nodes >= $((P - 2)) ALIVE)"
+# again at the real end: the kill, hand-over, restart and pause code above ran after
+# the first look, and a bounds trap there is only seen here
+for i in $(seq 1 "$N"); do
+    case " $dead " in *" $i "*) continue ;; esac
+    kill -0 "${PID[$i]}" 2>/dev/null || dead="$dead $i"
+done
 [ -z "$dead" ] && r C4 PASS "(all $N alive: no bounds trap, no crash)" || r C4 FAIL "(dead:$dead; a bounds trap or a crash, see node<i>.log)"
 [ "$c5" -eq "$N" ] && r C5 PASS "($N/$N answered the last nodes)" || r C5 FAIL "($c5/$N answered the last nodes)"
 # C10 only with N3C_DNODE=1 (off until N3 step 2b ships; master is expected RED:

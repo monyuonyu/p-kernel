@@ -79,6 +79,7 @@ fi
 cp "$L" /tmp/stop_sleep.log 2>/dev/null
 if [ "$MODE" = nc ]; then
     case "$REDS" in
+        *Z1-*|*Z3-*) echo "[stop-sleep] NC FAIL: the node did not stop or resume, Z2 says nothing ($REDS)"; exit 1 ;;
         *Z2-no-sleep*) echo "[stop-sleep] NC RED as expected:$REDS"; exit 0 ;;
         *) echo "[stop-sleep] NC FAIL: the falsifier stayed green ($REDS)"; exit 1 ;;
     esac

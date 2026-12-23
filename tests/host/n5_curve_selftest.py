@@ -142,6 +142,9 @@ CASES = [
     # run lines and no node lines (run_n5_curve.sh writes one beside them)
     # and a record under another name do not count.
     ('runlog-beside', lambda d: (fleet(d), runlog(d)), 0, ALL_GATES, ['UNMEASURABLE', 'FAIL']),
+    # a base N outside --ns is judged by V4 as well
+    ('v4-base-outside-ns', lambda d: fleet(d, runmod=setrun('alive', 1, n=64)), 1,
+     ['[n5c] V4 S1 N=64 rep 1 FAIL: alive 1/64'], ['ALL PASS'], ['--ns', '256']),
     ('other-name-ignored', lambda d: (fleet(d), other_name(d)), 0, ALL_GATES, ['FAIL']),
 ]
 
@@ -184,10 +187,11 @@ def fixture_cases():
 
 def main():
     fails = 0
-    for name, build, code, must, mustnot in CASES:
+    for name, build, code, must, mustnot, *args in CASES:
         with tempfile.TemporaryDirectory() as d:
             build(d)
-            p = subprocess.run([sys.executable, JUDGE, d], capture_output=True, text=True)
+            p = subprocess.run([sys.executable, JUDGE, d] + (args[0] if args else []),
+                               capture_output=True, text=True)
         out = p.stdout
         why = []
         if p.returncode != code:

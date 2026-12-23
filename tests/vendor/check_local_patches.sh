@@ -76,7 +76,7 @@ check L7        task_manage.c 1 'tcb == knl_ctxtsk || tcb == knl_schedtsk'
 #     memory.c / mempool.c にも同じ保護があるが、従来 memory.h しか見ていなかった
 #     （どちらか片方だけ差し戻されても見逃す穴だった。下の2行で埋める）。
 check MEM-UPTR     memory.h     10 'KNL_UPTR'
-check MEM-UPTR-C   memory.c      1 'KNL_UPTR'
+check MEM-UPTR-C   memory.c      7 'KNL_UPTR'
 check MEM-UPTR-MP  mempool.c     1 'KNL_UPTR'
 # --- MPL-LP64（2026-10-07）: MPLCB の並び（mplatr を exinf の前へ）と、
 #     (IMACB*)&mplsz のキャストが成り立つかのコンパイル時検査。両方消えると
@@ -90,9 +90,12 @@ check B-SCHED-KH   ../knlinc/kernel.h    1 'DEFAULT_TIME_SLICE'
 check B-SCHED-TM   task_manage.c         2 'DEFAULT_TIME_SLICE'
 check B-SCHED-TC   timer.c               1 'knl_ctxtsk->sched_policy == SCHED_RR'
 # --- B-STR（層B、2026-09-06 発見）: tstdlib/string.c の語コピーを sizeof(unsigned long) 基準に
-#     統一した LP64 修正。上流は 4 バイト固定のまま（実測で確認）。min=4 はコード側4箇所のみを
-#     数え、コメント文言の書き換え（この行を含めると計5）だけでは赤くならないようにしている。
-check B-STR        ../tstdlib/string.c   4 'sizeof(unsigned long)'
+#     統一した LP64 修正。上流は 4 バイト固定のまま（実測で確認）。コード側4箇所を
+#     それぞれの形で数える（語だけを数えるとコメントの1行も当たり、コードが1つ消えても緑だった）。
+check B-STR-a      ../tstdlib/string.c   1 '% (long)sizeof(unsigned long)'
+check B-STR-b      ../tstdlib/string.c   1 'if ( sizeof(unsigned long) > 4 )'
+check B-STR-c      ../tstdlib/string.c   1 'n >= (SZ)sizeof(unsigned long)'
+check B-STR-d      ../tstdlib/string.c   1 'n -= (SZ)sizeof(unsigned long)'
 # --- B-INITSTK（層B、2026-09-06 発見・ビルド検証済み）: include/sys/inittask.h の
 #     #ifndef ガードが無いと、sysdepend/*/sysdef.h が定義する INITTASK_STKSZ（256KB等）を
 #     inittask.h の既定値(1KB)が黙って後勝ちで上書きする（コンパイルは警告止まりで通る —

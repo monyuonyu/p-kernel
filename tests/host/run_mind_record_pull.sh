@@ -96,6 +96,7 @@ cp "$B" /tmp/mind_record_pull.B.log 2>/dev/null
 echo "[mind-rec-pull] logs: $WORK"
 if [ "$MODE" = nc ]; then
     case "$REDS" in
+        *rp-precond*|*rp-answered*) echo "[mind-rec-pull] NC FAIL: no misread or no answer, this arm tests nothing ($REDS)"; exit 1 ;;
         *rp-B-fresh*rp-B-record*) echo "[mind-rec-pull] NC RED as expected:$REDS"; exit 0 ;;
         *) echo "[mind-rec-pull] NC FAIL: the falsifier stayed green ($REDS)"; exit 1 ;;
     esac

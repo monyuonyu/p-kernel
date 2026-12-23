@@ -103,6 +103,7 @@ fi
 cp "$L" /tmp/stop_pathw.B.log 2>/dev/null
 if [ "$MODE" = nc ]; then
     case "$REDS" in
+        *W0-*|*W1-*) echo "[stop-pathw] NC FAIL: Path W never ran or the node did not stop, W2/W3 say nothing ($REDS)"; exit 1 ;;
         *W2-no-pathw*W3-merge-refused*) echo "[stop-pathw] NC RED as expected:$REDS"; exit 0 ;;
         *) echo "[stop-pathw] NC FAIL: the falsifier stayed green ($REDS)"; exit 1 ;;
     esac

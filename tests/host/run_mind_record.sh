@@ -83,6 +83,8 @@ if build "-DR3_TEST_MISREAD_KEY=15 -DR3_RECORD_FROM_READING"; then
     run "$N"
     if grep -aqE "^\\[mind\\]   \"ink\" -> \"fresh\": " "$N"; then
         res nc-from-reading FAIL      # the record survived without being kept
+    elif ! grep -aqE '^\[mind\]   "ink" -> "' "$N"; then
+        res nc-from-reading FAIL      # no record of ink at all: the run proves nothing
     else
         res nc-from-reading PASS      # red as it should be
     fi

@@ -153,10 +153,16 @@ printf 'stop in %s\n' "${CMD:72:72}" >&$FD; sleep 0.3
 printf 'stop in %s\n' "${CMD:144:72}" >&$FD; sleep 0.3
 printf 'stop apply\n' >&$FD
 wait_for "$d/l$S.log" 'stopped 1 local 0 signed 1 epoch 7' 20 || echo "[n4-hier] note: id 2 did not take the stop"
+# one deadline for all (30 s each, one after another, let the last node take minutes)
+DL=$(( $(date +%s) + 30 ))
+while [ "$(date +%s)" -lt "$DL" ]; do
+    [ "$(grep -al '\[stop\] network command accepted' "$d"/l*.log 2>/dev/null | grep -vc "/l$S\.log$")" -ge $((N - 1)) ] && break
+    sleep 0.5
+done
 got=0; miss=""
 for i in $(seq 1 "$N"); do
     [ "$i" = "$S" ] && continue
-    if wait_for "$d/l$i.log" '\[stop\] network command accepted' 30; then got=$((got + 1)); else miss="$miss id$((i - 1))"; fi
+    if grep -aq '\[stop\] network command accepted' "$d/l$i.log"; then got=$((got + 1)); else miss="$miss id$((i - 1))"; fi
 done
 sleep 5
 for i in $(seq 1 "$N"); do printf 'stop\nkdds\n' >&$((i + 10)); done

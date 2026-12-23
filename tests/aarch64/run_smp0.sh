@@ -98,6 +98,9 @@ run_qemu() {
 # ── 1. The cert build (ONCE) — the SAME binary adapts to -smp 2/4/8 ──────
 echo "=== [smp-autodetect]+[smp-2-tasks-run]+[smp-mutual-exclusion]+[smp-boot-survives] ==="
 echo "=== ONE binary, three -smp runs (GICD_TYPER autodetect) ==="
+# the falsifier builds are not tracked by make (EXTRA_CFLAGS): without this the last one
+# stays in boot/aarch64 as an up-to-date kernel.elf for the next `make run`
+trap 'make -C "$BOOT" clean >/dev/null 2>&1' EXIT
 cd "$BOOT"
 make clean >/dev/null 2>&1
 make EXTRA_CFLAGS=-DSMP_SELFTEST >/dev/null 2>&1 \

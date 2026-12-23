@@ -52,7 +52,7 @@ read_jiffies() {
     awk '{ s=$0; sub(/^[^)]*\) /,"",s); n=split(s,a," ");
            # after stripping "pid (comm) ", field indices shift by 2:
            # original 14,15 -> a[12],a[13]
-           print a[12]+a[13] }' "/proc/$PID/stat"
+           print a[12]+a[13] }' "/proc/$PID/stat" 2>/dev/null
 }
 
 J0=$(read_jiffies)
@@ -60,9 +60,16 @@ T0=$(date +%s.%N)
 sleep "$WINDOW"
 J1=$(read_jiffies)
 T1=$(date +%s.%N)
+# a kernel that died has no CPU time either: that is no near-idle
+STATE=$(sed 's/^.*) //; s/ .*//' "/proc/$PID/stat" 2>/dev/null)
 
 kill $KPID 2>/dev/null
 wait $KPID 2>/dev/null
+
+if [ -z "$J0" ] || [ -z "$J1" ] || [ -z "$STATE" ] || [ "$STATE" = Z ] || [ "$STATE" = X ]; then
+    echo "idle_cpu: FAIL (p-kernel pid $PID died before the end of the window)" >&2
+    exit 3
+fi
 
 DJ=$((J1 - J0))
 CPU=$(awk -v dj="$DJ" -v tck="$CLK_TCK" -v t0="$T0" -v t1="$T1" \

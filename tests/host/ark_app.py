@@ -23,7 +23,7 @@ The checks (fixed before the code, ark-entry.md §7.2 6 and §7.6):
                are the same, and `mind provenance` has the word taught WITH
                the pass but not the one sent without it
 """
-import os, re, socket, stat, subprocess, sys, time
+import ctypes, os, re, signal, socket, stat, subprocess, sys, time
 
 pk, work, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 HOSTH = "127.0.0.1:%d" % port
@@ -80,13 +80,23 @@ def raw(method, path, body=None, headers=None, first_line_only=False, timeout=12
     return int(m.group(1)), data[:he].decode("latin-1"), data[he + 4:] if he >= 0 else b""
 
 
+_libc = ctypes.CDLL(None)
+
+
+def die_with_me():
+    """PR_SET_PDEATHSIG: an uncaught error here or the runner's `timeout` must not leave
+    the node behind (it sleeps on stdin EOF and keeps the port: the next arm would talk
+    to the old binary)."""
+    _libc.prctl(1, signal.SIGKILL, 0, 0, 0)
+
+
 class Node:
     def __init__(self, tag):
         self.log = open(logpath, "ab")
         self.log.write(("\n===== boot %s =====\n" % tag).encode())
         self.log.flush()
         self.p = subprocess.Popen([pk], stdin=subprocess.PIPE, stdout=self.log,
-                                  stderr=subprocess.STDOUT, env=env)
+                                  stderr=subprocess.STDOUT, env=env, preexec_fn=die_with_me)
 
     def up(self):
         for _ in range(120):

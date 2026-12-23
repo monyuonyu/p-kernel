@@ -83,6 +83,9 @@ EOF
     drive "$d" > "$WORK/$1.log"
     grep '^\[tkc\] FAIL\|PASS /' "$WORK/$1.log"
     if verdict "$WORK/$1.log"; then echo "[result] NC $1 GREEN (UNEXPECTED: the suite missed a broken promise)"; rc_all=1
+    elif ! grep -aq '^\[tkc\] FAIL [^s]' "$WORK/$1.log" || ! grep -aqE '^\[tkc\] [0-9]+ PASS / [0-9]+ FAIL' "$WORK/$1.log"; then
+        # no boot, a crash or a cut run has no FAIL line of a check, or no end line
+        echo "[result] NC $1 did not judge (UNEXPECTED: no failed check, or the suite did not reach its end)"; rc_all=1
     else echo "[result] NC $1 RED (expected)"; fi
     echo ""
 }
