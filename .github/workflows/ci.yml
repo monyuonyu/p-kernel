@@ -6023,6 +6023,13 @@ jobs:
           python3 -m playwright install --with-deps chromium
       - name: Consent-card DOM cert (galaxy.html, 411px phone viewport)
         run: bash tests/web/run_consent_dom.sh
+      # The page alone against a stand-in node: byte limits, zoom, stars behind the camera,
+      # the records screen, one drawing loop; and its text table = tools/galaxy/i18n_data.py.
+      - name: The page alone (P1-P9, headless Chromium) and its text table
+        run: |
+          python3 tools/galaxy/build_i18n.py --check
+          timeout 120 python3 tests/web/galaxy_page_dom.py | tee gx_page.log
+          grep -aF '[gx-page] ALL PASS' gx_page.log
       # ark-entry.md 7.3 A8 / 7.2 4: the real hosted node (its built-in galaxy.html) in
       # headless Chromium: consent -> key backup -> heir -> first record, the pass on
       # every request, the record byte for byte. Two negatives mutate galaxy.html inside
@@ -6045,6 +6052,12 @@ jobs:
         run: |
           make -C boot/linux_x86_64 clean >/dev/null && make -C boot/linux_x86_64 -j2 >/dev/null
           mkdir -p gx_ws && timeout 110 sudo python3 tests/host/galaxy_ws_full.py boot/linux_x86_64/p-kernel gx_ws 17566
+      # What a person types reaches the node whole, and every WebSocket frame is UTF-8 (host
+      # unit tests of galaxy.c and ark_rec.c, then the node built above).
+      - name: Galaxy texts, languages and record lists (unit tests and a real node)
+        run: |
+          timeout 200 bash tests/host/run_galaxy_unit.sh
+          mkdir -p gx_live && timeout 110 python3 tests/host/galaxy_live.py boot/linux_x86_64/p-kernel gx_live 17567
       # What a peer sends must not write outside /shared, take a closed port or lose TCP
       # bytes (host unit tests of sfs.c and netstack.c, bare-metal code), and SWIM's
       # indirect probe must save a node that only a helper can reach.

@@ -181,6 +181,7 @@ static INT      hk_have;
 static void zero(void *p, UW n) { U1 *q = p; while (n--) *q++ = 0; }
 static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
 static INT  is0(const U1 *p) { for (UW i = 0; i < PFS_ID_LEN; i++) if (p[i]) return 0; return 1; }
+static INT  same32(const U1 *a, const U1 *b) { U1 d = 0; for (UW i = 0; i < 32; i++) d |= (U1)(a[i] ^ b[i]); return d == 0; }
 static void pdec(UW v) { char b[12]; INT i = 11; b[i] = 0; do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v); P(b + i); }
 static void phex(const U1 *p, UW n)
 {
@@ -828,23 +829,33 @@ static INT hexv(UB c);
 
 /* `ark rec restore <AKSD id>` (ark-entry.md 5): a node with the same ark.key and no
  * records of its own fetches the sealed index and records from the region, opens them,
- * and writes its plain records and both indexes again (the AKSR/AKSF are reused) */
+ * and writes its plain records and both indexes again (the AKSR/AKSF are reused).
+ * Each record is saved when it is done, so a restore that stopped at a missing block
+ * goes on from there: the records here must then be the first ones of that index. */
 static void restore(const U1 sd[PFS_ID_LEN])
 {
     AKS_DPT dp;
     INT d = desc_load();
     if (d < 0) { P("[ark-rec] restore error: ark/rec is not readable\r\n"); return; }
-    if (d > 0 && desc.nrec) { P("[ark-rec] restore error: this node already has records\r\n"); return; }
     if (ark_key() != 0) { P("[ark-rec] restore error: no ark key\r\n"); return; }
     if (fetch(sd) != 0) { P("[ark-rec] restore error: the sealed index is not in the region\r\n"); return; }
     if (sblk_get(sd, AKS_DESC_MAGIC, 0, &dp, sizeof dp) != (INT)sizeof dp || dp.fanout < 2
         || dp.fanout > ARK_FANOUT || dp.depth > ARK_DEPTH_MAX) {
         P("[ark-rec] restore cannot open the sealed index (another ark key, or not an AKSD)\r\n"); return;
     }
-    zero(&desc, sizeof desc);
-    desc.magic = ARK_DESC_MAGIC; desc.version = ARK_REC_VER; desc.fanout = dp.fanout;
-    UW nver = 0;
-    for (UW i = 0; i < dp.nrec; i++) {
+    UW nver = 0, first = d > 0 ? desc.nrec : 0;
+    INT ours = first >= dp.nrec && first;
+    for (UW i = 0; i < first && !ours; i++) {
+        U1 a[PFS_ID_LEN], b[PFS_ID_LEN];
+        if (sfind(dp.root, dp.depth, dp.fanout, i, b) != 0) { P("[ark-rec] restore error: index of record "); pdec(i); P(" missing or cannot open\r\n"); return; }
+        ours = sfind(desc.sroot, desc.depth, desc.fanout, i, a) != 0 || !same32(a, b);
+    }
+    if (ours) { P("[ark-rec] restore error: this node already has records\r\n"); return; }
+    if (first == 0) {
+        zero(&desc, sizeof desc);
+        desc.magic = ARK_DESC_MAGIC; desc.version = ARK_REC_VER; desc.fanout = dp.fanout;
+    }
+    for (UW i = first; i < dp.nrec; i++) {
         U1 sid[PFS_ID_LEN], prid[PFS_ID_LEN];
         if (sfind(dp.root, dp.depth, dp.fanout, i, sid) != 0) { P("[ark-rec] restore error: index of record "); pdec(i); P(" missing or cannot open\r\n"); return; }
         UW m = 0;
@@ -1200,7 +1211,6 @@ static INT depo_load(void)
  * head in ark.heir.dhead (heir_pub 32 | head 32). Unknown: zero (the heir reads none).
  * -DARK_ROT_NC_NEW_HEAD: always ark.heir.head (R8 red). */
 #define DHEAD_FILE "ark.heir.dhead"
-static INT same32(const U1 *a, const U1 *b) { U1 d = 0; for (UW i = 0; i < 32; i++) d |= (U1)(a[i] ^ b[i]); return d == 0; }
 static void depo_head(U1 out[PFS_ID_LEN])
 {
     zero(out, PFS_ID_LEN);
@@ -1547,7 +1557,10 @@ static void depo_check(void)
     INT need = arkr_need(alive, depo.rec.k) == 1;
     P("[ark-depo] check alive="); pdec((UW)alive); P(" of n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k);
     P(" epoch="); pdec(depo.rec.epoch); P(" need="); pdec((UW)need); P("\r\n");
-    if (!need) return;
+    /* the heir key was replaced but its deposit failed (or `ark heir rotate` by hand and
+     * no deposit since): the heir cannot read what is written now, so split that key */
+    INT stale = heir_key(0) == 0 && arkd_stale(&depo.rec, heir_pub);
+    if (!need && !stale) return;
     UW pm[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
     INT mp = ark_peer_pinned(pm, pk, ARKP_PIN_MAX), up = 0;
     INT pl = pick_load();                               /* ARK-RESPLIT-PICKED */
@@ -1572,7 +1585,7 @@ static void depo_check(void)
         if (up < 3) { P("[ark-depo] check: "); pdec((UW)up); P(" pinned peer(s) alive, need 3: not split again\r\n"); return; }
     }
 #ifndef ARK_RCK_NC_NO_ROTATE
-    if (heir_rotate() != 0) return;
+    if (need && heir_rotate() != 0) return;     /* only stale: the key is new already */
 #endif
     if (lim) { static AK_PICK q; q = pick; (void)depo_deposit_from(1, q.node, (INT)q.n); }
     else (void)depo_deposit_from(1, 0, 0);
@@ -1859,20 +1872,25 @@ INT ark_rec_http_flag(UW no, INT vis, INT learn, UW *out_seq)
     return r;
 }
 
-/* the newest body of `no`: *out points into the module's buffer until the next call */
+/* the newest body of `no`: *out is a copy the shell and the custody task do not touch
+ * (the page may still be reading it after the flag is released), until the next call */
 INT ark_rec_http_get(UW no, const U1 **out, UW *len)
 {
     if (http_enter() != 0) return ARK_HTTP_BUSY;
     INT r = ARK_HTTP_NONE;
     if (desc_load() > 0 && no < desc.nrec && rec_find(no, 0) == 0)
         r = body_read(&rec) == 0 ? 0 : -1;
-    if (r == 0) { *out = body; *len = rec.len; }
+    static U1 page[ARK_REC_BODY];
+    if (r == 0) { cpy(page, body, rec.len); *out = page; *len = rec.len; }
     rec_release();
     return r;
 }
 
-/* /ark/rec.json into out: number, version, time, how shown, learning, length per record.
- * Nothing that counts or ranks (E6). The length written, or -1 (too small / busy). */
+/* /ark/rec.json into out, from record `from` on: number, version, time, how shown,
+ * learning, length per record. When out is full the list ends with "next":<no>, the
+ * `from` of the next page. Nothing that counts or ranks (E6). The length written, -1 (too
+ * small) or ARK_HTTP_BUSY. */
+#define LIST_ROW 160u                      /* more than one row, and the end after it */
 static UW jput(char *o, UW at, UW cap, const char *s) { while (*s && at + 1 < cap) o[at++] = *s++; return at; }
 static UW jdec(char *o, UW at, UW cap, unsigned long v)
 {
@@ -1880,14 +1898,15 @@ static UW jdec(char *o, UW at, UW cap, unsigned long v)
     do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
     return jput(o, at, cap, b + i);
 }
-INT ark_rec_http_list(char *o, UW cap)
+INT ark_rec_http_list(UW from, char *o, UW cap)
 {
     if (http_enter() != 0) return ARK_HTTP_BUSY;
     UW at = 0;
     INT d = desc_load();
     at = jput(o, at, cap, "{\"records\":[");
-    for (UW i = 0; d > 0 && i < desc.nrec; i++) {
-        if (i) at = jput(o, at, cap, ",");
+    UW i = from;
+    for (; d > 0 && i < desc.nrec && at + LIST_ROW < cap; i++) {
+        if (i != from) at = jput(o, at, cap, ",");
         at = jput(o, at, cap, "{\"no\":"); at = jdec(o, at, cap, i);
         if (rec_find(i, 0) != 0) { at = jput(o, at, cap, ",\"missing\":true}"); continue; }
         at = jput(o, at, cap, ",\"seq\":"); at = jdec(o, at, cap, rec.seq);
@@ -1898,7 +1917,8 @@ INT ark_rec_http_list(char *o, UW cap)
         at = jput(o, at, cap, "\",\"len\":"); at = jdec(o, at, cap, rec.len);
         at = jput(o, at, cap, "}");
     }
-    at = jput(o, at, cap, "]}\n");
+    if (d > 0 && i < desc.nrec) { at = jput(o, at, cap, "],\"next\":"); at = jdec(o, at, cap, i); at = jput(o, at, cap, "}\n"); }
+    else at = jput(o, at, cap, "]}\n");
     rec_release();
     if (at + 2 >= cap) return -1;              /* cut: say so rather than send half */
     o[at] = 0;
