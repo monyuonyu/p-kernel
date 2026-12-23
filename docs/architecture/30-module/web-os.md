@@ -194,7 +194,9 @@ from-raw-byte-256 baby cannot do this.
 
 **What runs today (R0, first slice, 2026-12-23).** The choice of the tool is a fixed
 table (`arch/common/tool_pick.c`), not the mind, and the page says so on the card.
-"The mind picks the skeleton" (§3.2, §3.5) is still design. The rest of the plan —
+"The mind picks the skeleton" (§3.2, §3.5) is still design. Known limit (audit-307): a
+statement that ends like a request opens the tool too (「妹が電卓を貸してくれない」, "my
+sister won't lend me a calculator"), and the star does not answer that message. The rest of the plan —
 the tool-spec, the outside brain's door, our own screen — is
 `research/generative-desktop.md` (ROADMAP track D).
 
