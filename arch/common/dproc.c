@@ -90,6 +90,20 @@ static void slot_topic_name(INT slot, char *out)
 
 static W dproc_handles[DPROC_MAX];   /* K-DDS ハンドル (pub 用) */
 
+/* このノードで動いているプロセス: スロットごとの tid (0 = 無し) と起動時刻。
+ * 他ノードが KILLED にした行を見て止めるのは、ここと一致するときだけ
+ * (再起動前の古い行の tid は、いまは別のタスクかもしれない)。 */
+static UW own_tid[DPROC_MAX];
+static UW own_start[DPROC_MAX];
+
+/* タスクを終わらせてカーネル側の資源も返す (kill の共通部分) */
+static void end_task(ID tid)
+{
+    tk_ter_tsk(tid);
+    user_proc_teardown(tid);
+    tk_del_tsk(tid);
+}
+
 /* ------------------------------------------------------------------ */
 /* 内部: スロットに DPROC_ENTRY を書き込んで K-DDS へ pub する         */
 /* ------------------------------------------------------------------ */
@@ -149,6 +163,7 @@ static INT find_free_slot(void)
 
 void dproc_register(const char *path, ID tid)
 {
+    dproc_reap_killed();   /* 空いて見えるスロットが「まだ止めていない自分の行」のことがある */
     INT slot = find_free_slot();
     if (slot < 0) {
         dp_puts("[dproc] slot full, cannot register: ");
@@ -168,6 +183,7 @@ void dproc_register(const char *path, ID tid)
     e.state      = DPROC_RUNNING;
     { SYSTIM st; tk_get_otm(&st); e.start_tick = (UW)st.lo; }
 
+    own_tid[slot] = e.tid; own_start[slot] = e.start_tick;
     pub_entry(slot, &e);
 
     dp_puts("[dproc] registered  slot=");
@@ -202,6 +218,7 @@ void dproc_exit_by_tid(ID tid)
             if (e.state != DPROC_RUNNING) continue;
 
             e.state = DPROC_EXITED;
+            own_tid[s] = 0;
             pub_entry(s, &e);
 
             dp_puts("[dproc] exited  slot=");
@@ -240,9 +257,8 @@ W dproc_kill_by_name(const char *name)
              * half of the SYS_EXIT unwind, callable on a foreign task
              * once it is terminated.  Gate: `dproc test`.            */
             if (e.node_id == drpc_my_node) {
-                tk_ter_tsk((ID)e.tid);
-                user_proc_teardown((ID)e.tid);
-                tk_del_tsk((ID)e.tid);
+                own_tid[s] = 0;
+                end_task((ID)e.tid);
             }
 
             e.state = DPROC_KILLED;
@@ -262,6 +278,39 @@ W dproc_kill_by_name(const char *name)
     dp_puts(name);
     dp_puts("\r\n");
     return -1;
+}
+
+/* ------------------------------------------------------------------ */
+/* dproc_reap_killed — 他ノードから kill された自分のプロセスを止める  */
+/* (kill した側は行を KILLED にするだけ。heal_elf_task が定期的に呼ぶ) */
+/* ------------------------------------------------------------------ */
+
+void dproc_reap_killed(void)
+{
+    char tname[8];
+    for (INT s = 0; s < DPROC_MAX; s++) {
+        if (!own_tid[s]) continue;
+        slot_topic_name(s, tname);
+        for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
+            if (!kdds_topics[i].open) continue;
+            if (!dp_streq(kdds_topics[i].name, tname)) continue;
+            if (kdds_topics[i].data_len < (UH)sizeof(DPROC_ENTRY)) continue;
+
+            DPROC_ENTRY e;
+            dp_memcpy(&e, kdds_topics[i].data, (INT)sizeof(e));
+            if (e.state != DPROC_KILLED || e.node_id != drpc_my_node) break;
+            if (e.tid != own_tid[s] || e.start_tick != own_start[s]) break;
+
+            own_tid[s] = 0;
+            end_task((ID)e.tid);
+            dp_puts("[dproc] killed by another node  slot=");
+            dp_putdec((UW)s);
+            dp_puts("  path=");
+            dp_puts(e.path);
+            dp_puts("\r\n");
+            break;
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -313,6 +362,7 @@ void dproc_on_node_dead(pk_node_t dead_node)
             e.tid        = (UW)new_tid;
             e.state      = DPROC_RUNNING;
             { SYSTIM st; tk_get_otm(&st); e.start_tick = (UW)st.lo; }
+            own_tid[s] = e.tid; own_start[s] = e.start_tick;
             pub_entry(s, &e);
 
             dp_puts("[dproc] re-exec ok  new_tid=");

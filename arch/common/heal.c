@@ -320,6 +320,7 @@ void heal_elf_task(INT stacd, void *exinf)
                 }
             }
         }
+        dproc_reap_killed();
         tk_dly_tsk(HEAL_WATCH_INTERVAL);
     }
 }
