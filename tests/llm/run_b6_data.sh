@@ -55,7 +55,7 @@ for a in $ARMS; do
     M-1|M-2) echo "$a 1 ${a#M-} plain $UMAX" ;;
     M-rep4) echo "$a 1 1 rep4 $UMAX" ;;
     M-freeze) echo "$a 1 1 freeze $UMAX" ;;
-    *) echo "[b6-data] unknown arm $a"; exit 2 ;;
+    *) echo "[b6-data] unknown arm $a" >&2; exit 2 ;;
     esac >> "$WORK/arms"
 done
 echo "[b6-data] $(wc -l < "$WORK/arms") arms, $JOBS at a time: $ARMS"

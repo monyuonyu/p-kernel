@@ -14,6 +14,7 @@ import sys
 
 ARM = re.compile(r'^\[b5w\] arm=(\S+) last=(\S+) kept=(\S+) at (\d+).*?(?:took=(\d+)/(\d+))?\s*(?:acc=(\d+))?\s*$')
 NEED = 7
+SEEDS = list(range(181, 189))        # the judgement seeds (fixed in the design)
 W2_MARGIN = 0.03
 
 
@@ -39,7 +40,7 @@ def w2(alone, arms):
     return r['kept'] <= alone['kept'] + W2_MARGIN and r['kept'] < m['kept'] and (r['took'] or 0) >= 1
 
 
-def judge(plain, nomean, seeds, say=print):
+def judge(plain, nomean, seeds, say=print, full=None):
     n1 = n2 = nn = 0
     ok_all = True
     for s in seeds:
@@ -58,6 +59,10 @@ def judge(plain, nomean, seeds, say=print):
     say(f'[b5-wire] W1 {n1}/{len(seeds)} {"PASS" if g1 else "FAIL"}; W2 {n2}/{len(seeds)} {"PASS" if g2 else "FAIL"}; '
         f'NC_MEAN W2 {nn}/{len(seeds)} {"RED (as it must)" if not gn else "GREEN (the falsifier failed)"}')
     ok = ok_all and g1 and g2 and not gn
+    if full is not None and sorted(seeds) != full:
+        # test-holes H13 (as b5_step7_check.py): another seed set is a reading, never PASS
+        say(f'[result] PARTIAL  b5-wire (not the {len(full)} judgement seeds: a reading, not the judgement)')
+        return False
     say(f'[result] {"PASS" if ok else "FAIL"}  b5-wire judgement')
     return ok
 
@@ -88,6 +93,9 @@ def self_test():
     quiet = lambda *_: None
     assert judge(good, mean_like, seeds, quiet); cases += 1
     assert not judge(good, good, seeds, quiet); cases += 1          # the falsifier green
+    j, jn = {s: good[0] for s in SEEDS}, {s: mean_like[0] for s in SEEDS}
+    assert judge(j, jn, SEEDS, quiet, SEEDS); cases += 1
+    assert not judge(j, jn, SEEDS[:7], quiet, SEEDS); cases += 1    # H13: 7 seeds are PARTIAL
     bad = dict(good); bad[0] = bad[1] = parse(log(3.0, 3.1, 2.95, 2, 3.0))
     assert not judge(bad, mean_like, seeds, quiet); cases += 1      # W1 6/8
     one = dict(good); one[0] = parse(log(3.0, 3.1, 2.95, 2, 3.0))
@@ -115,7 +123,7 @@ def main(argv):
                     tab[s] = parse(f.read())
             except OSError:
                 tab[s] = None
-    return 0 if judge(plain, nomean, seeds) else 1
+    return 0 if judge(plain, nomean, seeds, full=SEEDS) else 1
 
 
 if __name__ == '__main__':

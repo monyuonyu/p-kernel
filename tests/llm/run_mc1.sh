@@ -83,14 +83,15 @@ else
             MS="$(echo "$OUT" | sed -n 's/^FWDMS //p')"
             AX="$(echo "$OUT" | sed -n 's/.*ARGMAX //p')"
             [ -z "$GOLD" ] && GOLD="$H"
-            if [ "$H" == "$GOLD" ]; then VERD="IDENTICAL"; else VERD="DIVERGED -> FAIL"; RC=1; fi
+            if [ -z "$H" ]; then VERD="NO HASH (the forward did not run) -> FAIL"; RC=1
+            elif [ "$H" == "$GOLD" ]; then VERD="IDENTICAL"; else VERD="DIVERGED -> FAIL"; RC=1; fi
             printf "  NW=%d  hash=%s  %.2s ms/fwd=%s  argmax=%s  %s\n" \
                    "$NW" "$H" "" "$MS" "$AX" "$VERD"
         done
         if [ "$RC" -eq 0 ]; then
-            echo "  [par-matmul-equiv] FULL TEACHER FORWARD byte-identical across NW{1,2,4,8}."
+            echo "  [par-matmul-equiv] FULL TEACHER FORWARD byte-identical across NW{1,2,4,8} ($(getconf _NPROCESSORS_ONLN) cores: a larger NW is capped to that)."
         else
-            echo "  [par-matmul-equiv] FULL TEACHER FORWARD DIVERGED -> one-mind broken."
+            echo "  [par-matmul-equiv] FULL TEACHER FORWARD DIVERGED or did not run -> not shown."
         fi
     fi
 fi

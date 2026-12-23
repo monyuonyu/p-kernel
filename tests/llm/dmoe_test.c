@@ -172,6 +172,7 @@ static dmoe_bank *fleet_bank_of(UB node)
 /* the transport: an SS6L v2 responder in-process. The owner refuses if it does
  * not hold the expert resident OR (unless force_accept) its manifest ver != the
  * requester's pin (the [dmoe-version-skew] REFUSE). */
+static int g_remote_ok = 0;   /* successful remote fires: a resident expert never comes here */
 static int fleet_remote(pk_node_t owner, int xid, int layer, const float *fin, int d,
                         uint64_t expect_ver, uint32_t expect_epoch,
                         int force_accept, float *out, void *ctx)
@@ -186,7 +187,9 @@ static int fleet_remote(pk_node_t owner, int xid, int layer, const float *fin, i
     if (slot < 0) return -1;
     if (!ob->slot[slot].resident) return -1;          /* not resident there -> refuse */
     if (!force_accept && ob->slot[slot].ver != expect_ver) return -1;  /* VER SKEW */
-    return dmoe_expert_forward_ref(ob, slot, layer, fin, out);
+    int rc = dmoe_expert_forward_ref(ob, slot, layer, fin, out);
+    if (rc == 0) g_remote_ok++;
+    return rc;
 }
 
 /* build the fleet: for each member node, a bank holding the NSHARD bank experts
@@ -744,8 +747,11 @@ int main(void)
             int c0 = 0; float l0 = probe_loss(&floor, pfx, plen, PTARGET[s], &c0, NULL);
 
             dmoe_activate(req); dmoe_set_mode(req, DMOE_MODE_NORMAL);
-            int cbf = 0, c1 = 0; float l1 = probe_loss(&floor, pfx, plen, PTARGET[s], &c1, &cbf);
-            if (cbf > 0) any_remote = 1;
+            /* counted in the transport: the bank's own fired count also holds the
+             * shards RESIDENT here, so it stays > 0 with no transport at all. */
+            g_remote_ok = 0;
+            int c1 = 0; float l1 = probe_loss(&floor, pfx, plen, PTARGET[s], &c1, NULL);
+            if (g_remote_ok > 0) any_remote = 1;
 
             dmoe_set_mode(req, DMOE_MODE_RESIDENT_ONLY);
             int c2 = 0; float l2 = probe_loss(&floor, pfx, plen, PTARGET[s], &c2, NULL);

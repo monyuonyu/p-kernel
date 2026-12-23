@@ -124,6 +124,7 @@ int main(int argc, char **argv)
     oa = (long)((seed * 7919u) % (uint32_t)(na / 2 / spanA)) * spanA;
     ob = (long)((seed * 104729u) % (uint32_t)(nb / 2 / spanB)) * spanB;
     of = nb / 2 + (long)(seed % 8u) * LB;
+    if (of + (long)(NL - 1) * LB > nb) return 2;     /* the foreign slices reach past textB */
     lg = malloc(sizeof(float) * SEQ * ST_VOCAB);
     if (!lg) return 2;
     const char *arms = argc > 5 ? argv[5] : "ring,rp,foreign";

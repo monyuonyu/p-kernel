@@ -93,6 +93,27 @@ static int build_query(uint8_t *buf, const int *d, int k)  /* returns qn */
     buf[n++] = '=';
     return n;
 }
+/* how many of the n eval queries (base, k hops) are byte-equal to a string some arm of
+ * this file trains on: item_digits(5000, 0..7) and item_digits(7000, 0..11), one hop. */
+static int query_overlap(int base, int n, int k)
+{
+    static const struct { int base, n; } TR[] = { { 5000, 8 }, { 7000, 12 } };
+    int hits = 0;
+    for (int i = 0; i < n; i++) {
+        int d[MAXK + 1]; uint8_t q[32];
+        (void)item_digits(base, i, k, d);
+        int qn = build_query(q, d, k), hit = 0;
+        for (size_t t = 0; t < sizeof(TR) / sizeof(TR[0]); t++)
+            for (int j = 0; j < TR[t].n; j++) {
+                int e[MAXK + 1]; uint8_t p[32];
+                (void)item_digits(TR[t].base, j, 1, e);
+                int pn = build_query(p, e, 1);
+                if (pn == qn && memcmp(p, q, (size_t)qn) == 0) hit = 1;
+            }
+        hits += hit;
+    }
+    return hits;
+}
 /* fold the digits back OUT of the query (proves the checker is query-driven). */
 static int fold_from_query(const uint8_t *q, int qn)
 {
@@ -258,11 +279,16 @@ int main(int argc, char **argv)
            seq1, seq2, seq3);
     CHECK(seq2 < seq1 && seq3 <= seq2 + 1e-9,
           "[depth-metric-nonvacuous] multi-hop single-shot < single-hop (composition IS harder)");
-    /* non-membership: eval seed range [1000,1064) is DISJOINT from the train /
-     * compound seed base 5000 used below — the metric measures reasoning, not a
-     * memorized lookup (recall-exclusion, §6.0). Asserted structurally. */
-    CHECK(1000 + 200 < 5000,
-          "[depth-metric-nonvacuous] eval seeds disjoint from train/compound seeds (non-membership)");
+    /* non-membership (recall-exclusion, §6.0), on the query BYTES: no multi-hop
+     * eval query is one of the strings trained on below (compound base 5000 x 8,
+     * breadth base 7000 x 12, one hop each). One-hop eval queries can be: there are
+     * only 100 "a+b=" strings, so their overlap is printed, not claimed away (the
+     * model measured on them here is never trained). */
+    CHECK(query_overlap(1000, 64, 2) == 0 && query_overlap(1000, 64, 3) == 0 &&
+          query_overlap(8000, 64, 2) == 0,
+          "[depth-metric-nonvacuous] no multi-hop eval query is a trained string (non-membership)");
+    printf("    one-hop eval queries that are also trained strings: %d of 64 (100 exist)\n",
+           query_overlap(1000, 64, 1));
 
     /* HONEST pre-registered NULL (§3.5): the untrained baby is below the step
      * threshold — its greedy single-hop model accuracy is ~chance. PRINTED, not

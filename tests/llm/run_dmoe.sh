@@ -76,13 +76,14 @@ echo "[grep] [no-recompute] — a non-resident expert is DROPPED or fired remote
 BADREC="$(sed -e 's://.*$::' "$SRC_BANK" | grep -nE 'recompute.*local' || true)"
 # the honest inversion is documented; assert the fire hook drops (returns -1) on
 # no reachable owner rather than recomputing.
-DROP="$(grep -nE 'no reachable owner -> DROP|return -1; *$' "$SRC_BANK" | head -1 || true)"
-if [ -n "$DROP" ]; then
+# (the marked line itself: an argument check's bare `return -1;` is not the drop)
+DROP="$(grep -nE 'return -1;.*no reachable owner -> DROP' "$SRC_BANK" | head -1 || true)"
+if [ -n "$DROP" ] && [ -z "$BADREC" ]; then
     echo "  PASS  [no-recompute] fire hook DROPS an unreachable expert (honest width loss),"
     echo "        never recomputes foreign blocks locally (the SS-6 clause DMOE inverts)"
     NR_RC=0
 else
-    echo "  FAIL  [no-recompute] the drop path is missing"
+    echo "  FAIL  [no-recompute] the drop path is missing, or a local recompute is there: ${BADREC:-none}"
     NR_RC=1
 fi
 

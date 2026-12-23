@@ -36,13 +36,20 @@ P1=$!
 # shellcheck disable=SC2086
 "$WORK/cb_shuf" "$TIER" $SEEDS > "$OUT/shuf.log" &
 P2=$!
-wait "$P1" "$P2"
+RC1=0; RC2=0
+wait "$P1" || RC1=$?
+wait "$P2" || RC2=$?
+NS=$(echo "$SEEDS" | wc -w)
 
 grep SUMMARY "$OUT/main.log"
 grep SUMMARY "$OUT/shuf.log" | sed 's/^\[bind\]/[bind] (shuffle)/'
 N=$(grep -c SUMMARY "$OUT/shuf.log")
 BAD=$(grep SUMMARY "$OUT/shuf.log" | awk '{ split($4, a, "="); v = a[2] + 0; if (v < 12 || v > 21) n++ } END { print n + 0 }')
-if [ "$N" -gt 0 ] && [ "$BAD" = 0 ]; then
+NM=$(grep -c SUMMARY "$OUT/main.log")
+if [ "$RC1" != 0 ] || [ "$RC2" != 0 ] || [ "$N" != "$NS" ] || [ "$NM" != "$NS" ]; then
+    echo "[bind] FAIL a run died or is short: main rc $RC1, $NM of $NS seeds; shuffle rc $RC2, $N of $NS seeds"; exit 1
+fi
+if [ "$BAD" = 0 ]; then
     echo "[bind] PASS negative control: CB_SHUFFLE median P in [12, 21] ($N seeds)"; exit 0
 fi
 echo "[bind] FAIL negative control: CB_SHUFFLE median P outside [12, 21] on $BAD of $N seeds"

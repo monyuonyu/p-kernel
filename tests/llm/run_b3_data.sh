@@ -52,7 +52,7 @@ for a in $ARMS; do
     S-rep) echo "$a 0 1 rep 1572864" ;;
     S-leak) echo "$a 0 1 leak 393216" ;;
     S-leak16) echo "$a 0 1 leak16 393216" ;;
-    *) echo "[b3-data] unknown arm $a"; exit 2 ;;
+    *) echo "[b3-data] unknown arm $a" >&2; exit 2 ;;
     esac >> "$WORK/arms"
 done
 echo "[b3-data] $(wc -l < "$WORK/arms") arms, $JOBS at a time: $ARMS"

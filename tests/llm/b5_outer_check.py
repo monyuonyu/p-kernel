@@ -68,8 +68,11 @@ def o1(a):
     return a["outer4"] <= a["trim4"] - D1 + 1e-9
 
 
-def judge(d, seeds, out=print):
-    """0 = O1-O3 green and NC1 NC2 red; 1 otherwise (missing logs are red)"""
+def judge(d, seeds, out=print, judged=None):
+    """0 = O1-O3 green and NC1 NC2 red; 1 otherwise (missing logs are red).
+    Seeds other than the judged ones (default: the 8 of the design) are a reading:
+    [result] PARTIAL, rc 1, and no word on P (test-holes H13, as b5_step7_check.py)."""
+    full = sorted(seeds) == sorted(judged or SEEDS.split())
     logs = {}
     for b, need in NEEDED.items():
         for s in seeds:
@@ -106,8 +109,12 @@ def judge(d, seeds, out=print):
         out("[b5o-judge] seed %s P outer4@1 %.4f best plain %.4f (%+.4f) | read outer4-trim4 @2 %+.4f @4 %+.4f"
             % (s, a["outer4"], best, a["outer4"] - best, b2["outer4"] - b2["trim4"], b4["outer4"] - b4["trim4"]))
     out("[b5o-judge] P %d/%d (need %d) %s" % (np_, k, min(NEED, k),
+        "a reading, not the judgement" if not full else
         "MET: wire st_round_outer into st_region_round" if np_ >= min(NEED, k) else "not met: keep it a hosted tool"))
     good = ok1 and ok2 and ok3 and all(ncs)
+    if not full:
+        out("[result] PARTIAL  b5-outer (not the %d judgement seeds: a reading, not the judgement)" % len(SEEDS.split()))
+        return 1
     out("[result] %s  b5-outer" % ("PASS" if good else "FAIL"))
     return 0 if good else 1
 
@@ -120,7 +127,7 @@ def self_test():
                 f.write("[b5o] arm=%s last=%.4f kept=%.4f at 9 (gate 2.0000) took=1/8\n" % (name, kept, kept))
             f.write("[b5o] done\n")
 
-    def case(name, plain, ncp, ncf, want, seeds=("1", "2")):
+    def case(name, plain, ncp, ncf, want, seeds=("1", "2"), judged=None):
         d = tempfile.mkdtemp()
         try:
             for s in seeds:
@@ -129,7 +136,7 @@ def self_test():
                 write(d, "ncflip", s, ncf)
                 write(d, "plain2", s, {"trim4": 2.45, "outer4": 2.44})
                 write(d, "plain4", s, {"trim4": 2.5, "outer4": 2.6})
-            got = judge(d, list(seeds), out=lambda *_: None)
+            got = judge(d, list(seeds), out=lambda *_: None, judged=judged or list(seeds))
             print("  %s %s (want %d got %d)" % ("ok" if got == want else "BAD", name, want, got))
             return got == want
         finally:
@@ -144,6 +151,10 @@ def self_test():
     r.append(case("O3 red: the poison gets in", dict(good, **{"outer4-poison": 3.03}), ncp, ncf, 1))
     r.append(case("NC1 green = the line is blind", good, {"trim4": 2.5, "outer4": 2.4}, ncf, 1))
     r.append(case("NC2 green = the line is blind", good, ncp, {"trim4": 2.5, "outer4": 2.4}, 1))
+    S = SEEDS.split()
+    r.append(case("the 8 judgement seeds", good, ncp, ncf, 0, S, S))
+    r.append(case("H13: one judgement seed is PARTIAL", good, ncp, ncf, 1, S[:1], S))
+    r.append(case("H13: 8 seeds, one swapped, is PARTIAL", good, ncp, ncf, 1, S[:7] + ["301"], S))
     d = tempfile.mkdtemp()
     try:
         write(d, "plain", "1", {"alone-A": 3.0})

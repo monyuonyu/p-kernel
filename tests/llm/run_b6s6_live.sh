@@ -92,13 +92,14 @@ node() {  # <arm> <shelf> <k> <bin> <port or -> <round or -> [seed]
         PKERNEL_B6L_PASSES="$N" PKERNEL_B6L_HELD="$HELD" \
         "$WORK/pk-$4" < "$d/in.fifo" > "$OUT/$1-$2-n$3.log" 2>&1 &
     PIDS="$PIDS $!"
+    LOGS="$LOGS $OUT/$1-$2-n$3.log"
     exec {fd}<>"$d/in.fifo"        # keep stdin open (the node lives until killed)
 }
 
 for s in $SHELVES; do
     case "$s" in a) off=0 ;; b) off=1572864 ;; *) echo "[b6l-live] bad shelf $s"; exit 2 ;; esac
     python3 "$HERE/b6l_mkshelf.py" "$TEXT" "$off" "$WORK/shelf-$s.bin" | sed 's/^/[b6l-live] /'
-    RELAYS=""; port=$PORT0; want=0
+    RELAYS=""; port=$PORT0; want=0; LOGS=""
     echo "[b6l-live] shelf $s: arms $ARMS, N $N passes, round $P s, start $(date -Is)"
     for arm in $ARMS; do
         case "$arm" in
@@ -117,7 +118,9 @@ for s in $SHELVES; do
     done
     t0=$(date +%s); got=0
     while [ $(( $(date +%s) - t0 )) -lt "$TMO" ]; do
-        got=$(grep -al '^\(p-kernel> \)*\[b6l-held\] file=b1_held.txt' "$OUT"/*-"$s"-n*.log 2>/dev/null | wc -l)
+        # this run's logs only: a kept B6L_OUT holds scored logs of other arms
+        # shellcheck disable=SC2086
+        got=$(grep -al '^\(p-kernel> \)*\[b6l-held\] file=b1_held.txt' $LOGS 2>/dev/null | wc -l)
         [ "$got" -ge "$want" ] && break
         sleep 20
     done

@@ -117,8 +117,8 @@ done
 for k in 1 2 3 4 5; do wait_for "$WORK/n$k.log" "\[baby\] auto: gen $G2 " $(( 3 * P / 4 )) || true; done
 M1="$(mark)"
 after=$(tail -n +"$L4a" "$WORK/n1.log" | grep -ac "\[baby\] auto: gen $G2 ")
-if [ "$busy" = 1 ] && [ "$ver" = 1 ] && [ "$after" -ge 1 ]; then res L4 PASS "busy ${tb} ms, ver ${tv} ms, the merge line after the probe"
-else res L4 FAIL "busy $busy (${tb} ms) ver $ver (${tv} ms) merge-after $after"; fi
+if [ "$busy" = 1 ] && [ "$ver" = 1 ] && [ "$tb" -le 2000 ] && [ "$tv" -le 2000 ] && [ "$after" -ge 1 ]; then res L4 PASS "busy ${tb} ms, ver ${tv} ms, the merge line after the probe"
+else res L4 FAIL "(both within 2000 ms) busy $busy (${tb} ms) ver $ver (${tv} ms) merge-after $after"; fi
 # L1
 l1=1; l1why=""
 for k in 1 2 3 4 5; do

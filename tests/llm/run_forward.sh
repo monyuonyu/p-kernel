@@ -96,6 +96,7 @@ echo "[build] compiling llama.cpp oracle ..."
     -lpthread -lm -ldl -o "$ORACLE" || { echo "[build] oracle FAILED"; exit 1; }
 
 RC=0
+COMPARED=0
 for spec in "${PROMPTS[@]}"; do
     NGEN="${spec%%:*}"
     TEXT="${spec#*:}"
@@ -114,6 +115,11 @@ for spec in "${PROMPTS[@]}"; do
     # feed the same prompt ids to our engine
     DGEN="$("$DUT" "$GGUF_PATH" "$NIN" "$NGEN" $PIDS 2>/dev/null | sed -n 's/^GEN: //p')"
     echo "  engine GEN    ids: $DGEN"
+    COMPARED=$((COMPARED + 1))
+    # an engine that failed prints nothing: that is no divergence to classify
+    if [ "$(echo "$DGEN" | wc -w)" -ne "$NGEN" ]; then
+        echo "  [llm-sentence] the engine gave $(echo "$DGEN" | wc -w) of $NGEN ids — FAIL"; RC=1; continue
+    fi
 
     # token-for-token compare + longest-match prefix
     read -ra OA <<< "$OGEN"; read -ra DA <<< "$DGEN"
@@ -138,16 +144,20 @@ for spec in "${PROMPTS[@]}"; do
         # extract delta_to_argmax (how much our argmax beat the oracle's token)
         DELTA="$(echo "$PROBE" | sed -n 's/.*delta_to_argmax=//p')"
         # accept if |delta| < 0.05 logits (a tie); else it's a real divergence
-        IS_TIE="$(awk -v d="$DELTA" 'BEGIN{ if (d<0) d=-d; print (d<0.05)?1:0 }')"
+        # (no number = no probe: in awk an empty string would compare as 0)
+        IS_TIE=0
+        printf '%s\n' "$DELTA" | grep -qE '^[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?$' \
+            && IS_TIE="$(awk -v d="$DELTA" 'BEGIN{ d+=0; if (d<0) d=-d; print (d<0.05)?1:0 }')"
         if [ "$IS_TIE" == "1" ]; then
             echo "  VERDICT: numerical NEAR-TIE (argmax beat oracle token by $DELTA logits) — accepted"
         else
-            echo "  VERDICT: STRUCTURAL divergence (gap $DELTA too large) — FAIL"
+            echo "  VERDICT: STRUCTURAL divergence (gap ${DELTA:-unknown} too large) — FAIL"
             RC=1
         fi
     fi
 done
 
 echo ""
+if [ "$COMPARED" -eq 0 ]; then echo "[result] FAIL (the oracle gave ids for no prompt: nothing was compared)"; exit 1; fi
 if [ "$RC" -eq 0 ]; then echo "[result] PASS"; else echo "[result] FAIL (see divergences above)"; fi
 exit $RC
