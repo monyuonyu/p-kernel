@@ -152,13 +152,13 @@ parse_run() {
     done
     local c_near=$((c_msgs - c_far))
 
-    # --- relay: total DATA (type=4) packets and bytes through the relay ------
-    # type=1=REGISTER, type=3=KEEPALIVE; the pmesh/kdds payload rides type=4
-    # (dst=0 broadcast). Beacon overhead is in here too but is identical ON/OFF,
+    # --- relay: total DATA (type=2/4) packets and bytes through the relay ----
+    # type=1=REGISTER, type=3=KEEPALIVE; the pmesh/kdds payload rides type=2
+    # (addressed to one node) and type=4 (dst=0 broadcast). Beacon overhead is in here too but is identical ON/OFF,
     # so the ON-vs-OFF delta still reflects the kdds (inference) traffic.
     local r_pkts r_bytes
-    r_pkts=$(grep -c 'rx v[0-9]* type=4' "$rl" 2>/dev/null); r_pkts=${r_pkts:-0}
-    r_bytes=$(grep 'rx v[0-9]* type=4' "$rl" 2>/dev/null \
+    r_pkts=$(grep -c 'rx v[0-9]* type=[24]' "$rl" 2>/dev/null); r_pkts=${r_pkts:-0}
+    r_bytes=$(grep 'rx v[0-9]* type=[24]' "$rl" 2>/dev/null \
               | grep -oE '\([0-9]+ B\)' | grep -oE '[0-9]+' \
               | awk '{s+=$1} END{print s+0}')
 

@@ -75,13 +75,23 @@ bad()  { echo "  FAIL  $1"; fail=1; }
 echo
 echo "(a) G17  thought(MoE expert) -> action(reflex):"
 # The critical `moe` must be followed by a reflex FIRE; the normal one must not.
-crit_gate=$(grep -c "\[moe\] gate=2" "$LOG")
-fire=$(grep -c "\[reflex\] FIRE class=2" "$LOG")
-grep -E "\[moe\] gate=2|\[reflex\] FIRE class=2" "$LOG" | sed 's/^/    /'
-if [ "$crit_gate" -ge 1 ] && [ "$fire" -ge 1 ]; then
+# Only the two `moe` commands count: `reflex test` prints FIRE lines of its own,
+# so everything from its first line on is cut away.
+infers=$(sed '/\[reflex-test\]/,$d' "$LOG" | grep -aE "\[moe\] gate=|\[reflex\] FIRE")
+crit_gate=$(printf '%s\n' "$infers" | grep -c "\[moe\] gate=2")
+norm_gate=$(printf '%s\n' "$infers" | grep -c "\[moe\] gate=0")
+fire=$(printf '%s\n' "$infers" | sed -n '/gate=2/,/gate=0/p' | grep -c "\[reflex\] FIRE class=2")
+fire_all=$(printf '%s\n' "$infers" | grep -c "\[reflex\] FIRE")
+printf '%s\n' "$infers" | sed 's/^/    /'
+if [ "$crit_gate" -eq 1 ] && [ "$fire" -eq 1 ]; then
     pass "moe_infer (critical) reached the reflex layer (G17 wired)"
 else
     bad  "moe_infer did not drive reflex (gate2=$crit_gate fire=$fire)"
+fi
+if [ "$norm_gate" -eq 1 ] && [ "$fire_all" -eq "$fire" ]; then
+    pass "the normal input left the reflex silent"
+else
+    bad  "the reflex fired outside the critical input (gate0=$norm_gate fires=$fire_all, critical=$fire)"
 fi
 
 # --- (b) negative feedback converges; feedforward does not ------------------

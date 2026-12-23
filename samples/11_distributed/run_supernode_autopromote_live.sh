@@ -55,8 +55,8 @@ case "$(uname -m)" in
 esac
 
 # Build OUTSIDE the namespace (the netns has loopback only).
-[ -x "$BOOT/p-kernel" ]    || make -C "$BOOT"        >/dev/null 2>&1 || { echo "[autopromote-live] SKIP (kernel build failed)"; exit 0; }
-[ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay"  >/dev/null 2>&1 || { echo "[autopromote-live] SKIP (relay build failed)"; exit 0; }
+[ -x "$BOOT/p-kernel" ]    || make -C "$BOOT"        >/dev/null 2>&1 || { echo "[autopromote-live] FAIL (kernel build failed)"; exit 1; }
+[ -x "$ROOT/relay/relay" ] || make -C "$ROOT/relay"  >/dev/null 2>&1 || { echo "[autopromote-live] FAIL (relay build failed)"; exit 1; }
 
 # Re-exec the heavy body INSIDE a fresh user+net namespace.
 if [ "${SAP_INSIDE:-0}" != "1" ]; then
@@ -91,10 +91,11 @@ echo "[PASS] cone node (relays :$P1,:$P2) must auto-promote and be elected"
 "$ROOT/relay/relay" -p "$P2" -v >/tmp/pksap_relay2.log 2>&1 & PIDS+=($!)
 sleep 1
 SPEC="127.0.0.1:$P1,127.0.0.1:$P2"
-( boot_node 1 /tmp/pksap_n1.log "$SPEC" ) &
+# Wait for the two nodes by pid: a bare `wait` also waits for the relays, which never exit.
+( boot_node 1 /tmp/pksap_n1.log "$SPEC" ) & N1=$!
 sleep 3
-( boot_node 2 /tmp/pksap_n2.log "$SPEC" ) &
-wait
+( boot_node 2 /tmp/pksap_n2.log "$SPEC" ) & N2=$!
+wait "$N1" "$N2"
 sleep 1
 
 N1_PROMO=$(grep -c 'autopromote: PROMOTE' /tmp/pksap_n1.log)
@@ -120,18 +121,21 @@ echo "[TEETH] symmetric node (relay :$P3 + socat-rewritten :$PROXY) must NOT pro
 socat UDP4-RECVFROM:"$PROXY",fork UDP4-SENDTO:127.0.0.1:"$P3" >/dev/null 2>&1 & PIDS+=($!)
 sleep 1
 SYMSPEC="127.0.0.1:$P3,127.0.0.1:$PROXY"
-( boot_node 1 /tmp/pksap_sym1.log "$SYMSPEC" ) &
+( boot_node 1 /tmp/pksap_sym1.log "$SYMSPEC" ) & N1=$!
 sleep 3
-( boot_node 2 /tmp/pksap_sym2.log "$SYMSPEC" ) &
-wait
+( boot_node 2 /tmp/pksap_sym2.log "$SYMSPEC" ) & N2=$!
+wait "$N1" "$N2"
 sleep 1
 
 SYM_PROMO=$(grep -c 'autopromote: PROMOTE' /tmp/pksap_sym1.log)
 SYM_ELECT=$(grep -c 'my_supernode=0' /tmp/pksap_sym2.log)
-echo "    symnode PROMOTE: $SYM_PROMO (expect 0)   peer elects it (my_supernode=0): $SYM_ELECT (expect 0)"
+# Two zeros prove nothing on a dead node: both must have answered `snf stat`.
+SYM_UP=0
+grep -q 'my_supernode=' /tmp/pksap_sym1.log && grep -q 'my_supernode=' /tmp/pksap_sym2.log && SYM_UP=1
+echo "    symnode PROMOTE: $SYM_PROMO (expect 0)   peer elects it (my_supernode=0): $SYM_ELECT (expect 0)   both answered: $SYM_UP"
 
 TEETH=0
-[ "$SYM_PROMO" -eq 0 ] && [ "$SYM_ELECT" -eq 0 ] && TEETH=1
+[ "$SYM_UP" = 1 ] && [ "$SYM_PROMO" -eq 0 ] && [ "$SYM_ELECT" -eq 0 ] && TEETH=1
 
 # =====================================================================
 echo

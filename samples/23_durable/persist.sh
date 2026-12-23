@@ -39,6 +39,8 @@ WORK="$(mktemp -d /tmp/durable_work.XXXXXX)"
 KPIDS=()
 cleanup() {
     [ "${#KPIDS[@]}" -gt 0 ] && kill -9 "${KPIDS[@]}" 2>/dev/null
+    # the feeders are orphans (launch runs inside $(...)): pkill -P cannot see them
+    [ -s "$WORK/feeders" ] && kill $(cat "$WORK/feeders") 2>/dev/null
     pkill -9 -P $$ 2>/dev/null
     wait 2>/dev/null
     rm -rf "$WORK"
@@ -57,10 +59,10 @@ bad()  { echo "  [FAIL] $*"; FAIL=1; }
 launch() {
     local dir="$1" log="$2"; shift 2
     local -a cmds=("$@")
-    { sleep 3
+    { echo "$BASHPID" >>"$WORK/feeders"; sleep 3
       for c in "${cmds[@]}"; do printf '%s\n' "$c"; sleep 1.5; done
-      sleep 600
-    } | env PKERNEL_PFS_DIR="$dir" "$KERNEL" >"$log" 2>&1 &
+      exec sleep 600
+    } 2>/dev/null | env PKERNEL_PFS_DIR="$dir" "$KERNEL" >"$log" 2>&1 &
     echo $!
 }
 

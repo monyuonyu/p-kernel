@@ -126,7 +126,7 @@ def compile_c_to_elf(c_source: str, src_dir: str) -> bytes | None:
     C ソースを i686-linux-gnu-gcc でコンパイルして ELF32 バイナリを返す。
     src_dir: p-kernel ソースのルート (userland/x86/ が存在する場所)
     """
-    userland_dir = os.path.join(src_dir, "p-kernel", "userland", "x86")
+    userland_dir = os.path.join(src_dir, "userland", "x86")
     user_ld      = os.path.join(userland_dir, "user.ld")
     plibc_inc    = userland_dir
 

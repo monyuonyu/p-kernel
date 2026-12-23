@@ -255,6 +255,7 @@ SECRET2="the-soul-with-no-protecting-power"
 cluster_up ct PKERNEL_PROTECT_OFF=1
 C1=/tmp/p27_ct_node1.log
 C2=/tmp/p27_ct_node2.log
+C3=/tmp/p27_ct_node3.log
 
 send 1 "protect $SECRET2"
 log "waiting (actuator disabled — nothing should evacuate the unit) ..."
@@ -287,15 +288,21 @@ grep -qE 'AT-RISK' "$C1" && grep -qE 'replicas=0/' "$C1" \
 log "*** kill -9 node1 (pid ${NODE_PID[1]}) — owner dies with no power behind it ***"
 kill -9 "${NODE_PID[1]}" 2>/dev/null; NODE_PID[1]=0; sleep 1
 
+# Silence is not a loss: a console still blocked on the dead owner (see the 60s
+# window above) or a dead node prints nothing too. Both neighbours must answer.
 send 2 "pfs get $SECRET2"
-sleep 3
-if grep -qE "\[pfs\] get: $SECRET2" "$C2"; then
-    bad "control: the unit unexpectedly survived (it should have been LOST)"
-else
-    ok "control: the unit was LOST — no neighbour held it (object dies with its owner)"
-fi
-echo "----- node2 has nothing to serve -----"
-grep -E '\[pfs\] get' "$C2" | tail -2 | sed 's/^/    /'
+send 3 "pfs get $SECRET2"
+for f in "$C2" "$C3"; do
+    if ! wait_for "$f" '\[pfs\] get: ' 60; then
+        bad "control: no answer to 'pfs get' — see $f"
+    elif grep -aqF "[pfs] get: NOT FOUND" "$f" && ! grep -aqF "[pfs] get: $SECRET2" "$f"; then
+        ok "control: the unit was LOST — this neighbour does not hold it ($(basename "$f"))"
+    else
+        bad "control: the unit unexpectedly survived (it should have been LOST) — see $f"
+    fi
+done
+echo "----- node2 and node3 have nothing to serve -----"
+grep -ahE '\[pfs\] get' "$C2" "$C3" | sed 's/^/    /'
 echo "--------------------------------------"
 cluster_down
 

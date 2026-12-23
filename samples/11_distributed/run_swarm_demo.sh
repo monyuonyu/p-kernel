@@ -200,7 +200,8 @@ NEW=$((N + 1))
 start_node "$NEW"; sleep "$SETTLE"
 b=$(get_acc "$NEW")
 echo "   node $NEW before pulling: ${b:-?}% (untrained)"
-lt "$b" "$ACC_MIN" || bad "node $NEW was already trained before pulling (${b}%)"
+if [ -z "$b" ]; then bad "node $NEW never answered 'dtr eval'"
+elif ! lt "$b" "$ACC_MIN"; then bad "node $NEW was already trained before pulling (${b}%)"; fi
 if load_weights "$NEW" 20; then
     a=$(get_acc "$NEW")
     if ge "$a" "$ACC_MIN"; then ok "node $NEW inherited the memory: ${a}%"
@@ -222,7 +223,8 @@ if load_weights "$LAST" 5; then
 fi
 a=$(get_acc "$LAST")
 line="all holders dead; fresh node $LAST: ${a:-?}% (stays untrained — nothing is on disk)"
-if lt "$a" "$ACC_MIN"; then ok "$line"; else bad "$line"; fi
+# no answer is not "untrained": a node that never booted must not pass here
+if [ -n "$a" ] && lt "$a" "$ACC_MIN"; then ok "$line"; else bad "$line"; fi
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "[swarm-demo] PASS"; exit 0

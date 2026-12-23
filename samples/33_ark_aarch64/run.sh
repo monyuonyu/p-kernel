@@ -40,7 +40,9 @@ done
 
 IMG="$(mktemp /tmp/ark_aa64.XXXXXX.img)"
 BIN="$BOOT/kernel.elf"
-cleanup() { rm -f "$IMG"; }
+# make does not track EXTRA_CFLAGS: without the clean the smoke kernel stays in
+# $BOOT as an up-to-date one, and the next `make run` boots it.
+cleanup() { rm -f "$IMG"; make -C "$BOOT" clean >/dev/null 2>&1; }
 trap cleanup EXIT
 
 FAIL=0

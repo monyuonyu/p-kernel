@@ -170,6 +170,11 @@ wait_all() {  # <tmo_ms> <node1> <req1> [<node2> <req2> ...]
     done
 }
 
+# Every node asks its own question (Q is built from the arguments alone): with one
+# shared question a Q overwritten by another origin's would give the same fp.
+QS=("50 20 90 5" "10 80 30 60" "120 5 0 90" "5 60 15 80")
+q_for() { echo "${QS[$(( ($1 - 1) % ${#QS[@]} ))]}"; }
+
 # ---- one timed concurrency run ------------------------------------------
 run_idx=0
 baseline_fp=()      # baseline fp per node (clean, sequential)
@@ -191,7 +196,7 @@ timed_run() {  # <run number>
     for i in $(seq 1 "$N"); do
         seq=$(infer_seq "$i"); req=$(req_for "$i" "$seq")
         local s0; s0=$(NOWMS)
-        send "$i" "dkva infer 50 20 90 5"
+        send "$i" "dkva infer $(q_for "$i")"
         el=$(wait_all 4000 "$i" "$req")
         if [ "$el" = "-1" ]; then fail "run$rn: node$i baseline never completed (req=$req)"; return 1; fi
         tone_sum=$(( tone_sum + el ))
@@ -200,13 +205,16 @@ timed_run() {  # <run number>
         sleep 0.3
     done
     local t_one=$(( tone_sum / N ))
+    local nq=$(( N < ${#QS[@]} ? N : ${#QS[@]} )) nfp
+    nfp=$(printf '%s\n' "${baseline_fp[@]}" | sort -u | grep -c .)
+    [ "$nfp" -ge "$nq" ] || fail "run$rn: $nq questions gave only $nfp baseline fps: cross-talk could not be seen"
 
     # the moment of truth: ALL N ask in the SAME frame
     local -a wpairs=()
     local s_all; s_all=$(NOWMS)
     for i in $(seq 1 "$N"); do
         seq=$(infer_seq "$i"); req=$(req_for "$i" "$seq")
-        send "$i" "dkva infer 50 20 90 5"
+        send "$i" "dkva infer $(q_for "$i")"
         wpairs+=("$i" "$req")
     done
     local t_N; t_N=$(wait_all 8000 "${wpairs[@]}")
@@ -270,7 +278,7 @@ kill_run() {
     local s_all; s_all=$(NOWMS)
     for i in $(seq 1 $((N-1))); do
         seq=$(infer_seq "$i"); req=$(req_for "$i" "$seq")
-        send "$i" "dkva infer 50 20 90 5"
+        send "$i" "dkva infer $(q_for "$i")"
         kreq[$i]="$req"
     done
     # settle: a degraded inference waits out its ~600ms infer timeout. The

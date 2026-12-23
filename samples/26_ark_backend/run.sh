@@ -45,6 +45,8 @@ WORK="$(mktemp -d /tmp/ark_be_work.XXXXXX)"
 KPIDS=()
 cleanup() {
     [ "${#KPIDS[@]}" -gt 0 ] && kill -9 "${KPIDS[@]}" 2>/dev/null
+    # the feeders are orphans (launch runs inside $(...)): pkill -P cannot see them
+    [ -s "$WORK/feeders" ] && kill $(cat "$WORK/feeders") 2>/dev/null
     pkill -9 -P $$ 2>/dev/null
     wait 2>/dev/null
     rm -rf "$WORK"
@@ -63,10 +65,10 @@ bad() { echo "  [FAIL] $*"; FAIL=1; }
 launch() {
     local img="$1" log="$2"; shift 2
     local -a cmds=("$@")
-    { sleep 2.5
+    { echo "$BASHPID" >>"$WORK/feeders"; sleep 2.5
       for c in "${cmds[@]}"; do printf '%s\n' "$c"; sleep 1.5; done
-      sleep 600
-    } | env PKERNEL_PFS_BACKEND=ark PKERNEL_ARK_IMG="$img" "$KERNEL" >"$log" 2>&1 &
+      exec sleep 600
+    } 2>/dev/null | env PKERNEL_PFS_BACKEND=ark PKERNEL_ARK_IMG="$img" "$KERNEL" >"$log" 2>&1 &
     echo $!
 }
 

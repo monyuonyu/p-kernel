@@ -209,9 +209,10 @@ send 3 "mind ask $KWORD"; sleep 3        # C wonders K too (its own local want)
 # ===========================================================================
 echo
 echo "--- [pull-want-live]: B receives A's want for K over the REAL mind/want topic ---"
-if wait_for "$L2" "mind/want from node $AINT .*keys.* $KID( |\$)" 60 || wait_for "$L2" "mind/want from node $AINT" 60; then
-    ok "[pull-want-live] PASS — B heard A's want on mind/want"
-    grep -a "mind/want from node $AINT" "$L2" | tail -1 | sed 's/^/    /'
+# ([^0-9]: the console line ends in CR, a bare $ never matched)
+if wait_for "$L2" "mind/want from node $AINT .*keys.* $KID([^0-9]|\$)" 120; then
+    ok "[pull-want-live] PASS — B heard A's want for K on mind/want"
+    grep -aE "mind/want from node $AINT .*keys.* $KID([^0-9]|\$)" "$L2" | tail -1 | sed 's/^/    /'
 else
     bad "[pull-want-live] — B never received A's want over the topic"
 fi
@@ -234,8 +235,10 @@ else
     log "note: B printed no answer for K (silence is also acceptable disease evidence)"
 fi
 # A still wonders K.
-send 1 "mind wonder"; sleep 2
-if grep -aE "\"$KWORD\" want=" "$L1" | tail -1 | grep -aq "want="; then
+# only what THIS `mind wonder` prints counts: discovery already left a "K want=" line.
+W0=$(wc -l < "$L1"); send 1 "mind wonder"; w=0
+while [ "$w" -lt 40 ] && ! tail -n +"$((W0 + 1))" "$L1" | grep -aqE "\"$KWORD\" want="; do sleep 0.5; w=$((w + 1)); done
+if [ "$w" -lt 40 ]; then
     ok "[pull-unknown-silent] PASS — A still wonders \"$KWORD\"; the mechanism did not fake an answer"
 else
     bad "[pull-unknown-silent] — A's want for \"$KWORD\" vanished with no holder (spurious take)"
