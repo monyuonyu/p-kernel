@@ -152,9 +152,9 @@ envelope, widening contents.
                    applies identically) — bounded grammar, not free HTML.
         │
         ▼
- R3  FREE          a genuinely code-capable resident model emits a custom tool
-                   spec from intent. THIS RUNG REQUIRES A CAPABLE MODEL (GAP G).
-                   Stated plainly; not promised on the baby's timeline.
+ R3  FREE          a genuinely code-capable model emits a custom tool spec from
+                   intent. THIS RUNG REQUIRES A CAPABLE MODEL (GAP G): the resident
+                   mind once grown, or the owner's outside brain (§3.4).
 ```
 
 ### 3.3 Why the early tools are crude — on purpose (honest-growth)
@@ -538,7 +538,7 @@ attack the human's session.** The reconciliation:
 **Do-NOT-fork list:** no second mouth (no serial `chat.c` revival for web); no
 second event feed (chat + tools ride `/events`); no timer-driven proactive speech
 (§5 is event-driven by construction); no faked capability rung (§3.3 — a rung
-ships only when measured); no off-the-shelf coder smuggled in to fake R3 (§3.4);
+ships only when measured); no outside brain passed off as the mind (§3.4);
 no popularity/ranking ever introduced by the chat layout (§4.1 keeps the firefly
 soul); no cross-node reach by a conjured tool beyond p-fs gossip-as-data (§6, the
 Collective boundary, self-access §6).
@@ -581,6 +581,8 @@ already exist.
 > *may* arrive — or set R2 as a near goal on hosted nodes? (RECOMMENDED: R0–R1 on
 > the product roadmap; R2 as a hosted research slice; R3 strictly "if the mind
 > grows it," never promised on a date.)
+> **Decided 2026-12-23 (inbox #56):** R3 is on the roadmap too, through an outside
+> brain that the owner connects (§3.4; ROADMAP track D, D2–D4).
 
 ---
 
