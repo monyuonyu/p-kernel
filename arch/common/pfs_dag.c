@@ -389,7 +389,17 @@ void pfs_dag_restore(void)
 #else
 #define pd_self_name(name, nlen) 0
 #endif
-#define pd_local_name(name, nlen) (pd_ark_name(name, nlen) || pd_self_name(name, nlen))
+/* "law/" too: law/floor is this node's own chain of rules (conscience.h). A peer's
+ * one was adopted, and any that does not verify shuts this node's gate for good.
+ * Hosted only, like the two above. */
+#if defined(_TK_HOSTED_LIBC_)
+#define pd_law_name(name, nlen) \
+    ((nlen) >= 4 && (name)[0] == 'l' && (name)[1] == 'a' && (name)[2] == 'w' && (name)[3] == '/')
+#else
+#define pd_law_name(name, nlen) 0
+#endif
+#define pd_local_name(name, nlen) \
+    (pd_ark_name(name, nlen) || pd_self_name(name, nlen) || pd_law_name(name, nlen))
 
 static void beacon_publish(void)
 {
@@ -426,7 +436,7 @@ static void merge_entry(const PFSD_REF_ENT *in)
 {
     if (in->name_len == 0 || in->name_len > PFS_NAME_MAX) return;
     if (in->seq == 0) return;
-    if (pd_local_name(in->name, in->name_len)) return;   /* never adopt a peer's ark/ */
+    if (pd_local_name(in->name, in->name_len)) return;   /* never adopt a peer's ark/, self/, law/ */
 
     PFSD_REF *cur = ref_find(in->name, in->name_len);
     const char *how = 0;

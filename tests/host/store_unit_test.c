@@ -143,6 +143,13 @@ static void run(void)
     check("dag: a ref table that did not reach the disk is reported", pfs_dag_save(N("a/x"), "D", 1) == PFS_E_DURABLE);
     dur_rc = 0;
     check("dag: and a good write is PFS_OK", pfs_dag_save(N("a/x"), "E", 1) == PFS_OK);
+
+    /* a peer's beacon: its names are adopted, but not its rules (law/floor) */
+    PFSD_REF_ENT p = refs[0].e;
+    p.seq = 9; p.name_len = 6;  memcpy(p.name, "peer/x", 6);    merge_entry(&p);
+    check("dag: a peer's name is adopted", ref_find("peer/x", 6) != 0);
+    p.name_len = 9;             memcpy(p.name, "law/floor", 9); merge_entry(&p);
+    check("dag: a peer's law/floor is not", ref_find("law/floor", 9) == 0);
     dur_on = 0; ark_on = 1; outn = 0;
     pfs_dag_restore();
     check("dag: the ark image alone: the boot says the names are not kept", strstr(out, "PKERNEL_PFS_DIR") != 0);
