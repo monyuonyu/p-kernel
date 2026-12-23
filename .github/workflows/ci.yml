@@ -2131,6 +2131,14 @@ jobs:
           grep -aF '[sce] c0-setup PASS' stop_chat_enq_nc.log
           SCE_KERNEL=boot/linux_x86_64/p-kernel timeout 600 tests/host/run_stop_chat_enq.sh | tee stop_chat_enq_plain.log || true
           grep -aF '[sce] c0-setup FAIL' stop_chat_enq_plain.log
+      # Not about the stop: here because this job had the time (22.7 of 45 min in
+      # 51339151566). A peer only the helpers of an indirect probe can reach stays
+      # ALIVE (inbox #62-1); three builds, two live runs of ~90 s.
+      - name: "an indirect probe's ACK reaches who asked ([swim-indirect], BLOCKING)"
+        run: |
+          timeout 900 tests/host/run_swim_indirect.sh | tee swim_indirect.log
+          grep -aF '[swim-indirect] ALL PASS' swim_indirect.log
+          make -C boot/linux_x86_64 -j4 >/dev/null
 
   # The N2 negative controls, out of ump-x86_64 (2026-11-08, inbox #40 item 2):
   # they were its last step and its longest (14.4 of 107.2 min in CI

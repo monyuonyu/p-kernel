@@ -19,7 +19,9 @@
 #   L4  a dead node is still found: B is killed -9 and A says SUSPECT or DEAD
 #       within 40 s (the passing-on must not keep a dead peer alive)
 # Falsifiers: -DSWIM_NC_NO_ACK_RELAY (the helper keeps the ACK, as before) must
-# turn U, L1, L2 red; the -DSWIM_NC_ACKR_* ones each their item of U.
+# turn U, L1, L2 red; the -DSWIM_NC_ACKR_* ones each their item of U. UNIT4 is
+# one build with those four together (they touch different items); each has a
+# mode of its own too.
 # Output: "[swim-indirect] <build> <check> PASS|FAIL", then ALL PASS or RED.
 # SWIMI_MODES picks the builds, SWIMI_LIVE=0 skips L0..L4, SWIMI_KERNEL=<binary>
 # tests that binary alone, SWIMI_WORK=<dir> keeps the logs, SWIMI_HOLD the hold.
@@ -48,7 +50,7 @@ PORT="${SWIMI_PORT:-7641}"          # the nodes' port; the relay is on PORT+1
 HOLD="${SWIMI_HOLD:-40}"
 CUT="${SWIMI_CUT:-both}"
 LIVE="${SWIMI_LIVE:-1}"
-MODES="${SWIMI_MODES:-plain SWIM_NC_NO_ACK_RELAY SWIM_NC_ACKR_ONE SWIM_NC_ACKR_NO_EXPIRE SWIM_NC_ACKR_ANY_SRC SWIM_NC_ACKR_NO_DRAIN}"
+MODES="${SWIMI_MODES:-plain SWIM_NC_NO_ACK_RELAY UNIT4}"
 [ -n "${SWIMI_KERNEL:-}" ] && MODES="plain"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 export PKERNEL_GALAXY=0 PKERNEL_RELAY_AUTOFALLBACK=0
@@ -152,6 +154,8 @@ for m in $MODES; do
         SWIM_NC_ACKR_NO_EXPIRE) cf="-D$m"; want="U";       items="x1" ;;
         SWIM_NC_ACKR_ANY_SRC)   cf="-D$m"; want="U";       items="s1" ;;
         SWIM_NC_ACKR_NO_DRAIN)  cf="-D$m"; want="U";       items="d1" ;;
+        UNIT4)                  cf="-DSWIM_NC_ACKR_ONE -DSWIM_NC_ACKR_NO_EXPIRE -DSWIM_NC_ACKR_ANY_SRC -DSWIM_NC_ACKR_NO_DRAIN"
+                                want="U"; items="r2 x1 s1 d1" ;;
         *) echo "[swim-indirect] unknown mode $m"; FAIL=1; continue ;;
     esac
     [ "$do_live" = 0 ] && want="${want%% *}"
