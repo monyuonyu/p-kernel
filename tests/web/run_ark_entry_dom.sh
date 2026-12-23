@@ -39,7 +39,9 @@
 #                  A13-post FAIL, A13-list A13-few PASS
 #   nc-give-ticked the boxes are ticked from the start: A13-list FAIL, A13-alone PASS
 # The person's names for the devices (A14, 2026-12-23; fixed before the screen was written):
-#   nc-name-only   a named device loses its number: A14-label FAIL, A13-list A14-ask PASS
+#   nc-name-only   a named device loses its number: A14-label A14-ask A14-confirm
+#                  A14-state FAIL (each reads the number next to the name), A13-list A14-heir
+#                  PASS. Predicted A14-label alone, A14-ask PASS: wrong, measured 2026-12-23
 #   nc-name-html   the line is put in as HTML: A14-label FAIL, A13-list PASS
 # The plain arm's card is kept as /tmp/ark_dom_card_plain.png (a person looks at it).
 # The mutations must find their anchor exactly once, else the arm is RED (a moved
@@ -184,7 +186,7 @@ case " $ARMS " in *" nc-give-ticked "*)
 *) REDS="$REDS nc-give-ticked-skipped" ;; esac
 case " $ARMS " in *" nc-name-only "*)
     if mutate "$WORK/nonly.html" '/*NM-NUM*/n+(nm?' '(nm?"":n)+(nm?'; then
-        if arm nc-name-only "$WORK/nonly.html"; then want nc-name-only FAIL A14-label; want nc-name-only PASS A13-list A14-ask; fi
+        if arm nc-name-only "$WORK/nonly.html"; then want nc-name-only FAIL A14-label A14-ask A14-confirm A14-state; want nc-name-only PASS A13-list A14-heir; fi
     else REDS="$REDS nc-name-only-anchor"; fi ;;
 *) REDS="$REDS nc-name-only-skipped" ;; esac
 case " $ARMS " in *" nc-name-html "*)
