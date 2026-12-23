@@ -217,7 +217,7 @@ fi
 # every falsifier arm needs a live fleet: with a dead node or relay its check is red too
 if [ "$MODE" != plain ]; then
     linked=1
-    for f in "$WORK/b.log" "$C"; do grep -aqE '\[swim\] node 0 (discovered|recovered)' "$f" || linked=0; done
+    for f in "$WORK/b.log" "$C"; do grep -aqE '\[swim\] (gossip: )?node 0 (discovered|recovered)' "$f" || linked=0; done
     case "$REDS" in *L0-up*) linked=0 ;; esac
     [ "$linked" = 1 ] || { echo "[stop-live] $MODE FAIL: the nodes were not up or never met, the arm proves nothing ($REDS)"; exit 1; }
 fi

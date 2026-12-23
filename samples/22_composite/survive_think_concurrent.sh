@@ -301,6 +301,14 @@ else fail "P2: no 'degraded (k/n)' line after killing node3 — silent loss?"; f
 # --- per-origin Q didn't cross-contaminate: each origin's storm fp is stable
 FP1=$(slice 1 "$SM1" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | sort -u | wc -l)
 FP2=$(slice 2 "$SM2" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | sort -u | wc -l)
+# frame 1 ran before the kill, with all four nodes: two questions, two fps
+F1ST=$(slice 1 "$SM1" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | head -1)
+F2ST=$(slice 2 "$SM2" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | head -1)
+if [ -n "$F1ST" ] && [ -n "$F2ST" ] && [ "$F1ST" != "$F2ST" ]; then
+    ok "P2: frame 1: the two origins got the answers to their own questions (node1 $F1ST, node2 $F2ST)"
+else
+    fail "P2: frame 1: node1 '$F1ST' and node2 '$F2ST' for two different questions — cross-talk"
+fi
 if [ "$FP1" -le 1 ] && [ "$FP2" -le 1 ]; then
     ok "P2: per-origin Q stayed origin-distinct under concurrency (node1 fp set=$FP1, node2 fp set=$FP2)"
 else

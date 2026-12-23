@@ -102,6 +102,9 @@ else
 fi
 cp "$L" /tmp/stop_pathw.B.log 2>/dev/null
 if [ "$MODE" = nc ]; then
+    # W2 is red without the status lines too: the red that counts is a Path W line in the window
+    [ -n "$WA" ] && [ -n "$WB" ] && [ "$(cnt "$WA" "$WB" "$PW")" -ge 1 ] ||
+        { echo "[stop-pathw] NC FAIL: no Path W line between the status lines, W2 says nothing ($REDS)"; exit 1; }
     case "$REDS" in
         *W0-*|*W1-*) echo "[stop-pathw] NC FAIL: Path W never ran or the node did not stop, W2/W3 say nothing ($REDS)"; exit 1 ;;
         *W2-no-pathw*W3-merge-refused*) echo "[stop-pathw] NC RED as expected:$REDS"; exit 0 ;;

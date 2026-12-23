@@ -43,9 +43,9 @@ NS=$(echo "$SEEDS" | wc -w)
 
 grep SUMMARY "$OUT/main.log"
 grep SUMMARY "$OUT/shuf.log" | sed 's/^\[bind\]/[bind] (shuffle)/'
-N=$(grep -c SUMMARY "$OUT/shuf.log")
+N=$(grep -c '^\[bind\] SUMMARY' "$OUT/shuf.log")
 BAD=$(grep SUMMARY "$OUT/shuf.log" | awk '{ split($4, a, "="); v = a[2] + 0; if (v < 12 || v > 21) n++ } END { print n + 0 }')
-NM=$(grep -c SUMMARY "$OUT/main.log")
+NM=$(grep -c '^\[bind\] SUMMARY' "$OUT/main.log")
 if [ "$RC1" != 0 ] || [ "$RC2" != 0 ] || [ "$N" != "$NS" ] || [ "$NM" != "$NS" ]; then
     echo "[bind] FAIL a run died or is short: main rc $RC1, $NM of $NS seeds; shuffle rc $RC2, $N of $NS seeds"; exit 1
 fi

@@ -78,8 +78,13 @@ else
 fi
 cp "$L" /tmp/stop_sleep.log 2>/dev/null
 if [ "$MODE" = nc ]; then
+    # Z2 is red without the status lines too (a node that never started or died): the red
+    # that counts is a sleep line seen inside the window of a stopped node. (Z3 is red here
+    # by itself: the falsifier slept during the stop, nothing is left to do after it.)
+    [ -n "$A" ] && [ -n "$B" ] && [ -n "$C" ] && [ "$(sl "$A" "$B")" -ge 1 ] ||
+        { echo "[stop-sleep] NC FAIL: no sleep seen between the status lines, Z2 says nothing ($REDS)"; exit 1; }
     case "$REDS" in
-        *Z1-*|*Z3-*) echo "[stop-sleep] NC FAIL: the node did not stop or resume, Z2 says nothing ($REDS)"; exit 1 ;;
+        *Z1-*) echo "[stop-sleep] NC FAIL: the node did not stop, Z2 says nothing ($REDS)"; exit 1 ;;
         *Z2-no-sleep*) echo "[stop-sleep] NC RED as expected:$REDS"; exit 0 ;;
         *) echo "[stop-sleep] NC FAIL: the falsifier stayed green ($REDS)"; exit 1 ;;
     esac
