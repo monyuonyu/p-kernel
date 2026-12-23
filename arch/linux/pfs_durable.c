@@ -254,7 +254,12 @@ int pfs_dur_read(const char *fname, void *buf, unsigned maxlen)
     if (snprintf(path, sizeof path, "%s/%s", dir, fname) >= (int)sizeof path)
         return -1;
 
+#ifdef _WIN32
+    /* text mode ends the file at 0x1A and turns CR LF into LF */
+    int fd = open(path, O_RDONLY | O_BINARY);
+#else
     int fd = open(path, O_RDONLY);
+#endif
     if (fd < 0) return -1;
 
     unsigned char *p = (unsigned char *)buf;

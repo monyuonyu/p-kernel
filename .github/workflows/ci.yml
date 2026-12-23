@@ -5654,6 +5654,16 @@ jobs:
           # which is still the negative's meant 1 here (run 44808383332 went
           # red right after the PASS line above). Say the step's own verdict.
           exit 0
+      - name: sock_errno_test (the Winsock shim sets errno; galaxy_posix.c as is)
+        shell: pwsh
+        run: |
+          gcc -O1 -std=gnu11 -Wno-incompatible-pointer-types `
+            -include arch/windows/x86_64/win_predef.h -idirafter arch/windows/x86_64/compat `
+            -o sock_errno.exe tests/windows/sock_errno_test.c `
+            arch/linux/x86_64/galaxy_posix.c arch/windows/x86_64/net_win.c -lws2_32
+          if ($LASTEXITCODE -ne 0) { Write-Output "build FAILED"; exit 1 }
+          ./sock_errno.exe
+          if ($LASTEXITCODE -ne 0) { Write-Output "sock_errno_test FAILED"; exit 1 }
       - name: fiber_fpctl (no flags, float, and the leak negative)
         shell: pwsh
         run: |
