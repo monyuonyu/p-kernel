@@ -35,6 +35,7 @@
  * bare-metal include chain; compiled out when !_TK_HOSTED_LIBC_. */
 #ifdef _TK_HOSTED_LIBC_
 extern int pfs_dur_active(void);
+extern int pfs_ark_active(void);
 extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
 extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
 #endif
@@ -195,7 +196,7 @@ typedef struct {
 #ifdef _TK_HOSTED_LIBC_
 static U1 dag_loading;                      /* suppress persist during restore */
 #endif
-static void refs_persist(void);            /* fwd: ref_set writes through it */
+static INT refs_persist(void);             /* fwd: ref_set writes through it */
 
 static W  h_ref_pub = -1, h_ref_sub = -1;   /* K-DDS "pfs/ref"        */
 static UW ref_seq;                          /* own beacon counter      */
@@ -233,7 +234,8 @@ static PFSD_REF *ref_alloc(void)
     return 0;
 }
 
-static void ref_set(PFSD_REF *r, const char *name, UW nlen,
+/* PFS_OK, or PFS_E_DURABLE: moved in RAM, but refs.tab was not written */
+static INT ref_set(PFSD_REF *r, const char *name, UW nlen,
                     const U1 head[PFS_ID_LEN], UW seq, pk_node_t origin)
 {
     pd_memset(&r->e, 0, (UW)sizeof(r->e));
@@ -246,7 +248,7 @@ static void ref_set(PFSD_REF *r, const char *name, UW nlen,
 
     /* the one mutation in all of p-fs — persist the ref table so the
      * name survives a reboot (save() and merge() both land here). */
-    refs_persist();
+    return refs_persist();
 }
 
 /* ------------------------------------------------------------------ */
@@ -257,9 +259,9 @@ static void ref_set(PFSD_REF *r, const char *name, UW nlen,
 /* scratch for the on-disk image; static (stack discipline). */
 static U1 reftab_buf[sizeof(PFSD_REFTAB_HDR) + PFS_REF_MAX * sizeof(PFSD_REF_ENT)];
 
-static void refs_persist(void)
+static INT refs_persist(void)
 {
-    if (dag_loading || !pfs_dur_active()) return;
+    if (dag_loading || !pfs_dur_active()) return PFS_OK;
 
     PFSD_REFTAB_HDR *h = (PFSD_REFTAB_HDR *)reftab_buf;
     h->magic = PFSD_REFTAB_MAGIC;
@@ -280,12 +282,13 @@ static void refs_persist(void)
     UW crc_len = (UW)sizeof(h->count) + n * (UW)sizeof(PFSD_REF_ENT);
     h->crc = pd_crc32((const U1 *)&h->count, crc_len);
 
-    pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf,
-                  (unsigned)(sizeof(PFSD_REFTAB_HDR) +
-                             n * sizeof(PFSD_REF_ENT)));
+    return pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf,
+                         (unsigned)(sizeof(PFSD_REFTAB_HDR) +
+                                    n * sizeof(PFSD_REF_ENT))) == 0
+           ? PFS_OK : PFS_E_DURABLE;
 }
 #else
-static void refs_persist(void) { }
+static INT refs_persist(void) { return PFS_OK; }
 #endif
 
 /* Reload the named-ref table from disk at boot. Manifest + content blocks
@@ -295,7 +298,13 @@ static void refs_persist(void) { }
 void pfs_dag_restore(void)
 {
 #ifdef _TK_HOSTED_LIBC_
-    if (!pfs_dur_active()) return;
+    if (!pfs_dur_active()) {
+        /* the ARK image keeps blocks, not this table: say it once at boot */
+        if (pfs_ark_active())
+            pd_puts("[pfs] durable(ark): the image keeps blocks, NOT their names: set "
+                    "PKERNEL_PFS_DIR too, or no name survives a restart\r\n");
+        return;
+    }
 
     INT len = pfs_dur_read(PFSD_REFTAB_FILE, reftab_buf,
                            (unsigned)sizeof reftab_buf);
@@ -488,8 +497,8 @@ INT pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len)
     /* 3. move the ref (the only mutation in all of p-fs) */
     if (!cur) cur = ref_alloc();
     if (!cur) return PFS_E_FULL;
-    ref_set(cur, (const char *)name, nlen, man_id, man.seq,
-            man.origin);
+    r = ref_set(cur, (const char *)name, nlen, man_id, man.seq,
+                man.origin);
 
     /* 4. gossip it now; the periodic beacon repeats it forever */
     beacon_publish();
@@ -500,7 +509,8 @@ INT pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len)
     pd_puts("  content="); pd_put_id(content_id);
     pd_puts("  len="); pd_putdec(len);
     pd_puts("\r\n");
-    return PFS_OK;
+    if (r != PFS_OK) pd_puts("[pfs] the name table did NOT reach the disk\r\n");
+    return r;                       /* DUR-SWALLOW: the disk did not get the name */
 }
 
 /* ------------------------------------------------------------------ */
