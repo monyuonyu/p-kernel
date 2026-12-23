@@ -20,7 +20,7 @@
     <string name="star_dark">آپ کا ستارہ ابھی سو رہا ہے</string>
     <string name="btn_sleep">سونے دیں</string>
     <string name="btn_copy">کاپی</string>
-    <string name="pref_battery_safe">بیٹری محفوظ (30% سے نیچے رُک جائیں)</string>
+    <string name="pref_battery_safe">بیٹری محفوظ</string>
     <string name="pref_floor_label">%1$d%% سے نیچے رُک جائیں</string>
     <string name="pref_wifi_only">صرف Wi-Fi (بغیر ڈیٹا حد)</string>
     <string name="pref_start_on_boot">فون آن ہونے پر شروع کریں</string>

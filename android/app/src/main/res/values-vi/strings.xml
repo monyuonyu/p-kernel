@@ -20,7 +20,7 @@
     <string name="star_dark">Ngôi sao của bạn đang ngủ</string>
     <string name="btn_sleep">Để nó ngủ</string>
     <string name="btn_copy">Sao chép</string>
-    <string name="pref_battery_safe">Tiết kiệm pin (tạm dừng dưới 30%)</string>
+    <string name="pref_battery_safe">Tiết kiệm pin</string>
     <string name="pref_floor_label">Tạm dừng dưới %1$d%%</string>
     <string name="pref_wifi_only">Chỉ Wi-Fi (không giới hạn dữ liệu)</string>
     <string name="pref_start_on_boot">Khởi động khi bật điện thoại</string>

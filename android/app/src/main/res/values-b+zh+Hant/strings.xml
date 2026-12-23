@@ -20,7 +20,7 @@
     <string name="star_dark">你的星正在沉睡</string>
     <string name="btn_sleep">讓它休眠</string>
     <string name="btn_copy">複製</string>
-    <string name="pref_battery_safe">省電模式（低於 30% 時休息）</string>
+    <string name="pref_battery_safe">省電模式</string>
     <string name="pref_floor_label">低於 %1$d%% 時休息</string>
     <string name="pref_wifi_only">僅 Wi-Fi（非計量網路）</string>
     <string name="pref_start_on_boot">開機時自動啟動</string>

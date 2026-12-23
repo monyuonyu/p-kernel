@@ -20,7 +20,7 @@
     <string name="star_dark">Bintang anda sedang tidur</string>
     <string name="btn_sleep">Biarkan tidur</string>
     <string name="btn_copy">Salin</string>
-    <string name="pref_battery_safe">Jimat bateri (jeda di bawah 30%)</string>
+    <string name="pref_battery_safe">Jimat bateri</string>
     <string name="pref_floor_label">Jeda di bawah %1$d%%</string>
     <string name="pref_wifi_only">Wi-Fi sahaja (tanpa had data)</string>
     <string name="pref_start_on_boot">Mula apabila telefon dihidupkan</string>

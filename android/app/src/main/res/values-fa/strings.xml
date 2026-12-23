@@ -20,7 +20,7 @@
     <string name="star_dark">ستارهٔ شما اکنون خفته است</string>
     <string name="btn_sleep">بگذار بخوابد</string>
     <string name="btn_copy">کپی</string>
-    <string name="pref_battery_safe">حفاظت از باتری (توقف زیر ۳۰٪)</string>
+    <string name="pref_battery_safe">حفاظت از باتری</string>
     <string name="pref_floor_label">توقف زیر %1$d%%</string>
     <string name="pref_wifi_only">فقط Wi-Fi (بدون محدودیت داده)</string>
     <string name="pref_start_on_boot">هنگام روشن شدن گوشی شروع شود</string>

@@ -20,7 +20,7 @@
     <string name="star_dark">Je ster slaapt nu</string>
     <string name="btn_sleep">Laat haar slapen</string>
     <string name="btn_copy">Kopiëren</string>
-    <string name="pref_battery_safe">Accuvriendelijk (pauze onder 30%)</string>
+    <string name="pref_battery_safe">Accuvriendelijk</string>
     <string name="pref_floor_label">Pauze onder %1$d%%</string>
     <string name="pref_wifi_only">Alleen wifi (ongelimiteerd)</string>
     <string name="pref_start_on_boot">Starten als de telefoon aangaat</string>

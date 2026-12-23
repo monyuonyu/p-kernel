@@ -20,7 +20,7 @@
     <string name="star_dark">Twoja gwiazda właśnie śpi</string>
     <string name="btn_sleep">Pozwól jej spać</string>
     <string name="btn_copy">Kopiuj</string>
-    <string name="pref_battery_safe">Oszczędzanie baterii (pauza poniżej 30%)</string>
+    <string name="pref_battery_safe">Oszczędzanie baterii</string>
     <string name="pref_floor_label">Pauza poniżej %1$d%%</string>
     <string name="pref_wifi_only">Tylko Wi-Fi (bez limitu)</string>
     <string name="pref_start_on_boot">Uruchom przy włączeniu telefonu</string>

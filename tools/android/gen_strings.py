@@ -63,6 +63,8 @@ KEYS = [
     ("relay_host",  "label_relay_host"),
     ("relay_port",  "label_relay_port"),
     ("relay_key",   "label_relay_key"),
+    ("lan_mesh",      "label_lan_mesh"),  # engineer page, LAN-direct switch (en+ja; else en fallback)
+    ("lan_mesh_hint", "hint_lan_mesh"),
     ("stop",        "btn_stop"),
     ("galaxy",      "btn_galaxy"),
     ("lighting",    "galaxy_lighting"),   # waking splash (no tech jargon)
