@@ -9,14 +9,19 @@ static UB inb(UH p); static void outb(UH p, UB v); static UH inw(UH p); static v
 #include <string.h>
 
 /* the drive: err_at = the sector whose write fails, df_flush = the flush fails */
-static UB  mem[16][512], st = 0x50, cmd; static int left, lba, w, err_at = -1, df_flush, dead;
-static UB inb(UH p) { return p == IDE_PRIMARY_BASE + IDE_REG_STATUS ? (dead ? 0x80 : st) : 0; }
+static UB  mem[16][512], st = 0x50, cmd; static int left, lba, w, err_at = -1, df_flush, dead, slow, busy;
+static UB inb(UH p)
+{
+    if (p != IDE_PRIMARY_BASE + IDE_REG_STATUS) return 0;
+    if (busy > 0) { busy--; return 0x80; }
+    return dead ? 0x80 : st;
+}
 static void outb(UH p, UB v)
 {
     if (p == IDE_PRIMARY_BASE + IDE_REG_SECCOUNT) left = v;
     if (p == IDE_PRIMARY_BASE + IDE_REG_LBA0) lba = v;
     if (p != IDE_PRIMARY_BASE + IDE_REG_COMMAND) return;
-    cmd = v; w = 0; st = 0x50;
+    cmd = v; w = 0; st = 0x50; busy = slow;
     if (v == IDE_CMD_WRITE_PIO || v == IDE_CMD_READ_PIO) st = 0x58;
     if (v == IDE_CMD_FLUSH_CACHE && df_flush) st = 0x70;
 }
@@ -42,6 +47,7 @@ int main(void)
     err_at = 4; check("an error on the last sector is returned", ide_write(3, 2, a) < 0);
     err_at = -1; df_flush = 1; check("an error of the flush is returned", ide_write(3, 1, a) < 0);
     df_flush = 0; check("the next write works again", ide_write(3, 1, a) == 0);
+    slow = 1000000; check("a drive that needs seconds is waited for", ide_write(3, 1, a) == 0); slow = 0;
     dead = 1; check("a drive that stays busy is an error", ide_write(3, 1, a) < 0);
     printf("[x86-ide] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;
