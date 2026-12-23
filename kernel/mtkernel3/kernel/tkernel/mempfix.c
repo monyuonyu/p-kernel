@@ -106,6 +106,8 @@ SYSCALL ID tk_cre_mpf( CONST T_CMPF *pk_cmpf )
 	CHECK_DISPATCH();
 
 	blfsz = (W)MINSZ(pk_cmpf->blfsz);
+	/* 全体の大きさ（mpfsz）が W に収まること */
+	CHECK_PAR(blfsz > 0 && pk_cmpf->mpfcnt <= 0x7fffffff / blfsz);
 	mpfsz = blfsz * pk_cmpf->mpfcnt;
 
 #if USE_IMALLOC

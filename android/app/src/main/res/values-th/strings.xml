@@ -20,7 +20,7 @@
     <string name="star_dark">ดาวของคุณกำลังหลับอยู่</string>
     <string name="btn_sleep">ปล่อยให้หลับ</string>
     <string name="btn_copy">คัดลอก</string>
-    <string name="pref_battery_safe">ประหยัดแบตเตอรี่ (พักเมื่อต่ำกว่า 30%)</string>
+    <string name="pref_battery_safe">ประหยัดแบตเตอรี่</string>
     <string name="pref_floor_label">พักเมื่อต่ำกว่า %1$d%%</string>
     <string name="pref_wifi_only">เฉพาะ Wi-Fi (ไม่จำกัดดาต้า)</string>
     <string name="pref_start_on_boot">เริ่มเมื่อเปิดเครื่อง</string>

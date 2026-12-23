@@ -68,6 +68,10 @@ void heal_register(const char *name, UH func_id, pk_node_t home_node, W priority
  */
 void heal_on_node_dead(pk_node_t dead_node);
 
+/* ノードが ALIVE の間 drpc.c のハートビートタスクから呼ぶ。
+ * 次に DEAD になったとき、もう一度引き継ぎが動くようにする。 */
+void heal_on_node_alive(pk_node_t node);
+
 /* shell `heal list` から呼ぶ。ガード一覧を表示。 */
 void heal_list(void);
 

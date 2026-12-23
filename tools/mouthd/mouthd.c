@@ -40,6 +40,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
@@ -59,14 +60,17 @@ static int         g_verbose  = 0;
 static volatile int g_run = 1;
 static void on_sig(int s){ (void)s; g_run = 0; }
 
-/* Write `body` to a temp file, return its path in `out` (caller-owned static). */
+/* Write `body` to a new temp file (mkstemp: only we can read it, the name is
+ * not predictable), return its path in `out`. The prompt and the key go this way. */
 static int write_tmp(const char *body, int n, char *out, int outcap)
 {
-    snprintf(out, outcap, "/tmp/mouthd_%d.json", (int)getpid());
-    FILE *f = fopen(out, "wb");
-    if (!f) return -1;
-    fwrite(body, 1, (size_t)n, f);
-    fclose(f);
+    snprintf(out, (size_t)outcap, "/tmp/mouthd_XXXXXX");
+    int fd = mkstemp(out);
+    if (fd < 0) return -1;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) { close(fd); unlink(out); return -1; }
+    size_t w = fwrite(body, 1, (size_t)n, f);
+    if (fclose(f) != 0 || w != (size_t)n) { unlink(out); return -1; }
     return 0;
 }
 
@@ -115,19 +119,21 @@ static int provider_consult(const char *prompt, int plen, char *out, int outcap)
     char bodypath[64];
     if (write_tmp(body, b, bodypath, sizeof bodypath) < 0) return -1;
 
-    /* curl → the API. -s silent, -H headers, --data @file so the prompt never
+    /* curl → the API. -s silent, --max-time under the kernel's wait (FR_REPLY_MS), -H headers, --data @file so the prompt never
      * rides argv (no shell-escaping hazard). The key rides an -H from env via a
      * header file so it is not visible in `ps`. */
-    static char hdrpath[64];
-    snprintf(hdrpath, sizeof hdrpath, "/tmp/mouthd_h_%d", (int)getpid());
-    FILE *hf = fopen(hdrpath, "wb");
-    if (!hf) return -1;
-    fprintf(hf, "x-api-key: %s\nanthropic-version: 2023-06-01\ncontent-type: application/json\n", key);
-    fclose(hf);
+    char hdrpath[64];
+    static char hdr[1024];
+    int hn = snprintf(hdr, sizeof hdr,
+        "x-api-key: %s\nanthropic-version: 2023-06-01\ncontent-type: application/json\n", key);
+    if (hn < 0 || hn >= (int)sizeof hdr || write_tmp(hdr, hn, hdrpath, sizeof hdrpath) < 0) {
+        unlink(bodypath);
+        return -1;
+    }
 
     char cmd[256];
     snprintf(cmd, sizeof cmd,
-        "curl -s -H @%s --data @%s https://api.anthropic.com/v1/messages",
+        "curl -s --max-time 25 -H @%s --data @%s https://api.anthropic.com/v1/messages",
         hdrpath, bodypath);
     FILE *pp = popen(cmd, "r");
     if (!pp) { unlink(bodypath); unlink(hdrpath); return -1; }
@@ -152,6 +158,10 @@ static int run_consult(void)
     a.sin_family=AF_INET; a.sin_port=htons((uint16_t)g_port);
     a.sin_addr.s_addr=htonl(0x7F000001);   /* 127.0.0.1 ONLY */
     if (bind(fd,(struct sockaddr*)&a,sizeof a)<0){ perror("bind"); return 1; }
+    /* signal() restarts a plain recvfrom, so g_run would not be seen: with a
+     * receive timeout it is not restarted (and ends by itself every second) */
+    struct timeval tv = { 1, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     fprintf(stderr, "[mouthd] CONSULT provider=%s model=%s on 127.0.0.1:%d\n",
             g_provider, g_model, g_port);
 

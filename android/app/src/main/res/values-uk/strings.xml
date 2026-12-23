@@ -20,7 +20,7 @@
     <string name="star_dark">Ваша зірка зараз спить</string>
     <string name="btn_sleep">Дати поспати</string>
     <string name="btn_copy">Копіювати</string>
-    <string name="pref_battery_safe">Бережу батарею (пауза нижче 30%)</string>
+    <string name="pref_battery_safe">Бережу батарею</string>
     <string name="pref_floor_label">Пауза нижче %1$d%%</string>
     <string name="pref_wifi_only">Лише Wi-Fi (без ліміту)</string>
     <string name="pref_start_on_boot">Запускати при ввімкненні телефону</string>

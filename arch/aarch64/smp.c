@@ -1126,6 +1126,7 @@ long smp_bringup_secondary(void)
  * [smp-boot-survives] watchdog). */
 int smp_wait_secondary_live(void)
 {
+    /* yield, not wfe, in the bounded waits: see mc2_smp_join(). */
     const unsigned long MAX_TRIES = 200000000UL;
     unsigned long tries = 0;
     for (;;) {
@@ -1139,7 +1140,7 @@ int smp_wait_secondary_live(void)
             return 0;
         if (++tries >= MAX_TRIES)
             return -1;
-        __asm__ volatile("wfe");
+        __asm__ volatile("yield");
     }
 }
 
@@ -1721,7 +1722,7 @@ int smp_selftest_run(unsigned long K)
             if (!g_tasks[i].done) { alldone = 0; break; }
         if (alldone) break;
         if (++tries >= MAX) return -100;      /* join timeout (FAIL) */
-        __asm__ volatile("wfe");
+        __asm__ volatile("yield");
     }
     return 0;
 }
@@ -1794,7 +1795,7 @@ int smp_preempt_test_run(void)
             __asm__ volatile("dmb ld" ::: "memory");
             if (g_b_spinning) break;
             if (++tries >= MAX) return -10;      /* B never started spinning */
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
     smp_dbg("[SMP] cpu1 spinning on low-prio task (resched_pending=0)\r\n");
@@ -1822,7 +1823,7 @@ int smp_preempt_test_run(void)
                 return 0;                        /* PASS */
             if (++tries >= MAX)
                 return -20;                      /* no preempt (NO_IPI / miss) */
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
 }

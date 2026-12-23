@@ -166,6 +166,12 @@ knl_dispatch:
     ldr x4, =g_smp_prod
     ldr w4, [x4]
     cbz w4, .Lno_prod_syncdown
+    /* CPU 0 only: the 3.0 core schedules CPU 0 alone. A secondary runs what the
+     * smp_*.c drivers put into ITS slot; taking the global here replaced that
+     * task with the one CPU 0 is running, and the secondary idled for ever. */
+    mrs x5, mpidr_el1
+    tst x5, #0xFF
+    b.ne .Lno_prod_syncdown
     ldr x5, =knl_schedtsk
     ldr x5, [x5]
     str x5, [x2, #SMPCPU_SCHEDTSK]
@@ -209,6 +215,9 @@ knl_dispatch:
     ldr x4, =g_smp_prod
     ldr w4, [x4]
     cbz w4, .Lno_prod_mirror
+    mrs x4, mpidr_el1               /* CPU 0 only, as for the sync-down above */
+    tst x4, #0xFF
+    b.ne .Lno_prod_mirror
     ldr x4, =knl_ctxtsk
     str x0, [x4]
 .Lno_prod_mirror:

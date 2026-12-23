@@ -68,6 +68,8 @@ IMPORT void shell_task(INT stacd, void *exinf);
 #define DTR_STACK           4096
 #define PMESH_PRIORITY      7
 #define PMESH_STACK         2048
+#define SFS_PRIORITY        8
+#define SFS_STACK           2048
 #define RAFT_PRIORITY       5
 #define RAFT_STACK          2048
 #define MOE_PRIORITY        8
@@ -123,7 +125,6 @@ EXPORT INT usermain(void)
     gdt_init_userspace();   /* ring3 GDT entries + 64-bit TSS         */
     syscall_init();         /* INT 0x80 trap gate (DPL=3, CS=0x18)    */
     vfs_init();             /* IDE + FAT32 (optional — ok if no disk) */
-    persist_restore_all();  /* Phase 7: ネットワーク前にディスクからトピックを復元 */
     /* NOTE: run_initrc() called after all tasks start (below) */
 
     /* ---- Subsystems ----------------------------------------------- */
@@ -133,6 +134,8 @@ EXPORT INT usermain(void)
 
     /* ---- K-DDS — カーネルネイティブ pub/sub ----------------------- */
     kdds_init();
+    /* Phase 7: ネットワーク前にディスクからトピックを復元 (kdds_init が全トピックを閉じた後) */
+    persist_restore_all();
 
     /* ---- Phase 7: 永続化タスク + ELF watchdog (ディスクがある場合のみ) */
     if (vfs_ready) {
@@ -260,7 +263,9 @@ EXPORT INT usermain(void)
 
             /* Phase 9.5: 共有フォルダ同期 (SFS) */
             sfs_init();
-            sfs_boot_sync();   /* 全ノードへ /shared/ の内容を要求 */
+            /* 今はまだ誰も ALIVE でなく経路も無いので、要求はタスクから送る */
+            if (vfs_ready && create_task(sfs_boot_task, SFS_PRIORITY, SFS_STACK) < E_OK)
+                tm_putstring((UB *)"[ERR] sfs boot sync task\r\n");
 
             /* Phase 10 前準備: メッシュルーティング */
             pmesh_init();

@@ -202,10 +202,14 @@ int teacher_gguf_loaded(void)   /* STRONG override of swim.c's weak default */
 extern int  pfs_dur_active(void);
 extern int  pfs_dur_write(const char *fname, const void *data, unsigned len);
 extern int  pfs_dur_read (const char *fname, void *buf, unsigned maxlen);
+extern int  pfs_dur_rename(const char *from, const char *to) __attribute__((weak));  /* absent in the unit tests */
 
 /* Stable on-disk name for the resident baby's weights (lives alongside R3's
  * "r3_weights.bin" under $PKERNEL_PFS_DIR). */
 #define STUDENT_DUR_FILE "ns1_student.bin"
+/* where a saved baby that this build cannot load goes, so that the first save of
+ * the fresh one does not overwrite it (swarm_leave.c removes it by this name) */
+#define STUDENT_OLD_FILE "ns1_student.bin.old"
 
 /* T-fix-b lesson-bridge transport hook. The STRONG def lives in cradle_net.c
  * (kernel tier: KDDS beacon + p-fs body); it polls cradle/teach, pulls a newer
@@ -261,6 +265,8 @@ static int      g_loaded_from_disk = 0; /* 1 if restored, 0 if fresh st_init  */
 static int      g_dmn_saved = 0;          /* 1 once a DMN round has persisted   */
 static float    g_dmn_saved_loss = 0.0f;  /* held-out loss at the last DMN save */
 static int      g_dmn_saved_adam_t = 0;   /* adam_t at the last DMN save        */
+static uint64_t g_dmn_saved_fp = 0;       /* the corpus g_dmn_saved_loss was measured on */
+static int      g_dmn_saved_n = 0;        /* its length                          */
 static unsigned g_dmn_save_count = 0;     /* # of 22.8MB DMN writes (proof/obs)  */
 static unsigned g_nonfinite_refused = 0;  /* saves refused: non-finite model     */
 
@@ -1532,6 +1538,8 @@ static int student_persist(emit_fn emit)
         g_dmn_saved        = 1;
         g_dmn_saved_loss   = heldout_loss(&g_student, ST_DMN_SEQLEN, train_end, heldw);
         g_dmn_saved_adam_t = g_student.adam_t;
+        const uint8_t *cc = cradle_corpus(&g_dmn_saved_n);
+        g_dmn_saved_fp     = dmn_corpus_fp(cc, g_dmn_saved_n);
     }
 
     if (emit) {
@@ -1555,6 +1563,15 @@ static int student_have_saved(void)
     unsigned char probe[16];
     int n = pfs_dur_read(STUDENT_DUR_FILE, probe, (unsigned)sizeof probe);
     return n > 0;
+}
+
+/* the tier of the saved baby, or -1 (none, or not a file of this build) */
+static int student_saved_tier(void)
+{
+    unsigned char h[64];
+    if (!pfs_dur_active()) return -1;
+    int n = pfs_dur_read(STUDENT_DUR_FILE, h, (unsigned)sizeof h);
+    return n > 0 ? st_blob_tier(h, (size_t)n) : -1;
 }
 
 /* Try to RESTORE g_student from disk. Caller has already st_init'd g_student
@@ -1610,25 +1627,65 @@ static int rest_shelf_unread(void)
 #endif
 }
 
-static int student_dmn_read_back(float live_loss, int train_end, int heldw)
+/* the saved file as a model of live's tier. 1 = c is loaded (the caller
+ * st_free()s it), 0 = no such file or it does not load, -1 = no memory. */
+static int student_saved_model(st_model *c)
+{
+    size_t need = st_blob_size(&g_student);
+    unsigned char *blob = (unsigned char *)malloc(need);
+    if (!blob) return -1;
+    int rc = 0;
+    if (pfs_dur_read(STUDENT_DUR_FILE, blob, (unsigned)need) == (int)need) {
+        rc = -1;
+        if (st_init_tier(c, STUDENT_SEED, g_student.tier) == ST_OK) {
+            rc = st_load(c, blob, need) == ST_OK && c->n_params == g_student.n_params;
+            if (!rc) st_free(c);
+        }
+    }
+    free(blob);
+    return rc;
+}
+
+/* The save gate compares live with g_dmn_saved_loss, a loss on the corpus of
+ * that save. When a lesson has changed the corpus since, the saved model is
+ * measured again on the corpus of now: against the old number a harder lesson
+ * would never be saved. No file that loads: the next save is free. */
+static void student_dmn_rebase(const uint8_t *cc, int cn, uint64_t fp, int train_end, int heldw)
+{
+#ifndef ST_DMN_REBASE_DISABLE   /* FALSIFIER for [mend-corpus]: the old corpus's number stays */
+    if (!g_dmn_saved || (cn == g_dmn_saved_n && fp == g_dmn_saved_fp)) return;
+    st_model c;
+    int rc = student_saved_model(&c);
+    if (rc < 0) return;                      /* no memory now: again next tick */
+    if (rc == 0) { g_dmn_saved = 0; return; }
+    g_dmn_saved_loss = heldout_loss(&c, ST_DMN_SEQLEN, train_end, heldw);
+    st_free(&c);
+    g_dmn_saved_n = cn; g_dmn_saved_fp = fp;
+#endif
+    (void)cc; (void)cn; (void)fp; (void)train_end; (void)heldw;
+}
+
+/* gen: st_breathe_gen from before live_loss was measured. A writer that came in
+ * since (a retrain, a merge) put in weights that live_loss is not about. */
+static int student_dmn_read_back(float live_loss, int train_end, int heldw, unsigned gen)
 {
 #ifdef ST_DMN_RESTORE_DISABLE   /* FALSIFIER for [restore-back]: never read back */
-    (void)live_loss; (void)train_end; (void)heldw; (void)g_dmn_restores;
+    (void)live_loss; (void)train_end; (void)heldw; (void)gen; (void)g_dmn_restores;
     return 0;
 #else
     if (!pfs_dur_active()) return 0;
-    size_t need = st_blob_size(&g_student);
-    unsigned char *blob = (unsigned char *)malloc(need);
-    if (!blob) return 0;
-    int n = pfs_dur_read(STUDENT_DUR_FILE, blob, (unsigned)need);
     int done = 0;
     st_model c;
-    if (n == (int)need && st_init_tier(&c, STUDENT_SEED, g_student.tier) == ST_OK) {
-        if (st_load(&c, blob, (size_t)n) == ST_OK && c.n_params == g_student.n_params &&
-            heldout_loss(&c, ST_DMN_SEQLEN, train_end, heldw) < live_loss) {
+    if (student_saved_model(&c) == 1) {
+        if (heldout_loss(&c, ST_DMN_SEQLEN, train_end, heldw) < live_loss) {
             size_t nb = (size_t)g_student.n_params * sizeof(float);
-            student_consol_abort();
             PK_NOSW_ENTER();
+            if (st_breathe_gen != gen) {
+                PK_NOSW_LEAVE();
+                st_free(&c);
+                return 0;
+            }
+            student_consol_abort();
             memcpy(g_student.w, c.w, nb);
             memset(g_student.mu, 0, nb);
             memset(g_student.vu, 0, nb);
@@ -1647,7 +1704,6 @@ static int student_dmn_read_back(float live_loss, int train_end, int heldw)
         }
         st_free(&c);
     }
-    free(blob);
     return done;
 #endif
 }
@@ -1691,21 +1747,39 @@ static int student_ensure(emit_fn emit)
      * init below when !g_have_student (so no batch can be active yet), but the
      * abort makes the writer-safety invariant hold for EVERY g_student writer. */
     student_consol_abort();
+    uint32_t seed = STUDENT_SEED;
 #ifdef B6L_TEST_HOOK
     /* [b6l-seed] B6S6-LIVE2 (research/b6s6-live2.md §2), test builds only:
      * PKERNEL_B6L_SEED (strtoul base 0) replaces STUDENT_SEED for this birth,
      * so the 1-node arm A1b starts from another init. Absent/empty = the
      * default. Seed 0 is NOT a third seed: st_init turns it into 0xBABE0001
      * (student.c), so the judge refuses it. The seed used is printed once. */
-    if (st_init_device(&g_student, b6l_birth_seed()) != ST_OK) {
-#else
-    if (st_init_device(&g_student, STUDENT_SEED) != ST_OK) {
+    seed = b6l_birth_seed();
 #endif
-        if (emit) emit("[baby] st_init_device OOM (even S tier did not fit)\r\n");
-        return -1;
+    /* A saved baby keeps the tier it was saved in: st_load refuses another one,
+     * and what the device measures can change from boot to boot (cores offline,
+     * a resized VM). The device is measured only when there is nothing to load. */
+    g_loaded_from_disk = 0;
+    int have = 0;
+#ifndef STUDENT_NC_MEASURE_FIRST    /* FALSIFIER for [mend-tier] */
+    int tier = student_saved_tier();
+    if (tier >= 0 && st_init_tier(&g_student, seed, tier) == ST_OK) {
+        g_loaded_from_disk = student_restore(emit);
+        have = 1;
+        if (!g_loaded_from_disk) { st_free(&g_student); have = -1; }   /* said why: do not try again */
+    }
+#endif
+    if (have <= 0) {
+        if (st_init_device(&g_student, seed) != ST_OK) {
+            if (emit) emit("[baby] st_init_device OOM (even S tier did not fit)\r\n");
+            return -1;
+        }
+        if (have == 0) g_loaded_from_disk = student_restore(emit);
+        if (!g_loaded_from_disk && student_have_saved() && pfs_dur_rename &&
+            pfs_dur_rename(STUDENT_DUR_FILE, STUDENT_OLD_FILE) == 0 && emit)
+            emit("[baby] the saved baby that does not load is kept as " STUDENT_OLD_FILE "\r\n");
     }
     g_have_student = 1;
-    g_loaded_from_disk = student_restore(emit);
     if (emit) {
         emit(g_loaded_from_disk
              ? "[baby] resident student RESTORED from durable storage "
@@ -2025,6 +2099,10 @@ int student_dmn_consolidate(void)
      * save even under epsilon, so slow late gains eventually land (bounded
      * checkpoint staleness). Honest heuristic: a baby that genuinely keeps
      * learning keeps persisting; the wear stops exactly when learning does. */
+    int cn; const uint8_t *cc = cradle_corpus(&cn);
+    uint64_t cfp = dmn_corpus_fp(cc, cn);
+    student_dmn_rebase(cc, cn, cfp, train_end, heldw);
+    unsigned wgen = st_breathe_gen;      /* a writer after this: cur is not about its weights */
     float cur = heldout_loss(&g_student, ST_DMN_SEQLEN, train_end, heldw);
     float live_loss = cur;   /* live's own, for the read-back below */
     /* saved-copy EMA: the candidate is the lower-held of live and the copy.
@@ -2073,7 +2151,7 @@ int student_dmn_consolidate(void)
 #endif
             PK_NOSW_ENTER();
             if (!use_ema) {
-                if (ST_SAVE_FINITE(&g_student))
+                if (st_breathe_gen == wgen && ST_SAVE_FINITE(&g_student))
                     w = st_save(&g_student, blob, need);
             } else if (
 #ifndef EMA_GEN_DISABLE   /* FALSIFIER for [ema-writer-kept]: write the stale copy */
@@ -2090,6 +2168,8 @@ int student_dmn_consolidate(void)
             if (w >= 0 && pfs_dur_write(STUDENT_DUR_FILE, blob, (unsigned)w) == 0) {
                 g_dmn_saved        = 1;
                 g_dmn_saved_loss   = cur;
+                g_dmn_saved_fp     = cfp;
+                g_dmn_saved_n      = cn;
                 g_dmn_saved_adam_t = g_student.adam_t;
                 g_dmn_lap0         = g_shelf_drawn;   /* REST-SHELF: a lap counts from here */
                 g_dmn_save_count++;
@@ -2101,7 +2181,7 @@ int student_dmn_consolidate(void)
     }
     /* live drifted past the saved best: read it back (B4 remainder) */
     if (g_dmn_saved && live_loss > g_dmn_saved_loss + ST_DMN_RESTORE_MARGIN)
-        (void)student_dmn_read_back(live_loss, train_end, heldw);
+        (void)student_dmn_read_back(live_loss, train_end, heldw, wgen);
     return 1;
 }
 
@@ -2779,6 +2859,9 @@ int student_region_merge(uint32_t gen, emit_fn emit, const char *tag)
     st_rg_report rp;
     long t0 = (long)time(NULL);
     int r = st_region_round(&g_student, gen, self, mem, m, region_fetch, NULL, hb, hw * sl, sl, &rp);
+    /* again: the fetches block for seconds, and the DMN may have started a batch,
+     * an EMA copy or a rest on the weights this just replaced */
+    if (rp.adopted) student_consol_abort();
     long dt = (long)time(NULL) - t0;
     free(hb);
     float after = rp.adopted ? rp.held_cand : rp.held_live;

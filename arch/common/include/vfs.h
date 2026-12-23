@@ -31,6 +31,7 @@ INT  vfs_seek(INT fd, UW offset);
 
 /* File size of open fd. */
 UW   vfs_fsize(INT fd);
+INT  vfs_tell(INT fd);                     /* current offset, -1 = bad fd */
 
 /* Close fd. */
 void vfs_close(INT fd);
@@ -52,6 +53,8 @@ INT  vfs_rename(const char *oldpath, const char *newpath);
 
 /* List directory.  Returns entry count, negative on error. */
 INT  vfs_readdir(const char *path, VFS_DIRENT *out, INT max);
+/* The same, without the first `skip` entries (a directory in parts). */
+INT  vfs_readdir_from(const char *path, INT skip, VFS_DIRENT *out, INT max);
 
 /* Stat by path.  Returns 0 on success, -1 on error. */
 INT  vfs_stat_path(const char *path, UW *size, BOOL *is_dir);

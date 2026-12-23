@@ -437,6 +437,11 @@ static void suite_mbf(PRI me)
     tk_del_tsk(t);
     er = tk_snd_mbf(b, src, 1, TMO_POL);
     check(er == E_NOEXS, "B12", "tk_snd_mbf deleted -> E_NOEXS", er);
+    /* rounding this size up overflows; it used to give an ID with no buffer */
+    cb.mbfatr = TA_TFIFO; cb.bufsz = 0x7ffffffe;
+    er = tk_cre_mbf(&cb);
+    check(er == E_PAR, "B13", "tk_cre_mbf bufsz=0x7ffffffe -> E_PAR", er);
+    if (er > 0) tk_del_mbf(er);
 }
 
 /* ---- mailboxes (mailbox.c) --------------------------------------------------- */
@@ -542,6 +547,11 @@ static void suite_mpf(PRI me)
     tk_del_tsk(t);
     er = tk_get_mpf(p, &b3, TMO_POL);
     check(er == E_NOEXS, "P9", "tk_get_mpf deleted -> E_NOEXS", er);
+    /* 65537 x 64 KB is 64 KB in 32 bits: the pool would be far too small */
+    cp.mpfcnt = 65537; cp.blfsz = 65536;
+    er = tk_cre_mpf(&cp);
+    check(er == E_PAR, "P10", "tk_cre_mpf 65537 x 65536 B -> E_PAR", er);
+    if (er > 0) tk_del_mpf(er);
 }
 
 /* ---- variable-size memory pools (mempool.c) ------------------------------- *
@@ -683,6 +693,10 @@ static void suite_cyc(void)
     er = tk_cre_cyc(&bad);
     check(er == E_PAR, "C8", "tk_cre_cyc cyctim=0 -> E_PAR", er);
     if (er > 0) tk_del_cyc(er);
+    bad.cyctim = 20; bad.cycphs = 0x80000000u;
+    er = tk_cre_cyc(&bad);
+    check_impl(er == E_PAR, "C11", "[impl] tk_cre_cyc cycphs=0x80000000 -> E_PAR", er);
+    if (er > 0) tk_del_cyc(er);
     /* the start phase (spec: the n-th call comes at least cycphs + cyctim *
      * (n - 1) after tk_cre_cyc — a lower bound only). TA_STA, period 300,
      * phase 250: no call at about 100 ms, exactly one at about 400 ms (the
@@ -786,9 +800,17 @@ static void suite_alm(void)
 }
 
 /* ---- time ----------------------------------------------------------------- */
-static void suite_time(void)
+static void t_delay_then_flag(INT stacd, void *exinf);
+static void t_delay_max(INT stacd, void *exinf)
 {
-    ER er; W t0, dt;
+    (void)stacd; (void)exinf;
+    tk_dly_tsk(0x7fffffff);
+    tk_ext_tsk();
+}
+
+static void suite_time(PRI me)
+{
+    ER er; W t0, dt; ID v, l;
     /* 200 ms, not 30: with a 10 ms tick a delay that is silently halved
      * still rounds up past 30 ms (NC-HALFDELAY stayed green at 30). */
     t0 = now_ms();
@@ -800,6 +822,21 @@ static void suite_time(void)
     check(er == E_OK, "D3", "tk_dly_tsk(0) -> E_OK", er);
     t0 = now_ms(); tk_dly_tsk(10);
     check(now_ms() - t0 >= 10, "D4", "tk_get_otm advances across a 10 ms delay", now_ms() - t0);
+    /* the longest legal delay went to the HEAD of the timer queue (its sort
+     * key wrapped) and held up every event already queued, for 24.8 days */
+    h_flag = 0;
+    v = mk_task(t_delay_then_flag, me - 1);
+    l = mk_task(t_delay_max, me - 1);
+    tk_sta_tsk(v, 5);                   /* sleeps 20 ms */
+    tk_sta_tsk(l, 0);
+    /* a broken kernel queues what comes in this same tick behind the long
+     * sleep too: let ticks pass, or we would hang instead of failing */
+    for (t0 = now_ms(); now_ms() - t0 < 30; ) { }
+    tk_dly_tsk(200);
+    check(h_flag == 5, "D5", "a 20 ms sleeper wakes although another task then slept 0x7fffffff ms", h_flag);
+    tk_ter_tsk(l); tk_del_tsk(l);
+    if (h_flag != 5) tk_ter_tsk(v);
+    tk_del_tsk(v);
 }
 
 /* ---- dispatch disable (cpuctl.c, misc_calls.c) ----------------------------- *
@@ -1122,7 +1159,7 @@ static void t_runner(INT stacd, void *exinf)
     suite_mpl(r.tskpri);
     suite_cyc();
     suite_alm();
-    suite_time();
+    suite_time(r.tskpri);
     suite_dds(r.tskpri);
 #ifdef PK_TKCONF_NOSW
     suite_nosw_kdds(r.tskpri);

@@ -339,8 +339,12 @@ void kloader_beacon_rx(UW src_ip, UH src_port,
          i = (UB)((i + 1) % BEACON_QUEUE_MAX)) {
         if (beacon_queue[i] == push_ip) return;  /* 既にキュー済み */
     }
+    /* 満杯なら捨てる: tail が head に追いつくと「空」に見えて全部消える。
+     * 相手は次のビーコンでまた並ぶ。 */
+    UB next = (UB)((beacon_queue_tail + 1) % BEACON_QUEUE_MAX);
+    if (next == beacon_queue_head) return;
     beacon_queue[beacon_queue_tail] = push_ip;
-    beacon_queue_tail = (UB)((beacon_queue_tail + 1) % BEACON_QUEUE_MAX);
+    beacon_queue_tail = next;
 }
 
 /* ------------------------------------------------------------------ */

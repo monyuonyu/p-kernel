@@ -25,6 +25,7 @@
 #include "netstack.h"
 #include "pmesh.h"
 #include "kernel.h"
+#include "pk_nosw.h"   /* the topic slot is shared with every publisher (kdds.c) */
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 
@@ -115,6 +116,7 @@ static UB fill_part(REPLICA_PKT *pkt, W *tcur, INT *mcur)
         W i = (*tcur)++;
         if (!kdds_topics[i].open) continue;
         REPLICA_ENTRY *e = &pkt->entries[n++];
+        PK_NOSW_ENTER();   /* data と data_seq が同じ pub のものであるように */
         rp_strcpy(e->name, kdds_topics[i].name, KDDS_NAME_MAX);
         e->data_len = kdds_topics[i].data_len;
         e->data_seq = kdds_topics[i].data_seq;
@@ -123,6 +125,7 @@ static UB fill_part(REPLICA_PKT *pkt, W *tcur, INT *mcur)
         e->_pad[0]  = 0; e->_pad[1] = 0;
         if (e->data_len > 0)
             rp_memcpy(e->data, kdds_topics[i].data, e->data_len);
+        PK_NOSW_LEAVE();
     }
 
     /* Tombstone エントリを末尾に追加 (削除の伝播) */
@@ -215,7 +218,9 @@ static void merge_entry(const REPLICA_ENTRY *e)
         for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
             if (!kdds_topics[i].open) continue;
             if (!rp_streq(kdds_topics[i].name, e->name)) continue;
-            kdds_topics[i].open = 0;   /* トピックスロット解放 */
+            /* スロットだけ空けると、開いたままのハンドルが次にそのスロットを
+             * 使う別トピックを読み書きしてしまう */
+            kdds_topic_drop(i);
             replica_stats.merged++;
             rp_puts("[replica] tombstone applied: \"");
             rp_puts(e->name);
@@ -232,9 +237,12 @@ static void merge_entry(const REPLICA_ENTRY *e)
         if (!kdds_topics[i].open) continue;
         if (!rp_streq(kdds_topics[i].name, e->name)) continue;
 
+        PK_NOSW_ENTER();
         UH diff = (UH)(e->data_seq - kdds_topics[i].data_seq);
-        if (diff == 0 || diff >= 0x8000U) {
+        /* 開いただけでまだデータの無いトピックは seq で比べない: 何でも新しい */
+        if (kdds_topics[i].data_len > 0 && (diff == 0 || diff >= 0x8000U)) {
             /* ローカルが最新 */
+            PK_NOSW_LEAVE();
             replica_stats.skipped++;
             return;
         }
@@ -242,13 +250,21 @@ static void merge_entry(const REPLICA_ENTRY *e)
         rp_memcpy(kdds_topics[i].data, e->data, e->data_len);
         kdds_topics[i].data_len = e->data_len;
         kdds_topics[i].data_seq = e->data_seq;
+        PK_NOSW_LEAVE();
         replica_stats.merged++;
+        /* 待っている subscriber を起こす (kdds_rx と同じ) */
+        for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
+            if (!kdds_handles[h].open || kdds_handles[h].topic_idx != i) continue;
+            if (kdds_handles[h].sub_sem >= 0)
+                tk_sig_sem(kdds_handles[h].sub_sem, 1);
+        }
         return;
     }
 
     /* 未知トピック: 新規スロット確保 */
     for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
-        if (kdds_topics[i].open) continue;
+        PK_NOSW_ENTER();
+        if (kdds_topics[i].open) { PK_NOSW_LEAVE(); continue; }
         rp_strcpy(kdds_topics[i].name, e->name, KDDS_NAME_MAX);
         rp_memcpy(kdds_topics[i].data, e->data, e->data_len);
         kdds_topics[i].data_len = e->data_len;
@@ -258,6 +274,7 @@ static void merge_entry(const REPLICA_ENTRY *e)
         kdds_topics[i].scope    = (e->scope == KDDS_SCOPE_REGION)
                                       ? KDDS_SCOPE_REGION : KDDS_SCOPE_GLOBAL;
         kdds_topics[i].open     = 1;
+        PK_NOSW_LEAVE();
         replica_stats.recovered++;
         rp_puts("[replica] recovered topic \"");
         rp_puts(kdds_topics[i].name);

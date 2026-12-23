@@ -149,7 +149,7 @@ INT  pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len);
  * maxlen bytes). Returns the content length, or PFS_E_NOTFOUND if the
  * ref is unknown / the manifest or content block is not local yet (a
  * P1 WANT is issued so a retry usually succeeds), or PFS_E_INVAL.
- * Shell-task context only (shares scratch with save/log/cat).
+ * Any task may call it (the manifest is a local).
  * R3a uses this to load the trained dtr weight blob ("dtr/weights"). */
 INT  pfs_dag_read(const UB *name, UW nlen, void *buf, UW maxlen);
 
@@ -157,9 +157,9 @@ INT  pfs_dag_read(const UB *name, UW nlen, void *buf, UW maxlen);
  * maxlen bytes), by walking the manifest prev-chain back from the head
  * until manifest.seq == seq. Returns the content length, or PFS_E_NOTFOUND
  * (unknown ref / seq not reachable / manifest|content not local yet — a P1
- * WANT is issued so a retry may succeed) or PFS_E_INVAL. Uses its OWN
- * scratch (no shared man_scratch), so it is safe to call from a non-shell
- * (supervisor) task. selfc-ring3 rollback (docs/architecture/50-evolution/selfc-ring3.md
+ * WANT is issued so a retry may succeed) or PFS_E_INVAL. The
+ * manifest is a local, so it is safe to call from a non-shell (supervisor)
+ * task. selfc-ring3 rollback (docs/architecture/50-evolution/selfc-ring3.md
  * §1.3) uses this to run the content at seq-1. */
 INT  pfs_dag_read_at(const UB *name, UW nlen, UW seq, void *buf, UW maxlen);
 

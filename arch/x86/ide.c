@@ -36,10 +36,18 @@ static inline void io_wait(void)
 /* Poll helpers                                                     */
 /* --------------------------------------------------------------- */
 
-/* Wait until BSY clears (max ~30 s in real hw; we use a loop count). */
+/* Loop counts, about 2 us per turn. A drive may take seconds for a flush or a
+ * sector, and giving up early loses the transfer: only a drive that is not
+ * there at all gets the short count (ide_init). */
+#define IDE_POLLS_PROBE    100000       /* ~0.2 s */
+#define IDE_POLLS        10000000       /* ~20 s  */
+
+static INT ide_polls = IDE_POLLS;
+
+/* Wait until BSY clears. */
 static INT ide_wait_not_busy(void)
 {
-    for (INT i = 0; i < 100000; i++) {
+    for (INT i = 0; i < ide_polls; i++) {
         UB st = inb(IDE_PRIMARY_BASE + IDE_REG_STATUS);
         if (!(st & IDE_STATUS_BSY)) return 0;
         io_wait();
@@ -47,12 +55,22 @@ static INT ide_wait_not_busy(void)
     return -1;  /* timeout */
 }
 
+/* After a write or flush: wait until the drive is done, then look for an
+ * error. The other status bits are valid only once BSY is clear. */
+static INT ide_wait_done(void)
+{
+    if (ide_wait_not_busy() < 0) return -1;
+    UB st = inb(IDE_PRIMARY_BASE + IDE_REG_STATUS);
+    return (st & (IDE_STATUS_ERR | IDE_STATUS_DF)) ? -1 : 0;
+}
+
 /* Wait until DRQ set (data ready to transfer). */
 static INT ide_wait_drq(void)
 {
-    for (INT i = 0; i < 100000; i++) {
+    for (INT i = 0; i < ide_polls; i++) {
         UB st = inb(IDE_PRIMARY_BASE + IDE_REG_STATUS);
-        if (st & IDE_STATUS_ERR) return -1;
+        if (st & IDE_STATUS_BSY) { io_wait(); continue; }
+        if (st & (IDE_STATUS_ERR | IDE_STATUS_DF)) return -1;
         if (st & IDE_STATUS_DRQ) return 0;
         io_wait();
     }
@@ -81,8 +99,11 @@ INT ide_init(void)
     io_wait(); io_wait();
     outb(IDE_PRIMARY_CTRL, 0x00);   /* clear reset */
 
-    /* Wait up to ~500 ms for BSY to clear after reset */
-    if (ide_wait_not_busy() < 0) {
+    /* Wait a short time for BSY to clear after reset */
+    ide_polls = IDE_POLLS_PROBE;
+    INT ready = ide_wait_not_busy();
+    ide_polls = IDE_POLLS;
+    if (ready < 0) {
         tm_putstring((UB *)"[ide]  no drive (BSY timeout)\r\n");
         return -1;
     }
@@ -226,14 +247,13 @@ INT ide_write(UW lba, UW count, const void *buf)
             for (INT w = 0; w < 256; w++)
                 outw(IDE_PRIMARY_BASE + IDE_REG_DATA, *p++);
         }
+        if (ide_wait_done() < 0) return -1;     /* the last sector's result */
 
         lba   += batch;
         count -= batch;
     }
 
     /* Flush write cache to persistent storage */
-    if (ide_wait_not_busy() < 0) return 0;
     outb(IDE_PRIMARY_BASE + IDE_REG_COMMAND, IDE_CMD_FLUSH_CACHE);
-    ide_wait_not_busy();
-    return 0;
+    return ide_wait_done();
 }

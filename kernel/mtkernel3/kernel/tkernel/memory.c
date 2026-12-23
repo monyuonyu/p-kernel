@@ -190,7 +190,7 @@ EXPORT void* knl_Imalloc( SZ size )
 
 	/* 最小フラグメントサイズより小さい場合は、
 	   最小サイズに切り上げて確保する */
-	if( size <= 0 ) {
+	if( size <= 0 || size > (SZ)MAX_ALLOCATE ) {	/* 上限超は ROUND で負になる */
 		return (void *)NULL;
 	} else 	if ( size < MIN_FRAGMENT ) {
 		size = MIN_FRAGMENT;

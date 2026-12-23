@@ -35,6 +35,7 @@
  * bare-metal include chain; compiled out when !_TK_HOSTED_LIBC_. */
 #ifdef _TK_HOSTED_LIBC_
 extern int pfs_dur_active(void);
+extern int pfs_ark_active(void);
 extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
 extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
 #endif
@@ -195,17 +196,18 @@ typedef struct {
 #ifdef _TK_HOSTED_LIBC_
 static U1 dag_loading;                      /* suppress persist during restore */
 #endif
-static void refs_persist(void);            /* fwd: ref_set writes through it */
+static INT refs_persist(void);             /* fwd: ref_set writes through it */
 
 static W  h_ref_pub = -1, h_ref_sub = -1;   /* K-DDS "pfs/ref"        */
 static UW ref_seq;                          /* own beacon counter      */
 static UW last_ref_seq[DNODE_MAX];          /* rx dedup, per source    */
 static UW beacon_rr;                        /* round-robin window base */
 
-/* static scratch — never task-stack locals (net/4KB discipline).
- * man_scratch belongs to the SHELL task (save/log/cat); sweep_man
- * belongs to the gossip task — they must not share a buffer. */
-static PFSD_MANIFEST man_scratch;           /* save / log / cat walk   */
+/* static scratch — never task-stack locals (net/4KB discipline). The one
+ * exception is the 100-byte manifest of save / read / log / cat: any task
+ * calls save and read (galaxy, selfc, dmn, mind_net, the shell), and a switch
+ * between filling a shared one and using it gave a ref another object's seq.
+ * sweep_man belongs to the gossip task alone. */
 static PFSD_MANIFEST sweep_man;             /* gossip-task chain sweep */
 static PFSD_REF_PKT  tx_beacon;
 static PFSD_REF_PKT  rx_beacon;
@@ -232,7 +234,8 @@ static PFSD_REF *ref_alloc(void)
     return 0;
 }
 
-static void ref_set(PFSD_REF *r, const char *name, UW nlen,
+/* PFS_OK, or PFS_E_DURABLE: moved in RAM, but refs.tab was not written */
+static INT ref_set(PFSD_REF *r, const char *name, UW nlen,
                     const U1 head[PFS_ID_LEN], UW seq, pk_node_t origin)
 {
     pd_memset(&r->e, 0, (UW)sizeof(r->e));
@@ -245,7 +248,7 @@ static void ref_set(PFSD_REF *r, const char *name, UW nlen,
 
     /* the one mutation in all of p-fs — persist the ref table so the
      * name survives a reboot (save() and merge() both land here). */
-    refs_persist();
+    return refs_persist();
 }
 
 /* ------------------------------------------------------------------ */
@@ -256,9 +259,9 @@ static void ref_set(PFSD_REF *r, const char *name, UW nlen,
 /* scratch for the on-disk image; static (stack discipline). */
 static U1 reftab_buf[sizeof(PFSD_REFTAB_HDR) + PFS_REF_MAX * sizeof(PFSD_REF_ENT)];
 
-static void refs_persist(void)
+static INT refs_persist(void)
 {
-    if (dag_loading || !pfs_dur_active()) return;
+    if (dag_loading || !pfs_dur_active()) return PFS_OK;
 
     PFSD_REFTAB_HDR *h = (PFSD_REFTAB_HDR *)reftab_buf;
     h->magic = PFSD_REFTAB_MAGIC;
@@ -279,12 +282,13 @@ static void refs_persist(void)
     UW crc_len = (UW)sizeof(h->count) + n * (UW)sizeof(PFSD_REF_ENT);
     h->crc = pd_crc32((const U1 *)&h->count, crc_len);
 
-    pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf,
-                  (unsigned)(sizeof(PFSD_REFTAB_HDR) +
-                             n * sizeof(PFSD_REF_ENT)));
+    return pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf,
+                         (unsigned)(sizeof(PFSD_REFTAB_HDR) +
+                                    n * sizeof(PFSD_REF_ENT))) == 0
+           ? PFS_OK : PFS_E_DURABLE;
 }
 #else
-static void refs_persist(void) { }
+static INT refs_persist(void) { return PFS_OK; }
 #endif
 
 /* Reload the named-ref table from disk at boot. Manifest + content blocks
@@ -294,7 +298,13 @@ static void refs_persist(void) { }
 void pfs_dag_restore(void)
 {
 #ifdef _TK_HOSTED_LIBC_
-    if (!pfs_dur_active()) return;
+    if (!pfs_dur_active()) {
+        /* the ARK image keeps blocks, not this table: say it once at boot */
+        if (pfs_ark_active())
+            pd_puts("[pfs] durable(ark): the image keeps blocks, NOT their names: set "
+                    "PKERNEL_PFS_DIR too, or no name survives a restart\r\n");
+        return;
+    }
 
     INT len = pfs_dur_read(PFSD_REFTAB_FILE, reftab_buf,
                            (unsigned)sizeof reftab_buf);
@@ -467,47 +477,49 @@ INT pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len)
     /* 2. manifest: prev = current head (zero = genesis), seq = prev+1.
      * The old manifest is untouched — saving never destroys the past. */
     PFSD_REF *cur = ref_find((const char *)name, nlen);
-    pd_memset(&man_scratch, 0, (UW)sizeof(man_scratch));
-    man_scratch.magic       = PFSD_MAN_MAGIC;
-    man_scratch.version     = PFSD_VERSION;
-    man_scratch.seq         = cur ? cur->e.seq + 1 : 1;
-    if (cur) pd_memcpy(man_scratch.prev, cur->e.head, PFS_ID_LEN);
-    pd_memcpy(man_scratch.content, content_id, PFS_ID_LEN);
-    man_scratch.content_len = len;
-    man_scratch.origin      = (drpc_my_node == 0xFF) ? PFS_ORIGIN_SELF
+    PFSD_MANIFEST man;                      /* a local: see the note on scratch */
+    pd_memset(&man, 0, (UW)sizeof(man));
+    man.magic       = PFSD_MAN_MAGIC;
+    man.version     = PFSD_VERSION;
+    man.seq         = cur ? cur->e.seq + 1 : 1;
+    if (cur) pd_memcpy(man.prev, cur->e.head, PFS_ID_LEN);
+    pd_memcpy(man.content, content_id, PFS_ID_LEN);
+    man.content_len = len;
+    man.origin      = (drpc_my_node == 0xFF) ? PFS_ORIGIN_SELF
                                                      : pk_node_v1(drpc_my_node);
-    man_scratch.name_len    = (U1)nlen;
-    pd_memcpy(man_scratch.name, name, nlen);
+    man.name_len    = (U1)nlen;
+    pd_memcpy(man.name, name, nlen);
 
     U1 man_id[PFS_ID_LEN];
-    r = pfs_repl_put(&man_scratch, (UW)sizeof(man_scratch), man_id);
+    r = pfs_repl_put(&man, (UW)sizeof(man), man_id);
     if (r != PFS_OK) return r;
 
     /* 3. move the ref (the only mutation in all of p-fs) */
     if (!cur) cur = ref_alloc();
     if (!cur) return PFS_E_FULL;
-    ref_set(cur, (const char *)name, nlen, man_id, man_scratch.seq,
-            man_scratch.origin);
+    r = ref_set(cur, (const char *)name, nlen, man_id, man.seq,
+                man.origin);
 
     /* 4. gossip it now; the periodic beacon repeats it forever */
     beacon_publish();
 
     pd_puts("[pfs] saved '"); pd_put_name((const char *)name, nlen);
-    pd_puts("' seq="); pd_putdec(man_scratch.seq);
+    pd_puts("' seq="); pd_putdec(man.seq);
     pd_puts("  manifest="); pd_put_id(man_id);
     pd_puts("  content="); pd_put_id(content_id);
     pd_puts("  len="); pd_putdec(len);
     pd_puts("\r\n");
-    return PFS_OK;
+    if (r != PFS_OK) pd_puts("[pfs] the name table did NOT reach the disk\r\n");
+    return r;                       /* DUR-SWALLOW: the disk did not get the name */
 }
 
 /* ------------------------------------------------------------------ */
 /* log / cat — walk the prev chain from the head                       */
 /* ------------------------------------------------------------------ */
 
-/* fetch+validate manifest `id` into man_scratch. 1 = ok, 0 = fail
+/* fetch+validate manifest `id` into *man. 1 = ok, 0 = fail
  * (prints why; sends a WANT if the block simply isn't local yet). */
-static INT load_manifest(const U1 id[PFS_ID_LEN])
+static INT load_manifest(const U1 id[PFS_ID_LEN], PFSD_MANIFEST *man)
 {
     if (!pfs_has(id)) {
         pfs_repl_want(id);
@@ -515,10 +527,10 @@ static INT load_manifest(const U1 id[PFS_ID_LEN])
         pd_puts(" not local yet - want sent, retry)\r\n");
         return 0;
     }
-    INT glen = pfs_get(id, &man_scratch, (UW)sizeof(man_scratch));
-    if (glen != (INT)sizeof(man_scratch) ||
-        man_scratch.magic != PFSD_MAN_MAGIC ||
-        man_scratch.version != PFSD_VERSION) {
+    INT glen = pfs_get(id, man, (UW)sizeof(*man));
+    if (glen != (INT)sizeof(*man) ||
+        man->magic != PFSD_MAN_MAGIC ||
+        man->version != PFSD_VERSION) {
         pd_puts("  (block "); pd_put_id(id);
         pd_puts(" is not a manifest)\r\n");
         return 0;
@@ -539,18 +551,19 @@ static void dag_log(const char *name, UW nlen)
     pd_puts("' (newest first):\r\n");
 
     U1 id[PFS_ID_LEN];
+    PFSD_MANIFEST man;
     pd_memcpy(id, r->e.head, PFS_ID_LEN);
     for (INT depth = 0; depth < PFSD_LOG_MAX; depth++) {
-        if (!load_manifest(id)) return;
-        pd_puts("  seq="); pd_putdec(man_scratch.seq);
+        if (!load_manifest(id, &man)) return;
+        pd_puts("  seq="); pd_putdec(man.seq);
         pd_puts("  manifest="); pd_put_id(id);
-        pd_puts("  content="); pd_put_id(man_scratch.content);
-        pd_puts("  len="); pd_putdec(man_scratch.content_len);
-        if (man_scratch.origin == PFS_ORIGIN_SELF) pd_puts("  origin=self");
-        else { pd_puts("  origin=n"); pd_putdec(man_scratch.origin); }
+        pd_puts("  content="); pd_put_id(man.content);
+        pd_puts("  len="); pd_putdec(man.content_len);
+        if (man.origin == PFS_ORIGIN_SELF) pd_puts("  origin=self");
+        else { pd_puts("  origin=n"); pd_putdec(man.origin); }
         pd_puts("\r\n");
-        if (pd_id_zero(man_scratch.prev)) return;     /* genesis */
-        pd_memcpy(id, man_scratch.prev, PFS_ID_LEN);
+        if (pd_id_zero(man.prev)) return;     /* genesis */
+        pd_memcpy(id, man.prev, PFS_ID_LEN);
     }
     pd_puts("  (chain longer than PFSD_LOG_MAX - stopped)\r\n");
 }
@@ -566,30 +579,38 @@ static void dag_cat(const char *name, UW nlen, W at_seq)
     }
 
     U1 id[PFS_ID_LEN];
+    PFSD_MANIFEST man;
+    INT depth;
     pd_memcpy(id, r->e.head, PFS_ID_LEN);
-    for (INT depth = 0; depth < PFSD_LOG_MAX; depth++) {
-        if (!load_manifest(id)) return;
-        if (at_seq < 0 || man_scratch.seq == (UW)at_seq) break;
-        if (man_scratch.seq < (UW)at_seq || pd_id_zero(man_scratch.prev)) {
+    for (depth = 0; depth < PFSD_LOG_MAX; depth++) {
+        if (!load_manifest(id, &man)) return;
+        if (at_seq < 0 || man.seq == (UW)at_seq) break;
+        if (man.seq < (UW)at_seq || pd_id_zero(man.prev)) {
             pd_puts("[pfs] no seq "); pd_putdec((UW)at_seq);
             pd_puts(" in '"); pd_put_name(name, nlen);
             pd_puts("'\r\n");
             return;
         }
-        pd_memcpy(id, man_scratch.prev, PFS_ID_LEN);
+        pd_memcpy(id, man.prev, PFS_ID_LEN);
+    }
+    if (depth == PFSD_LOG_MAX) {            /* man is not the asked version */
+        pd_puts("[pfs] seq "); pd_putdec((UW)at_seq);
+        pd_puts(" of '"); pd_put_name(name, nlen);
+        pd_puts("' is further back than PFSD_LOG_MAX - not shown\r\n");
+        return;
     }
 
-    INT glen = pfs_get(man_scratch.content, cat_buf, PFS_BLOCK_MAX);
+    INT glen = pfs_get(man.content, cat_buf, PFS_BLOCK_MAX);
     if (glen < 0) {
-        pfs_repl_want(man_scratch.content);
-        pd_puts("[pfs] content "); pd_put_id(man_scratch.content);
+        pfs_repl_want(man.content);
+        pd_puts("[pfs] content "); pd_put_id(man.content);
         pd_puts(" not local yet - want sent, retry\r\n");
         return;
     }
     if (glen > (INT)PFS_BLOCK_MAX) glen = PFS_BLOCK_MAX;
 
     pd_puts("[pfs] cat '"); pd_put_name(name, nlen);
-    pd_puts("' seq="); pd_putdec(man_scratch.seq);
+    pd_puts("' seq="); pd_putdec(man.seq);
     pd_puts(": ");
     sio_send_frame(cat_buf, glen);
     pd_puts("\r\n");
@@ -598,8 +619,7 @@ static void dag_cat(const char *name, UW nlen, W at_seq)
 /* ------------------------------------------------------------------ */
 /* read — programmatic head-content fetch (R3a: `dtr load` pulls the   */
 /* trained-weights blob through the same ref -> manifest -> content    */
-/* walk dag_cat uses, silently). Shell-task context only (shares       */
-/* man_scratch with save/log/cat).                                     */
+/* walk dag_cat uses, silently). Any task may call it.                 */
 /* ------------------------------------------------------------------ */
 
 INT pfs_dag_read(const UB *name, UW nlen, void *buf, UW maxlen)
@@ -614,15 +634,16 @@ INT pfs_dag_read(const UB *name, UW nlen, void *buf, UW maxlen)
         pfs_repl_want(r->e.head);
         return PFS_E_NOTFOUND;
     }
-    INT glen = pfs_get(r->e.head, &man_scratch, (UW)sizeof(man_scratch));
-    if (glen != (INT)sizeof(man_scratch) ||
-        man_scratch.magic   != PFSD_MAN_MAGIC ||
-        man_scratch.version != PFSD_VERSION)
+    PFSD_MANIFEST man;
+    INT glen = pfs_get(r->e.head, &man, (UW)sizeof(man));
+    if (glen != (INT)sizeof(man) ||
+        man.magic   != PFSD_MAN_MAGIC ||
+        man.version != PFSD_VERSION)
         return PFS_E_INVAL;
 
-    INT clen = pfs_get(man_scratch.content, buf, maxlen);
+    INT clen = pfs_get(man.content, buf, maxlen);
     if (clen < 0) {                      /* content not local yet */
-        pfs_repl_want(man_scratch.content);
+        pfs_repl_want(man.content);
         return PFS_E_NOTFOUND;
     }
     return clen;
@@ -632,11 +653,8 @@ INT pfs_dag_read(const UB *name, UW nlen, void *buf, UW maxlen)
 /* read_at — programmatic read of a SPECIFIC version <seq> (selfc-ring3 */
 /* §1.3 rollback: run the content at seq-1). Walks the manifest         */
 /* prev-chain back from the head, same as dag_cat's @seq path, but with */
-/* its OWN scratch (rd_at_man) so a supervisor task can call it without  */
-/* clobbering the shell's man_scratch, and silently (a WANT, no print).  */
+/* a local manifest and silently (a WANT, no print).                    */
 /* ------------------------------------------------------------------ */
-
-static PFSD_MANIFEST rd_at_man;          /* read_at-private manifest scratch */
 
 INT pfs_dag_read_at(const UB *name, UW nlen, UW seq, void *buf, UW maxlen)
 {
@@ -647,22 +665,23 @@ INT pfs_dag_read_at(const UB *name, UW nlen, UW seq, void *buf, UW maxlen)
     if (!r) return PFS_E_NOTFOUND;
 
     U1 id[PFS_ID_LEN];
+    PFSD_MANIFEST man;
     pd_memcpy(id, r->e.head, PFS_ID_LEN);
     for (INT depth = 0; depth < PFSD_LOG_MAX; depth++) {
         if (!pfs_has(id)) { pfs_repl_want(id); return PFS_E_NOTFOUND; }
-        INT glen = pfs_get(id, &rd_at_man, (UW)sizeof(rd_at_man));
-        if (glen != (INT)sizeof(rd_at_man) ||
-            rd_at_man.magic   != PFSD_MAN_MAGIC ||
-            rd_at_man.version != PFSD_VERSION)
+        INT glen = pfs_get(id, &man, (UW)sizeof(man));
+        if (glen != (INT)sizeof(man) ||
+            man.magic   != PFSD_MAN_MAGIC ||
+            man.version != PFSD_VERSION)
             return PFS_E_INVAL;
-        if (rd_at_man.seq == seq) {                   /* found target version */
-            INT clen = pfs_get(rd_at_man.content, buf, maxlen);
-            if (clen < 0) { pfs_repl_want(rd_at_man.content); return PFS_E_NOTFOUND; }
+        if (man.seq == seq) {                   /* found target version */
+            INT clen = pfs_get(man.content, buf, maxlen);
+            if (clen < 0) { pfs_repl_want(man.content); return PFS_E_NOTFOUND; }
             return clen;
         }
-        if (rd_at_man.seq < seq || pd_id_zero(rd_at_man.prev))
+        if (man.seq < seq || pd_id_zero(man.prev))
             return PFS_E_NOTFOUND;                     /* seq not on this chain */
-        pd_memcpy(id, rd_at_man.prev, PFS_ID_LEN);
+        pd_memcpy(id, man.prev, PFS_ID_LEN);
     }
     return PFS_E_NOTFOUND;                             /* chain longer than LOG_MAX */
 }
@@ -1000,18 +1019,17 @@ INT pfs_dag_head_id(const UB *name, UW nlen, U1 man_id[PFS_ID_LEN], UW *seq)
     return 1;
 }
 
-static PFSD_MANIFEST snap_man;           /* the snapshot's own scratch */
-
 INT pfs_dag_man_get(const U1 id[PFS_ID_LEN], U1 prev[PFS_ID_LEN],
                     U1 content[PFS_ID_LEN], UW *seq)
 {
+    PFSD_MANIFEST man;
     if (!pfs_has(id)) return 0;
-    INT g = pfs_get(id, &snap_man, (UW)sizeof(snap_man));
-    if (g != (INT)sizeof(snap_man) || snap_man.magic != PFSD_MAN_MAGIC ||
-        snap_man.version != PFSD_VERSION) return 0;
-    if (prev)    pd_memcpy(prev, snap_man.prev, PFS_ID_LEN);
-    if (content) pd_memcpy(content, snap_man.content, PFS_ID_LEN);
-    if (seq)     *seq = snap_man.seq;
+    INT g = pfs_get(id, &man, (UW)sizeof(man));
+    if (g != (INT)sizeof(man) || man.magic != PFSD_MAN_MAGIC ||
+        man.version != PFSD_VERSION) return 0;
+    if (prev)    pd_memcpy(prev, man.prev, PFS_ID_LEN);
+    if (content) pd_memcpy(content, man.content, PFS_ID_LEN);
+    if (seq)     *seq = man.seq;
     return 1;
 }
 #endif

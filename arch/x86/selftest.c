@@ -201,7 +201,13 @@ static int run_t4_mutex(void)
         tk_unl_mtx(st_mtx_id); tk_del_mtx(st_mtx_id);
         tk_del_sem(st_mtx_done); st_mtx_id = 0; st_mtx_done = 0; return 0;
     }
-    tk_sta_tsk(helper, 0);   /* helper blocks immediately waiting for mutex */
+    tk_sta_tsk(helper, 0);
+
+    /* Let the helper run into the locked mutex: it must be waiting for it */
+    tk_dly_tsk(20);
+    T_RTSK rt;
+    ER rr = tk_ref_tsk(helper, &rt);
+    int waits = (rr == E_OK && (rt.tskstat & TTS_WAI) && rt.tskwait == TTW_MTX);
 
     /* Release mutex — helper becomes ready but init task (pri=1) still runs */
     tk_unl_mtx(st_mtx_id);
@@ -214,6 +220,10 @@ static int run_t4_mutex(void)
     tk_del_sem(st_mtx_done);
     st_mtx_id = 0; st_mtx_done = 0;
 
+    if (!waits) {
+        st_puts("[FAIL] T4: helper did not wait for the locked mutex\r\n");
+        return 0;
+    }
     if (r != E_OK) {
         st_puts("[FAIL] T4: mutex 2-task er="); st_puti(r); st_puts("\r\n");
         return 0;
@@ -450,9 +460,12 @@ static int run_t15_mem_store(void)
         return 0;
     }
     /* 最新が entries[0] = "selftest-event-B" */
-    if (entries[0].text[0] == '\0') {
-        st_puts("[FAIL] T15: entries[0] empty\r\n");
-        return 0;
+    static const char want[] = "selftest-event-B";
+    for (INT i = 0; i < (INT)sizeof(want); i++) {
+        if (entries[0].text[i] != want[i]) {
+            st_puts("[FAIL] T15: entries[0] is not the newest\r\n");
+            return 0;
+        }
     }
     st_puts("[PASS] T15: mem_store add/recent\r\n");
     return 1;

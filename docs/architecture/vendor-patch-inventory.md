@@ -1359,3 +1359,20 @@ worktree）——両方とも監査が終われば`git worktree remove --force`�
   クリーンビルド（656840バイト）、`objcopy --only-section=.text`＋`cmp`で
   完全一致を確認
 3項目とも申告どおり。**PASS、local masterへマージ。**
+
+### 7.28 上流にもある不具合の直しと、RPi 3 の分岐（2026-12-23）
+
+どれも上流 `435096c9` に同じ形で在る（RR-ROT と RPI3 は p-kernel が足した所）。
+消えてもビルドは通るので `check_local_patches.sh` にアンカーを置いた。
+
+| アンカー | ファイル | 直す前 | 赤になる試験 |
+|---|---|---|---|
+| TMO-WRAP | `timer.h` `time_calls.c` | 0x7ffffff7〜0x7fffffff ms の待ちは、`TIMER_PERIOD` を足すと並べ替えの鍵が周回してキューの先頭に入る。先頭が未到達だとハンドラは止まるので、その時に並んでいた全イベントが約24.8日止まる。x86 の ring3 が渡せる値。`tk_cre_cyc` は `cycphs` の範囲を見ていなかった | `run_timer_unit.sh` U1、tkconf D5・C11 |
+| RR-ROT | `timer.c` | タイムスライスの終わりに「最高優先度の列」を回していた。同じ tick で上の優先度のタスクが起きると、回るのはそのタスクの列で、周期が合うと同じ優先度のもう一方が一度も走らない | `run_timer_unit.sh` U3 |
+| BOUNDS-* | `messagebuf.c` `mempfix.c` `memory.c` | 大きさの切り上げ・掛け算が 32 ビットを超えて負や小さな値になる | tkconf B13・P10（`knl_Imalloc` の分は無し） |
+| MBF-DELATR | `messagebuf.c` | `tk_del_mbf` が返却済みの管理ブロックの属性を読む。その間に別の生成が入ると、利用者の領域を `knl_Ifree` する | 無し（読解のみ） |
+| RPI3-* | `aarch64_virt` の `sysdef.h` `interrupt.c` | 3.0 への移行で RAM の上端と割込みが QEMU virt だけになり、RPi 3 の像は `usermain` の前にデータアボート | `run_rpi3_boot.sh`（QEMU raspi3b） |
+
+`aarch64_virt/sys_timer.h` の tick は、次の時刻を「今」からでなく前の発生時刻から数える
+ようにした（遅れが積もらない）。`x86_pc/sys_timer.h` は PIT を mode 3 から mode 2 に
+（`knl_get_hw_timer_nsec` の式が前提とする数え方。今は `USE_DBGSPT=0` で誰も呼ばない）。

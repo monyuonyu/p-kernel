@@ -19,7 +19,7 @@
                                   * 作り dkva だけで 2×DNODE_MAX+2≈66 必要なため拡張。 */
 #define CFN_MAX_FLGID       16
 #define CFN_MAX_MBXID       8
-#define CFN_MAX_MTXID       4
+#define CFN_MAX_MTXID       5    /* one of them is the vfs.c lock */
 #define CFN_MAX_MBFID       8
 #define CFN_MAX_PORID       4
 #define CFN_MAX_MPLID       2

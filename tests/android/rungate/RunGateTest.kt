@@ -106,6 +106,44 @@ fun main() {
     // B2: an unknown network closes the B5 gate even while charging
     check("B2-b5-gate-unknown-closed", !B5Gate.allowed(true, B5Gate.Net.UNKNOWN), "unknown+charging opened")
 
+    // R1: "Save & relight" on a running node. Any changed value needs a restart;
+    // the same values, or no kernel yet, do not.
+    run {
+        val p = BootParams(5, "relay", 7400, "k", false)
+        val changed = listOf(p.copy(nodeId = 9), p.copy(relayHost = "new"), p.copy(relayPort = 1),
+                             p.copy(relayKey = "k2"), p.copy(lanOn = true))
+        val all = changed.all { BootParams.restartNeeded(p, it) }
+        val none = !BootParams.restartNeeded(p, p.copy()) && !BootParams.restartNeeded(null, p)
+        check("R1-new-settings-restart-the-node", all && none, "changed=$all same=$none")
+    }
+    // R2: only ids the cluster has a row for
+    check("R2-node-id-range", listOf(-3, 0, 1, 63, 64, 300).filter { BootParams.nodeIdOk(it) } == listOf(1, 63),
+          "accepted ids outside 1..63")
+
+    // L1: nobody reads the log for a long time -> what waits stays capped, newest kept
+    LogRing(100).let { r ->
+        for (i in 1..1000) r.append("line $i\n")
+        val d = r.drain()
+        check("L1-unread-log-capped", d.length == 100 && d.endsWith("line 1000\n") && r.drain() == "", "len=${d.length}")
+    }
+    // L2: the page seeds itself with the snapshot, then tails: no text twice
+    LogRing(100).let { r ->
+        r.append("old ")
+        val s = r.snapshot()
+        r.append("new")
+        val d = r.drain()
+        check("L2-snapshot-then-tail-once", s == "old " && d == "new", "snapshot='$s' drain='$d'")
+    }
+    // L3: a character cut between two reads comes out whole, at every cut
+    run {
+        val b = "a灯す😀z".toByteArray()
+        val ok = (0..b.size).all { cut ->
+            val u = Utf8Stream()
+            u.decode(b, cut) + u.decode(b.copyOfRange(cut, b.size), b.size - cut) == "a灯す😀z"
+        }
+        check("L3-utf8-cut-between-reads", ok, "a cut character was replaced")
+    }
+
     println("[rungate] $passes passed, $fails failed")
     exitProcess(if (fails == 0) 0 else 1)
 }

@@ -8,6 +8,7 @@
  *   D1 a first write of a new name reads back
  *   D2 a second write of the same name returns 0 and reads back the NEW bytes
  *   D3 no "<name>.tmp" is left behind
+ *   D4 0x1A and CR LF read back as they were written (the read is binary)
  * (pfs_dur_move_aside and node_ident.c's move_aside keep the plain rename on
  * purpose: they must not replace an existing target.)
  * CI: the windows-durable job (windows-latest). Negative -DPFS_DUR_NC_WIN_RENAME
@@ -52,6 +53,11 @@ int main(void)
     char tmp[600]; struct stat st;
     snprintf(tmp, sizeof tmp, "%s/node.incarn.tmp", getenv("PKERNEL_PFS_DIR"));
     check(stat(tmp, &st) != 0, "D3", "no node.incarn.tmp is left behind");
+    int w4 = pfs_dur_write("node.incarn", "\x1a\x00\r\n\x1a\x07", 6);
+    memset(b, 0, sizeof b);
+    int r4 = pfs_dur_read("node.incarn", b, sizeof b);
+    printf("  wrote 6 bytes with 0x1A and CR LF, read %d\n", r4);
+    check(w4 == 0 && r4 == 6 && !memcmp(b, "\x1a\x00\r\n\x1a\x07", 6), "D4", "0x1A and CR LF read back unchanged");
     printf("[dur-overwrite] %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;
 }

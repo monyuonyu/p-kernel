@@ -146,6 +146,19 @@ check RNG0-A64     ../sysdepend/aarch64_virt/cpu_cntl.c  1 'knl_ctxtsk != NULL &
 #     ビルドは通り、起動で落ちる（tests/aarch64/run_fp_bare.sh が赤、監査-41 の M3）。
 #     アンカーの空白はタブ（ベンダの書き方のまま）。
 check FP-A64-DORMANT ../sysdepend/aarch64_virt/cpu_task.h  1 '#define DORMANT_STACK_SIZE	192'
+# --- 2026-12-23（持ち物リスト §7.28）: 上流にもある不具合の直し。どれも消えて
+#     ビルドは通る。TMO-WRAP は tkconf D5 と tests/host/run_timer_unit.sh の U1、
+#     RR-ROT は同 U3、BOUNDS は tkconf B13・P10 が赤になる。残り2つに試験は無い。
+check TMO-WRAP     timer.h       1 '(0x7FFFFFFF - TIMER_PERIOD)'
+check RR-ROT       timer.c       1 'knl_rotate_ready_queue(knl_ctxtsk->priority)'
+check BOUNDS-MBF   messagebuf.c  1 'CHECK_PAR(bufsz >= 0)'
+check BOUNDS-MPF   mempfix.c     1 'pk_cmpf->mpfcnt <= 0x7fffffff / blfsz'
+check BOUNDS-IMAL  memory.c      1 'size > (SZ)MAX_ALLOCATE'
+check MBF-DELATR   messagebuf.c  1 'memattr = mbfcb->mbfatr'
+# --- RPI3（2026-12-23）: aarch64_virt は RPi 3 の像とも共用。分岐が消えても
+#     リンクは通り、起動前に止まる（tests/aarch64/run_rpi3_boot.sh が赤）。
+check RPI3-RAM     ../../include/sys/sysdepend/aarch64_virt/sysdef.h 1 '#ifdef BOARD_RPI3'
+check RPI3-IRQ     ../sysdepend/aarch64_virt/interrupt.c 1 '#ifdef BOARD_RPI3'
 
 echo
 echo "pass=$pass lost=$fail"

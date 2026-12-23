@@ -288,7 +288,7 @@ LOCAL void knl_immediate_call_cychdr( CYCCB *cyccb )
  * @return	生成した周期ハンドラのID、またはエラーコード
  * @retval	E_LIMIT	周期ハンドラ数が上限（NUM_CYCID）を超過
  * @retval	E_RSATR	不正な属性を指定
- * @retval	E_PAR	cychdr が NULL、または cyctim の値が不正
+ * @retval	E_PAR	cychdr が NULL、または cyctim / cycphs の値が不正
  */
 SYSCALL ID tk_cre_cyc( CONST T_CCYC *pk_ccyc )
 {
@@ -310,6 +310,7 @@ SYSCALL ID tk_cre_cyc( CONST T_CCYC *pk_ccyc )
 	CHECK_PAR(pk_ccyc->cychdr != NULL);
 	CHECK_PAR(pk_ccyc->cyctim > 0);
 	CHECK_RELTIM(pk_ccyc->cyctim);
+	CHECK_RELTIM(pk_ccyc->cycphs);
 
 	BEGIN_CRITICAL_SECTION;
 	/* FreeQue から管理ブロックを獲得 */

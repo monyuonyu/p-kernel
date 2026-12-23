@@ -69,6 +69,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: check_parity.sh (Android .so + host x86_64<->aarch64 module lists)
         run: tools/android/check_parity.sh
+      # values-*/strings.xml are generated: a string added by hand to one of them
+      # would be lost at the next run of the generator.
+      - name: gen_strings.py leaves the tree unchanged
+        run: |
+          python3 tools/android/gen_strings.py
+          git diff --exit-code -- android/app/src/main/res
       # Android run-gate decision (RunGate.kt, pure Kotlin — no Android SDK):
       # the owner's 灯す pierce must survive the sticky battery tick (the CI
       # emulator smoke red of run 44774377700). Lives here, not in the advisory
@@ -77,7 +83,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: RunGate unit + 5 negatives (tests/android/run_gate_unit.sh)
+      - name: RunGate unit + 8 negatives (tests/android/run_gate_unit.sh)
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o /tmp/kc.zip \
@@ -86,11 +92,12 @@ jobs:
           unzip -q /tmp/kc.zip -d /tmp/kc
           export KOTLINC=/tmp/kc/kotlinc/bin/kotlinc
           bash tests/android/run_gate_unit.sh
-          for m in nc_ignore_pierce nc_never_clear nc_pierce_always nc_b5_no_charging nc_b5_unknown_open; do
+          for m in nc_ignore_pierce nc_never_clear nc_pierce_always nc_b5_no_charging nc_b5_unknown_open \
+                   nc_no_restart nc_log_uncapped nc_log_twice; do
             rc=0; bash tests/android/run_gate_unit.sh "$m" || rc=$?
             if [ "$rc" != 1 ]; then echo "negative $m: rc=$rc (want 1)"; exit 1; fi
           done
-          echo "RunGate: real PASS, 5 negatives red"
+          echo "RunGate: real PASS, 8 negatives red"
 
   vendor-patch-inventory:
     # gap-ledger 行 VENDOR-PATCH-LOSS への第2の梯子段(2026-08-12 のゲートは
@@ -252,6 +259,15 @@ jobs:
           FPB_EXTRA=-DPK_FP_NO_CRSAVE bash tests/aarch64/run_fp_bare.sh | tee fpb_nocr.log || true
           grep -aq '^\[fpb\] FAIL F6' fpb_nocr.log
           if grep -aqE '^\[fpb\] FAIL (F3|F5)' fpb_nocr.log; then echo "F3/F5 red too"; exit 1; fi
+      # 2026-12-23: the RPi 3 image had only been linked since the 3.0 swap and
+      # stopped before the shell; and the RTL8139 drivers against raw frames
+      # (one frame above 1514 bytes stopped all reception). About 1 min together.
+      - name: Raspberry Pi 3 image reaches the shell on QEMU raspi3b
+        run: bash tests/aarch64/run_rpi3_boot.sh
+      - name: RTL8139 receive ring and padding on bare x86 + AArch64
+        run: |
+          bash tests/x86/run_rtl8139_rx.sh x86
+          bash tests/x86/run_rtl8139_rx.sh aarch64
       - name: contract suite v2 on bare x86 (plain green, 11 NCs red)
         run: bash tests/x86/run_tk_conform.sh
       - name: contract suite v2 on bare AArch64 (plain green, 11 NCs red)
@@ -827,6 +843,13 @@ jobs:
         run: |
           timeout 120 tests/host/run_relay_unicast.sh | tee relay_unicast.log
           grep -aF '[relay-unicast] CERT ALL PASS (4 links)' relay_unicast.log
+      # [relay-xport]: UDP / TCP relay links with one nonce counter, reconnect,
+      # contact that expires; [lan-mesh] net_lan.c; [sio] a slow terminal.
+      # ~25 s, x86_64 and aarch64 copies, no kernel.
+      - name: Relay transport, LAN and console unit tests
+        run: |
+          timeout 180 tests/host/run_relay_xport.sh | tee relay_xport.log
+          grep -aF '[relay-xport] CERT ALL PASS (2 arch copies)' relay_xport.log
       - name: Scaling-law society-of-minds ensemble cert (scaling-law.md §6)
         run: |
           cd boot/linux_x86_64
@@ -2780,7 +2803,7 @@ jobs:
           cd boot/linux
           timeout 120 sh -c "printf 'tkconf\nexit\n' | \
             qemu-aarch64 -L /usr/aarch64-linux-gnu ./p-kernel" | tee tkconf_a64.log
-          grep -aF '[tkc] 133 PASS / 0 FAIL' tkconf_a64.log
+          grep -aF '[tkc] 137 PASS / 0 FAIL' tkconf_a64.log
       - name: compute pool under the exit dispatch on hosted aarch64 (BLOCKING)
         # Advisory until 2026-11-30 (1 hang in 15 local runs, cause not found);
         # BLOCKING from 2026-11-22: 230/230 PASS, 0 hangs in this job's image
@@ -2905,7 +2928,8 @@ jobs:
         # Last in the job: `make rpi3` starts with `make clean`. The RPi3
         # link was broken from MC-2.1 (06-20) to 2026-10-04 unnoticed
         # (mc2_smp.c needs _stack_top_cpu1..3, linker.rpi3.ld had none).
-        # Booting on the real board is not tested here.
+        # Its boot is tested in tk-conform's run_rpi3_boot.sh (QEMU), not on
+        # the real board.
         run: make -C boot/aarch64 rpi3
 
   ring3-survival:
@@ -5344,11 +5368,17 @@ jobs:
     # dispatch doesn't complete under software-only QEMU" shape already on
     # record for run_smp0.sh at the time (14/15 red on GitHub Actions; that
     # turned out to be a real BKL race, fixed 2026-11-19, smp0 is blocking
-    # since 2026-11-20 -- whether smp2-5 share it is not measured) -- NOT wired here, deliberately, per BACKLOG D5 and
+    # since 2026-11-20). 2026-12-23: the cause of smp2-5 was another one, the
+    # dispatcher on CPU 1 taking CPU 0's schedtsk (cpu_support.S); with that fixed
+    # smp2 is green and wired below, and the certs of smp3 and smp4 PASS; what
+    # is red there is the scripts' own controls (smp3: its deadlock falsifier
+    # fails with rc=-7 instead of hanging, and it pins an old .text sha; smp4:
+    # its race falsifier does not disturb the hash). smp5 half (ii) needs the
+    # cross-CPU wake-up hook, which the 3.0 core does not call. NOT wired here, per BACKLOG D5 and
     # pkernel-baton.md's judgment-pending list. continue-on-error mirrors
     # run_smp0.sh's own precedent: these are QEMU-TCG-only aarch64 SMP certs on
     # a runner class already shown to be unreliable for this shape of test.
-    name: "MC-2 SMP-partition certs + ②.1a cross-preempt (aarch64 QEMU, run_mc2_*.sh / run_smp1.sh)"
+    name: "MC-2 SMP-partition certs + ②.1a cross-preempt (aarch64 QEMU, run_mc2_*.sh / run_smp1.sh / run_smp2.sh)"
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # BLOCKING from 2026-11-22 (advisory until 2026-11-30, the precedent above):
@@ -5374,6 +5404,10 @@ jobs:
         env:
           SMP1_TIMEOUT: 45
         run: sh tests/aarch64/run_smp1.sh
+      - name: run_smp2.sh (②.2a [smp-2tasks-prod] two real tasks on two CPUs, -smp 8)
+        env:
+          SMP2_TIMEOUT: 45
+        run: sh tests/aarch64/run_smp2.sh
 
   distributed-samples-localhost-2:
     # 2026-09-24, second batch of the never-wired samples (BACKLOG D5-e):
@@ -5653,6 +5687,16 @@ jobs:
           # which is still the negative's meant 1 here (run 44808383332 went
           # red right after the PASS line above). Say the step's own verdict.
           exit 0
+      - name: sock_errno_test (the Winsock shim sets errno; galaxy_posix.c as is)
+        shell: pwsh
+        run: |
+          gcc -O1 -std=gnu11 -Wno-incompatible-pointer-types `
+            -include arch/windows/x86_64/win_predef.h -idirafter arch/windows/x86_64/compat `
+            -o sock_errno.exe tests/windows/sock_errno_test.c `
+            arch/linux/x86_64/galaxy_posix.c arch/windows/x86_64/net_win.c -lws2_32
+          if ($LASTEXITCODE -ne 0) { Write-Output "build FAILED"; exit 1 }
+          ./sock_errno.exe
+          if ($LASTEXITCODE -ne 0) { Write-Output "sock_errno_test FAILED"; exit 1 }
       - name: fiber_fpctl (no flags, float, and the leak negative)
         shell: pwsh
         run: |
@@ -5987,10 +6031,38 @@ jobs:
       # What a peer sends must not write outside /shared, take a closed port or lose TCP
       # bytes (host unit tests of sfs.c and netstack.c, bare-metal code), and SWIM's
       # indirect probe must save a node that only a helper can reach.
-      - name: Receive paths of sfs and netstack, SWIM indirect probe
+      - name: Receive paths of sfs and netstack, mesh units (routing, gossip, replica, raft), SWIM indirect probe
         run: |
           bash tests/host/run_net_rx_unit.sh
+          bash tests/host/run_mesh_unit.sh
+          bash tests/host/run_timer_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
+      # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real
+      # round-trip (mouthd + a fake slow curl, localhost only) and what its cert
+      # leaves behind, the resident baby kept across corpora, tiers and writers.
+      - name: LLM tier host units (gguf, frontier mouth, resident baby)
+        run: timeout 300 bash tests/host/run_llm_unit.sh
+      # The bare x86 file system on a RAM disk: names longer than 8.3, a full or failing
+      # disk, a rename onto itself, what a reboot finds again (fat32.c, vfs.c, fs_ssy.c,
+      # persist.c, ide.c whole, no QEMU), and the stack frames of sfs.c.
+      - name: "File system of the bare x86 kernel (host unit tests)"
+        run: bash tests/host/run_x86_fs.sh
+      # heal, interocept, tensor, kdds, chat, mem_store, ga and ed25519 as host unit tests
+      # (~20 s), then one node: a noted event leaves the trained brain alone, signed
+      # weights install, and self-tests give the adopted signers back (~15 s).
+      - name: Cell units and the trained brain ([cell-unit], [cell-brain])
+        run: |
+          timeout 300 bash tests/host/run_cell_unit.sh
+          timeout 260 bash tests/host/run_cell_brain.sh
+      # The mind's teach receive, its files (mind.fq v1 and v2, a restart without
+      # weights), the conflict ring and a peer's weight chunks: r3_incontext.c in
+      # a host unit test with ASan and UBSan. Seconds.
+      - name: The mind's receive paths and files ([mind-unit])
+        run: bash tests/host/run_r3_mind_unit.sh
+      # Shared buffers of p-fs, dead replica holders, stuck or stale answers of dtr and drpc,
+      # moe's score, the self lineage: host unit tests of the real arch/common files.
+      - name: Store, protect, dtr, drpc, dproc unit tests
+        run: timeout 300 bash tests/host/run_store_unit.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).

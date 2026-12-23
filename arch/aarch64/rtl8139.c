@@ -49,9 +49,8 @@ IMPORT void gic_enable_irq(UINT intid);
 #define RCR_AB          (1u << 3)
 #define RCR_APM         (1u << 1)
 #define RCR_AM          (1u << 2)
-#define RCR_WRAP        (1u << 7)
 #define RCR_MXDMA_UNL  (7u << 8)
-#define RCR_RBLEN_8K   (0u << 11)
+#define RCR_RBLEN_16K  (1u << 11)
 #define RCR_RXFTH_NONE (7u << 13)
 
 #define TCR_IFG_DEF     (3u << 24)
@@ -66,7 +65,8 @@ IMPORT void gic_enable_irq(UINT intid);
 /* Buffers (static, identity-mapped: physical == virtual under QEMU)   */
 /* ------------------------------------------------------------------ */
 
-#define RX_BUF_LEN   (8192 + 16 + 1500)
+#define RX_RING_LEN  16384                  /* power of 2, = RBLEN     */
+#define RX_BUF_LEN   (RX_RING_LEN + 16)     /* 16: asked for by the chip */
 #define TX_BUF_LEN   1536
 #define TX_NUM       4
 
@@ -167,12 +167,11 @@ ER rtl8139_send(const UB *data, UH len)
 {
     if (!rtl_initialized) return E_NOEXS;
     if (len > TX_BUF_LEN)  return E_PAR;
-    if (len < 60) len = 60;
 
     INT idx = tx_cur;
 
     for (UH i = 0; i < len; i++) tx_buf[idx][i] = data[i];
-    for (UH i = len; i < 60; i++) tx_buf[idx][i] = 0;
+    for (; len < 60; len++) tx_buf[idx][len] = 0;   /* Ethernet minimum */
 
     /* RTL8139 DMA is 32-bit. Cast 64-bit kernel pointer to 32-bit phys
      * address — safe while kernel RAM stays within the low 4 GB. */
@@ -184,32 +183,66 @@ ER rtl8139_send(const UB *data, UH len)
     return E_OK;
 }
 
+/* One byte of the RX ring; the chip continues a frame at the ring start. */
+static inline UB rx_byte(INT pos)
+{
+    return ((volatile UB *)rx_buf)[pos & (RX_RING_LEN - 1)];
+}
+
+/* RX ring mode. No WRAP bit: with it the chip writes a frame past the ring
+ * end in one piece, as far as the frame is long. */
+static void rx_config(void)
+{
+    wrl(R_RCR, RCR_AB | RCR_APM | RCR_AM |
+               RCR_MXDMA_UNL | RCR_RBLEN_16K | RCR_RXFTH_NONE);
+}
+
+/* Drop everything in the ring; both read and write position go back to 0. */
+static void rx_restart(void)
+{
+    wrb(R_CMD, CMD_TE);
+    wrb(R_CMD, (UB)(CMD_RE | CMD_TE));
+    rx_config();
+    rx_pos = 0;
+    wrw(R_CAPR, 0xFFF0);
+}
+
 INT rtl8139_recv(UB *buf, INT maxlen)
 {
-    UH cbr = rdw(R_CBR);
-    if ((UH)(rx_pos & 0xFFFF) == cbr) return 0;
+    for (;;) {
+        /* Bytes the chip has written and we have not read (0 = empty) */
+        UW avail = (UW)(rdw(R_CBR) - rx_pos) & (RX_RING_LEN - 1);
+        if (avail == 0) return 0;
 
-    volatile UH *hdr = (volatile UH *)(rx_buf + rx_pos);
-    UH status = hdr[0];
-    UH pktlen = (UH)(hdr[1] - 4);
+        /* Packet header: 2-byte status + 2-byte length (includes 4-byte CRC) */
+        UH status = (UH)(rx_byte(rx_pos)     | (rx_byte(rx_pos + 1) << 8));
+        UH rawlen = (UH)(rx_byte(rx_pos + 2) | (rx_byte(rx_pos + 3) << 8));
+        UW used   = ((UW)rawlen + 4 + 3) & ~3u;     /* DWORD aligned */
 
-    if (!(status & 0x0001) || pktlen == 0 || pktlen > 1514) {
-        rx_pos = (rx_pos + 4 + 3) & ~3;
-        if (rx_pos >= 8192) rx_pos -= 8192;
+        /* No ROK, or a length the ring can not hold now: the read position is
+         * not a packet header. Where the next one starts is unknown, so empty
+         * the ring and start again. */
+        if (!(status & 0x0001) || rawlen <= 4 || used > avail) {
+            rx_restart();
+            return 0;
+        }
+
+        INT pktlen = rawlen - 4;                    /* strip CRC */
+        INT n = 0;
+
+        /* A frame too long for us (an 802.1Q-tagged full frame is 1518 bytes)
+         * is skipped as a whole, and the loop goes on to the next one:
+         * returning 0 would end the caller's drain loop. */
+        if (pktlen <= 1514) {
+            n = (pktlen < maxlen) ? pktlen : maxlen;
+            for (INT i = 0; i < n; i++) buf[i] = rx_byte(rx_pos + 4 + i);
+        }
+
+        rx_pos = (INT)(((UW)rx_pos + used) & (RX_RING_LEN - 1));
         wrw(R_CAPR, (UH)((rx_pos - 16) & 0xFFFF));
-        return 0;
+
+        if (n > 0) return n;
     }
-
-    if (pktlen > (UH)maxlen) pktlen = (UH)maxlen;
-
-    const UB *src = (const UB *)(rx_buf + rx_pos + 4);
-    for (UH i = 0; i < pktlen; i++) buf[i] = src[i];
-
-    rx_pos = (rx_pos + 4 + hdr[1] + 3) & ~3;
-    if (rx_pos >= 8192) rx_pos -= 8192;
-    wrw(R_CAPR, (UH)((rx_pos - 16) & 0xFFFF));
-
-    return (INT)pktlen;
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,8 +364,7 @@ ER rtl8139_init(ID sem)
     wrl(R_MAR,   0xFFFFFFFFu);
     wrl(R_MAR+4, 0xFFFFFFFFu);
 
-    wrl(R_RCR, RCR_AB | RCR_APM | RCR_AM |
-               RCR_MXDMA_UNL | RCR_RBLEN_8K | RCR_RXFTH_NONE | RCR_WRAP);
+    rx_config();
     wrl(R_TCR, TCR_IFG_DEF | TCR_MXDMA_2048);
 
     /* Enable RX + TX */

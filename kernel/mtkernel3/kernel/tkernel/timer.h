@@ -65,7 +65,13 @@ Inline SYSTIM knl_toSYSTIM( LSYSTIM ltime )
  */
 typedef	UW	ABSTIM;
 
-#define ABSTIM_DIFF_MIN  (0x7FFFFFFF)
+/*
+ * 32ビットの周回のうち「到達済み」とみなす幅。残りが「未到達」の幅になる。
+ * 待ち時間の上限 0x7FFFFFFF には登録時に TIMER_PERIOD が加わるので、その分を
+ * 「未到達」の側へ回す。回さないと、最も長い待ちがキューの先頭に入り、
+ * 後ろに並ぶ全イベントが約 24.8 日止まる。
+ */
+#define ABSTIM_DIFF_MIN  (0x7FFFFFFF - TIMER_PERIOD)
 
 /**
  * @brief	絶対時間の到達判定

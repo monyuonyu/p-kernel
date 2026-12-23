@@ -88,7 +88,7 @@ typedef struct {
 
 /* Return codes. */
 #define LM_OK          0
-#define LM_E_META    (-1)   /* a required metadata key is missing      */
+#define LM_E_META    (-1)   /* a metadata key is missing or impossible */
 #define LM_E_TENSOR  (-2)   /* a required tensor is missing / wrong    */
 #define LM_E_OOM     (-3)   /* malloc failed                           */
 #define LM_E_TYPE    (-4)   /* unexpected tensor type (need Q8_0/F32)  */

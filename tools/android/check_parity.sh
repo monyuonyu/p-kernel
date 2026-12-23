@@ -108,13 +108,14 @@ mk_list() {
 }
 # alias: same robust extractor handles inline single/multi-line lists too.
 mk_inline() { mk_list "$1" "${2:-$MK}"; }
-# CMake: pull a `set(NAME ... )` block, take the basename of each path.
+# CMake: pull a `set(NAME ... )` block, take the basename of each path
+# (without comments: a commented-out source is not built).
 cm_list() {
     awk -v var="$1" '
         $0 ~ "^set\\("var"($| )" {f=1; next}
         f && /^\)/ {f=0}
         f { print }
-    ' "$CM" | sed -E 's@.*/@@; s@[ )]@@g' | grep -E '\.(c|S)$' | sort -u
+    ' "$CM" | sed -E 's@#.*@@; s@.*/@@; s@[ )]@@g' | grep -E '\.(c|S)$' | sort -u
 }
 
 # --- compare one section --------------------------------------------------

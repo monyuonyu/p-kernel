@@ -157,6 +157,21 @@ INT sign_allow_count(void) { return allow_n; }
 
 void sign_allow_clear(void) { allow_n = 0; }
 
+/* The self-tests run on the live list. Take what the operator adopted aside
+ * and give it back at the end: an empty list means "unsigned is accepted"
+ * (genome_verify_required), so a test must not leave it empty. */
+void sign_allow_save(SIGN_ALLOW_SAVE *s)
+{
+    sg_memcpy(s->pk, allow_pk, sizeof allow_pk);
+    s->n = allow_n;
+}
+
+void sign_allow_restore(const SIGN_ALLOW_SAVE *s)
+{
+    sg_memcpy(allow_pk, s->pk, sizeof allow_pk);
+    allow_n = s->n;
+}
+
 /* ------------------------------------------------------------------ */
 /* the signed artifact manifest (selfc unit + genome weights; §4.2/§4.3) */
 /* ------------------------------------------------------------------ */
@@ -364,6 +379,8 @@ static INT gate_unit(void)
     derive_kp(42, evil_pk,   evil_sk);
     pfs_id_compute(unit_src, (UW)sizeof unit_src, unit_id);
 
+    static SIGN_ALLOW_SAVE kept;
+    sign_allow_save(&kept);
     sign_allow_clear();   /* start from a clean allowlist */
 
     /* (1) UNSIGNED / not-adopted: must REFUSE. We model "unsigned" as: no
@@ -406,7 +423,7 @@ static INT gate_unit(void)
           } else sg_puts("  poisoned unit body: REFUSED (content-id binds)\r\n"); }
     }
 
-    sign_allow_clear();
+    sign_allow_restore(&kept);
     sg_puts(ok ? "[sign-unit] PASS\r\n" : "[sign-unit] FAIL\r\n");
     return ok;
 }

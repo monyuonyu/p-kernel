@@ -58,7 +58,13 @@
 /*
  * システムメモリ領域の上端（hw_setting.c が knl_lowmem_limit に設定）
  *	QEMU virt: RAM は 0x40000000 起点、256MB 構成の既定で 0x50000000。
+ *	RPi 3: RAM は 0 起点。末尾は GPU の取り分（既定 64〜76MB）、
+ *	0x3F000000 からは周辺装置なので、その手前で止める。
  */
+#ifdef BOARD_RPI3
+#define AARCH64_SYSTEMAREA_END	(0x3B000000UL)
+#else
 #define AARCH64_SYSTEMAREA_END	(0x50000000UL)
+#endif
 
 #endif /* __SYS_SYSDEF_DEPEND_H__ */

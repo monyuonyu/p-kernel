@@ -9,6 +9,8 @@
  *    - the fixed-width typedefs below replace <stdint.h> (identical widths);
  *    - randombytes removed (keygen entropy is the caller's; signing has none);
  *    - the RFC 8032 §7.1 KAT self-test appended;
+ *    - crypto_sign / crypto_sign_open are detached (sig and msg apart) and hash
+ *      the two parts with crypto_hash2, so no message buffer is shared by tasks;
  *    - (2026-11-08, hosted only, #ifdef _TK_HOSTED_LIBC_ at the bottom) X25519,
  *      written out from TweetNaCl's crypto_scalarmult for the ark entry. The
  *      bare .text does not change (measured in the commit that added it).
@@ -142,6 +144,28 @@ static int crypto_hash(u8 *out,const u8 *m,u64 n)
   for (i = 0;i < 64;++i) out[i] = h[i];
 
   return 0;
+}
+
+/* H(a || b), the two parts not joined in memory (crypto_sign / _open below) */
+static void crypto_hash2(u8 *out,const u8 *a,u64 an,const u8 *b,u64 bn)
+{
+  u8 h[64],x[256];
+  u64 i,k = 0,n = an + bn;
+
+  for (i = 0;i < 64;++i) h[i] = iv[i];
+  for (i = 0;i < n;++i) {
+    x[k++] = i < an ? a[i] : b[i - an];
+    if (k == 128) { crypto_hashblocks(h,x,128); k = 0; }
+  }
+  for (i = k;i < 256;++i) x[i] = 0;
+  x[k] = 128;
+
+  k = k < 112 ? 128 : 256;
+  x[k-9] = (u8)(n >> 61);
+  ts64(x+k-8,n<<3);
+  crypto_hashblocks(h,x,k);
+
+  for (i = 0;i < 64;++i) out[i] = h[i];
 }
 
 /* ------------------------------------------------------------------------ *
@@ -422,7 +446,10 @@ static void crypto_sign_keypair_from_seed(u8 *pk,u8 *sk,const u8 *seed)
   for (i = 0;i < 32;++i) sk[32 + i] = pk[i];
 }
 
-static void crypto_sign(u8 *sm,u64 *smlen,const u8 *m,u64 n,const u8 *sk)
+/* Detached: sig = R || S. TweetNaCl builds sig||msg in one buffer; that buffer
+ * had to be static here, and a task switched in by the timer in the middle of
+ * a sign or verify overwrote it. Hashing the parts needs no such buffer. */
+static void crypto_sign(u8 sig[64],const u8 *m,u64 n,const u8 *sk)
 {
   u8 d[64],h[64],r[64];
   i64 i,j,x[64];
@@ -433,23 +460,19 @@ static void crypto_sign(u8 *sm,u64 *smlen,const u8 *m,u64 n,const u8 *sk)
   d[31] &= 127;
   d[31] |= 64;
 
-  *smlen = n+64;
-  for (i = 0;i < (i64)n;++i) sm[64 + i] = m[i];
-  for (i = 0;i < 32;++i) sm[32 + i] = d[32 + i];
-
-  crypto_hash(r, sm+32, n+32);
+  crypto_hash2(r, d+32,32, m,n);
   reduce(r);
   scalarbase(p,r);
-  pack(sm,p);
+  pack(sig,p);
 
-  for (i = 0;i < 32;++i) sm[i+32] = sk[i+32];
-  crypto_hash(h,sm,n + 64);
+  for (i = 0;i < 32;++i) sig[i+32] = sk[i+32];
+  crypto_hash2(h, sig,64, m,n);
   reduce(h);
 
   for (i = 0;i < 64;++i) x[i] = 0;
   for (i = 0;i < 32;++i) x[i] = (u64) r[i];
   for (i = 0;i < 32;++i) for (j = 0;j < 32;++j) x[i+j] += h[i] * (u64) d[j];
-  modL(sm + 32,x);
+  modL(sig + 32,x);
 }
 
 static int unpackneg(gf r[4],const u8 p[32])
@@ -488,36 +511,24 @@ static int unpackneg(gf r[4],const u8 p[32])
   return 0;
 }
 
-static int crypto_sign_open(u8 *m,u64 *mlen,const u8 *sm,u64 n,const u8 *pk)
+static int crypto_sign_open(const u8 sig[64],const u8 *m,u64 n,const u8 *pk)
 {
   int i;
-  u8 t[32],h[64];
+  u8 t[32],h[64],a[64];
   gf p[4],q[4];
-
-  *mlen = (u64)-1;
-  if (n < 64) return -1;
 
   if (unpackneg(q,pk)) return -1;
 
-  for (i = 0;i < (int)n;++i) m[i] = sm[i];
-  for (i = 0;i < 32;++i) m[i+32] = pk[i];
-  crypto_hash(h,m,n);
+  for (i = 0;i < 32;++i) { a[i] = sig[i]; a[i+32] = pk[i]; }
+  crypto_hash2(h, a,64, m,n);
   reduce(h);
   scalarmult(p,q,h);
 
-  scalarbase(q,sm + 32);
+  scalarbase(q,sig + 32);
   add(p,q);
   pack(t,p);
 
-  n -= 64;
-  if (crypto_verify_32(sm, t)) {
-    for (i = 0;i < (int)n;++i) m[i] = 0;
-    return -1;
-  }
-
-  for (i = 0;i < (int)n;++i) m[i] = sm[i + 64];
-  *mlen = n;
-  return 0;
+  return crypto_verify_32(sig, t) ? -1 : 0;
 }
 
 /* ------------------------------------------------------------------------ *
@@ -536,18 +547,16 @@ void ed25519_keypair_from_seed(const unsigned char seed[32],
   crypto_sign_keypair_from_seed(pk_out, sk_out, (const u8 *)seed);
 }
 
-/* Detached sign. TweetNaCl produces sig||msg; we build it on a bounded
- * stack scratch then copy out the 64-byte signature. msg_len is bounded by
- * the caller (manifests/entries are small, <= a few hundred bytes); the
- * scratch is sized for that. */
+/* Detached sign. The bound is the contract callers were given when the message
+ * was copied; both functions refuse beyond it (SEC-SIGN-TRUNC). No state here
+ * is shared: a task may sign or verify while another is in the middle of it. */
 #define ED25519_MAX_MSG  4096
 
 int ed25519_sign(unsigned char sig_out[64],
                  const unsigned char *msg, size_t msg_len,
                  const unsigned char sk[64])
 {
-  static u8 sm[ED25519_MAX_MSG + 64];   /* static: not task stack (mem rule) */
-  u64 smlen;
+  u8 sig[64];                      /* sig_out may lie next to or in msg */
   size_t i;
   /* Fail-CLOSED on oversize, symmetric with ed25519_verify (:563): never
    * emit a signature over a TRUNCATED message — a signer and verifier must
@@ -555,8 +564,8 @@ int ed25519_sign(unsigned char sig_out[64],
    * 2026-06-13.) sig_out is left untouched so a caller that ignores the
    * return value still cannot ship a stale/partial signature. */
   if (msg_len > ED25519_MAX_MSG) return 0;
-  crypto_sign(sm, &smlen, msg, (u64)msg_len, sk);
-  for (i = 0;i < 64;++i) sig_out[i] = sm[i];
+  crypto_sign(sig, msg, (u64)msg_len, sk);
+  for (i = 0;i < 64;++i) sig_out[i] = sig[i];
   return 1;
 }
 
@@ -564,16 +573,8 @@ int ed25519_verify(const unsigned char sig[64],
                    const unsigned char *msg, size_t msg_len,
                    const unsigned char pk[32])
 {
-  static u8 sm[ED25519_MAX_MSG + 64];
-  static u8 m [ED25519_MAX_MSG + 64];
-  u64 mlen;
-  size_t i;
-  int rc;
   if (msg_len > ED25519_MAX_MSG) return 0;
-  for (i = 0;i < 64;++i)      sm[i] = sig[i];
-  for (i = 0;i < msg_len;++i) sm[64 + i] = msg[i];
-  rc = crypto_sign_open(m, &mlen, sm, (u64)(msg_len + 64), pk);
-  return rc == 0 ? 1 : 0;
+  return crypto_sign_open(sig, msg, (u64)msg_len, pk) == 0 ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------------ *

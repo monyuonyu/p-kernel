@@ -441,11 +441,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_LSEEK: {
-        if (IS_STD_FD(arg0)) return -1;
-        if (!vfs_ready) return -1;
-        UW off = (UW)arg1;
-        if (arg2 == 2) off = vfs_fsize(TO_VFS_FD(arg0));
-        return vfs_seek(TO_VFS_FD(arg0), off);
+        return fs_ssy_call(SYS_LSEEK, arg0, arg1, arg2);
     }
 
     case SYS_MKDIR: {
@@ -589,10 +585,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     /* lseek: Linux=#19, p-kernel=7 */
     case 19: {
-        INT fd = (INT)arg0;
-        W   off = arg1;
-        INT r = vfs_seek(fd, (INT)off);
-        return (r < 0) ? -1 : off;
+        return fs_ssy_call(SYS_LSEEK, arg0, arg1, arg2);
     }
 
     /* access: Linux=#33 — check if file is accessible */

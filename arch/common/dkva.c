@@ -600,6 +600,8 @@ ER dkva_infer(const float Q[DKVA_SEQ][DKVA_NH][DKVA_DH],
             for (INT d = 0; d < DKVA_DH; d++)
                 qpkt.Q[t][h][d] = Q[t][h][d];
 
+    fold_lock();              /* Q は起点ごとに 1 スロット: 先に出すと次の呼び手が上書きする。
+                               * g_fold もこの中で使う (下の fold_finish の後で解放) */
     kdds_pub(h_q_pub[me], &qpkt, (W)sizeof(qpkt));
     stat_req_sent++;
 
@@ -692,7 +694,6 @@ ER dkva_infer(const float Q[DKVA_SEQ][DKVA_NH][DKVA_DH],
                          &exp_cnt0, &rc_cnt0, &uncertain_cnt);
     }
 
-    fold_lock();              /* g_fold を使う間だけ (下の fold_finish で解放) */
     fold_reset(&g_fold);
     while (tmo_left > 0) {
         for (UB n = 0; n < DNODE_MAX; n++) {

@@ -92,6 +92,7 @@ static int moe_quiet = 0;
 /* 自分のスコア */
 static UW  my_total       = 0;
 static UW  my_correct[MOE_NUM_CLASSES];
+static UW  my_judged[MOE_NUM_CLASSES];   /* フィードバックを受けた回数 (正誤とも) */
 static UB  my_accuracy[MOE_NUM_CLASSES];
 
 /* K-DDS ハンドル (per-source score topics)
@@ -545,13 +546,11 @@ static pk_node_t select_expert(UB gate_class)
 
 static void update_my_accuracy(void)
 {
-    for (INT c = 0; c < MOE_NUM_CLASSES; c++) {
-        if (my_total == 0) {
-            my_accuracy[c] = 50;   /* デフォルト 50% */
-        } else {
-            my_accuracy[c] = (UB)((my_correct[c] * 100) / (my_total + 1));
-        }
-    }
+    /* 正誤の分かった推論だけで測る。推論回数 (my_total) で割ると、フィード
+     * バックの無いノードが 1 回推論しただけで 0% を広告し、働いたことのない
+     * ノード (50%) が選ばれ続ける。フィードバック無し = (0+1)/(0+2) = 50%。 */
+    for (INT c = 0; c < MOE_NUM_CLASSES; c++)
+        my_accuracy[c] = (UB)(((my_correct[c] + 1) * 100) / (my_judged[c] + 2));
 }
 
 /* ------------------------------------------------------------------ */
@@ -676,6 +675,7 @@ UB moe_infer(B temp, B hum, B press, B light)
 void moe_feedback(UB pred_class, UB true_class)
 {
     if (pred_class >= MOE_NUM_CLASSES) return;
+    my_judged[pred_class]++;
     if (pred_class == true_class)
         my_correct[pred_class]++;
 }
@@ -770,16 +770,19 @@ void moe_task(INT stacd, void *exinf)
 /* 初期化                                                              */
 /* ------------------------------------------------------------------ */
 
-void moe_init(void)
+/* スコアと反射状態を 0 へ戻す。K-DDS ハンドルには触れない: moe_task は起動時に
+ * 1 度しか開かないので、self-test がここで消すとスコア gossip が再起動まで
+ * 止まる。 */
+static void moe_state_reset(void)
 {
     my_total = 0;
     for (INT c = 0; c < MOE_NUM_CLASSES; c++) {
         my_correct[c]  = 0;
+        my_judged[c]   = 0;
         my_accuracy[c] = 50;   /* 初期値 50% */
     }
     for (INT n = 0; n < DNODE_MAX; n++) {
         score_valid[n]  = 0;
-        h_score_sub[n]  = -1;
         recent_pick[n]  = 0;   /* §8 ダンピング状態 */
         for (INT c = 0; c < MOE_NUM_CLASSES; c++) {
             util_ewma[n][c]  = 0;
@@ -791,6 +794,12 @@ void moe_init(void)
     moe_uptime_ms = 0;
     delib_at_ms   = 0;
     delib_count   = 0;
+}
+
+void moe_init(void)
+{
+    moe_state_reset();
+    for (INT n = 0; n < DNODE_MAX; n++) h_score_sub[n] = -1;
     h_score_pub = -1;
     mo_puts("[moe] initialized  classes="); mo_putdec(MOE_NUM_CLASSES); mo_puts("\r\n");
 }
@@ -1245,7 +1254,7 @@ static void sm_set(MOE_CAND *c, pk_node_t node, UB acc, UW rtt, INT press,
 static INT st_test_seam(void)
 {
     INT fails = 0;
-    moe_init();   /* 反射状態 (util_ewma/ewma_valid/incumbent/recent_pick) を 0 へ */
+    moe_state_reset();   /* 反射状態 (util_ewma/ewma_valid/incumbent/recent_pick) を 0 へ */
     mo_puts("[moe-seam] direct cert of moe_select_step — THE function"
             " select_expert() calls (production path), not a reconstruction\r\n");
 
@@ -1334,7 +1343,7 @@ static INT st_test_seam(void)
         mo_puts(" (= MOE_PICK_LOAD, §8 self-load applied by the real function)\r\n");
     }
 
-    moe_init();   /* テストが汚した反射状態を片付ける */
+    moe_state_reset();   /* テストが汚した反射状態を片付ける */
     if (fails == 0)
         mo_puts("[moe-seam] PASS (moe_select_step IS select_expert's selection"
                 " logic: highest-utility + hysteresis + region + §8 load)\r\n");
@@ -1674,7 +1683,7 @@ INT moe_support_route_test(void)
 
     moe_l1_herd(states, 1, cure,  gc);   /* CURE : fold STATE into routing      */
     moe_l1_herd(states, 0, blind, gc);   /* BLIND: control, no STATE fold       */
-    moe_init();                          /* tidy the reflex state the herds used */
+    moe_state_reset();                   /* tidy the reflex state the herds used */
 
     UW picks_stressed_cure  = cure[0];
     UW picks_active_cure    = cure[1] + cure[2];
@@ -1722,7 +1731,7 @@ INT moe_hibernate_route_test(void)
 
     moe_l1_herd(states, 1, cure,  gc);   /* CURE : fold STATE into routing      */
     moe_l1_herd(states, 0, blind, gc);   /* BLIND: control, no STATE fold       */
-    moe_init();                          /* tidy the reflex state the herds used */
+    moe_state_reset();                   /* tidy the reflex state the herds used */
 
     UW picks_hib_cure    = cure[0];
     UW picks_active_cure = cure[1] + cure[2];

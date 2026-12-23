@@ -221,7 +221,11 @@ LOCAL void win_switch_to(TCB *next)
 		next->tskctxb.ssp = win_fiber_create(sz, win_task_fiber_entry, next);
 	}
 	win_grave_sweep(next->tskctxb.ssp);
-	win_fiber_switch(next->tskctxb.ssp);
+	/* 唯一の実行可能タスクが自分の Fiber 上でアイドル待ちした後は、切替え先が
+	 * 自分自身になる。実行中の Fiber への SwitchToFiber は動作が保証されない。 */
+	if ( next->tskctxb.ssp != win_fiber_current() ) {
+		win_fiber_switch(next->tskctxb.ssp);
+	}
 }
 
 /* schedtsk が選ばれるまでアイドルで待つ共通ループ。 */

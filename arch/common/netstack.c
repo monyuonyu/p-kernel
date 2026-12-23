@@ -476,6 +476,7 @@ static void tcp_send_raw(struct tcp_conn *c, UB flags,
     static UB tcpbuf[20 + TCP_DATA_MAX];
     TCP_HDR *tcp = (TCP_HDR *)tcpbuf;
 
+    PK_NOSW_ENTER();                 /* pk_nosw.h: tcpbuf and snd_nxt (a writer's task, the net task's ACK) */
     tcp->src_port = htons(c->local_port);
     tcp->dst_port = htons(c->remote_port);
     tcp->seq      = htonl(c->snd_nxt);
@@ -496,6 +497,7 @@ static void tcp_send_raw(struct tcp_conn *c, UB flags,
     if (flags & TCP_SYN) c->snd_nxt++;  /* SYN occupies one seq num */
     if (flags & TCP_FIN) c->snd_nxt++;  /* FIN occupies one seq num */
     c->snd_nxt += data_len;
+    PK_NOSW_LEAVE();
 }
 
 /* Called from ip_input when IP proto == TCP */
@@ -556,12 +558,14 @@ static void tcp_input(const IP_HDR *iph, const UB *seg, INT seg_len)
         if (seq == c->rcv_nxt) {
             INT n = 0;
             if (data_len > 0) {
+                PK_NOSW_ENTER();         /* rx_buf / rx_len: tcp_read shifts them */
                 INT space = TCP_RX_BUF - (INT)c->rx_len;
                 n = data_len < space ? data_len : space;
                 for (INT i = 0; i < n; i++)
                     c->rx_buf[c->rx_len + i] = data[i];
                 c->rx_len  += (UW)n;
                 c->rcv_nxt += (UW)n;
+                PK_NOSW_LEAVE();
                 tcp_send_raw(c, TCP_ACK, NULL, 0);
                 tk_sig_sem(c->sem, 1);
             }
@@ -646,6 +650,16 @@ INT tcp_connect(UW ip, UH port, TCP_CONN **out)
         tk_wai_sem(c->sem, 1, 100);
         if (c->state == TCP_ESTABLISHED) { *out = c; return 0; }
         if (c->state == TCP_CLOSED || c->state == TCP_CLOSED_RST) break;
+        /* a SYN is lost on the wire, or dropped here while the ARP reply is
+         * pending (ip_send): send it again every second */
+        if (i % 10 == 9) {
+            PK_NOSW_ENTER();         /* the SYN-ACK may arrive in between */
+            if (c->state == TCP_SYN_SENT) {
+                c->snd_nxt--;
+                tcp_send_raw(c, TCP_SYN, NULL, 0);
+            }
+            PK_NOSW_LEAVE();
+        }
     }
     tcp_free(c);
     return -1;
@@ -673,11 +687,13 @@ INT tcp_read(TCP_CONN *c, UB *buf, INT maxlen, INT timeout_ms)
         tk_wai_sem(c->sem, 1, (TMO)wait);
         elapsed += wait;
     }
+    PK_NOSW_ENTER();                 /* the net task appends to rx_buf (tcp_input) */
     INT n = (INT)c->rx_len;
     if (n > maxlen) n = maxlen;
     for (INT i = 0; i < n; i++) buf[i] = c->rx_buf[i];
     for (INT i = n; i < (INT)c->rx_len; i++) c->rx_buf[i - n] = c->rx_buf[i];
     c->rx_len -= (UW)n;
+    PK_NOSW_LEAVE();
     return n;
 }
 
@@ -988,6 +1004,7 @@ INT icmp_ping(UW dst_ip, UH id, UH seq)
     static UB icmp_buf[sizeof(ICMP_HDR) + PING_DATA_LEN];
     ICMP_HDR *icmp = (ICMP_HDR *)icmp_buf;
 
+    PK_NOSW_ENTER();                 /* pk_nosw.h: icmp_buf */
     icmp->type = ICMP_ECHO_REQ;
     icmp->code = 0;
     icmp->csum = 0;
@@ -1003,6 +1020,7 @@ INT icmp_ping(UW dst_ip, UH id, UH seq)
     INT r = ip_send(dst_ip, IP_PROTO_ICMP,
                     icmp_buf, (UH)sizeof(icmp_buf));
     if (r == 0) net_tx_icmp++;
+    PK_NOSW_LEAVE();
     return r;
 }
 

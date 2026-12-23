@@ -171,8 +171,10 @@ INT rx_bounds_run(void (*out)(const char *))
     {
         UB b[sizeof(RAFT_PKT)];
         rf_build(b);
-        for (INT k = 0; k < RAFT_LOG_MAX + 8; k++)
+        for (INT k = 0; k < RAFT_LOG_MAX + 8; k++) {
+            p32(b + 28, raft_log_size());     /* raft.c takes only the next index */
             raft_rx(0, 0 /*port*/, b, (UH)sizeof(RAFT_PKT));
+        }
         UW sz = raft_log_size();
         rxb_check("R1", "raft log stays within RAFT_LOG_MAX",
                   sz <= RAFT_LOG_MAX, sz, RAFT_LOG_MAX);

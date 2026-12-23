@@ -73,6 +73,10 @@ void dproc_exit_by_tid(ID tid);
  * 戻り値: 0=成功, -1=見つからない */
 W    dproc_kill_by_name(const char *name);
 
+/* 他ノードの kill で KILLED になった自分のプロセスを実際に止める
+ * (heal_elf_task が周期ごとに呼ぶ) */
+void dproc_reap_killed(void);
+
 /* ノード死亡時のフェイルオーバー:
  * dead_node で RUNNING だったプロセスを自ノードで再 exec する
  * (heal.c の heal_on_node_dead から呼ぶ) */
