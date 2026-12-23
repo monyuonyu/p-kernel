@@ -55,7 +55,16 @@ int main(void)
     if (b1 == b2) printf("[node-id] T3 B stable across reboot (%d) — OK\n", b1);
     else { printf("[node-id] T3 FAIL: B unstable %d -> %d\n", b1, b2); fail = 1; }
 
-    if (a1 != b1) printf("[node-id] T4 distinct: A=%d != B=%d — OK\n", a1, b1);
+    /* Two random ids of 1..63 are equal by chance once in 63 (node_id.c): a
+     * collision fails only when three more installs give the same id too. */
+    int c = b1;
+    for (int k = 0; k < 3 && c == a1; k++) {
+        char dc[] = "/tmp/n0_inst_c_XXXXXX", seed[64];
+        if (!mkdtemp(dc)) { perror("mkdtemp"); return 2; }
+        c = derive_in_dir(dc);
+        snprintf(seed, sizeof(seed), "%s/node_seed", dc); unlink(seed); rmdir(dc);
+    }
+    if (a1 != c) printf("[node-id] T4 distinct: A=%d != B=%d — OK\n", a1, c);
     else { printf("[node-id] T4 FAIL: collision A==B==%d\n", a1); fail = 1; }
 
     unsetenv("PKERNEL_PFS_DIR"); unsetenv("PKERNEL_NODE_ID"); unsetenv("PKERNEL_NODE_SEED");

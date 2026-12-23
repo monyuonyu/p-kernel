@@ -46,6 +46,9 @@ void fat32_close(INT fd);
  * Returns entry count, negative on error. */
 INT fat32_readdir(const char *path, FAT32_DIRENT *out, INT max);
 
+/* The same, without the first `skip` entries (to read a directory in parts). */
+INT fat32_readdir_from(const char *path, INT skip, FAT32_DIRENT *out, INT max);
+
 /* Create or truncate a file; return a writable fd >= 0, or -1 on error.
  * On close the file size is written back to the directory entry. */
 INT fat32_create_fd(const char *path);

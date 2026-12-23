@@ -13,7 +13,7 @@
  *               → 全 ALIVE ノードへ DELETE パケット → 受信側もファイルを消す
  *               → tombstone テーブルに記録 (Boot Sync 時の再配布を防ぐ)
  *
- *    起動時:    sfs_boot_sync() → 全ノードへ SYNC_REQ → 受信ノードが全ファイルをプッシュ
+ *    起動時:    sfs_boot_task() → 全ノードへ SYNC_REQ → 受信ノードが全ファイルをプッシュ
  *
  *  制約:
  *    - 1 ファイル最大 SFS_MAX_FILE_SIZE (32 KB)
@@ -96,6 +96,9 @@ void sfs_delete(const char *path);
 /* 起動時同期 — 全 ALIVE ノードへ SYNC_REQ を送り全ファイルを要求する。
  * replica_boot_cry() 相当の "ファイル版 Boot Cry"。 */
 void sfs_boot_sync(void);
+
+/* 起動時に 1 回: 最初のピアが ALIVE になってから SYNC_REQ を送るタスク */
+void sfs_boot_task(INT stacd, void *exinf);
 
 /* UDP 受信コールバック (SFS_PORT に登録) */
 void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len);

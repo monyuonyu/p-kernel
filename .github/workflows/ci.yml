@@ -5994,6 +5994,11 @@ jobs:
         run: |
           bash tests/host/run_net_rx_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
+      # The bare x86 file system on a RAM disk: names longer than 8.3, a full or failing
+      # disk, a rename onto itself, what a reboot finds again (fat32.c, vfs.c, fs_ssy.c,
+      # persist.c, ide.c whole, no QEMU), and the stack frames of sfs.c.
+      - name: "File system of the bare x86 kernel (host unit tests)"
+        run: bash tests/host/run_x86_fs.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).

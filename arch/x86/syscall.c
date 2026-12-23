@@ -614,20 +614,6 @@ static void sout_num(W n)
 #define TO_VFS_FD(fd)    ((fd) - 3)
 #define TO_POSIX_FD(vfd) ((vfd) + 3)
 
-/* lseek for both call numbers: returns the new position, or -1 */
-static W posix_lseek(W fd, W off, W whence)
-{
-    if (IS_STD_FD(fd) || IS_PIPE_FD(fd) || !vfs_ready) return -1;
-    INT vfd  = TO_VFS_FD(fd);
-    W   base = 0;
-    if (whence == 1)      base = vfs_tell(vfd);         /* SEEK_CUR */
-    else if (whence == 2) base = (W)vfs_fsize(vfd);     /* SEEK_END */
-    else if (whence != 0) return -1;
-    W pos = (W)((UW)base + (UW)off);
-    if (base < 0 || pos < 0) return -1;
-    return (vfs_seek(vfd, (UW)pos) < 0) ? -1 : pos;
-}
-
 /* Highest heap end of the program that owns this heap */
 static UW user_brk_max(UW cur_brk)
 {
@@ -696,7 +682,6 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_OPEN: {
-        if (!user_range_ok((const void *)(UW)arg0, 1)) return -1;  /* ISO-USERPTR */
         /* fd tracking via fs_ssy_call (records ownership for cleanupfn) */
         return fs_ssy_call(SYS_OPEN, arg0, arg1, 0);
     }
@@ -712,7 +697,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_LSEEK: {
-        return posix_lseek(arg0, arg1, arg2);
+        return fs_ssy_call(SYS_LSEEK, arg0, arg1, arg2);
     }
 
     case SYS_MKDIR: {
@@ -738,12 +723,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_READDIR: {
-        if (!vfs_ready || arg2 <= 0) return -1;
-        /* ISO-USERPTR: the kernel writes up to arg2 entries */
-        if (!user_range_ok((const void *)(UW)arg0, 1) ||
-            (UW)arg2 > (USER_RB_HI - USER_RB_LO) / sizeof(PK_DIRENT) ||
-            !user_range_ok((const void *)(UW)arg1, (UW)arg2 * sizeof(PK_DIRENT)))
-            return -1;
+        if (!vfs_ready) return -1;
         return fs_ssy_call(SYS_READDIR, arg0, arg1, arg2);
     }
 
@@ -869,7 +849,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     /* lseek: Linux=#19, p-kernel=7 */
     case 19: {
-        return posix_lseek(arg0, arg1, arg2);
+        return fs_ssy_call(SYS_LSEEK, arg0, arg1, arg2);
     }
 
     /* access: Linux=#33 — check if file is accessible */
