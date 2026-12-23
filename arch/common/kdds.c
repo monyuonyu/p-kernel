@@ -1240,6 +1240,32 @@ void kdds_init(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* kdds_topic_drop — トピックスロットと、それを指す全ハンドルを閉じる  */
+/* (ローカル削除と replica.c の tombstone 受信で共通)                  */
+/* ------------------------------------------------------------------ */
+
+void kdds_topic_drop(W tidx)
+{
+    if (tidx < 0 || tidx >= KDDS_TOPIC_MAX) return;
+    /* 対応するハンドルを全て閉じる (KDDS-DELCLUSTER, external audit
+     * 2026-06-13: 以前はループ本体が空でハンドルが開きっぱなしで漏れていた)。
+     * kdds_close と同じ後始末: subscriber セマフォを削除し、スロットを解放。 */
+    for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
+        if (!kdds_handles[h].open) continue;
+        if (kdds_handles[h].topic_idx != tidx) continue;
+        if (kdds_handles[h].sub_sem >= 0) {
+            tk_del_sem(kdds_handles[h].sub_sem);
+            kdds_handles[h].sub_sem = -1;
+        }
+        kdds_handles[h].topic_idx = -1;
+        kdds_handles[h].owner     = 0;
+        kdds_handles[h].open      = 0;
+    }
+    /* 全ハンドルを閉じたのでトピックスロットを解放する */
+    kdds_topics[tidx].open = 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* kdds_delete_cluster — トピックをローカル削除 + 全ノードへ tombstone */
 /* ------------------------------------------------------------------ */
 
@@ -1256,24 +1282,7 @@ void kdds_delete_cluster(const char *name)
         break;
     }
 
-    /* 対応するハンドルを全て閉じる (KDDS-DELCLUSTER, external audit
-     * 2026-06-13: 以前はループ本体が空でハンドルが開きっぱなしで漏れていた)。
-     * kdds_close と同じ後始末: subscriber セマフォを削除し、スロットを解放。 */
-    if (dead_tidx >= 0) {
-        for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
-            if (!kdds_handles[h].open) continue;
-            if (kdds_handles[h].topic_idx != dead_tidx) continue;
-            if (kdds_handles[h].sub_sem >= 0) {
-                tk_del_sem(kdds_handles[h].sub_sem);
-                kdds_handles[h].sub_sem = -1;
-            }
-            kdds_handles[h].topic_idx = -1;
-            kdds_handles[h].owner     = 0;
-            kdds_handles[h].open      = 0;
-        }
-        /* 全ハンドルを閉じたのでトピックスロットを解放する */
-        kdds_topics[dead_tidx].open = 0;
-    }
+    if (dead_tidx >= 0) kdds_topic_drop(dead_tidx);
 
     kd_puts("[kdds] delete cluster: \""); kd_puts(name); kd_puts("\"\r\n");
 

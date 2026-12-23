@@ -73,7 +73,7 @@ void vital_task(INT stacd, void *exinf)
         /* アクティブトピック数をカウント */
         UB active_topics = 0;
         for (W i = 0; i < KDDS_TOPIC_MAX; i++)
-            if (kdds_topics[i].open) active_topics++;
+            if (kdds_topics[i].open && active_topics < 255) active_topics++;
 
         VITAL_DATA vd;
         vd.node_id       = pk_node_v1(drpc_my_node);

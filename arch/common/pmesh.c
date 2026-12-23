@@ -8,6 +8,11 @@
  *    3. pmesh_send() は宛先ノードへの経路を検索して転送
  *    4. 中間ノードは PMESH_DATA をそのまま next_hop へ横流し
  *    5. PMESH_ROUTE_EXPIRE 周期以上更新のない経路は自動破棄
+ *       (更新と認めるのは next_hop 自身の BEACON だけ)
+ *    6. 失った経路は PMESH_HOLD_DOWN 周期のあいだ cost=INF で広告し、間接には
+ *       学び直さない。next_hop 本人へはその経路を INF で返す (poisoned reverse)。
+ *       死んだノードへの古い経路を互いに教え合うループ (count-to-infinity) の防止。
+ *       INF は旧版も読み飛ばすので wire は不変。
  */
 
 #include "pmesh.h"
@@ -145,6 +150,15 @@ static void update_direct(pk_node_t node_id)
     pmesh_routes[node_id].age = 0;
 }
 
+/* 経路を捨てて hold-down に入れる (age = 残り周期) */
+static void drop_route(pk_node_t dst)
+{
+    pmesh_routes[dst].active   = 0;
+    pmesh_routes[dst].next_hop = 0xFF;
+    pmesh_routes[dst].cost     = PMESH_COST_INF;
+    pmesh_routes[dst].age      = PMESH_HOLD_DOWN;
+}
+
 /* Bellman-Ford: src_node から受け取ったルーティングテーブルで更新 */
 static void merge_beacon(pk_node_t src_node,
                          const PMESH_ROUTE_ENTRY *entries, UB cnt)
@@ -159,14 +173,22 @@ static void merge_beacon(pk_node_t src_node,
         if (dst >= DNODE_MAX)          continue;
         if (dst == drpc_my_node)       continue;
         if (dst == src_node)           continue;  /* すでに登録済み */
-        if (cost == PMESH_COST_INF)    continue;
 
-        /* src_node 経由のコスト = cost + 1 */
-        UB new_cost = (UB)(cost + 1);
-        if (new_cost == 0) new_cost = PMESH_COST_INF; /* オーバーフロー */
+        /* src_node 経由のコスト = cost + 1 (DNODE_MAX ホップ以上は到達不能) */
+        UB new_cost = (cost >= DNODE_MAX - 1) ? PMESH_COST_INF : (UB)(cost + 1);
 
-        if (!pmesh_routes[dst].active ||
-            pmesh_routes[dst].cost > new_cost) {
+        if (pmesh_routes[dst].active &&
+            pmesh_routes[dst].next_hop == src_node) {
+            /* 使用中の経路の next_hop の言葉だけが経路を延命し、コストも従う */
+            if (new_cost == PMESH_COST_INF) { drop_route(dst); continue; }
+            pmesh_routes[dst].cost = new_cost;
+            pmesh_routes[dst].age  = 0;
+            continue;
+        }
+        if (new_cost == PMESH_COST_INF) continue;
+
+        if (pmesh_routes[dst].active ? pmesh_routes[dst].cost > new_cost
+                                     : pmesh_routes[dst].age == 0) {
             pmesh_routes[dst].next_hop = src_node;
             pmesh_routes[dst].cost     = new_cost;
             pmesh_routes[dst].active   = 1;
@@ -179,8 +201,6 @@ static void merge_beacon(pk_node_t src_node,
             pm_puts("  cost=");
             pm_putdec(new_cost);
             pm_puts("\r\n");
-        } else {
-            pmesh_routes[dst].age = 0;  /* 既存経路のエージをリセット */
         }
     }
 }
@@ -189,13 +209,12 @@ static void merge_beacon(pk_node_t src_node,
 static void age_routes(void)
 {
     for (INT i = 0; i < DNODE_MAX; i++) {
-        if (!pmesh_routes[i].active) continue;
-        pmesh_routes[i].age++;
-        if (pmesh_routes[i].age > PMESH_ROUTE_EXPIRE) {
-            pmesh_routes[i].active   = 0;
-            pmesh_routes[i].next_hop = 0xFF;
-            pmesh_routes[i].cost     = PMESH_COST_INF;
+        if (!pmesh_routes[i].active) {
+            if (pmesh_routes[i].age > 0) pmesh_routes[i].age--;   /* hold-down */
+            continue;
         }
+        pmesh_routes[i].age++;
+        if (pmesh_routes[i].age > PMESH_ROUTE_EXPIRE) drop_route((pk_node_t)i);
     }
 }
 
@@ -221,9 +240,9 @@ static void send_beacon(void)
     beacon_pkt.entries[beacon_pkt.entry_cnt].cost     = 0;
     beacon_pkt.entry_cnt++;
 
-    /* 既知の全経路 */
+    /* 既知の全経路 + 失ったばかりの経路 (hold-down 中, cost=INF) */
     for (INT i = 0; i < DNODE_MAX && beacon_pkt.entry_cnt < DNODE_MAX; i++) {
-        if (!pmesh_routes[i].active) continue;
+        if (!pmesh_routes[i].active && pmesh_routes[i].age == 0) continue;
         beacon_pkt.entries[beacon_pkt.entry_cnt].dst_node = (UB)i;
         beacon_pkt.entries[beacon_pkt.entry_cnt].cost     = pmesh_routes[i].cost;
         beacon_pkt.entry_cnt++;
@@ -235,6 +254,12 @@ static void send_beacon(void)
     /* 全ノードへ送信（直接届かないノードも含む）*/
     for (UB n = 0; n < DNODE_MAX; n++) {
         if (n == drpc_my_node) continue;
+        /* poisoned reverse: n を next_hop とする経路は n には INF と告げる */
+        for (UB e = 1; e < beacon_pkt.entry_cnt; e++) {
+            const PMESH_ROUTE *r = &pmesh_routes[beacon_pkt.entries[e].dst_node];
+            beacon_pkt.entries[e].cost =
+                (r->active && r->next_hop != n) ? r->cost : PMESH_COST_INF;
+        }
         udp_send(node_ip(n), PMESH_PORT, PMESH_PORT,
                  (const UB *)&beacon_pkt, pkt_len);
     }
@@ -328,6 +353,9 @@ void pmesh_rx(UW src_ip, UH src_port, const UB *data, UH len)
             local_dispatch(src_node, dst_port, payload, data_len);
             return;
         }
+
+        /* 自分が送ったフレームが戻ってきた = 経路ループ: 回し続けない */
+        if (src_node == drpc_my_node) return;
 
         /* 中継 — 同じバイト列をそのまま next_hop へ転送 */
         pmesh_stats.data_relay++;
@@ -427,8 +455,11 @@ W pmesh_send(pk_node_t dst_node, UH dst_port, const UB *data, UH len)
     UH pkt_len = (UH)(12 + len);
     UW next_ip;
 
-    /* 直接到達可能か確認 */
-    if (dnode_state(dst_node) == DNODE_ALIVE) {
+    /* 直接到達可能か確認。SWIM は間接プローブでも ALIVE に保つので、BEACON が
+     * 直接届かず中継経路だけがある相手には直送しない (リンク断の迂回) */
+    if (dnode_state(dst_node) == DNODE_ALIVE &&
+        !(pmesh_routes[dst_node].active &&
+          pmesh_routes[dst_node].next_hop != dst_node)) {
         next_ip = node_ip(dst_node);
     } else if (pmesh_routes[dst_node].active) {
         next_ip = node_ip(pmesh_routes[dst_node].next_hop);

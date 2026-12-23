@@ -275,6 +275,7 @@ static void on_alarm(const REFLEX_ALARM *a)
     if (a->magic != REFLEX_ALARM_MAGIC) return;
     if (a->src_node >= DNODE_MAX) return;
     if (a->src_node == drpc_my_node) return;     /* 自分の反響は無視 */
+    if (a->threat_class >= REFLEX_NUM_CLASSES) return;
 
     /* 重複検出: 同じ seq を二度処理しない (LATEST_ONLY を毎ポール返すため)。 */
     if (peer_last_seq[a->src_node] == (UW)a->seq && peer_last_seq[a->src_node] != 0)
@@ -297,8 +298,10 @@ static void on_alarm(const REFLEX_ALARM *a)
         last_danger_ms = now_ms();
 
         /* 空間の減衰: hop が残っていれば 1 回だけ中継して打ち止め。 */
-        if (a->hop > 0)
-            emit_beacon(a->threat_class, a->confidence, (UB)(a->hop - 1));
+        /* hop は線の上の値: 大きすぎれば MAX_HOP に丸める (中継の嵐の防止) */
+        UB hop = a->hop > REFLEX_MAX_HOP ? REFLEX_MAX_HOP : a->hop;
+        if (hop > 0)
+            emit_beacon(a->threat_class, a->confidence, (UB)(hop - 1));
     }
 }
 
@@ -356,9 +359,12 @@ BOOL reflex_shield_active(void)
 
 /* TEST-ONLY — see reflex.h. Deterministic shield control for the
  * self-access R1 `[self-act-guarded]` matched-arm gate. */
-void reflex_test_force_shield(UW hold_ms)
+UW reflex_test_force_shield(UW hold_ms)
 {
-    shield_until = (hold_ms == 0) ? 0 : (now_ms() + hold_ms);
+    UW now = now_ms();
+    UW was = (shield_until > now) ? shield_until - now : 0;
+    shield_until = (hold_ms == 0) ? 0 : (now + hold_ms);
+    return was;
 }
 
 /* G33: pure release formula shared by the live accessor and [g33-controlled]
@@ -939,6 +945,9 @@ static INT rf_test_controlled(void)
     UW   sv_ge[REFLEX_NUM_CLASSES];
     for (INT c = 0; c < REFLEX_NUM_CLASSES; c++) sv_ge[c] = guard_class_exp[c];
 
+    W    sv_hp = h_pub;                          /* no real alarm to the peers */
+    h_pub = -1;
+
     enabled = 1; danger_active = 0; danger_streak = 0; last_danger_ms = now_ms();
     reflex_on_inference(2, 100, drpc_my_node);   /* observe CRITICAL danger    */
     UB live_hi   = reflex_threat_level();
@@ -950,6 +959,7 @@ static INT rf_test_controlled(void)
     rf_putdec(live_safe); rf_puts("   (live accessor dropped on SAFE, clock unchanged)\r\n");
 
     /* restore live state (self-test leaves no side effects) */
+    h_pub = sv_hp;
     enabled = sv_en ? 1 : 0;
     danger_active = sv_da; last_danger_ms = sv_ld;
     danger_streak = sv_ds; threat_run = sv_tr;

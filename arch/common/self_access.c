@@ -225,6 +225,12 @@ static void pub_topic_name(char *out, pk_node_t node)
     out[i] = '\0';
 }
 
+static BOOL topic_is(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
 INT self_access_publish(const void *data, UW len)
 {
     /* SHIELD gate — same refuse-under-shield idiom usermain.c already
@@ -241,7 +247,12 @@ INT self_access_publish(const void *data, UW len)
     char topic[KDDS_NAME_MAX];
     pub_topic_name(topic, drpc_my_node);
 
-    W h = kdds_open_poll(topic, KDDS_QOS_BEST_EFFORT);
+    /* one handle, kept: a handle per call would use up KDDS_HANDLE_MAX. Opened
+     * again when it is no longer on this topic (`topic del`, a new node id). */
+    static W h = -1;
+    if (h < 0 || !kdds_handles[h].open ||
+        !topic_is(kdds_topics[kdds_handles[h].topic_idx].name, topic))
+        h = kdds_open_poll(topic, KDDS_QOS_BEST_EFFORT);
     if (h < 0) {
         sp("[self-access] R1 publish: kdds_open_poll failed\r\n");
         return E_NOEXS;
@@ -268,7 +279,7 @@ INT self_access_r1_self_test(void)
     sp("[self-access-r1-test] ==== [self-act-guarded] matched-arm gate ====\r\n");
 
     /* ARM 1 (control): shield CLEAR -> publish must succeed (E_OK). */
-    reflex_test_force_shield(0);
+    UW shield_was = reflex_test_force_shield(0);
     INT r1 = self_access_publish(msg, (UW)(sizeof(msg) - 1));
     if (r1 == E_OK) {
         sp("[self-access-r1-test] ARM unshielded: PASS (E_OK)\r\n");
@@ -290,7 +301,7 @@ INT self_access_r1_self_test(void)
         fails++;
     }
 
-    reflex_test_force_shield(0);   /* restore: don't leave the shield up */
+    reflex_test_force_shield(shield_was);   /* restore: a live shield stays up */
 
     if (fails == 0) sp("[self-access-r1-test] ALL PASS\r\n");
     else             sp("[self-access-r1-test] FAILURES\r\n");

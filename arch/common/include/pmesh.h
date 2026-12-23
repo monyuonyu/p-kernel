@@ -44,6 +44,7 @@
 #define PMESH_BIND_MAX      8      /* pmesh_bind() の最大登録数              */
 #define PMESH_ROUTE_EXPIRE  5      /* この beacon 周期数を超えたら経路を破棄  */
 #define PMESH_COST_INF      255    /* 到達不可能を表すコスト値                */
+#define PMESH_HOLD_DOWN     (2 * PMESH_ROUTE_EXPIRE) /* 失った経路を他ノードから学び直さない周期数 */
 
 /* ------------------------------------------------------------------ */
 /* パケット構造                                                        */
@@ -88,7 +89,8 @@ typedef struct {
 typedef struct {
     pk_node_t next_hop;  /* 次に送るべきノード ID (0xFF = 経路なし) */
     UB cost;      /* ホップ数                               */
-    UB age;       /* 最終更新からの beacon 周期数           */
+    UB age;       /* 最終更新からの beacon 周期数           *
+                   * (active=0 のとき: hold-down の残り周期) */
     UB active;    /* 1 = 有効                              */
 } PMESH_ROUTE;
 

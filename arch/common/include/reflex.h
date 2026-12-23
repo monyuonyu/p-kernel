@@ -203,7 +203,7 @@ BOOL reflex_shield_active(void);   /* 2-1 perm.c: the same test, no refusal coun
  * immediately; hold_ms>0 makes reflex_is_shielded() return TRUE for that
  * many ms from now. Not a production affordance — no caller outside test
  * harnesses should use this. */
-void reflex_test_force_shield(UW hold_ms);
+UW reflex_test_force_shield(UW hold_ms);
 
 /* CONSERVE 照会 — world.c がビーコンの *脅威軸* (WORLD_BEACON.threat) へ
  * 載せる脅威強度。CONSERVE 発火中は learned_conserve (学習値) を、非発火なら
