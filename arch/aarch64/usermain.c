@@ -187,6 +187,7 @@ static void net_bringup(void)
 
     ER er = rtl8139_init(net_sem);
     if (er != E_OK) {
+        tk_del_sem(net_sem);    /* "net" can be typed again */
         print("[net] init failed (add -device rtl8139?)\r\n");
         return;
     }
@@ -650,7 +651,7 @@ EXPORT INT usermain(void)
         } else if (n >= 2 && strneq(line, "rx", 2)) {
             extern unsigned long rtl_mmio_for_diag;
             extern volatile UW net_rx_arp, net_rx_udp, net_rx_icmp_req, net_rx_tcp;
-            char buf2[160];
+            char buf2[320];   /* 147 bytes of text and hex, 13 counters of up to 10 digits */
             UH isr = 0;
             if (rtl_initialized) {
                 isr = *(volatile UH *)(rtl_mmio_for_diag + 0x3E);

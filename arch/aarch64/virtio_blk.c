@@ -362,6 +362,12 @@ static INT vb_submit(UW type, U4 sector_lo, U4 sector_hi,
     while (vq_used->idx == vb_last_used) {
         if (++spins > 200000000u) {
             vb_puts("[vblk] request timeout\r\n");
+            /* The device still owns the descriptors and the buffer, and its
+             * late answer would be taken for the next request's. Reset it;
+             * virtio_blk_init() brings it up again. */
+            wr(R_Status, 0);
+            MMIO_DSB();
+            vb_ready = 0;
             return -1;
         }
         MMIO_DSB();

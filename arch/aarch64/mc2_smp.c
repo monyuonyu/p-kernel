@@ -469,7 +469,7 @@ int mc2_smp_wait_woken(int n)
                 break;
             if (++tries >= MAX_TRIES)
                 return -1;
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
     return 0;
@@ -541,7 +541,7 @@ void pk_parallel_rows(size_t out, pk_row_body body, void *ctx)
                 break;
             if (++tries >= MAX_TRIES)
                 break;                         /* bounded fallback (FAIL via memcmp) */
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
 #ifndef MC2_EQUIV_NO_BARRIER
@@ -556,8 +556,8 @@ void pk_parallel_rows(size_t out, pk_row_body body, void *ctx)
  *  Bounded join. Waits for the worker to set woken + done, with a hard
  *  spin-count ceiling so a faulting/never-completing worker (the
  *  falsification variant) can NOT wedge the primary forever (§4.2). The
- *  primary uses `wfe` between polls (the worker `sev`s on progress) but
- *  the ceiling guarantees forward progress even with zero events.
+ *  primary uses `yield` between polls, so it never sleeps and the ceiling
+ *  guarantees forward progress even with zero events.
  *
  *  Returns:  0 = joined cleanly (woken && done && tile correct)
  *           -1 = timed out (worker never finished — but primary survives)
@@ -576,9 +576,9 @@ int mc2_smp_join(void)
             break;
         if (++tries >= MAX_TRIES)
             return -1;                              /* bounded fallback   */
-        /* Light backoff: wfe wakes on the worker's sev or any event. The
-         * spurious-wake-tolerant ceiling above does the real bounding. */
-        __asm__ volatile("wfe");
+        /* yield, not wfe: with no event stream a wfe may sleep until an event,
+         * and the ceiling above would never be reached if the worker died. */
+        __asm__ volatile("yield");
     }
 
     __asm__ volatile("dmb ld" ::: "memory");        /* acquire output     */
