@@ -246,12 +246,17 @@ static void merge_entry(const REPLICA_ENTRY *e)
             replica_stats.skipped++;
             return;
         }
-        /* リモートが新しい (scope は触らない — REGION 格下げ防止) */
+        /* リモートが新しい (scope は触らない — REGION 格下げ防止)。kdds_rx は data_seq を
+         * 進めないので、受信済みの値も「新しい」に見える: 中身が同じなら起こさない
+         * (起こすと BEST_EFFORT の subscriber が同じメッセージを 2 度読む) */
+        BOOL same = kdds_topics[i].data_len == e->data_len
+                    && __builtin_memcmp(kdds_topics[i].data, e->data, e->data_len) == 0;
         rp_memcpy(kdds_topics[i].data, e->data, e->data_len);
         kdds_topics[i].data_len = e->data_len;
         kdds_topics[i].data_seq = e->data_seq;
         PK_NOSW_LEAVE();
         replica_stats.merged++;
+        if (same) return;
         /* 待っている subscriber を起こす (kdds_rx と同じ) */
         for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
             if (!kdds_handles[h].open || kdds_handles[h].topic_idx != i) continue;

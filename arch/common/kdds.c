@@ -1299,13 +1299,14 @@ void kdds_topic_drop(W tidx)
     for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
         if (!kdds_handles[h].open) continue;
         if (kdds_handles[h].topic_idx != tidx) continue;
+        /* topic_idx は残す: 他ノードの tombstone は net タスクから来るので、open を
+         * 見た直後に切り替わった publisher が kdds_topics[-1] に書いてしまう */
+        kdds_handles[h].open  = 0;
+        kdds_handles[h].owner = 0;
         if (kdds_handles[h].sub_sem >= 0) {
             tk_del_sem(kdds_handles[h].sub_sem);
             kdds_handles[h].sub_sem = -1;
         }
-        kdds_handles[h].topic_idx = -1;
-        kdds_handles[h].owner     = 0;
-        kdds_handles[h].open      = 0;
     }
     /* 全ハンドルを閉じたのでトピックスロットを解放する */
     kdds_topics[tidx].open = 0;

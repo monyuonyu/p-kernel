@@ -229,6 +229,7 @@ arch/common/include/swim.h	301	76fa7a34ddf7	2026-12-23	read	bug hunt, part 01
 arch/common/include/sxvm.h	101	0733752c8ddf	2026-12-23	read	bug hunt, part 01
 arch/common/include/sxvm_unit.h	56	777b948a1778	2026-12-23	read	bug hunt, part 01
 arch/common/include/tk_conform.h	12	64f728a40e5d	2026-12-23	read	bug hunt, part 01
+arch/common/include/tool_pick.h	17	b1ddb24d5a87	2026-12-23	read	new on master, read at the merge
 arch/common/include/ui_api.h	91	115ef352514c	2026-12-23	read	bug hunt, part 01
 arch/common/include/vfs.h	121	6a7f96ecfa2e	2026-12-23	read	bug hunt, part 01
 arch/common/include/vital.h	48	7f66832c58f6	2026-12-23	read	bug hunt, part 01
@@ -306,6 +307,7 @@ arch/common/sxvm_unit.c	112	348f7fc81db2	2026-12-23	read	bug hunt, part 10
 arch/common/tcb_churn.c	190	6f665780438f	2026-12-23	read	bug hunt, part 10
 arch/common/tensor.c	180	abf44154483b	2026-12-23	read	bug hunt, part 10
 arch/common/tk_conform.c	1166	2a6faf9c5567	2026-12-23	read	bug hunt, part 10
+arch/common/tool_pick.c	388	1b6a191e97d9	2026-12-23	read	new on master, read at the merge
 arch/common/ui_api.c	276	1c95fb497238	2026-12-23	read	bug hunt, part 10
 arch/common/vital.c	149	1f34f813bb4e	2026-12-23	read	bug hunt, part 10
 arch/common/web/galaxy.html	2984	2f51c5994779	2026-12-23	read	bug hunt, part 03
@@ -1178,6 +1180,13 @@ tests/host/n5_curve_check.py	222	b65ab659bb2d	2026-12-23	read	bug hunt, part 25
 tests/host/n5_curve_selftest.py	213	befff7bfe602	2026-12-23	read	bug hunt, part 25
 tests/host/n5_fixtures/curve1220/n5c.sh	41	deefb861a6d4	2026-12-23	read	bug hunt, part 25
 tests/host/n5_fixtures/curve1220/topics.py	15	3dff31468bda	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/curve1223/diag.sh	64	b7882b103f36	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/diag2.sh	64	d44aa9d548cd	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/measure2.sh	63	3223fc6d0d3e	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/retake.sh	58	41af4a4d9ef1	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/s1flap.py	28	eb8efb82a58c	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/tops.py	33	005aae803c61	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/wsum.py	24	303508ee7566	2026-12-23	read	new on master, read at the merge
 tests/host/n5_fixtures/kdds1220/n5k-run.sh	32	d8a474d5f5be	2026-12-23	read	bug hunt, part 25
 tests/host/n5_fixtures/kdds1220/n5k-run2.sh	25	9fd5c855137d	2026-12-23	read	bug hunt, part 25
 tests/host/n5_fixtures/swimwide1220/n5w.sh	65	c3b826024de3	2026-12-23	read	bug hunt, part 25
@@ -1203,6 +1212,7 @@ tests/host/run_ark_heir.sh	44	6fd9837f9c70	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_heirkey.sh	130	39b5f15a978c	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_life.sh	43	301a9ab8f32c	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_mix.sh	94	e22756a6a17d	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_name.sh	160	0a4834b6d02e	2026-12-23	read	new on master, read at the merge
 tests/host/run_ark_peer.sh	144	7b7ff21a04f3	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_pub.sh	41	8e17b49a87c9	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_rec.sh	193	b8a4f4be0238	2026-12-23	read	bug hunt, part 26
@@ -1326,6 +1336,7 @@ tests/host/sxvm_unit_test.c	118	673c9cb2aec9	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z3.py	309	57d58edf1425	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z3_sum.py	89	1c6a4e12a6fa	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z5_kinds.py	47	e16ca37eaa4e	2026-12-23	read	bug hunt, part 27
+tests/host/tool_pick_test.c	111	e86fb9159ee4	2026-12-23	read	new on master, read at the merge
 tests/idle_cpu.sh	82	d8cf86e2cf4f	2026-12-23	read	bug hunt, part 31
 tests/llm/b1_held_test.c	153	4092963f8b6a	2026-12-23	read	bug hunt, part 27
 tests/llm/b2_curve_check.py	192	7f149f9fde8e	2026-12-23	read	bug hunt, part 27
@@ -1567,6 +1578,8 @@ tests/web/ark_entry_dom.py	790	1b1bd66224e9	2026-12-23	read	bug hunt, part 32
 tests/web/consent_dom_cert.py	248	38018092b8c9	2026-12-23	read	bug hunt, part 32
 tests/web/run_ark_entry_dom.sh	184	9a7fbd6307af	2026-12-23	read	bug hunt, part 32
 tests/web/run_consent_dom.sh	43	d6e852ad1001	2026-12-23	read	bug hunt, part 32
+tests/web/run_tool_dom.sh	122	ec3ebcdf0776	2026-12-23	read	new on master, read at the merge
+tests/web/tool_dom.py	281	a971f13a7592	2026-12-23	read	new on master, read at the merge
 tests/windows/dur_overwrite_test.c	57	278e5c5768a1	2026-12-23	read	bug hunt, part 32
 tests/windows/fiber_fpctl.c	109	a65bf5f1c318	2026-12-23	read	bug hunt, part 32
 tests/x86/kload_leak.py	74	e4f426ceddb9	2026-12-23	read	bug hunt, part 32

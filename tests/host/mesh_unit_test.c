@@ -197,6 +197,16 @@ int main(void)
     kdds_pub(c, "new", 4); feed("empty", "old", 0);
     buf[0] = 0; (void)kdds_sub(c, buf, sizeof buf, 0);
     CHECK("replica-newer", !strcmp(buf, "new"), "an older value replaced the local one");
+    /* a value that came by kdds_rx (data_seq not stepped), then in a snapshot */
+    kdds_topics[kdds_handles[c].topic_idx].data_seq = 1;
+    sem_sig = 0; feed("empty", "new", 7);
+    CHECK("replica-once", sem_sig == 0, "%d signals for a message already delivered", sem_sig);
+    feed("empty", "next", 8);
+    CHECK("replica-next", sem_sig == 1, "%d signals for a new value", sem_sig);
+    W gone = kdds_handles[c].topic_idx;
+    feed("empty", NULL, REPLICA_TOMB_SEQ);
+    CHECK("replica-idx", !kdds_handles[c].open && kdds_handles[c].topic_idx == gone,
+          "a dropped handle points at topic %d", (int)kdds_handles[c].topic_idx);
     return fails != 0;
 }
 
