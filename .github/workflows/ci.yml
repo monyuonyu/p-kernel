@@ -5998,9 +5998,10 @@ jobs:
       # What a peer sends must not write outside /shared, take a closed port or lose TCP
       # bytes (host unit tests of sfs.c and netstack.c, bare-metal code), and SWIM's
       # indirect probe must save a node that only a helper can reach.
-      - name: Receive paths of sfs and netstack, SWIM indirect probe
+      - name: Receive paths of sfs and netstack, mesh units (routing, gossip, replica, raft), SWIM indirect probe
         run: |
           bash tests/host/run_net_rx_unit.sh
+          bash tests/host/run_mesh_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
       # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real
       # round-trip (mouthd + a fake slow curl, localhost only) and what its cert
