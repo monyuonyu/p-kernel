@@ -47,12 +47,22 @@ static INT ide_wait_not_busy(void)
     return -1;  /* timeout */
 }
 
+/* After a write or flush: wait until the drive is done, then look for an
+ * error. The other status bits are valid only once BSY is clear. */
+static INT ide_wait_done(void)
+{
+    if (ide_wait_not_busy() < 0) return -1;
+    UB st = inb(IDE_PRIMARY_BASE + IDE_REG_STATUS);
+    return (st & (IDE_STATUS_ERR | IDE_STATUS_DF)) ? -1 : 0;
+}
+
 /* Wait until DRQ set (data ready to transfer). */
 static INT ide_wait_drq(void)
 {
     for (INT i = 0; i < 100000; i++) {
         UB st = inb(IDE_PRIMARY_BASE + IDE_REG_STATUS);
-        if (st & IDE_STATUS_ERR) return -1;
+        if (st & IDE_STATUS_BSY) { io_wait(); continue; }
+        if (st & (IDE_STATUS_ERR | IDE_STATUS_DF)) return -1;
         if (st & IDE_STATUS_DRQ) return 0;
         io_wait();
     }
@@ -226,14 +236,13 @@ INT ide_write(UW lba, UW count, const void *buf)
             for (INT w = 0; w < 256; w++)
                 outw(IDE_PRIMARY_BASE + IDE_REG_DATA, *p++);
         }
+        if (ide_wait_done() < 0) return -1;     /* the last sector's result */
 
         lba   += batch;
         count -= batch;
     }
 
     /* Flush write cache to persistent storage */
-    if (ide_wait_not_busy() < 0) return 0;
     outb(IDE_PRIMARY_BASE + IDE_REG_COMMAND, IDE_CMD_FLUSH_CACHE);
-    ide_wait_not_busy();
-    return 0;
+    return ide_wait_done();
 }
