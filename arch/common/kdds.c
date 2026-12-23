@@ -574,7 +574,7 @@ static W kdds_pub_core(W handle, const void *data, W len, INT dst)
         BOOL wide_direct = TRUE;
 #endif
         if (dst < 0 && wide_direct) {
-            static pk_node_t wide_ids[DREGION_MAX];
+            pk_node_t wide_ids[DREGION_MAX];         /* on my stack: many tasks publish */
             INT nw = swim_wide_alive(wide_ids, DREGION_MAX);
             nw = kdds_wide_pick(wide_ids, nw, drpc_my_node, region_scoped, region_is_member, wide_ids);
             for (INT k = 0; k < nw; k++) {
@@ -1089,13 +1089,26 @@ static UW n4_gw_fresh(void)
 
 #if !defined(N4_NC_FLAT)
 static UH n4_seq;                              /* my publish number */
+static UB n4_seq_set;
+IMPORT int sign_entropy(unsigned char *out, int n);
+/* The first number is random: receivers remember (orig, seq) without an age, so
+ * a node back after a short run that starts at 1 again has its first frames
+ * dropped as copies of the old ones. */
+static UH n4_seq_first(void)
+{
+    UH s;
+    if (!sign_entropy((unsigned char *)&s, (int)sizeof s)) s = (UH)n4_now();
+    return s;
+}
 static void n4_wrap(N4_RELAY_VIA *v, const KDDS_PKT *pkt)
 {
     N4_RELAY_PKT *r = &v->r;
     for (UW i = 0; i < sizeof(*v); i++) ((UB *)v)[i] = 0;
     r->magic = KDDS_MAGIC; r->version = KDDS_VERSION; r->type = KDDS_RELAY_PKT;
     r->orig = (UH)drpc_my_node;
+    UH first = n4_seq_set ? 0 : n4_seq_first();
     PK_NOSW_ENTER();                 /* two publishers must not share a seq */
+    if (!n4_seq_set) { n4_seq = first; n4_seq_set = 1; }
     r->seq = ++n4_seq;
     PK_NOSW_LEAVE();
     kd_memcpy(&r->inner, pkt, (W)sizeof(*pkt));

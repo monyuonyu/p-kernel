@@ -379,7 +379,9 @@ void gl_student_test_drop_chunk(INT idx) { gl_st_drop = idx; }
 typedef struct {
     UB        used, n;              /* n = generations kept (0..2)      */
     UB        own;                  /* 1 = this node's publish: keeps 2  */
-    UB        pend;                 /* 1 = proot is being fetched        */
+    UB        pend;                 /* proot is being fetched: 1 = every id of it, 2 = its
+                                     * leaf indexes, 3 = its root was looked up before it was
+                                     * asked for (gl_gc_look), 4 = none; only those may be dropped */
     pk_node_t node;
     U1        root[2][PFS_ID_LEN];  /* [0] newest, [1] the one before   */
     UB        depth[2];
@@ -430,9 +432,22 @@ typedef struct {
 } GL_GC_SAVE;
 static GL_GC_SAVE gl_gc_save;
 static UB         gl_gc_loaded;
+/* The ids a peer's index lists are the peer's choice: it can name a block this
+ * node has for another reason (its own ark/rec, a manifest). So before a fetch
+ * asks for an id, one that is here already and in no student generation is noted
+ * here, and the cleanup never drops a noted id. gl.gckeep, written before the
+ * generation that needs it may be dropped (pend 1 in gl.gcref). */
+#define GL_KEEP_FILE  "gl.gckeep"
+#define GL_KEEP_MAGIC 0x504B4347u               /* "GCKP" */
+#define GL_KEEP_MAX   2048u
+static struct { UW magic, n; U1 id[GL_KEEP_MAX][PFS_ID_LEN]; } gl_keep;
+static UB         gl_keep_dirty;
+static UB         gl_gc_upto = 1;               /* the walk drops ids looked up so far (pend) */
 static void gl_gc_store(void);
 static INT  gl_gc_guard(void);
 static INT  gl_gc_eq(const U1 *a, const U1 *b);
+static INT  gl_keep_has(const U1 id[PFS_ID_LEN]);
+static void gl_st_idcpy(U1 dst[PFS_ID_LEN], const U1 src[PFS_ID_LEN]);
 static INT  gl_gc_walk(const U1 root[PFS_ID_LEN], UW depth, UW nchunk, INT mode);
 
 #if defined(GL_GC_TEST)
@@ -440,10 +455,12 @@ static UW gl_gc_test_short;        /* drops whose index was not all here (the G2
 static UB gl_gc_test_cutleaf;      /* [gcs-vic4]: a drop walk "killed" after its first leaf */
 #endif
 /* drop what the guard (built just before) lacks of one generation; one line */
-static void gl_gc_drop_gen(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW nchunk, const char *what)
+static void gl_gc_drop_gen(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW nchunk, UB upto, const char *what)
 {
     gl_gc_dropped = 0; gl_gc_seen = 0;
+    gl_gc_upto = upto;
     INT w = gl_gc_walk(root, depth, nchunk, 2);
+    gl_gc_upto = 1;
 #if defined(GL_GC_TEST)
     if (w < 0) gl_gc_test_short++;
 #endif
@@ -458,6 +475,9 @@ static void gl_gc_load(void)
     gl_gc_loaded = 1;
 #if !defined(B5_NC_GC_NO_RESTORE)
     if (!pfs_dur_read) return;
+    INT kn = (INT)pfs_dur_read(GL_KEEP_FILE, &gl_keep, (unsigned)sizeof gl_keep);
+    if (kn < 8 || gl_keep.magic != GL_KEEP_MAGIC || gl_keep.n > GL_KEEP_MAX
+        || (UW)kn != 8u + gl_keep.n * PFS_ID_LEN) gl_keep.n = 0;
     INT n = (INT)pfs_dur_read(GL_GC_FILE, &gl_gc_save, (unsigned)sizeof gl_gc_save);
     if (n < 0) return;                          /* no file: a first start */
     if (n != (INT)sizeof gl_gc_save || gl_gc_save.magic != GL_GC_MAGIC
@@ -469,7 +489,7 @@ static void gl_gc_load(void)
     UW used = 0;
     for (UW i = 0; i < GL_GC_REFS; i++) {
         const GL_GC_REF *s = &gl_gc_save.ref[i];
-        if (s->used > 1u || s->own > 1u || s->n > (s->own ? 2u : 1u) || s->pend > 1u
+        if (s->used > 1u || s->own > 1u || s->n > (s->own ? 2u : 1u) || s->pend > 4u
             || (s->pend && s->pdepth != 1u && s->pdepth != 2u)
             || s->vpend > 1u || (s->vpend && s->vdepth != 1u && s->vdepth != 2u)) {
             gp("[b5-gc] roots: gl.gcref not used (a bad ref)\r\n");
@@ -488,11 +508,11 @@ static void gl_gc_load(void)
     for (UW i = 0; i < GL_GC_REFS; i++) {
         GL_GC_REF *r = &gl_gc_ref[i];
         if (!r->used || !r->pend) continue;
-        U1 p[PFS_ID_LEN]; UW pd = r->pdepth, pn = r->pnchunk;
+        U1 p[PFS_ID_LEN]; UW pd = r->pdepth, pn = r->pnchunk; UB up = r->pend;
         for (UW b = 0; b < PFS_ID_LEN; b++) p[b] = r->proot[b];
         r->pend = 0;
         gl_gc_store();
-        if (gl_gc_guard() == 0) gl_gc_drop_gen(r->node, p, pd, pn, "a fetch cut short by a restart");
+        if (gl_gc_guard() == 0) gl_gc_drop_gen(r->node, p, pd, pn, up, "a fetch cut short by a restart");
     }
     /* step 3: a note's victim the kill left before (or during) its drop. Dropped
      * first, then forgotten (written): a kill during this drop walks it again.
@@ -505,7 +525,7 @@ static void gl_gc_load(void)
          * h3q, 3 arms of 4: walking it printed "not all here" (G2 red). */
         if (pfs_has(r->vroot)) {
             if (gl_gc_guard() != 0) continue;
-            gl_gc_drop_gen(r->node, r->vroot, r->vdepth, r->vn, "a cleanup cut short by a restart");
+            gl_gc_drop_gen(r->node, r->vroot, r->vdepth, r->vn, 1, "a cleanup cut short by a restart");
         }
         r->vpend = 0;
         gl_gc_store();
@@ -547,6 +567,12 @@ static INT gl_gc_hash(const U1 id[PFS_ID_LEN], INT mode)
     return mode == 1 ? 0 : -1;
 }
 
+static INT gl_keep_has(const U1 id[PFS_ID_LEN])
+{
+    for (UW i = 0; i < gl_keep.n; i++) if (gl_gc_eq(gl_keep.id[i], id)) return 1;
+    return 0;
+}
+
 /* read one index block from this node's store (no want: it is ours to walk) */
 static INT gl_gc_index(const U1 id[PFS_ID_LEN], GL_ST_INDEX *ix, UW level, UW count)
 {
@@ -563,12 +589,13 @@ static INT gl_gc_walk(const U1 root[PFS_ID_LEN], UW depth, UW nchunk, INT mode)
 {
     UW nleaf = (nchunk + GL_ST_IDS_PER_IDX - 1) / GL_ST_IDS_PER_IDX;
     INT short_ = 0;                             /* mode 2: a leaf could not be read */
-#define GL_GC_ONE(id) do { if (mode == 0) { if (gl_gc_hash((id), 0) < 0) return -2; } \
+#define GL_GC_ONE(id, lv) do { if (mode == 0) { if (gl_gc_hash((id), 0) < 0) return -2; } \
         else if (mode == 3) { gl_gc_seen++; if (pfs_has(id)) gl_gc_present++; } \
-        else { gl_gc_seen++; if (!gl_gc_hash((id), 1) && pfs_drop(id) == PFS_OK) gl_gc_dropped++; } } while (0)
+        else { gl_gc_seen++; if ((lv) >= gl_gc_upto && !gl_gc_hash((id), 1) && !gl_keep_has(id) \
+                                 && pfs_drop(id) == PFS_OK) gl_gc_dropped++; } } while (0)
     if (depth == 1) {
         if (gl_gc_index(root, &gl_gc_leaf, 0u, nchunk) < 0) return -1;
-        for (UW c = 0; c < nchunk; c++) GL_GC_ONE(gl_gc_leaf.id[c]);
+        for (UW c = 0; c < nchunk; c++) GL_GC_ONE(gl_gc_leaf.id[c], 1);
     } else {
         if (gl_gc_index(root, &gl_gc_root, 1u, nleaf) < 0) return -1;
         for (UW lf = 0; lf < nleaf; lf++) {
@@ -584,19 +611,19 @@ static INT gl_gc_walk(const U1 root[PFS_ID_LEN], UW depth, UW nchunk, INT mode)
 #if defined(B5_NC_GC_LEAF_KEEP)     /* falsifier for [gcs-vic5]: skip, keep the leaf's id */
                 if (mode == 2) { short_ = 1; continue; }
 #else
-                if (mode == 2) { short_ = 1; GL_GC_ONE(gl_gc_root.id[lf]); continue; }
+                if (mode == 2) { short_ = 1; GL_GC_ONE(gl_gc_root.id[lf], 2); continue; }
 #endif
 #endif
                 return -1;
             }
-            for (UW j = 0; j < cnt; j++) GL_GC_ONE(gl_gc_leaf.id[j]);
-            GL_GC_ONE(gl_gc_root.id[lf]);       /* the leaf block itself */
+            for (UW j = 0; j < cnt; j++) GL_GC_ONE(gl_gc_leaf.id[j], 1);
+            GL_GC_ONE(gl_gc_root.id[lf], 2);    /* the leaf block itself */
 #if defined(GL_GC_TEST)
             if (mode == 2 && gl_gc_test_cutleaf) { gl_gc_test_cutleaf = 0; return -3; }  /* killed here */
 #endif
         }
     }
-    GL_GC_ONE(root);                            /* the root (or only) index block */
+    GL_GC_ONE(root, 3);                         /* the root (or only) index block */
 #undef GL_GC_ONE
     return short_ ? -1 : 0;
 }
@@ -615,7 +642,7 @@ static INT gl_gc_eq(const U1 *a, const U1 *b)
  * ("cannot be read; nothing dropped" until that peer came back). Falsifier
  * -DB5_NC_GC_KEEP_LOST: the old stop. */
 static UB gl_gc_guard_ok;          /* the table is the current kept set (gl_gc_holds) */
-static INT gl_gc_guard(void)
+static INT gl_gc_guard_of(INT fetched)          /* fetched: of the pending ones only those looked up whole */
 {
     gl_gc_guard_ok = 0;
     for (UW h = 0; h < GL_GC_HSIZE; h++) { gl_gc_key[h][0] = 0; gl_gc_key[h][1] = 0; }
@@ -641,7 +668,7 @@ static INT gl_gc_guard(void)
 #endif
             }
         }
-        if (r->pend && gl_gc_walk(r->proot, r->pdepth, r->pnchunk, 0) == -2) {
+        if (r->pend && (!fetched || r->pend == 1) && gl_gc_walk(r->proot, r->pdepth, r->pnchunk, 0) == -2) {
             gp("[b5-gc] the guard table is full; nothing dropped\r\n"); return -1;
         }
     }
@@ -649,6 +676,7 @@ static INT gl_gc_guard(void)
     gl_gc_guard_ok = 1;
     return 0;
 }
+static INT gl_gc_guard(void) { return gl_gc_guard_of(0); }
 
 /* gc-restart step 2b (2026-11-25): pfs_repl.c's boot-SYNC responder asks this
  * (weak, hosted) and does not stream an id of a generation this node keeps or
@@ -692,9 +720,9 @@ static GL_GC_REF *gl_gc_ref_of(pk_node_t node)
         gp(" (no change for "); gpd(gl_gc_tick - old.last); gp(" changes)\r\n");
         if (gl_gc_guard() == 0) {
             for (UW g = 0; g < old.n; g++)
-                gl_gc_drop_gen(old.node, old.root[g], old.depth[g], old.nchunk[g], "a freed slot");
-            if (old.pend) gl_gc_drop_gen(old.node, old.proot, old.pdepth, old.pnchunk, "a freed slot's fetch");
-            if (old.vpend) gl_gc_drop_gen(old.node, old.vroot, old.vdepth, old.vn, "a freed slot's cleanup");
+                gl_gc_drop_gen(old.node, old.root[g], old.depth[g], old.nchunk[g], 1, "a freed slot");
+            if (old.pend) gl_gc_drop_gen(old.node, old.proot, old.pdepth, old.pnchunk, old.pend, "a freed slot's fetch");
+            if (old.vpend) gl_gc_drop_gen(old.node, old.vroot, old.vdepth, old.vn, 1, "a freed slot's cleanup");
         }
         old.used = 0;
     }
@@ -721,9 +749,57 @@ static void gl_gc_pend(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW n
     static U1 p[PFS_ID_LEN];
     UB had = r->pend; UW pd = r->pdepth, pn = r->pnchunk;
     for (UW b = 0; b < PFS_ID_LEN; b++) { p[b] = r->proot[b]; r->proot[b] = root[b]; }
-    r->pend = 1; r->pdepth = (UB)depth; r->pnchunk = nchunk;
+    r->pend = 4; r->pdepth = (UB)depth; r->pnchunk = nchunk;
     gl_gc_store();
-    if (had && gl_gc_guard() == 0) gl_gc_drop_gen(node, p, pd, pn, "a fetch that did not finish");
+    if (had && gl_gc_guard() == 0) gl_gc_drop_gen(node, p, pd, pn, had, "a fetch that did not finish");
+#endif
+}
+
+/* The fetch of st/<node>'s generation `root` is about to ask for these n ids:
+ * note the ones that are here for another reason (gl_keep), then the rest may
+ * be dropped with the generation: r->pend goes from `from` to `to` (once: a
+ * second try of the same fetch finds its own blocks here). gl.gcref is written
+ * at 1 only; a kill before that leaves a few index blocks. No room in gl_keep:
+ * pend stays, and the generation is not dropped (gl_gc_note). */
+static void gl_gc_look(pk_node_t node, const U1 root[PFS_ID_LEN], const U1 (*id)[PFS_ID_LEN], UW n, UB from, UB to)
+{
+#if defined(B5_NC_NO_GC) || defined(B5_NC_GC_NO_PEND)
+    (void)node; (void)root; (void)id; (void)n; (void)from; (void)to;
+#else
+    GL_GC_REF *r = 0;
+    for (UW i = 0; i < GL_GC_REFS && !r; i++)
+        if (gl_gc_ref[i].used && gl_gc_ref[i].node == node) r = &gl_gc_ref[i];
+    if (!r || r->pend != from || !gl_gc_eq(r->proot, root)) return;
+    if (gl_gc_guard_of(1) != 0) return;
+#if defined(B5_NC_GC_NO_KEEP)
+    (void)id; (void)n;                          /* falsifier for [gcs-own] */
+#else
+    for (UW c = 0; c < n; c++) {
+        if (!pfs_has(id[c]) || gl_gc_hash(id[c], 1) || gl_keep_has(id[c])) continue;
+        if (gl_keep.n >= GL_KEEP_MAX) {         /* forget those no longer here */
+            UW k = 0;
+            for (UW i = 0; i < gl_keep.n; i++)
+                if (pfs_has(gl_keep.id[i])) { if (k != i) gl_st_idcpy(gl_keep.id[k], gl_keep.id[i]); k++; }
+            gl_keep.n = k;
+        }
+        if (gl_keep.n >= GL_KEEP_MAX) {
+            gp("[b5-gc] st/"); gpd(node); gp(": too many blocks here for other reasons; it is not cleaned\r\n");
+            return;
+        }
+        gl_st_idcpy(gl_keep.id[gl_keep.n++], id[c]);
+        gl_keep_dirty = 1;
+    }
+    if (gl_keep_dirty && to == 1 && pfs_dur_write) {
+        gl_keep.magic = GL_KEEP_MAGIC;
+        if (pfs_dur_write(GL_KEEP_FILE, &gl_keep, (unsigned)(8u + gl_keep.n * PFS_ID_LEN)) != 0) {
+            gp("[b5-gc] roots: gl.gckeep not written\r\n");
+            return;                             /* pend stays: nothing dropped after a restart */
+        }
+        gl_keep_dirty = 0;
+    }
+#endif
+    r->pend = to;
+    if (to == 1) gl_gc_store();
 #endif
 }
 
@@ -747,6 +823,7 @@ static void gl_gc_note(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW n
     if (own) r->own = 1;
     UB keep = r->own ? 2 : 1;
     UB unpend = r->pend && gl_gc_eq(r->proot, root);
+    if (unpend && r->pend != 1) return;         /* not looked up whole (gl_gc_look): never dropped */
     if (unpend) r->pend = 0;                    /* the fetch finished */
     if (r->n > 0 && gl_gc_eq(r->root[0], root)) {           /* the same generation again */
         if (unpend) gl_gc_store();
@@ -810,7 +887,13 @@ void gl_gc_test_cut_next(void) { gl_gc_test_cut = 1; }
 void gl_gc_test_cut_leaf_next(void) { gl_gc_test_cutleaf = 1; }
 UW   gl_gc_test_shorts(void) { return gl_gc_test_short; }
 void gl_gc_test_note(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW nchunk) { gl_gc_note(node, root, depth, nchunk, 0); }
-void gl_gc_test_pend(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW nchunk) { gl_gc_pend(node, root, depth, nchunk); }
+void gl_gc_test_pend(pk_node_t node, const U1 root[PFS_ID_LEN], UW depth, UW nchunk) 
+{
+    gl_gc_pend(node, root, depth, nchunk);
+    for (UW i = 0; i < GL_GC_REFS; i++)         /* the test plays a fetch that found nothing here */
+        if (gl_gc_ref[i].used && gl_gc_ref[i].node == node && gl_gc_ref[i].pend) gl_gc_ref[i].pend = 1;
+    gl_gc_store();
+}
 void gl_gc_test_restart(void)                   /* RAM forgotten, as after a kill */
 {
     for (UW i = 0; i < GL_GC_REFS; i++) gl_gc_ref[i].used = 0;
@@ -819,7 +902,7 @@ void gl_gc_test_restart(void)                   /* RAM forgotten, as after a kil
      * of the last guard survived this "restart", and a drop at gl_gc_load without
      * a guard of its own still spared the kept set ([gcs-vic3] could not see it) */
     for (UW h = 0; h < GL_GC_HSIZE; h++) { gl_gc_key[h][0] = 0; gl_gc_key[h][1] = 0; }
-    gl_gc_fill = 0; gl_gc_guard_ok = 0;
+    gl_gc_fill = 0; gl_gc_guard_ok = 0; gl_keep.n = 0; gl_keep_dirty = 0;
 }
 INT gl_gc_test_slot(pk_node_t node)
 {
@@ -990,6 +1073,8 @@ static INT gl_student_fetch_in(pk_node_t node, void *out, UW cap)
     if (nleaf > GL_ST_IDS_PER_IDX) return -1;
     if ((depth == 1) != (nchunk <= GL_ST_IDS_PER_IDX)) return -1;  /* depth/size agree */
     gl_gc_pend(node, gl_st_desc.root_id, depth, nchunk);   /* gc-restart: before the first want */
+    U1 root[1][PFS_ID_LEN]; gl_st_idcpy(root[0], gl_st_desc.root_id);
+    gl_gc_look(node, root[0], root, 1, 4, 3);
 
     /* 2. walk the index into the ordered chunk-id list. */
     if (depth == 1) {
@@ -998,6 +1083,7 @@ static INT gl_student_fetch_in(pk_node_t node, void *out, UW cap)
     } else {
         if (gl_st_pull_index(gl_st_desc.root_id, 1u, nleaf) < 0) { gp("[pfs] student fetch: gave up on the root index\r\n"); return -1; }
         for (UW lf = 0; lf < nleaf; lf++) gl_st_idcpy(gl_st_leafids[lf], gl_st_idx.id[lf]);
+        gl_gc_look(node, root[0], gl_st_leafids, nleaf, 3, 2);
         for (UW lf = 0; lf < nleaf; lf++) {
             UW base = lf * GL_ST_IDS_PER_IDX;
             UW cnt  = nchunk - base;
@@ -1006,6 +1092,8 @@ static INT gl_student_fetch_in(pk_node_t node, void *out, UW cap)
             for (UW j = 0; j < cnt; j++) gl_st_idcpy(gl_st_idlist[base + j], gl_st_idx.id[j]);
         }
     }
+
+    gl_gc_look(node, root[0], gl_st_idlist, nchunk, depth == 1 ? 3 : 2, 1);
 
     /* 3. windowed WANT of every chunk; presence is checked with a zero-copy
      * pfs_get (returns the stored length without touching `out`), so `out`
