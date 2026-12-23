@@ -3567,6 +3567,11 @@ jobs:
         run: |
           timeout 300 bash samples/25_survival_fs/allpoints.sh | tee ark_allpoints.log
           grep -aF '[ark-allpoints] ALL PASS' ark_allpoints.log
+      # Failing writes and flushes, a lost superblock, payloads that look like ARK
+      # headers (arkfs.c); the lesson bridge (cradle_net.c) and the floor's verifier
+      # (conscience.c) against a restarted or lying peer. Host unit tests, seconds.
+      - name: ARK faults, lesson bridge and floor verifier (host unit tests)
+        run: bash tests/host/run_ark_unit.sh
       # ark-entry.md 2.3: a full ARK log is compacted on a p-fs put (hosted
       # pfs_ark_put); 20 blocks into 64 sectors all survive a remount (master
       # before: 10). Red with -DPFS_ARK_NO_AUTOCOMPACT. ~1 min each.
