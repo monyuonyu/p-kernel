@@ -35,6 +35,7 @@ static int restarts, failovers, execs, exited, regs;
 void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
 W    drpc_local_restart(UH f, INT p, pk_node_t c) { (void)f; (void)p; (void)c; restarts++; return 5; }
 void dproc_on_node_dead(pk_node_t d) { (void)d; failovers++; }
+void dproc_reap_killed(void) {}
 void dproc_exit_by_tid(ID t) { if (t == 40) exited++; }
 void dproc_register(const char *p, ID t) { (void)p; (void)t; regs++; }
 ID   elf_exec(const char *a, const char *b) { (void)a; (void)b; execs++; return 41; }
