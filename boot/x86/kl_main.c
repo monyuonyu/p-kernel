@@ -63,7 +63,7 @@ static void serial_puts(const char *s)
 /* p-kernel エントリへジャンプ (32 ビット保護モード)                  */
 /* ------------------------------------------------------------------ */
 #define PKERNEL_LOAD_ADDR  0x100000UL
-#define PKERNEL_MAX_SIZE   (12 * 1024 * 1024)  /* 最大 12 MB (カーネル ~9MB対応) */
+#define PKERNEL_MAX_SIZE   (12 * 1024 * 1024)  /* 最大 12 MB (.bss は含まない) */
 
 /*
  * p-kernel の _start は Multiboot ヘッダを持つ。
