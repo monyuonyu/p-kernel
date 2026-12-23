@@ -241,18 +241,29 @@ void pk_node_wide_redraw(void)
         static char buf[8192];
         char *av[128];
         int fd = open("/proc/self/cmdline", O_RDONLY), n = 0, k = 0, i;
-        sigset_t none;
+        sigset_t none, was;
+        struct sigaction tick;
+        extern void sio_console_restore(void);     /* sio.c */
+        extern void sio_init(void);
         if (fd >= 0) { n = (int)read(fd, buf, sizeof buf - 1); close(fd); }
         if (n <= 0) { say("[n2c] redraw: cannot read the command line; the new id from the next start\r\n"); return; }
         buf[n] = 0;
         for (i = 0; i < n && k < 127; ) { av[k++] = buf + i; i += (int)strlen(buf + i) + 1; }
         av[k] = 0;
         /* the new image must not inherit this one's timer signal or mask */
+        sigaction(SIGALRM, 0, &tick);
         signal(SIGALRM, SIG_IGN);
         sigemptyset(&none);
-        sigprocmask(SIG_SETMASK, &none, 0);
+        sigprocmask(SIG_SETMASK, &none, &was);
+        /* execv skips atexit: without this the new image takes the raw console
+         * for the original one and leaves the terminal raw at its end */
+        sio_console_restore();
         for (i = 3; i < 1024; i++) (void)fcntl(i, F_SETFD, FD_CLOEXEC);
         execv("/proc/self/exe", av);
+        /* still this image: without its tick no delay would ever end */
+        sio_init();
+        sigaction(SIGALRM, &tick, 0);
+        sigprocmask(SIG_SETMASK, &was, 0);
         say("[n2c] redraw: exec failed; the new id from the next start\r\n");
     }
 #endif
