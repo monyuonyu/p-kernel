@@ -2251,12 +2251,20 @@ jobs:
             grep -aF "[ark-give] NC RED as expected" "ark_give_${nc%%:*}.log"
           done
           # ark names: any bytes taken (N3) / bound to the number, not the key (N7) / not written (N5 N6 N7)
-          for nc in "ARKP_NC_NAME_RAW:N3" "ARK_NAME_NC_BY_NODE:N7" "ARK_NAME_NC_NO_SAVE:N5 N6 N7"; do
-            make -C boot/linux_x86_64 clean >/dev/null
-            make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-D${nc%%:*}" >/dev/null
-            ARK_NAME_EXPECT_RED="${nc#*:}" timeout 600 tests/host/run_ark_name.sh | tee "ark_name_${nc%%:*}.log" || true
-            grep -aF "[ark-name] NC RED as expected" "ark_name_${nc%%:*}.log"
-          done
+          # (written out, not a loop: build_all.sh builds the make lines as they stand here, audit-307)
+          name_nc() {
+            ARK_NAME_EXPECT_RED="$2" timeout 600 tests/host/run_ark_name.sh | tee "ark_name_$1.log" || true
+            grep -aF "[ark-name] NC RED as expected" "ark_name_$1.log"
+          }
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARKP_NC_NAME_RAW >/dev/null
+          name_nc ARKP_NC_NAME_RAW "N3"
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_NAME_NC_BY_NODE >/dev/null
+          name_nc ARK_NAME_NC_BY_NODE "N7"
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_NAME_NC_NO_SAVE >/dev/null
+          name_nc ARK_NAME_NC_NO_SAVE "N5 N6 N7"
           # ARK-RESPLIT-PICKED: the weekly check forgets the picks (splits again over the pinned E) -> G6
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_PICK_NC_ALL_PINNED >/dev/null
