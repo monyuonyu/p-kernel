@@ -130,6 +130,7 @@ else red N4 "key '$KC' heir name '$h0' -> '$h1' row '$r2'"; fi
 
 # N5
 stop "$PA"; PKERNEL_GALAXY_PORT=$GP node 1 a a2 & PA=$!; up a2
+wait_for "$d/la2.log" '\[galaxy\] listening' 30; TK=$(cat "$d/da/galaxy.token" 2>/dev/null)   # new each boot
 i=0; while [ "$i" -lt 60 ]; do r1=$(row 1); r2=$(row 2); case "$r1$r2" in *"?"*|*"!"*) ;; *) break ;; esac; sleep 1; i=$((i + 1)); done
 if [ "$r1" = "$M" ] && [ "$r2" = "Aoi's phone" ]; then ok N5 "the names survive a restart"
 else red N5 "names '$r1' '$r2'"; fi
