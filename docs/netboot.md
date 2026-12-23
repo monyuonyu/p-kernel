@@ -10,6 +10,12 @@ Tested against Raspberry Pi 3 Model B+ (BCM2837B0). Should also work
 on the original 3B; the on-board USB-Ethernet chip differs (LAN7515 vs
 SMSC9514) but U-Boot has drivers for both.
 
+State of the image (2026-12-23): from the μT-Kernel 3.0 swap (2026-07-02) to
+2026-12-23 it stopped with a data abort before the shell, unnoticed, because CI
+only linked it. It now reaches the shell on QEMU's `raspi3b`
+(`tests/aarch64/run_rpi3_boot.sh`, in CI). It has not been started on the real
+board since. There is no network driver for the Pi.
+
 ---
 
 ## 1. What you need
@@ -125,10 +131,11 @@ p-kernel's `boot/aarch64/config.txt`):
 arm_64bit=1
 kernel=u-boot.bin
 
-# Lock PL011 base clock so the U-Boot console (and later p-kernel's
-# sio_init) sees a stable 115200 baud divisor.
+# PL011 base clock 24 MHz: p-kernel's sio_init has a fixed divisor for
+# 115200 baud at that clock (the firmware's default is 48 MHz).
 enable_uart=1
 core_freq=250
+init_uart_clock=24000000
 
 # Minimum GPU split — we don't drive the HDMI pipeline.
 gpu_mem=16

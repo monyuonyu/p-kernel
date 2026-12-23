@@ -8,7 +8,7 @@
 | ディレクトリ | プロセッサ | 状態 |
 |------------|---------|------|
 | `x86/`     | Intel x86 (QEMU)  | ✅ **完全動作** — TCP/IP・分散 RPC・AI カーネルプリミティブ実装済み |
-| `aarch64/` | ARMv8-A (QEMU virt / RPi3) | ✅ 動作 — PCIe ECAM + RTL8139・SWIM/K-DDS メッシュ |
+| `aarch64/` | ARMv8-A (QEMU virt / RPi3) | ✅ 動作 — PCIe ECAM + RTL8139・SWIM/K-DDS メッシュ（RPi3 は QEMU raspi3b でシェルまで。NIC なし、実機は μT-Kernel 3.0 への移行後は未確認） |
 | `linux/`   | Linux ユーザープロセス (x86_64 / aarch64 ホスト) | ✅ 動作 — p-kernel を Linux プロセスとして実行（`x86_64/`・`aarch64/` サブディレクトリ） |
 | `common/`  | アーキテクチャ非依存コード | 分散・AI レイヤーの共有実装（[`common/README.md`](common/README.md)） |
 

@@ -29,6 +29,10 @@
 #define GICC_CTLR	(0x000)
 #define GICC_PMR	(0x004)
 
+/* RPi 3（BCM2837）に GIC は無い。コア 0 のタイマ割込みの行き先だけを
+ * ARM Local の CORE0_TIMER_IRQCNTL で選ぶ（bit1 = CNTPNSIRQ → IRQ）。 */
+#define BCM_CORE0_TIMER_IRQCNTL	(0x40000040UL)
+
 /* cpu_support.S の IRQ 入口が参照する GICC ベース（同ファイル .data） */
 IMPORT void *gicc_base_ptr;
 
@@ -50,10 +54,16 @@ Inline void mmio_write32(unsigned long addr, UW val)
  */
 EXPORT void gic_enable_irq(UINT intid)
 {
+#ifdef BOARD_RPI3
+	if ( intid == 30 ) {	/* INTNO_TIMER_GIC。他の割込み元は未対応 */
+		mmio_write32(BCM_CORE0_TIMER_IRQCNTL, 1U << 1);
+	}
+#else
 	UINT word = intid >> 5;
 	UINT bit  = intid & 31;
 
 	mmio_write32(GICD_BASE + GICD_ISENABLER + word * 4, 1U << bit);
+#endif
 }
 
 /*
@@ -69,12 +79,14 @@ EXPORT ER knl_init_interrupt( void )
 		knl_intvec[i] = NULL;
 	}
 
+#ifndef BOARD_RPI3
 	/* cpu_support.S の IRQ 入口へ GICC ベースを公開 */
 	*(unsigned long *)&gicc_base_ptr = GICC_BASE;
 
 	mmio_write32(GICD_BASE + GICD_CTLR, 1);		/* Distributor 有効化 */
 	mmio_write32(GICC_BASE + GICC_PMR,  0xFF);	/* 全優先度を通す */
 	mmio_write32(GICC_BASE + GICC_CTLR, 1);		/* CPU I/F 有効化 */
+#endif
 
 	return E_OK;
 }

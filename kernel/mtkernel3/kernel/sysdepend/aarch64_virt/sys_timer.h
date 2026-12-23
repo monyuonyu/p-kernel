@@ -34,16 +34,20 @@ Inline unsigned long knl_hw_timer_interval( void )
 
 /*
  * タイマ割込みハンドラ（interrupt.c のベクタ経由で IRQ 入口から呼ばれる）
- *	カウントダウンをリロードして knl_timer_handler_startup
+ *	次の発生時刻を設定して knl_timer_handler_startup
  *	（cpu_support.S — knl_taskindp を増減して knl_timer_handler を
- *	呼ぶ）へ橋渡しします。
+ *	呼ぶ）へ橋渡しします。次の時刻は「今」からでなく前の発生時刻から
+ *	数えます。割込みの遅れが積もらず、割込み禁止が 1 周期を超えて
+ *	続いた分の tick も、追い付くまで続けて発生します。
  */
 IMPORT void knl_timer_handler_startup(void);
 
 LOCAL void knl_hw_timer_irq(void)
 {
-	unsigned long interval = knl_hw_timer_interval();
-	__asm__ volatile ("msr cntp_tval_el0, %0" :: "r"(interval));
+	unsigned long next;
+	__asm__ volatile ("mrs %0, cntp_cval_el0" : "=r"(next));
+	next += knl_hw_timer_interval();
+	__asm__ volatile ("msr cntp_cval_el0, %0" :: "r"(next));
 	__asm__ volatile ("dsb sy" ::: "memory");
 
 	knl_timer_handler_startup();
