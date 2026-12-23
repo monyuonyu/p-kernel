@@ -1,0 +1,46 @@
+BUILT c [] fca6e070b9e51a1c
+BUILT base [] cc0d63afdcca26d4
+BUILT nc-V1_EVERY [-DN5SC_NC_V1_EVERY] ab5e231f534dfb62
+BUILT nc-WIDE_EVERY [-DN5SC_NC_WIDE_EVERY] ab854b4a4c7a9d83
+BUILT nc-NARROW_K [-DN5SC_NC_NARROW_K] c384f05e45c36a91
+BUILDS DONE 2026-12-23T10:54:39+00:00
+START C2 2026-12-23T10:59:34+00:00
+END C2 2026-12-23T11:13:33+00:00 min_avail_MB=3117 load 61.78 48.37 27.79 11/2228 191697
+START main 1 2026-12-23T11:13:33+00:00
+END main 1 2026-12-23T11:31:06+00:00 min_avail_MB=2113 load 38.28 32.04 30.41 1/2043 197437
+START main 2 2026-12-23T11:31:06+00:00
+END main 2 2026-12-23T11:41:15+00:00 min_avail_MB=3504 load 93.64 51.17 35.67 27/2471 200700
+START nc V1_EVERY 2026-12-23T11:41:15+00:00
+END nc V1_EVERY 2026-12-23T11:51:03+00:00 min_avail_MB=4527 load 23.74 20.14 25.99 1/2036 203475
+START nc WIDE_EVERY 2026-12-23T11:51:03+00:00
+END nc WIDE_EVERY 2026-12-23T11:59:55+00:00 min_avail_MB=4564 load 19.81 14.74 20.08 1/2057 206008
+START nc NARROW_K 2026-12-23T11:59:55+00:00
+END nc NARROW_K 2026-12-23T12:08:32+00:00 min_avail_MB=4883 load 35.08 18.23 18.70 2/2034 208725
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=9 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=753016
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=7.24 registered=64 alive=64 relay_tcp=9 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=39049 frames=539273
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=761650
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=9.27 registered=64 alive=64 relay_tcp=8 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=51262 frames=553000
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=49 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1886549
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.40 registered=128 alive=128 relay_tcp=49 stopped=128 rows_full=0 region_ok=85 zone=32 regions=5 drops=6553 frames=1627160
+[n5] run N=128 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1896082
+[n5] run N=128 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=13.88 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=64 zone=32 regions=5 drops=137861 frames=993103
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1948420
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1934876
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2397193
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2385348
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2149410
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2145112
+DONE 2026-12-23T12:08:32+00:00
+START C2-retake 2026-12-23T12:08:34+00:00
+END C2-retake 2026-12-23T12:18:04+00:00 min_avail_MB=4296 load 16.52 13.66 16.86 4/2049 212395
+START main 3 2026-12-23T12:18:04+00:00
+END main 3 2026-12-23T12:26:41+00:00 min_avail_MB=4221 load 7.66 9.47 13.61 1/2035 214715
+RDONE 2026-12-23T12:26:41+00:00
+START DIAG 2026-12-23T12:26:43+00:00
+PINNED 2026-12-23T12:31:56+00:00 128 kernels on cpu 0,1
+END DIAG 2026-12-23T12:34:28+00:00 min_avail_MB=3257 load 39.27 26.08 19.59 4/2071 219195
+DDONE 2026-12-23T12:34:28+00:00
+START DIAG2 2026-12-23T12:36:21+00:00
+PINNED 2026-12-23T12:40:42+00:00 128 kernels on cpu 0
+END DIAG2 2026-12-23T12:43:14+00:00 min_avail_MB=4443 load 79.86 37.74 24.82 2/2048 223252
+D2DONE 2026-12-23T12:43:14+00:00
