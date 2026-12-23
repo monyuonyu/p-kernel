@@ -354,7 +354,7 @@ $(MTK3_SYSDEP_SRCS:.c=.o): %.o: $(MTK3_SYSDEP)/%.c
 	$(CC) $(MTK3_CFLAGS) -c -o $@ $<
 
 dispatch.o: $(MTK3_SYSDEP)/dispatch.S
-	$(CC) $(ASFLAGS) -c -o $@ $<
+	$(CC) $(ASFLAGS) -MMD -MP -c -o $@ $<
 
 # ---- アプリ層（2.0 版と同一構成） ----
 $(COMMON_OBJS): %.o: $(ARCH_COMMON)/%.c
@@ -393,10 +393,12 @@ ark_profile.lo galaxy.lo: $(MANIFESTO_PAGE)
 # CMakeLists.txt は NDK clang で同等のことを行う。このターゲットは
 # Android Studio なしで .so ビルド（と test_so_load.c の dlopen 検証）を
 # aarch64-linux ホスト上で再現するためのもの。
+# foo.o と foo.lo の依存は別ファイル（-MF $@.d）。同じ foo.d に書くと後から
+# 作った方だけが残り、もう一方はヘッダを変えても作り直されない。
 SO_TARGET = libpkernel.so
 SO_CFLAGS = -Wall -Wextra -g -O1 -fPIC -fvisibility=hidden \
             -fno-stack-protector -fno-common -std=gnu11 \
-            -ffp-contract=off -MMD -MP \
+            -ffp-contract=off -MMD -MP -MF $@.d \
             -D_APP_AARCH64_ -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ \
             -D_LINUX_AARCH64_ \
             -Dmain=pkernel_main $(INCDIRS)
@@ -452,7 +454,7 @@ $(MTK3_SYSDEP_SRCS:.c=.lo): %.lo: $(MTK3_SYSDEP)/%.c
 	$(CC) $(SO_MTK3_CFLAGS) -c -o $@ $<
 
 dispatch.lo: $(MTK3_SYSDEP)/dispatch.S
-	$(CC) $(ASFLAGS) -fPIC -c -o $@ $<
+	$(CC) $(ASFLAGS) -MMD -MP -MF $@.d -fPIC -c -o $@ $<
 
 $(COMMON_OBJS:.o=.lo): %.lo: $(ARCH_COMMON)/%.c
 	$(CC) $(SO_CFLAGS) -c -o $@ $<
@@ -460,11 +462,11 @@ $(COMMON_OBJS:.o=.lo): %.lo: $(ARCH_COMMON)/%.c
 ss6_live.lo: SO_CFLAGS += -I$(LLM_DIR)
 
 $(LLM_OBJS:.o=.lo): %.lo: $(LLM_DIR)/%.c
-	$(CC) $(LLM_CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
+	$(CC) $(LLM_CFLAGS) -MF $@.d -fPIC -fvisibility=hidden -c -o $@ $<
 
 # DMOE-A bank shared-object variant (Android libpkernel.so parity, wave-36).
 dmoe_bank.lo: $(LLM_DIR)/dmoe_bank.c
-	$(CC) $(CFLAGS) -I$(LLM_DIR) -fPIC -fvisibility=hidden -c -o $@ $<
+	$(CC) $(CFLAGS) -MF $@.d -I$(LLM_DIR) -fPIC -fvisibility=hidden -c -o $@ $<
 
 test_so_load: test_so_load.c $(SO_TARGET)
 	$(CC) -o $@ $< -ldl -lpthread
@@ -491,6 +493,7 @@ run: $(TARGET)
 	$(RUN) ./$(TARGET)
 
 clean:
-	rm -f *.o *.d $(TARGET) $(GALAXY_PAGE) $(MANIFESTO_PAGE)
+	rm -f *.o *.lo *.d $(TARGET) $(GALAXY_PAGE) $(MANIFESTO_PAGE) \
+	      $(SO_TARGET) so_node test_so_load test_so_load_relay
 
 .PHONY: all run clean

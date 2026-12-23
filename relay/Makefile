@@ -17,11 +17,11 @@ TARGETS = relay test_relay
 
 all: $(TARGETS)
 
-relay: relay.c sha256.c sha256.h
+relay: relay.c sha256.c sha256.h tcp_frame.h
 	$(CC) $(CFLAGS) -o $@ relay.c sha256.c $(LDFLAGS)
 	@echo "[OK] relay built ($$(stat -c %s $@) bytes)"
 
-test_relay: test_relay.c sha256.c sha256.h
+test_relay: test_relay.c sha256.c sha256.h tcp_frame.h
 	$(CC) $(CFLAGS) -o $@ test_relay.c sha256.c $(LDFLAGS)
 	@echo "[OK] test_relay built ($$(stat -c %s $@) bytes)"
 

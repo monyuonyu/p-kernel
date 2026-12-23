@@ -352,7 +352,7 @@ $(MTK3_SYSDEP_SRCS:.c=.o): %.o: $(MTK3_SYSDEP)/%.c
 	$(CC) $(MTK3_CFLAGS) -c -o $@ $<
 
 dispatch.o: $(MTK3_SYSDEP)/dispatch.S
-	$(CC) $(ASFLAGS) -c -o $@ $<
+	$(CC) $(ASFLAGS) -MMD -MP -c -o $@ $<
 
 # ---- アプリ層（2.0 版と同一構成） ----
 $(COMMON_OBJS): %.o: $(ARCH_COMMON)/%.c
