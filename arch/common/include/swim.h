@@ -222,6 +222,12 @@ INT swim_incarn_self_test(void (*emit)(const char *));
  * Emits "[swim-life] PASS"/"FAIL". Returns 0 on PASS, else the fail count. */
 INT swim_life_self_test(void (*emit)(const char *));
 
+#if !defined(_TK_HOSTED_LIBC_)
+/* bare metal: the last probe of n was answered through a helper only, so
+ * drpc_task's own watch (3 s without a heartbeat) does not count for it */
+BOOL swim_by_helper(pk_node_t n);
+#endif
+
 /* inbox #62-1 (hosted, `nodes ackrelay`): the helper of an indirect probe
  * passes the peer's ACK on to who asked. Emits "[swim-ackr] PASS"/"FAIL".
  * Returns 0 on PASS, else the fail count. */

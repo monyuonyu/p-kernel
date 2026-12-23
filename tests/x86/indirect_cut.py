@@ -5,9 +5,11 @@ run_indirect_cut.sh. Once all see each other, the frames between node 0 and node
 are dropped both ways; nodes 2 and 3 still reach both.
   C0  the four see each other ALIVE, and the cut dropped frames both ways
   C1  in 40 s neither 0 nor 1 says that the other is DEAD
-  C2  both say that the other is ALIVE through a helper ("indirect probe")
+  C2  after the cut each says SUSPECT once at most (drpc_task's own watch of 3 s
+      without a heartbeat does not take turns with SWIM), and both end ALIVE
   C3  node 1 is killed: node 0 says DEAD within 60 s
-Printed, not judged: how often they said SUSPECT (drpc_task has its own 3 s watch)."""
+Printed, not judged: how often a helper's ACK brought the other back to ALIVE
+(a line only a node that was SUSPECT or DEAD prints)."""
 import os, re, socket, subprocess, sys, threading, time
 
 KERNEL, OUT, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -102,8 +104,9 @@ try:
     dead = [sum("DEAD" in l for l in s) for s in said]
     res("C1", dead == [0, 0] and "DEAD" not in now, "DEAD lines %s, at the end %s" % (dead, now))
     via = [sum("ALIVE (indirect probe)" in l for l in s) for s in said]
-    res("C2", min(via) > 0, "ALIVE through a helper %s" % via)
-    print("note SUSPECT lines in %d s: %s" % (HOLD, [sum("suspect" in l.lower() for l in s) for s in said]))
+    print("note back to ALIVE through a helper %s" % via, flush=True)
+    sus = [sum("suspect" in l.lower() for l in s) for s in said]
+    res("C2", max(sus) <= 1 and now == ["ALIVE", "ALIVE"], "SUSPECT lines %s, at the end %s" % (sus, now))
     at0 = len(text(0))
     qemu[1].kill()
     t0 = time.time()

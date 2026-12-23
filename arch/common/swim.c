@@ -1635,8 +1635,43 @@ static void pick_helpers(pk_node_t exclude, pk_node_t helpers[SWIM_K_HELPERS], I
 #else
 static UB probe_cursor = 0;
 
+/* Bare metal runs drpc_task too, and that marks a node SUSPECT when it has not
+ * HEARD it for 3 s and DEAD after 3 more, whatever SWIM says. A peer only the
+ * helpers reach is never heard (inbox #62-1), so: while the last probe of it was
+ * answered through a helper, drpc_task leaves it to SWIM (swim_by_helper); and a
+ * node not heard for 1 s is probed next, or its turn could come after the 6 s.
+ * Hosted has no drpc_task. */
+static UB swim_helped[DNODE_MAX];
+#define SWIM_QUIET_MISSED 2            /* heartbeats of 500 ms, DROW().missed */
+
+BOOL swim_by_helper(pk_node_t n)
+{
+#if defined(SWIM_NC_DRPC_AGE)          /* falsifier: [bare-indirect] C2 */
+    (void)n;
+    return FALSE;
+#else
+    return swim_helped[n] != 0;
+#endif
+}
+
+/* the node not heard for the longest, never the same one twice in a row */
+static UB swim_quiet_node(void)
+{
+    static UB last = 0xFF;
+    UB best = 0xFF, most = SWIM_QUIET_MISSED - 1;
+    for (UB i = 0; i < DNODE_MAX; i++) {
+        if (i == drpc_my_node || i == last || swim_helped[i]) continue;
+        if (DROW(i).state != DNODE_ALIVE && DROW(i).state != DNODE_SUSPECT) continue;
+        if (DROW(i).missed > most) { most = DROW(i).missed; best = i; }
+    }
+    last = best;
+    return best;
+}
+
 static pk_node_t pick_probe_target(void)
 {
+    UB quiet = swim_quiet_node();
+    if (quiet != 0xFF) return quiet;
     /* Try round-robin among known (non-unknown) nodes first */
     for (UB tries = 0; tries < DNODE_MAX; tries++) {
         probe_cursor = (UB)((probe_cursor + 1) % DNODE_MAX);
@@ -1807,6 +1842,7 @@ void swim_task(INT stacd, void *exinf)
                 replica_push_to(target);
             }
             SW_SUS_SET(target, 0);
+            swim_helped[target] = 0;
 #endif
             continue;
         }
@@ -1846,11 +1882,16 @@ void swim_task(INT stacd, void *exinf)
                 replica_push_to(target);
             }
             SW_SUS_SET(target, 0);
+            DROWW(target).missed = 0;
+            swim_helped[target] = 1;
 #endif
             continue;
         }
 
         /* ---- Step 3: no response — escalate state ---- */
+#if !defined(_TK_HOSTED_LIBC_)
+        swim_helped[target] = 0;               /* drpc_task watches it again */
+#endif
         SW_SUS_INC(target);
         UB st = DROW(target).state;
 

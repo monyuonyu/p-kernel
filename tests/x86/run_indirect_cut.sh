@@ -5,11 +5,10 @@
 #   plain                 C0-C3 PASS
 #   SWIM_NC_NO_ACK_RELAY  the helper keeps the ACK to itself: C1 C2 FAIL, C0 PASS
 #                         (C3 is not judged: node 1 is DEAD before it is killed)
-# NOT claimed: that a peer reached only through helpers stays ALIVE all the time.
-# drpc_task marks a node SUSPECT after 3 s without its heartbeat, whatever SWIM
-# says, so the two take turns (DRPC-AGE-INDIRECT); the count is printed.
+#   SWIM_NC_DRPC_AGE      drpc_task ages every node, as before: C2 FAIL, C0 C3 PASS
+#                         (C1 may go either way: DEAD needs 6 s without a probe)
 # BIC_MODES picks the builds, BIC_PORT the ports (PORT..PORT+3, PORT+20..PORT+23).
-# Output: "[bare-indirect] <build> <check> PASS|FAIL", then ALL PASS or RED. ~3 min.
+# Output: "[bare-indirect] <build> <check> PASS|FAIL", then ALL PASS or RED. ~5 min.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -17,7 +16,7 @@ PORT="${BIC_PORT:-24300}"
 WORK="$(mktemp -d /tmp/bic.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 red=0
-for m in ${BIC_MODES:-plain SWIM_NC_NO_ACK_RELAY}; do
+for m in ${BIC_MODES:-plain SWIM_NC_NO_ACK_RELAY SWIM_NC_DRPC_AGE}; do
     f=""; [ "$m" = plain ] || f="-D$m"
     make -C "$ROOT/boot/x86" clean >/dev/null 2>&1
     if ! make -C "$ROOT/boot/x86" bootloader.bin EXTRA_CFLAGS="$f" > "$WORK/$m.build" 2>&1; then
@@ -25,7 +24,11 @@ for m in ${BIC_MODES:-plain SWIM_NC_NO_ACK_RELAY}; do
     fi
     timeout 300 python3 "$HERE/indirect_cut.py" "$ROOT/boot/x86/bootloader.bin" "$WORK/$m" "$PORT" > "$WORK/$m.out" 2>&1
     sed "s/^/[bare-indirect] $m /" "$WORK/$m.out"
-    if [ "$m" = plain ]; then want="C0:PASS C1:PASS C2:PASS C3:PASS"; else want="C0:PASS C1:FAIL C2:FAIL"; fi
+    case "$m" in
+        plain)            want="C0:PASS C1:PASS C2:PASS C3:PASS" ;;
+        SWIM_NC_DRPC_AGE) want="C0:PASS C2:FAIL C3:PASS" ;;
+        *)                want="C0:PASS C1:FAIL C2:FAIL" ;;
+    esac
     for w in $want; do
         grep -q "^${w%:*} ${w#*:}" "$WORK/$m.out" || { echo "[bare-indirect] $m: ${w%:*} is not ${w#*:}"; red=1; }
     done

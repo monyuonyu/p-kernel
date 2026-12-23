@@ -41,6 +41,9 @@
 #include "dtr.h"        /* ONE BRAIN: distributed infer uses the learned dtr */
 #include "galaxy.h"     /* galaxy v1: S5 drpc emit hooks */
 #include "pk_node_row.h"  /* N2b: the extra rows of the per-node tables */
+#if !defined(_TK_HOSTED_LIBC_)
+#include "swim.h"        /* swim_by_helper */
+#endif
 #include "pk_nosw.h"     /* drpc_claim: one region from the free-slot search to in_use */
 
 /* ------------------------------------------------------------------ */
@@ -1025,6 +1028,9 @@ void drpc_task(INT stacd, void *exinf)
             if (n == drpc_my_node) continue;
             UB st = DROW(n).state;
             if (st == DNODE_UNKNOWN || st == DNODE_DEAD) continue;
+#if !defined(_TK_HOSTED_LIBC_)
+            if (swim_by_helper(n)) continue;   /* reached through a helper: SWIM decides */
+#endif
 
             DROW(n).missed++;
 
