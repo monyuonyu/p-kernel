@@ -1003,6 +1003,10 @@ int  cradle_lesson_len(void);
 void cradle_set_enabled(int on);    /* 0 = teaching OFF (Arm A): fixture only  */
 int  cradle_get_enabled(void);
 void cradle_lesson_clear(void);
+/* lend(1): a cert gets an empty, enabled, unfrozen ring and no other task runs
+ * until lend(0) puts the node's own lesson, switch and batch flags back. Keep
+ * the stretch short; it does not nest. */
+void cradle_lesson_lend(int on);
 /* [st-replay] second step (research/b-replay.md §5): `ark rec teach` marks its
  * lesson; the ring hands a leaving lesson to the replay store (weak no-op in
  * cradle.c, the store in student_shell.c); a withdrawn ark consent drops every
