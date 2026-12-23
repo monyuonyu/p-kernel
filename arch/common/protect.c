@@ -24,8 +24,8 @@
 #include "pk_node_row.h"
 #ifdef _TK_HOSTED_LIBC_
 #include "swim.h"
-#include "pk_nosw.h"     /* N3 4b: the rowclr self-test, no switch while the test unit is live */
 #endif
+#include "pk_nosw.h"     /* the holder table: the net task adds, protect_tick removes */
 #include "kernel.h"
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
@@ -290,6 +290,41 @@ void protect_note_holder(pk_node_t src_node, const U1 id[PFS_ID_LEN])
 /* the actuator (the protecting POWER)                                 */
 /* ------------------------------------------------------------------ */
 
+/* a peer that is gone holds nothing we can reach (SUSPECT still counts) */
+static BOOL protect_holder_dead(pk_node_t n)
+{
+#ifdef _TK_HOSTED_LIBC_
+    if (n == PK_NODE_NONE) return FALSE;           /* no id in the row (yet) */
+    if (n >= DNODE_MAX) return swim_peer_reads_v2(n) ? FALSE : TRUE;   /* wide: known and not dead */
+#endif
+    return (dnode_state(n) == DNODE_DEAD) ? TRUE : FALSE;
+}
+
+/* Take DEAD holders out of a unit, so its threat rises again and the live
+ * neighbours get it. A holder that comes back is counted again by its
+ * hold-ack to the re-announce. */
+static void protect_drop_dead(PROTECT_OBJ *o)
+{
+    for (INT r = 0; r < DNODE_ROWS; r++) {
+        if (!o->holders[r]) continue;
+        pk_node_t n = pk_node_of_row(r);
+        if (!protect_holder_dead(n)) continue;
+        PK_NOSW_ENTER();
+        if (o->holders[r]) {
+            o->holders[r] = 0;
+            if (o->holder_count > 0) o->holder_count--;
+        }
+        PK_NOSW_LEAVE();
+        o->last_threat = protect_threat_for((INT)o->holder_count, (INT)o->target_r);
+        pt_puts("[protect] holder lost: node"); pt_putdec((UW)n);
+        pt_puts(" is DEAD, id="); pt_put_id(o->id);
+        pt_puts("  -> replicas="); pt_putdec(o->holder_count);
+        pt_puts("/"); pt_putdec(o->target_r);
+        pt_puts("  threat="); pt_putdec(o->last_threat);
+        pt_puts("\r\n");
+    }
+}
+
 void protect_set_enabled(INT on)
 {
     actuator_enabled = on ? 1 : 0;
@@ -316,6 +351,7 @@ void protect_tick(UW elapsed_ms)
     INT n_due = 0, n_atrisk = 0;
     for (INT i = 0; i < PROTECT_MAX_OBJS; i++) {
         if (!objs[i].active) continue;
+        protect_drop_dead(&objs[i]);
         INT cap = cap_target_r((INT)objs[i].requested_r);
         if (cap > (INT)objs[i].target_r) {
             objs[i].target_r  = (U1)cap;
@@ -677,11 +713,14 @@ void protect_stat(void)
 /* shell `protect ...`                                                 */
 /* ------------------------------------------------------------------ */
 
-static INT pt_starts(const UB *p, INT n, const char *kw)
+/* the whole line is the verb (blanks may follow): `protect only this` is a
+ * text to protect, not "on" */
+static INT pt_verb(const UB *p, INT n, const char *kw)
 {
     INT i = 0;
     while (kw[i]) { if (i >= n || p[i] != (UB)kw[i]) return 0; i++; }
-    return 1;
+    while (i < n && p[i] <= ' ') i++;
+    return i == n;
 }
 
 void protect_cmd(const UB *args, UW len)
@@ -691,11 +730,11 @@ void protect_cmd(const UB *args, UW len)
     while (p < end && (*p == ' ' || *p == '\t')) p++;
     INT rem = (INT)(end - p);
 
-    if (rem <= 0 || pt_starts(p, rem, "stat")) { protect_stat(); return; }
-    if (pt_starts(p, rem, "ls"))   { protect_stat(); return; }
-    if (pt_starts(p, rem, "test")) { protect_self_test(); return; }
-    if (pt_starts(p, rem, "on"))   { protect_set_enabled(1); return; }
-    if (pt_starts(p, rem, "off"))  { protect_set_enabled(0); return; }
+    if (rem <= 0 || pt_verb(p, rem, "stat")) { protect_stat(); return; }
+    if (pt_verb(p, rem, "ls"))   { protect_stat(); return; }
+    if (pt_verb(p, rem, "test")) { protect_self_test(); return; }
+    if (pt_verb(p, rem, "on"))   { protect_set_enabled(1); return; }
+    if (pt_verb(p, rem, "off"))  { protect_set_enabled(0); return; }
 
     /* otherwise: `protect <text>` — declare sha256(text) as a protected unit.
      * If we do not already hold it, store it QUIETLY (suppress the ambient P1
