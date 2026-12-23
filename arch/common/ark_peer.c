@@ -27,9 +27,12 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 
 #define PINS_FILE  "ark.pins"
 #define PINS_MAGIC 0x31504B41u            /* "AKP1" */
+#define NAMES_FILE  "ark.names"
+#define NAMES_MAGIC 0x314E4B41u           /* "AKN1" */
 #define NO_ASK     0xFFFFFFFFu
 
 static arkp_pins pins;
+static arkp_names names;                  /* under the same lock as pins */
 static INT       pins_loaded;
 static ID        pins_sem = -1;
 static U1        myrec[4 + ARKP_REC_LEN];
@@ -71,6 +74,15 @@ static void pins_load(void)
             pins.n = (int)c;
         }
     }
+    static U1 m[8 + sizeof names.e];
+    n = pfs_dur_read(NAMES_FILE, m, sizeof m);
+    names.n = 0;
+    if (n >= 8 && get32(m) == NAMES_MAGIC) {
+        UW c = get32(m + 4);
+        const arkp_name *e = (const arkp_name *)(m + 8);        /* bytes only: no alignment */
+        if (c <= ARKP_PIN_MAX && (UW)n == 8 + c * sizeof names.e[0])
+            for (UW i = 0; i < c; i++) (void)arkp_name_set(&names, e[i].ed_pub, e[i].s, e[i].len);   /* checked again */
+    }
     __atomic_store_n(&pins_loaded, 1, __ATOMIC_RELEASE);
     unlock();
 }
@@ -83,6 +95,37 @@ static INT pins_save(void)
     cpy(b + 8, pins.p, c * sizeof pins.p[0]);
     unlock();
     return pfs_dur_write(PINS_FILE, b, 8 + c * sizeof pins.p[0]);
+}
+
+/* holds ask_busy (one writer of the file) */
+static INT names_save(void)
+{
+#ifdef ARK_NAME_NC_NO_SAVE
+    return 0;
+#else
+    static U1 b[8 + sizeof names.e];
+    lock();
+    UW c = (UW)names.n;
+    put32(b, NAMES_MAGIC); put32(b + 4, c);
+    cpy(b + 8, names.e, c * sizeof names.e[0]);
+    unlock();
+    return pfs_dur_write(NAMES_FILE, b, 8 + c * sizeof names.e[0]);
+#endif
+}
+/* the key a name belongs to: the pinned Ed25519 key of the node. Under the lock */
+static INT name_key(UW node, U1 k[32])
+{
+    for (int i = 0; i < pins.n; i++)
+        if (pins.p[i].node == node) {
+#ifndef ARK_NAME_NC_BY_NODE
+            cpy(k, pins.p[i].ed_pub, 32);
+#else
+            for (INT j = 0; j < 32; j++) k[j] = 0;
+            put32(k, node);
+#endif
+            return 0;
+        }
+    return -1;
 }
 
 /* ---- the net side --------------------------------------------------------- */
@@ -223,7 +266,16 @@ INT ark_peer_drop(UW node, void (*pr)(const char *))
 {
     if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) { pr("[ark-peer] forget: an ask is open, try again\r\n"); return -3; }
     pins_load();
-    lock(); INT f = arkp_forget(&pins, node); unlock();
+    U1 k[32]; INT nm = 0;
+    lock();
+#ifndef ARK_NAME_NC_BY_NODE
+    if (name_key(node, k) == 0 && arkp_name_get(&names, k)) { (void)arkp_name_set(&names, k, 0, 0); nm = 1; }
+#else
+    (void)k;
+#endif
+    INT f = arkp_forget(&pins, node);
+    unlock();
+    if (nm && names_save() != 0) pr("[ark-peer] warning: ark.names not written\r\n");
     char s[12]; dec(s, node);
     if (f) { INT w = pins_save(); pr("[ark-peer] forgot "); pr(s); pr(w == 0 ? "\r\n" : " (ark.pins not written)\r\n"); }
     else { pr("[ark-peer] no pin for "); pr(s); pr("\r\n"); }
@@ -244,6 +296,50 @@ INT ark_peer_pinned(UW *node, U1 (*ark)[32], INT max)
     return m;
 }
 
+INT ark_peer_name_set(UW node, const char *s, INT len)
+{
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) return -3;
+    pins_load();
+    U1 k[32]; INT r = -4;
+    lock();
+    if (name_key(node, k) == 0) r = arkp_name_set(&names, k, s, len) == 0 ? 0 : -5;
+    unlock();
+    if (r == 0 && names_save() != 0) r = -1;
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return r;
+}
+
+INT ark_peer_name_http(const char *b, INT len)
+{
+    UW v = 0; INT i = 0;
+    if (len > 0 && b[len - 1] == '\n') len--;                   /* a form tool's newline */
+    while (i < len && i < 6 && b[i] >= '0' && b[i] <= '9') v = v * 10 + (UW)(b[i++] - '0');
+    if (i == 0 || i > 5 || (i < len && b[i] != ' ')) return -5;
+    while (i < len && b[i] == ' ') i++;
+    while (len > i && b[len - 1] == ' ') len--;
+    return ark_peer_name_set(v, b + i, len - i);
+}
+
+INT ark_peer_name_json(UW node, const U1 *ark, char out[ARKPEER_NAME_JSON])
+{
+    U1 k[32]; INT n = 0, have = 0;
+    pins_load();
+    lock();
+    for (int i = 0; ark && !have && i < pins.n; i++) {
+        INT same = 1;
+        for (INT j = 0; j < 32; j++) if (pins.p[i].ark_pub[j] != ark[j]) same = 0;
+        if (same) { node = pins.p[i].node; have = 1; }
+    }
+    const arkp_name *e = (!ark || have) && name_key(node, k) == 0 ? arkp_name_get(&names, k) : 0;
+    for (INT i = 0; e && i < e->len; i++) {
+        if (e->s[i] == '"' || e->s[i] == '\\') out[n++] = '\\';
+        out[n++] = e->s[i];
+    }
+    unlock();
+    out[n] = 0;
+    return n;
+}
+
 void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
 {
     a = skip(a, &al);
@@ -257,18 +353,31 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *))
         (void)ark_peer_ask(v, pr);
     } else if (is(a, n, "list")) {
         pins_load();
-        static arkp_pins c;
-        lock(); c = pins; unlock();
+        static arkp_pins c; static arkp_names cn;
+        lock(); c = pins; cn = names; unlock();
         char s[12], q[12], h[65];
         for (int i = 0; i < c.n; i++) {
             dec(q, c.p[i].node); dec(s, c.p[i].seq); hex(h, c.p[i].ark_pub, 32);
-            pr("[ark-peer] pin "); pr(q); pr(" seq "); pr(s); pr(" ark "); pr(h); pr("\r\n");
+            pr("[ark-peer] pin "); pr(q); pr(" seq "); pr(s); pr(" ark "); pr(h);
+            U1 k[32]; char nm[ARKP_NAME_MAX + 1];
+            lock(); INT kr = name_key(c.p[i].node, k); unlock();
+            const arkp_name *e = kr == 0 ? arkp_name_get(&cn, k) : 0;
+            if (e) { cpy(nm, e->s, e->len); nm[e->len] = 0; pr(" name \""); pr(nm); pr("\""); }
+            pr("\r\n");
         }
         dec(s, (UW)c.n); dec(q, unsolicited);
         pr("[ark-peer] pins: "); pr(s); pr(" (unsolicited answers dropped: "); pr(q); pr(")\r\n");
     } else if (is(a, n, "forget") && num(a + n, al - n, &v) == 0) {
         (void)ark_peer_drop(v, pr);
+    } else if (is(a, n, "name") && num(a + n, al - n, &v) == 0) {
+        UW l = al - n; const UB *b = skip(a + n, &l);
+        INT r = ark_peer_name_http((const char *)b, (INT)l);
+        pr(r == 0 ? "[ark-peer] name: kept on this device only\r\n"
+           : r == -3 ? "[ark-peer] name: an ask is open, try again\r\n"
+           : r == -4 ? "[ark-peer] name: its key is not known yet (ark peer ask <node> first)\r\n"
+           : r == -5 ? "[ark-peer] name: 1 to 48 bytes, no control characters or direction marks\r\n"
+           : "[ark-peer] name: ark.names not written\r\n");
     } else {
-        pr("usage: ark peer self | ask <node> | list | forget <node>\r\n");
+        pr("usage: ark peer self | ask <node> | list | forget <node> | name <node> [name]\r\n");
     }
 }
