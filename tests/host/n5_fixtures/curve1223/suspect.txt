@@ -1,0 +1,48 @@
+== logs-c2base-64-1
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-c2base-64-2
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-c2c-64-1
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-c2c-64-2
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-dgc-64-1
+before the stop: lines 333 targets 7 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-dgw-64-1
+before the stop: lines 164 targets 3 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-dhc-64-1
+before the stop: lines 89 targets 4 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-dhw-64-1
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-main-128-1
+before the stop: lines 16880 targets 56 narrow targets 0
+after the stop : lines 2927 targets 33 recovered 2927 dead 0
+  target 312 lines 201 observers 124
+  target 289 lines 199 observers 126
+  target 286 lines 197 observers 122
+== logs-main-128-2
+before the stop: lines 852 targets 64 narrow targets 0
+after the stop : lines 61332 targets 64 recovered 58041 dead 5381
+  target 257 lines 1359 observers 126
+  target 260 lines 1314 observers 126
+  target 308 lines 1281 observers 126
+== logs-main-128-3
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-nc-NARROW_K-128-1
+before the stop: lines 43 targets 4 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-nc-V1_EVERY-128-1
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
+== logs-nc-WIDE_EVERY-128-1
+before the stop: lines 0 targets 0 narrow targets 0
+after the stop : lines 0 targets 0 recovered 0 dead 0
