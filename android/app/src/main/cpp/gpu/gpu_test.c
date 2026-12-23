@@ -102,6 +102,8 @@ static int allclose(const float *g, const float *ref, size_t n, double atol,
     return nbad;
 }
 
+static int compared;   /* GPU results checked against the CPU */
+
 static int run_size(size_t in, size_t out, int reps)
 {
     size_t na = in * out;
@@ -156,6 +158,7 @@ static int run_size(size_t in, size_t out, int reps)
     double atol = atol_for_k(in);
     double up_abs = 0.0, up_rel = 0.0, res_abs = 0.0, res_rel = 0.0;
     int up_pass = 1, res_pass = 1, up_bad = 0, res_bad = 0;
+    compared += up_ok + res_ok;
     if (up_ok)  { up_bad  = allclose(y_gpu, y_cpu, out, atol, &up_abs,  &up_rel);  up_pass  = (up_bad  == 0); }
     if (res_ok) { res_bad = allclose(y_res, y_cpu, out, atol, &res_abs, &res_rel); res_pass = (res_bad == 0); }
 
@@ -233,9 +236,15 @@ int main(void)
             overall = -1;
     }
 
+    /* The device said it is usable: no result at all is a failure. */
+    if (compared == 0) overall = -1;
+
     printf("\n== summary ==\n");
     printf("OVERALL [gpu-matmul-matches-cpu] %s\n",
            overall == 0 ? "PASS" : "FAIL");
+    printf("(%d of %d GPU runs compared; a skipped size is past a device limit,\n"
+           " out of memory, or a GPU error)\n",
+           compared, 2 * (int)(sizeof(cases)/sizeof(cases[0])));
     printf("Report the max_rel values + the cpu/gpu ms crossover (= T_GPU)\n");
     printf("back to the commander; tighten TOL to the measured rounding floor.\n");
 

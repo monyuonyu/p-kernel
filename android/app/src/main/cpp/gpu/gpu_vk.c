@@ -125,6 +125,8 @@ typedef enum {
 static struct {
     gpu_state_t      state;
     int              enabled;        /* runtime flag; default OFF             */
+    int              lost;           /* work may still be in flight: destroy
+                                      * nothing, never use the device again   */
     void            *vk_lib;         /* dlopen handle for libvulkan.so        */
 
     VkInstance       instance;
@@ -134,6 +136,7 @@ static struct {
     VkQueue          queue;
 
     VkPhysicalDeviceMemoryProperties memprops;
+    VkPhysicalDeviceLimits           limits;
 
     VkShaderModule        shader;
     VkDescriptorSetLayout dset_layout;
@@ -288,6 +291,13 @@ static int bringup(void)
     VkPhysicalDeviceProperties props;
     pvkGetPhysicalDeviceProperties(G.phys, &props);
     pvkGetPhysicalDeviceMemoryProperties(G.phys, &G.memprops);
+    G.limits = props.limits;
+    /* The spec promises only 128 invocations per workgroup. */
+    if (G.limits.maxComputeWorkGroupInvocations <
+        GPU_COLS_PER_ROW * GPU_ROWS_PER_WG) {
+        set_desc("workgroup limit too small for the shader (CPU only)");
+        return -1;
+    }
     /* Stash the device name for gpu_name() (the status/toggle UI). Bounded
      * copy; props.deviceName is a fixed NUL-terminated VK array. */
     {
@@ -563,12 +573,30 @@ static int ssbo_create(ssbo_t *s, VkDeviceSize size)
 
 static void ssbo_destroy(ssbo_t *s)
 {
+    if (G.lost) return;   /* the GPU may still write into it */
     if (s->mem) {
         if (s->mapped) pvkUnmapMemory(G.device, s->mem);
         pvkFreeMemory(G.device, s->mem, NULL);
     }
     if (s->buf) pvkDestroyBuffer(G.device, s->buf, NULL);
     memset(s, 0, sizeof(*s));
+}
+
+/* The device did not finish our work in time, or is gone. */
+static void mark_lost(void)
+{
+    G.lost  = 1;
+    G.state = GPU_DEAD;
+    set_desc("GPU did not answer (CPU only until the app restarts)");
+    GLOG("%s", G.desc);
+}
+
+/* 1 iff A (the largest buffer) and the dispatch are within the device limits. */
+static int size_ok(size_t in, size_t out)
+{
+    return (VkDeviceSize)in * out * sizeof(float) <= G.limits.maxStorageBufferRange &&
+           (out + GPU_ROWS_PER_WG - 1) / GPU_ROWS_PER_WG <=
+               G.limits.maxComputeWorkGroupCount[0];
 }
 
 static void mem_flush(VkDeviceMemory m)
@@ -704,10 +732,13 @@ static int dispatch_matmul(const ssbo_t *bA, const ssbo_t *bX, ssbo_t *bY,
     si.pCommandBuffers    = &cmd;
     if (pvkQueueSubmit(G.queue, 1, &si, fence) != VK_SUCCESS) goto done;
 
-    /* Wait up to ~10s; a hung GPU must not hang the app forever. */
+    /* Wait up to ~10s; a hung GPU must not hang the app forever. After that
+     * the work may still be running, so what it uses stays allocated. */
     if (pvkWaitForFences(G.device, 1, &fence, VK_TRUE,
-                         (uint64_t)10 * 1000 * 1000 * 1000) != VK_SUCCESS)
-        goto done;
+                         (uint64_t)10 * 1000 * 1000 * 1000) != VK_SUCCESS) {
+        mark_lost();
+        return -1;
+    }
 
     mem_invalidate(bY->mem);
     rc = 0;
@@ -728,6 +759,7 @@ int gpu_matmul_f32(const float *A, size_t in, size_t out,
     if (in == 0 || out == 0)         return -1;
     /* Guard against absurd sizes overflowing VkDeviceSize math. */
     if (in > (size_t)1 << 28 || out > (size_t)1 << 28) return -1;
+    if (!size_ok(in, out))           return -1;
 
     int rc = -1;
     ssbo_t bA = {0}, bX = {0}, bY = {0};
@@ -781,6 +813,7 @@ gpu_weight_t gpu_upload_weight(const float *A, size_t in, size_t out)
     if (!A)                  return NULL;
     if (in == 0 || out == 0) return NULL;
     if (in > (size_t)1 << 28 || out > (size_t)1 << 28) return NULL;
+    if (!size_ok(in, out))   return NULL;
 
     struct gpu_weight *h =
         (struct gpu_weight *)malloc(sizeof(struct gpu_weight));
@@ -850,6 +883,8 @@ void gpu_free_weight(gpu_weight_t h)
 
 void gpu_shutdown(void)
 {
+    if (G.lost) return;   /* vkQueueWaitIdle could hang; keep everything, stay DEAD */
+
     /* Only destroy what exists; resolved fn-ptrs are non-null iff we got far
      * enough to create the matching object. */
     if (G.device) {
