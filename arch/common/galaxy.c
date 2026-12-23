@@ -1376,9 +1376,11 @@ static void gx_ws_on_message(INT slot, const char *msg, INT n)
             ws_s("}");
             gx_ws_send_stage(slot);
             ws_reset();
+#ifndef TOOL_NC_SPEAKS_TOO   /* falsifier: the star answers as well -> T1 T2 T3 red */
             ws_s("{\"type\":\"done\"}");
             gx_ws_send_stage(slot);
             return;
+#endif
         }
 
         g_chat_slot = slot;
