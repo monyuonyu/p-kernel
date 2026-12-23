@@ -196,7 +196,7 @@ static const char *const ja_do[] = {
     "開いて", "ひらいて", "開けて", "あけて", "出して", "だして", "作って", "つくって",
     "起動して", "立ち上げて", "見せて", "みせて", "セットして", "かけて", "始めて", "はじめて",
     "スタートして", "用意して", "貸して", "使わせて", "お願い", "おねがい", "ください", "下さい",
-    "ちょうだい", "頂戴", "openして", "open", "起動", 0
+    "ちょうだい", "頂戴", "つけて", "よろしく", "openして", "open", "開け", "起動", 0
 };
 /* "I want": with a ? it asks the other side, so it is no request */
 static const char *const ja_want[] = {
@@ -209,7 +209,7 @@ static const char *const ja_tail[] = {
     "もらえませんか", "もらえません", "もらえますか", "もらえます", "もらえない", "もらえる",
     "いただけますか", "ください", "下さい", "ちょうだい", "頂戴", "お願いします", "お願い",
     "おねがいします", "おねがい", "します", "んだけど", "んですが", "んです", "んだ", "です",
-    "けど", "よ", "ね", "な", "か", 0
+    "ませんか", "けど", "よ", "ね", "な", "か", 0
 };
 
 /* the sentence is over at i ('?' only if ask) */
@@ -236,7 +236,10 @@ static int ja_request(const char *s, int i)
     if (n == 0) return 0;
     i += n;
     if (!want && (n = any_at(s, i, ja_want)) != 0) { want = 1; i += n; }  /* 開いてほしい */
-    while ((n = any_at(s, i, ja_tail)) != 0) i += n;
+    while ((n = any_at(s, i, ja_tail)) != 0) {
+        if (want && at(s, i, "か")) return 0;           /* 「ほしいですか」 asks */
+        i += n;
+    }
     return over(s, i, !want);
 }
 
@@ -302,12 +305,14 @@ static int en_sentence(char w[][16], int n, int ask, int *kind)
         for (int k = 0; k < v && ok; k++) {
             ok = in(w[k], want ? en_hi : en_pre);
             if (in(w[k], en_ask)) polite = 1;
+            if (k > 0 && eq(w[k - 1], "you") && in(w[k], en_ask) && !eq(w[k], "please")) ok = 0;
+                                                /* "you can open" tells, "can you open" asks */
             if (eq(w[k], "want") || eq(w[k], "need") || eq(w[k], "like")) wish = 1;
         }
         if (!ok) continue;
-        if (v > 0 && !want) {                   /* "i open", "you open", "to open" */
+        if (v > 0 && !want) {                   /* "i open", "you (can) open", "to open" */
             const char *p = w[v - 1];
-            if (eq(p, "i") || eq(p, "i'd") || (eq(p, "you") && !polite) || (eq(p, "to") && !wish)) continue;
+            if (eq(p, "i") || eq(p, "i'd") || (eq(p, "you") && !(v > 1 && in(w[v - 2], en_ask))) || (eq(p, "to") && !wish)) continue;
         }
         if (want && (v == 0 || !eq(w[v - 1], "i"))) continue;
         if (ask && !polite) continue;
@@ -364,11 +369,11 @@ int tool_pick(const char *text, int len, int *sec)
     for (int i = 0; i < n && !hit; i++) {
         int k, m = tool_at(s, i, &k);
         if (m == 0) continue;
+        if (ja_request(s, i + m)
 #ifdef TOOL_NC_NO_ASK       /* falsifier: the tool's name alone is enough -> T4 red */
-        if (1) { kind = k; hit = 1; }
-#else
-        if (ja_request(s, i + m)) { kind = k; hit = 1; }
+            || 1
 #endif
+            ) { kind = k; hit = 1; }
     }
     if (!hit && bare_time(s)) { kind = TOOL_TIMER; hit = 1; }
     if (!hit && en_request(s, &kind)) hit = 1;

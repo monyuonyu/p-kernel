@@ -5964,6 +5964,14 @@ jobs:
         run: |
           timeout 2400 bash tests/web/run_ark_entry_dom.sh | tee ark_dom.log
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
+      # track D, D1 (research/generative-desktop.md 4): "open the calculator" typed into
+      # the chat of a real node opens one; note and timer; questions open nothing; the
+      # tool's frame reaches neither the page nor the network. 5 falsifiers inside the
+      # script (one full build + 5 small ones).
+      - name: The galaxy's tools (T1-T5, headless Chromium against a real node)
+        run: |
+          timeout 1200 bash tests/web/run_tool_dom.sh | tee tool_dom.log
+          grep -aF '[tool-dom] ALL PASS' tool_dom.log
       # ark-entry.md 7.14 (audit-208, fix/galaxy-sse-slots): a closed SSE stream frees
       # its slot at once and a full table lets the oldest SSE give way; plain must be
       # ALL PASS and the falsifiers GX_NC_SSE_NO_READ / GX_NC_NO_EVICT turn S1-keep /
