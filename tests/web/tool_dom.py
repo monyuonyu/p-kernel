@@ -72,10 +72,15 @@ def say(pg, text, timeout=120):
     pg.fill("#chatin", text)
     pg.press("#chatin", "Enter")
     end = time.time() + timeout
+    l0 = pg.evaluate("window.__lost")
     while pg.evaluate("window.__done") == d0 and time.time() < end:
+        if pg.evaluate("window.__lost") != l0:
+            break
         pg.wait_for_timeout(100)
     if pg.evaluate("window.__done") == d0:
-        print("[tool-dom] note no end of reply to %r" % text, flush=True)
+        print("[tool-dom] note no end of reply to %r (%s)" % (text,
+              "the page's socket was closed" if pg.evaluate("window.__lost") != l0 else "timeout"), flush=True)
+        pg.wait_for_function("usingWS && wsReady", timeout=30000)
         return -1, -1
     pg.wait_for_timeout(200)
     return (pg.locator(".toolcard").count() - c0,
@@ -235,6 +240,8 @@ def main():
             br = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
             print("[tool-dom] note chromium %s" % br.version, flush=True)
             pg = br.new_context(viewport={"width": 411, "height": 800}, locale="ja-JP").new_page()
+            pg.on("console", lambda m: print("[tool-dom] note console: %s" % m.text[:160], flush=True)
+                  if m.type == "error" else None)
             pg.on("pageerror", lambda e: print("[tool-dom] note pageerror: %s" % str(e)[:200], flush=True))
             pg.goto(BASE + "/#t=" + tok, wait_until="load")
             # the first run's pictures and consent cover the page: close them (the ark
@@ -242,10 +249,12 @@ def main():
             pg.wait_for_selector("#introskip", state="visible", timeout=30000)
             pg.evaluate("introClose()")
             pg.wait_for_function("usingWS && wsReady", timeout=30000)
-            # the end of a reply, seen where the page itself sees it (before the page's
-            # own dispatch, so it also works on a page that knows no tools)
-            pg.evaluate("""()=>{ window.__done=0; ws.addEventListener("message",e=>{
-                try{ if(JSON.parse(e.data).type==="done") window.__done++; }catch(_){} }); }""")
+            # the end of a reply and the loss of the socket, seen where the page itself
+            # sees them (also on a page that knows no tools, and after a reconnect)
+            pg.evaluate("""()=>{ window.__done=0; window.__lost=0;
+                const d=dispatch, c=chatConn;
+                dispatch=v=>{ d(v); if(v && v.type==="done") window.__done++; };
+                chatConn=ok=>{ c(ok); if(!ok) window.__lost++; }; }""")
             pg.click("#btalk")
             for t, names in ((t1, ["T1"]), (t2, ["T2"]), (t3, ["T3"]), (t4, ["T4"]),
                              (t5, ["T5-dom", "T5-net", "T5-nav"])):

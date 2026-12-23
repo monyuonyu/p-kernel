@@ -520,14 +520,37 @@ static void ws_str(const char *s)
 
 /* JSON-escape a run of raw BYTES (length n) into the stage. Same escapes as
  * ws_str but length-delimited, for the chat tok stream where the baby emits
- * arbitrary bytes (partial UTF-8, control chars). Bytes >= 0x20 (incl. the
- * high half of multibyte UTF-8 sequences) pass through verbatim so the page
- * can reassemble them; control bytes < 0x20 (other than the named ones) are
- * shown as a space so they can't break the frame. */
+ * arbitrary bytes (partial UTF-8, control chars). Control bytes < 0x20 (other
+ * than the named ones) are shown as a space so they can't break the frame.
+ * A byte that is not part of a whole UTF-8 character becomes U+FFFD: a WebSocket
+ * TEXT frame must be valid UTF-8 (RFC 6455 8.1), and a browser that gets another
+ * one drops the connection. Until 2026-12-23 the bytes went out as they were, so
+ * a baby's reply closed the page's socket and was never shown. */
+static INT gx_utf8_len(const unsigned char *s, INT n)    /* 0 = not a character */
+{
+    unsigned char c = s[0];
+    INT k = c < 0x80 ? 1 : (c >= 0xC2 && c <= 0xDF) ? 2 : (c & 0xF0) == 0xE0 ? 3
+          : (c >= 0xF0 && c <= 0xF4) ? 4 : 0;
+    if (k == 0 || k > n) return 0;
+    for (INT i = 1; i < k; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && s[1] < 0xA0) || (c == 0xED && s[1] > 0x9F) ||      /* overlong, */
+        (c == 0xF0 && s[1] < 0x90) || (c == 0xF4 && s[1] > 0x8F)) return 0; /* surrogate */
+    return k;
+}
+
 static void ws_strn(const char *s, INT n)
 {
     for (INT i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
+#ifndef GX_NC_RAW_UTF8              /* falsifier: the bytes as they are -> T4 red */
+        if (c >= 0x80) {
+            INT k = gx_utf8_len((const unsigned char *)s + i, n - i);
+            if (k == 0) { ws_s("\xEF\xBF\xBD"); continue; }
+            for (INT q = 0; q < k; q++) ws_putc(s[i + q]);
+            i += k - 1;
+            continue;
+        }
+#endif
         if (c == '"' || c == '\\') { ws_putc('\\'); ws_putc((char)c); }
         else if (c == '\n') ws_s("\\n");
         else if (c == '\r') ws_s("\\r");

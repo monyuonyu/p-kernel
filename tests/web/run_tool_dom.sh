@@ -11,7 +11,9 @@
 #   nc-no-sandbox  the frame has no sandbox attribute: T5-dom FAIL
 #   nc-no-csp      the tool's page has no CSP: T5-net FAIL
 #   nc-no-framesrc TOOL_NC_NO_FRAME_SRC, the page is served without frame-src: T5-nav FAIL
-# In the last three T1-T4 stay PASS and the other two T5 lines are printed, not judged,
+#   nc-raw-utf8    GX_NC_RAW_UTF8, the baby's bytes go out as they are (the form before
+#                  2026-12-23): the browser drops the socket, T4 FAIL only
+# In the three frame arms T1-T4 stay PASS and the other two T5 lines are printed, not judged,
 # except that each layer's own line must be the red one.
 # A mutation must find its anchor exactly once, else the arm is RED.
 # Needs python3 + playwright (+ a chromium: PK_CHROMIUM or `playwright install chromium`).
@@ -26,7 +28,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${TOOL_DOM_PORT:-17861}"
-ARMS="${TOOL_DOM_ARMS:-plain nc-sec-fixed nc-no-ask nc-no-sandbox nc-no-csp nc-no-framesrc}"
+ARMS="${TOOL_DOM_ARMS:-plain nc-sec-fixed nc-no-ask nc-raw-utf8 nc-no-sandbox nc-no-csp nc-no-framesrc}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/tooldom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -94,6 +96,10 @@ if on nc-no-ask; then
     table nc-no-ask $F; want nc-no-ask PASS P-yes P-sec; want nc-no-ask FAIL P-no
     if arm nc-no-ask "$SRC" $F; then
         want nc-no-ask FAIL T4; want nc-no-ask PASS T1 T2 T3 T5-dom T5-net T5-nav; fi
+fi
+if on nc-raw-utf8; then
+    if arm nc-raw-utf8 "$SRC" -DGX_NC_RAW_UTF8; then
+        want nc-raw-utf8 FAIL T4; want nc-raw-utf8 PASS T1 T2 T3 T5-dom T5-net T5-nav; fi
 fi
 if on nc-no-sandbox; then
     if mutate "$WORK/nosb.html" '/*TL-SANDBOX*/f.setAttribute("sandbox","allow-scripts");' ''; then
