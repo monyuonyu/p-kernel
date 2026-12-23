@@ -259,7 +259,8 @@
   #argivelist input{width:auto;margin:0;flex:none}
   #argivelist .gvrow{display:flex;align-items:center;gap:8px}
   #argivelist .gvrow label{flex:1;min-width:0;overflow-wrap:anywhere}
-  #argivelist .gvrow button{flex:none;font-size:12px;padding:5px 10px}
+  #argivelist .gvrow button{flex:none;font-size:12px;padding:5px 10px;background:#181825;color:#cdd6f4;
+    border:1px solid #313244;border-radius:6px;cursor:pointer}
   #molist .morow{padding:9px 6px;border-bottom:1px solid #181825;font-size:12px;color:#cdd6f4;
     display:flex;justify-content:space-between;align-items:center;gap:10px}
   #molist .morow button{background:#181825;color:#cdd6f4;border:1px solid #313244;
@@ -549,7 +550,7 @@ Object.assign(I18N.en,{
   gv_noanswer:"Device {d} did not answer, so nothing was deposited this time. Try again when it is running, or pick another.",
   gv_refused:"Device {d} has a different key from before, so nothing was deposited this time. Ask its owner whether they reinstalled it.",
   gv_error:"The shares could not be deposited. Try again.",
-  gv_nm:" ({n})", gv_name:"Name",
+  gv_nm:" ({n})", gv_name:"Name", hr_nm:"Your name for their device: {n}.",
   gv_nameask:"Your own name for device {d}. It stays on this device and is not shown to anyone else. Leave it empty to remove it.",
   gv_namebad:"Use a shorter name (up to 48 bytes) on one line.",
   hr_clearask:"Cancel? The person you chose will not receive your records any more. Shares already given to them cannot be taken back.",
@@ -595,7 +596,7 @@ Object.assign(I18N.ja,{
   gv_noanswer:"端末 {d} から返事が無かったので、今回は預けませんでした。動いているときにもう一度試すか、別の端末を選んでください。",
   gv_refused:"端末 {d} の鍵が前と違うので、今回は預けませんでした。入れ直したのかどうか、持ち主に確かめてください。",
   gv_error:"預けられませんでした。もう一度試してください。",
-  gv_nm:"（{n}）", gv_name:"呼び名",
+  gv_nm:"（{n}）", gv_name:"呼び名", hr_nm:"その人の端末の呼び名は「{n}」です。",
   gv_nameask:"端末 {d} の呼び名。この端末の中だけに残り、ほかの人には見えません。空にすると消えます。",
   gv_namebad:"1 行で、もっと短い呼び名にしてください（日本語で 16 文字まで）。",
   hr_clearask:"取り消しますか？ 選んだ人は、あなたの記録を受け取れなくなります。もう渡した分け前は取り戻せません。",
@@ -2248,7 +2249,7 @@ async function arLoad(){
 // many are enough, how many run now (the node asks SWIM at the GET), the last check.
 function hrText(j){
   if(!j || !j.heir) return S("hr_none");
-  const t=S("hr_set").split("{h}").join(gvNum(j.heir.slice(0,8),j.name)), d=/*HR-DEP*/j.deposit;
+  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8))+(j.name?" "+S("hr_nm").split("{n}").join(j.name):""), d=/*HR-DEP*/j.deposit;
   if(!d) return t+" "+S("hr_nodep");
   if(d.stale) return t+" "+S("hr_stale");
   if(/*HR-REPICK*/d.repick) return t+" "+S("hr_repick");
