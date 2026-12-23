@@ -6002,6 +6002,11 @@ jobs:
         run: |
           bash tests/host/run_net_rx_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
+      # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real
+      # round-trip (mouthd + a fake slow curl, localhost only) and what its cert
+      # leaves behind, the resident baby kept across corpora, tiers and writers.
+      - name: LLM tier host units (gguf, frontier mouth, resident baby)
+        run: timeout 300 bash tests/host/run_llm_unit.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).
