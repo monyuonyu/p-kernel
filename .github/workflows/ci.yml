@@ -179,6 +179,13 @@ jobs:
           make -C boot/x86 clean >/dev/null
           rc=0; EXTRA_CFLAGS="-DKLOAD_NO_PUSH_GATE -DKLOAD_NO_DRAIN_GATE" bash tests/x86/run_kload_leak.sh || rc=$?
           echo "rc=$rc"; test "$rc" = 1
+      # inbox #62-1 on bare metal: four QEMUs on a hub, the frames between two of them
+      # dropped; the helpers pass the ACK on, so neither calls the other DEAD (the
+      # falsifier inside the script does). The hosted twin is [swim-indirect]. ~4 min.
+      - name: "[bare-indirect] a peer only the helpers reach is not called DEAD (bare x86)"
+        run: |
+          timeout 900 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
+          grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
 
   tk-conform-bare:
     # The contract suite v2 on bare-metal x86 AND AArch64 under QEMU (inbox #5,
