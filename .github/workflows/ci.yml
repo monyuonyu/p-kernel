@@ -6053,6 +6053,10 @@ jobs:
       # a host unit test with ASan and UBSan. Seconds.
       - name: The mind's receive paths and files ([mind-unit])
         run: bash tests/host/run_r3_mind_unit.sh
+      # Shared buffers of p-fs, dead replica holders, stuck or stale answers of dtr and drpc,
+      # moe's score, the self lineage: host unit tests of the real arch/common files.
+      - name: Store, protect, dtr, drpc, dproc unit tests
+        run: timeout 300 bash tests/host/run_store_unit.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).
