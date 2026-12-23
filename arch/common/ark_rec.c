@@ -43,6 +43,7 @@
  *  -DARK_REC_DESC_FIRST (ark/rec before the index blocks), -DARK_REC_DEFAULT_PUBLIC.
  */
 #include "kernel.h"
+#include "pk_nosw.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
 #include "pfs_repl.h"
@@ -1006,14 +1007,22 @@ static void cmd_teach(void)
     }
     if (nrec == 0) { P("[ark-rec] teach nothing consented (skipped="); pdec(skipped); P(")\r\n"); return; }
     if (tl < TEACH_MIN) { P("[ark-rec] teach too short ("); pdec(tl); P(" B < 128): nothing given\r\n"); return; }
+    /* one region: else the skipped tick at ingest's end lets cradle_net_task put a
+     * mesh lesson in the ring, and that one gets the ark mark and the hash */
+    PK_NOSW_ENTER();
     int rc = cradle_lesson_ingest(tbuf, (int)tl);
+    int rl = 0;
+    const unsigned char *ring = 0;
+    U1 h[PFS_ID_LEN];
+    zero(h, PFS_ID_LEN);
+    if (rc > 0) {
+        cradle_lesson_mark_ark();              /* [st-replay]: found again in the store on a withdrawal */
+        ring = cradle_window_src(&rl);
+        if (ring && rl > 0) pfs_id_compute(ring, (UW)rl, h);
+    }
+    PK_NOSW_LEAVE();
     if (rc <= 0) { P(rc == 0 ? "[ark-rec] teach deferred (a consolidation batch owns the ring; try again)\r\n"
                              : "[ark-rec] teach refused by the lesson ring (the conscience floor or the size)\r\n"); return; }
-    cradle_lesson_mark_ark();                  /* [st-replay]: found again in the store on a withdrawal */
-    int rl = 0;
-    const unsigned char *ring = cradle_window_src(&rl);
-    U1 h[PFS_ID_LEN];
-    if (ring && rl > 0) pfs_id_compute(ring, (UW)rl, h); else zero(h, PFS_ID_LEN);
     if (ring && rl > 0) {
         cpy(taught_h, h, PFS_ID_LEN); taught = 1; taught_over = tover;
         taught_n = nrec <= 256 ? nrec : 256;
