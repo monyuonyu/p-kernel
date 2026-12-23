@@ -46,6 +46,9 @@ void fat32_close(INT fd);
  * Returns entry count, negative on error. */
 INT fat32_readdir(const char *path, FAT32_DIRENT *out, INT max);
 
+/* The same, without the first `skip` entries (to read a directory in parts). */
+INT fat32_readdir_from(const char *path, INT skip, FAT32_DIRENT *out, INT max);
+
 /* Create or truncate a file; return a writable fd >= 0, or -1 on error.
  * On close the file size is written back to the directory entry. */
 INT fat32_create_fd(const char *path);
@@ -68,6 +71,9 @@ INT fat32_rename(const char *oldpath, const char *newpath);
 INT fat32_dup(INT fd);
 /* Duplicate old_fd to new_fd (dup2 semantics). Returns new_fd or -1. */
 INT fat32_dup2(INT old_fd, INT new_fd);
+
+/* Current offset of an open fd, -1 = bad fd */
+INT fat32_tell(INT fd);
 
 /* Stat by path: fills *size and *is_dir.  Returns 0 on success, -1. */
 INT fat32_stat_path(const char *path, UW *size, BOOL *is_dir);
