@@ -31,6 +31,7 @@ INT  vfs_seek(INT fd, UW offset);
 
 /* File size of open fd. */
 UW   vfs_fsize(INT fd);
+INT  vfs_tell(INT fd);                     /* current offset, -1 = bad fd */
 
 /* Close fd. */
 void vfs_close(INT fd);

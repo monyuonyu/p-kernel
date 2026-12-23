@@ -120,6 +120,7 @@ INT  vfs_open(const char *path)
 }
 INT  vfs_read(INT fd, void *b, UW l)       { return fat32_read(fd, b, l); }
 INT  vfs_seek(INT fd, UW off)              { return fat32_seek(fd, off); }
+INT  vfs_tell(INT fd)                      { return fat32_tell(fd); }
 UW   vfs_fsize(INT fd)                     { return fat32_fsize(fd); }
 void vfs_close(INT fd)                     { fat32_close(fd); }
 INT  vfs_dup(INT fd)                       { return fat32_dup(fd); }

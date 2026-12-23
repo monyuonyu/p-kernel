@@ -16,6 +16,7 @@
  *    [heap]          0x00500000+ brk grows upward from end of BSS
  *    USER_STACK_TOP  0x01000000  user stack top           (16 MB)
  *    USER_STACK_SIZE 0x00020000  128 KB stack
+ *    USER_CSTACK_BASE            16 x 4 KB below it: stacks of child tasks
  *
  *  PD[2..7] (0x400000–0xFFFFFF, 12 MB) are all U/S=1 for ring-3,
  *  giving ~10 MB of heap space between BSS end and stack.
@@ -33,6 +34,13 @@
 #define USER_CODE_BASE  0x00400000UL    /* ELF loads here  (4 MB)  */
 #define USER_STACK_TOP  0x01000000UL    /* stack top      (16 MB)  */
 #define USER_STACK_SIZE 0x00020000UL    /* 128 KB user stack       */
+
+/* Stacks of the tasks and handlers a program creates (syscall.c), one slot
+ * each.  They sit below the main task's stack, which keeps 128 KB. */
+#define USER_CSTACK_NUM   16
+#define USER_CSTACK_SIZE  0x1000UL
+#define USER_CSTACK_BASE  (USER_STACK_TOP - USER_STACK_SIZE \
+                           - USER_CSTACK_NUM * USER_CSTACK_SIZE)
 
 /*
  * Set up ring-3 GDT entries and 64-bit TSS.

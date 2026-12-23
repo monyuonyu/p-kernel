@@ -69,6 +69,9 @@ INT fat32_dup(INT fd);
 /* Duplicate old_fd to new_fd (dup2 semantics). Returns new_fd or -1. */
 INT fat32_dup2(INT old_fd, INT new_fd);
 
+/* Current offset of an open fd, -1 = bad fd */
+INT fat32_tell(INT fd);
+
 /* Stat by path: fills *size and *is_dir.  Returns 0 on success, -1. */
 INT fat32_stat_path(const char *path, UW *size, BOOL *is_dir);
 

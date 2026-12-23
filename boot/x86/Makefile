@@ -98,6 +98,7 @@ ARCH_C_SRCS = \
     net_ssy.c \
     gdt_user.c \
     syscall.c \
+    user_obj.c \
     userspace.c \
     fpu.c \
     elf_loader.c \
@@ -257,6 +258,9 @@ KLOADER_CFLAGS = -Wall -ffreestanding -fno-stack-protector -fno-pic \
                  -fcf-protection=none -O1 -m32 -std=gnu11 -I.
 
 KLOADER_LDFLAGS = -nostdlib -static -T kloader.ld -m elf_i386
+
+# 引数なしの make はカーネルまで作る（先頭のルールは kloader.bin）
+.DEFAULT_GOAL := all
 
 kloader.bin: $(KLOADER_OBJS)
 	$(LD) $(KLOADER_LDFLAGS) -o $@ $^ $(LIBGCC)

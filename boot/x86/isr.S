@@ -3,6 +3,22 @@
 
 .extern exception_handler
 
+# iretq の直前に置く（64 ビットモード、[rsp]=RIP [rsp+8]=CS）。
+# スタブは DS/ES をカーネル用 (0x10, DPL0) にしたまま戻る。ring3 へ戻る
+# iretq は DPL < CPL のセグメントを NULL にするので、実機や KVM では次の
+# データアクセスが #GP になる（QEMU TCG は検査しない）。USER_DS を戻す。
+# cli: ここへ割り込みが入ると、その復帰（ring0→ring0）で 0x10 に戻る。
+.macro USER_SEGS_64
+    .byte 0xf6, 0x44, 0x24, 0x08, 0x03  # testb $3, 8(%rsp)
+    .byte 0x74, 0x0c                    # jz    iretq へ
+    .byte 0xfa                          # cli
+    .byte 0x50                          # pushq %rax
+    .byte 0xb8, 0x2b, 0x00, 0x00, 0x00  # movl  $USER_DS, %eax
+    .byte 0x8e, 0xd8                    # movw  %ax, %ds
+    .byte 0x8e, 0xc0                    # movw  %ax, %es
+    .byte 0x58                          # popq  %rax
+.endm
+
 # Division Error (0) - エラーコードなし
 .global isr0
 isr0:
@@ -173,6 +189,7 @@ exc_call32_stub:
     # DS/ES/SS をカーネルデータセレクタへ再ロード。
     # ring3 からのフォールトでは CPU が SS=null をセットし、DS には
     # USER_DS が残る (syscall_call32_stub と同じ理由)。
+    cld                         # 割り込みゲートは DF を落とさない (ring3 の std)
     mov  $0x10, %esi
     mov  %si, %ds
     mov  %si, %es
@@ -205,6 +222,7 @@ exc_back64_stub:
     .byte 0x48, 0x83, 0xc4, 0x10  # addq $16, %rsp
 
     # 例外から復帰
+    USER_SEGS_64
     .byte 0x48, 0xcf            # iretq
 
 # ============================================================
@@ -319,6 +337,7 @@ irq_call32_stub:
     # SP (= ESP & 0xFFFF) を使い、明示オペランドの mov は完全な ESP を使う
     # ため、スタックが二つに割れる。%eax は irq_num (regparm(1) 第1引数) なので
     # 使えない。%ecx は irq_common_stub が pushq 済みのスクラッチ。
+    cld                         # 割り込みゲートは DF を落とさない (ring3 の std)
     mov  $0x10, %ecx
     mov  %cx, %ds
     mov  %cx, %es
@@ -347,6 +366,7 @@ irq_back64_stub:
     .byte 0x48, 0x83, 0xc4, 0x10  # addq $16, %rsp
 
     # 64ビット割り込みから復帰
+    USER_SEGS_64
     .byte 0x48, 0xcf            # iretq
 
 # ============================================================
@@ -398,6 +418,7 @@ syscall_call32_stub:
     # ring3→ring0割り込み時: CPUがSSをnull(0x0000)にセット(IA-32eモード)
     # DSはring3のUSER_DS(0x2B)が残る可能性がある
     # カーネルのC関数が正しくカーネルスタック/データにアクセスできるよう修正
+    cld                         # 割り込みゲートは DF を落とさない (ring3 の std)
     movw $0x10, %ax
     movw %ax, %ds
     movw %ax, %es
@@ -444,4 +465,5 @@ syscall_back64_stub:
     .byte 0x48, 0x58            # popq %rax   (戻り値 → ring3 EAX)
 
     # ring3 へ iretq 復帰
+    USER_SEGS_64
     .byte 0x48, 0xcf            # iretq

@@ -1240,7 +1240,8 @@ static void cmd_exec(const char *arg)
     }
 
     /* Phase 9 (dproc): RUNNING として全クラスタに通知 */
-    dproc_register(arg, tid);
+    /* パスだけを登録する: フェイルオーバーは e.path をそのまま開く */
+    dproc_register(pathbuf, tid);
 
     /* stdin relay loop: forward serial chars to user ELF stdin.
      * Exits when the ELF calls SYS_EXIT (which signals stdin_exit_sem).
@@ -1266,9 +1267,8 @@ static void cmd_exec(const char *arg)
         }
     }
 
-    /* ELF 終了 — EXITED として全クラスタへ通知 (フェイルオーバーしない) */
+    /* ELF 終了 — EXITED の通知は終了処理 (user_proc_unwind) が済ませた */
     stdin_deactivate();
-    dproc_exit_by_tid(tid);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3028,7 +3028,8 @@ static void execute(const char *cmd)
         { cmd_cat(cmd + 3); return; }
     if (cmd[0]=='e' && cmd[1]=='x' && cmd[2]=='e' && cmd[3]=='c')
         { cmd_exec(cmd + 4); return; }
-    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n')
+    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n' &&
+        (cmd[5]==' ' || cmd[5]=='\0'))   /* spawn-stat は下 */
         { cmd_spawn(cmd + 5); return; }
     if (cmd[0]=='g' && cmd[1]=='u' && cmd[2]=='a' && cmd[3]=='r' && cmd[4]=='d')
         { cmd_guard(cmd + 5); return; }
@@ -3107,10 +3108,6 @@ static void execute(const char *cmd)
         { dkva_stat(); return; }
     if (str_eq(cmd, "world") || str_eq(cmd, "map"))
         { world_print(); return; }
-    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n'
-        && cmd[5]==' ')
-        { /* spawn <file> handled below */ }
-
     if      (str_eq(cmd, "status")) cmd_status();
     else if (str_eq(cmd, "spawn-stat")) { spawn_stat(); return; }
     else if (str_eq(cmd, "help"))   cmd_help();

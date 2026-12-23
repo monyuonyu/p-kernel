@@ -1028,3 +1028,9 @@ INT fat32_rename(const char *oldpath, const char *newpath)
     blk_write(src_lba, 1, dir_sec_buf);
     return 0;
 }
+
+INT fat32_tell(INT fd)
+{
+    if (fd < 0 || fd >= FAT32_MAX_FD || !fds[fd].in_use) return -1;
+    return (INT)fds[fd].offset;
+}
