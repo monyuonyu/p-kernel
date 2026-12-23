@@ -49,7 +49,8 @@ print("chunks=%d bytes=%d total=%d" % (len(chunks), sum(len(c) for c in chunks.v
 # Optional analysis: <sk_off> <sk_len> <have_off> [<pk_off>] (offsets from 0x100000, the
 # push's base). Exit 1 = the secret key came back to an unknown sender,
 # 0 = nothing came back, 2 = something came back but the key is not shown
-# (its chunk was lost, or the node had no key yet).
+# (its chunk was lost, or the node had no key yet). Without these arguments the
+# key is not in the pushed range: exit 1 = anything at all was pushed, else 0.
 if len(sys.argv) > 7:
     sk_off, sk_len, have_off = int(sys.argv[5], 0), int(sys.argv[6], 0), int(sys.argv[7], 0)
     if not chunks:
@@ -72,3 +73,7 @@ if len(sys.argv) > 7:
     if have and nz and pk_ok is not False:
         print("[kload-leak] LEAK: an unknown beacon sender received the node's secret key"); sys.exit(1)
     print("[kload-leak] pushed, but node_sk is empty (no key yet?) - inconclusive"); sys.exit(2)
+elif chunks:
+    print("[kload-leak] LEAK: an unknown beacon sender received %d chunks of this node's RAM" % len(chunks)); sys.exit(1)
+else:
+    print("[kload-leak] nothing pushed back to the unknown beacon sender")

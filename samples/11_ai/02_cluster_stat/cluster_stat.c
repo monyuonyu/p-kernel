@@ -4,41 +4,38 @@
  *  K-DDS トピックを subscribe してクラスタ全体の状態を表示する。
  *
  *  購読トピック:
- *    "vital/0"   — ノード 0 の Vital Signs (生存監視)
- *    "moe/score" — MoE エキスパートスコア (各クラスの推論精度)
- *    "proc/0"    — プロセス統計 (タスク 0 のリソース使用量)
+ *    "vital/0"     — ノード 0 の Vital Signs (生存監視、分散モードのみ)
+ *    "moe/score/0" — ノード 0 の MoE スコア (各クラスの推論精度)
+ *    "proc/0"      — プロセス表の 1 行目
  *
  *  表示内容:
  *    - 各ノードの生存状態と負荷
  *    - MoE スコア (クラスごとの推論精度)
- *    - プロセス統計
+ *    - プロセス表の 1 行目
  *
  *  実行方法:
  *    p-kernel shell> spawn cluster_stat.elf
  *    → クラスタ状態を 3 回サンプリングして終了
- *
- *    連続モニタ:
- *    p-kernel shell> spawn cluster_stat.elf loop
  */
 
 #include "plibc.h"
 
 /* ------------------------------------------------------------------ */
-/* Vital Signs パケット (vital.c と同レイアウト)                       */
+/* Vital Signs (arch/common/include/vital.h の VITAL_DATA と同レイアウト) */
 /* ------------------------------------------------------------------ */
-typedef struct {
-    unsigned int  magic;        /* 0x4C544956 "VITL" */
+typedef struct __attribute__((packed)) {
     unsigned char node_id;
-    unsigned char load_pct;     /* CPU 負荷 (0-100%) */
-    unsigned char mem_pct;      /* メモリ使用率 (0-100%) */
-    unsigned char status;       /* 0=OK 1=WARN 2=CRIT */
-    unsigned int  uptime_sec;
-    unsigned int  infer_total;  /* 推論実行総数 */
-    unsigned int  infer_err;    /* 推論エラー数 */
-} VitalPkt;
+    unsigned char peers_alive;  /* ALIVE と見ているピア数 */
+    unsigned char topics;       /* 開いている K-DDS トピック数 */
+    unsigned char _pad;
+    unsigned int  uptime_s;
+    unsigned int  replica_sent;
+    unsigned int  replica_recv;
+    unsigned int  recovered;
+} VitalPkt;     /* 20 bytes */
 
 /* ------------------------------------------------------------------ */
-/* MoE スコアパケット (moe.h と同レイアウト)                           */
+/* MoE スコアパケット (moe.h の MOE_SCORE と同レイアウト)              */
 /* ------------------------------------------------------------------ */
 typedef struct {
     unsigned char node_id;
@@ -48,17 +45,16 @@ typedef struct {
 } MoeScore;
 
 /* ------------------------------------------------------------------ */
-/* プロセス統計パケット (dproc.c と同レイアウト)                       */
+/* プロセス表の 1 行 (dproc.h の DPROC_ENTRY と同レイアウト)           */
 /* ------------------------------------------------------------------ */
-typedef struct {
-    unsigned int  magic;        /* 0x434F5250 "PROC" */
-    unsigned char slot;
-    unsigned char node_id;
-    char          path[32];
-    unsigned int  tid;
-    unsigned int  run_count;
-    unsigned int  err_count;
-} ProcStat;
+typedef struct __attribute__((packed)) {
+    char           path[28];
+    unsigned int   tid;
+    unsigned char  node_id;
+    unsigned char  state;       /* 0=FREE 1=RUNNING 2=EXITED 3=KILLED */
+    unsigned short _pad;
+    unsigned int   start_tick;
+} ProcStat;     /* 40 bytes */
 
 /* ------------------------------------------------------------------ */
 /* 出力ヘルパー                                                        */
@@ -76,16 +72,6 @@ static void putu(unsigned int v)
     puts_s(&buf[i]);
 }
 
-static void put_bar(unsigned int pct)
-{
-    /* ████░░░░ 形式のバー (10段階) */
-    static const char filled[] = "#";
-    static const char empty[]  = ".";
-    unsigned int blocks = pct / 10;
-    for (unsigned int i = 0; i < 10; i++)
-        puts_s(i < blocks ? filled : empty);
-}
-
 /* ------------------------------------------------------------------ */
 /* 各トピックの表示                                                    */
 /* ------------------------------------------------------------------ */
@@ -98,16 +84,11 @@ static void show_vital(int h_vital)
         return;
     }
     puts_s("  vital/0    : node="); putu(v.node_id);
-    puts_s("  load=["); put_bar(v.load_pct); puts_s("] ");
-    putu(v.load_pct); puts_s("%");
-    puts_s("  mem=[");  put_bar(v.mem_pct);  puts_s("] ");
-    putu(v.mem_pct);  puts_s("%");
-    puts_s("  status=");
-    if      (v.status == 0) puts_s("OK");
-    else if (v.status == 1) puts_s("WARN");
-    else                    puts_s("CRIT");
-    puts_s("  infer="); putu(v.infer_total);
-    puts_s("/err=");    putu(v.infer_err);
+    puts_s("  peers=");  putu(v.peers_alive);
+    puts_s("  topics="); putu(v.topics);
+    puts_s("  uptime="); putu(v.uptime_s);
+    puts_s("s  replica sent/recv="); putu(v.replica_sent);
+    puts_s("/");         putu(v.replica_recv);
     puts_s("\r\n");
 }
 
@@ -116,10 +97,10 @@ static void show_moe(int h_moe)
     MoeScore m;
     int n = sys_topic_sub(h_moe, &m, (int)sizeof(m), 500);
     if (n != (int)sizeof(m)) {
-        puts_s("  moe/score  : (no data)\r\n");
+        puts_s("  moe/score/0: (no data)\r\n");
         return;
     }
-    puts_s("  moe/score  : node="); putu(m.node_id);
+    puts_s("  moe/score/0: node="); putu(m.node_id);
     puts_s("  acc=[normal=");   putu(m.accuracy[0]); puts_s("%");
     puts_s(" alert=");          putu(m.accuracy[1]); puts_s("%");
     puts_s(" critical=");       putu(m.accuracy[2]); puts_s("%]");
@@ -136,8 +117,9 @@ static void show_proc(int h_proc)
         return;
     }
     puts_s("  proc/0     : path="); puts_s(p.path);
-    puts_s("  run="); putu(p.run_count);
-    puts_s("  err="); putu(p.err_count);
+    puts_s("  tid="); putu(p.tid);
+    puts_s("  node="); putu(p.node_id);
+    puts_s(p.state == 1 ? "  RUNNING" : p.state == 2 ? "  EXITED" : "  KILLED");
     puts_s("\r\n");
 }
 
@@ -148,9 +130,10 @@ void _start(void)
 {
     puts_s("[cluster_stat] p-kernel cluster state monitor\r\n");
 
-    int h_vital = sys_topic_open("vital/0",   0);
-    int h_moe   = sys_topic_open("moe/score", 0);
-    int h_proc  = sys_topic_open("proc/0",    0);
+    /* QoS=2 (LATEST_ONLY): 最後の値をすぐ返す */
+    int h_vital = sys_topic_open("vital/0",     2);
+    int h_moe   = sys_topic_open("moe/score/0", 2);
+    int h_proc  = sys_topic_open("proc/0",      2);
 
     if (h_vital < 0 || h_moe < 0 || h_proc < 0) {
         puts_s("[cluster_stat] ERROR: topic_open failed\r\n");

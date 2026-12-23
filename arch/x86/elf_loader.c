@@ -321,9 +321,16 @@ ID elf_exec(const char *path, const char *cmdline)
         stack_top = build_argv_stack(cmdline, 0x0FFF000UL);
 
         /* Set up minimal TLS block for musl (gs:0 = self-pointer).
-         * Placed at 0x08060000 (PD[64], mapped for ring-3).
+         * Placed right behind the loaded image, the heap starts after it (a
+         * fixed address would lie inside a larger image).
          * musl overwrites this via set_thread_area once it allocates TLS. */
-        UW tls_addr = 0x08060000UL;
+        UW tls_addr = (brk_start + 15UL) & ~15UL;
+        if (!user_range_ok((const void *)tls_addr, 4 * sizeof(UW))) {
+            paging_proc_destroy(proc_cr3);
+            tm_putstring((UB *)"[elf] no room for the TLS block\r\n");
+            return (ID)-1;
+        }
+        brk_start = tls_addr + 4 * sizeof(UW);
         UW *tls = (UW *)tls_addr;
         tls[0] = tls_addr;   /* gs:0 = self-pointer (pthread_self) */
         tls[1] = 0;

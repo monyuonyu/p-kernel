@@ -270,7 +270,8 @@ int kl_fat32_load(const char *name8, const char *ext3,
                 /* 発見 — ファイルデータ読み込み */
                 u32 fclus = ((u32)de->fst_clus_hi << 16) | de->fst_clus_lo;
                 u32 fsize = de->file_size;
-                if (fsize > max_size) fsize = max_size;
+                /* 途中で切れたカーネルは起動しない（呼び出し元は次の候補へ） */
+                if (fsize > max_size) return -1;
 
                 u32 remain = fsize;
                 while (fclus < 0x0FFFFFF8U && remain > 0) {
@@ -285,6 +286,7 @@ int kl_fat32_load(const char *name8, const char *ext3,
                     }
                     fclus = fat_next(fclus);
                 }
+                if (remain != 0) return -1;     /* チェーンが途中で終わった */
                 return (int)fsize;
             }
         }

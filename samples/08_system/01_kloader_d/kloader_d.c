@@ -1,8 +1,15 @@
 /*
  * kloader_d.c — p-kernel カーネルローダーデーモン
  *
- * ユーザー空間 ELF32 デーモン。/etc/init.rc から自動起動される。
- * heal ガードが常に生存を監視する。
+ * ユーザー空間 ELF32 デーモン。
+ *
+ * 注意: 今は動かない実験コード。init.rc は起動しない。OTA は
+ * arch/common/kloader_task.c（カーネル側）が担当する。
+ *   - sys_udp_recv() は受信バイト数を返すので、下の == 0 は成立しない
+ *   - SYS_UDP_RECV は 512 バイトまで。1042 バイトのチャンクは切れる
+ *   - ポートは旧番号 7382/7383（今の受信側は 7386/7387）
+ *   - 受信した更新を認証せず /KL.BIN に書く。カーネル側では既定で閉じた
+ *     入口（gap-ledger KLOAD-UNAUTH）なので、認証の設計なしに直さないこと
  *
  * 役割:
  *   1. KLOAD_BEACON 受信 (port 7383)
@@ -181,7 +188,7 @@ static void push_kernel_to(unsigned int target_ip)
         pkt->chunk_idx  = chunk_idx;
         pkt->chunk_len  = (unsigned short)n;
         d_memcpy(pkt->data, file_buf, (unsigned int)n);
-        us.len  = (unsigned short)(12 + n);
+        us.len  = (unsigned short)(sizeof(KLOAD_PKT) - KLOAD_CHUNK_SIZE + n);
         us.buf  = push_buf;
         sys_udp_send(&us);
 
@@ -219,9 +226,14 @@ static void handle_kload(const unsigned char *data, unsigned short len)
     }
 
     if (pkt->type == KLOAD_CHUNK && kload_active) {
-        unsigned int offset = pkt->chunk_idx * KLOAD_CHUNK_SIZE;
+        /* ヘッダ (18 バイト) と clen バイトが本当に届いているか、
+         * idx * 1024 が桁あふれしないかを先に確かめる */
+        const unsigned int hdr = sizeof(KLOAD_PKT) - KLOAD_CHUNK_SIZE;
+        if (len < hdr) return;
         unsigned short clen = pkt->chunk_len;
-        if (offset + clen > KLOAD_BUF_MAX) return;
+        if (clen > KLOAD_CHUNK_SIZE || hdr + clen > len) return;
+        if (pkt->chunk_idx >= KLOAD_BUF_MAX / KLOAD_CHUNK_SIZE) return;
+        unsigned int offset = pkt->chunk_idx * KLOAD_CHUNK_SIZE;
 
         d_memcpy(kload_buf + offset, pkt->data, clen);
         if (offset + clen > kload_written)

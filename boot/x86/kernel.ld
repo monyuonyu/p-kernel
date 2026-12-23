@@ -2,7 +2,7 @@
  *
  * Differs from linker.ld:
  *  - .multiboot section is discarded (kloader has its own Multiboot header)
- *  - .text comes first so _start lands exactly at 0x100000
+ *  - .text.start comes first so _start lands exactly at 0x100000
  *
  * kloader jumps to e_entry (= _start = 0x100000) after loading all PT_LOAD
  * segments.  EAX/EBX contain the original Multiboot magic/info pointer so
@@ -15,6 +15,7 @@ SECTIONS {
     . = 0x100000;
 
     .text : {
+        *(.text.start)
         *(.text)
     }
 
@@ -26,10 +27,14 @@ SECTIONS {
         *(.data)
     }
 
+    /* ロードイメージはここまで（kloader_task.c が送るのもこの手前まで）。
+     * [__bss_start, __bss_end) は start.S がゼロクリアする */
+    __bss_start = .;
     .bss : {
         *(COMMON)
         *(.bss)
     }
+    __bss_end = .;
 
     .noinit (NOLOAD) : {
         *(.noinit)
