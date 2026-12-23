@@ -1,5 +1,5 @@
 #!/bin/bash
-# [gx-unit] and [ark-unit]: galaxy.c and ark_rec.c built into small
+# [ai-job], [gx-unit] and [ark-unit]: ai_job.c, galaxy.c and ark_rec.c built into small
 # host tests with ASan and UBSan (*_unit_test.c). exit 0 = all PASS.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -19,6 +19,7 @@ unit() {  # <test> <more sources and flags>...
         ASAN_OPTIONS=detect_leaks=0 timeout 60 "$W/$t" || rc=1
     else echo "$t: build FAIL"; rc=1; fi
 }
+unit ai_job_unit_test
 unit galaxy_unit_test -no-pie -Wl,--unresolved-symbols=ignore-all
 for f in ark_crypto ed25519 ark_depo ark_reshare ark_shamir; do      # apart: their headers are the host's
     gcc -std=gnu11 -g -O1 -w -no-pie -D_TK_HOSTED_LIBC_ -I"$C/include" -c -o "$W/$f.o" "$C/$f.c" || rc=1
