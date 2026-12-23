@@ -2,7 +2,9 @@
 <!-- vmodel rung: OPEN -->
 <!-- vmodel certs: - -->
 
-> Status: **design only** (written before implementation, same discipline as
+> Status: **design; only R0's first slice runs** (a calculator, a note and a timer picked by
+> a fixed table, 2026-12-23, test `tests/web/run_tool_dom.sh`; §3.4). The rest was written as
+> **design only** (before implementation, same discipline as
 > [self-access.md](self-access-design.md) / [ring3-core.md](../50-evolution/ring3-core.md) /
 > [living-mind.md](living-mind.md) / [selfc-ring3.md](../50-evolution/selfc-ring3.md)). One
 > markdown file; no code in this wave.
@@ -150,9 +152,9 @@ envelope, widening contents.
                    applies identically) — bounded grammar, not free HTML.
         │
         ▼
- R3  FREE          a genuinely code-capable resident model emits a custom tool
-                   spec from intent. THIS RUNG REQUIRES A CAPABLE MODEL (GAP G).
-                   Stated plainly; not promised on the baby's timeline.
+ R3  FREE          a genuinely code-capable model emits a custom tool spec from
+                   intent. THIS RUNG REQUIRES A CAPABLE MODEL (GAP G): the resident
+                   mind once grown, or the owner's outside brain (§3.4).
 ```
 
 ### 3.3 Why the early tools are crude — on purpose (honest-growth)
@@ -167,35 +169,36 @@ audit-is-the-engine rule applied to capability): a rung ships only when a cert
 The crudeness is the same charm as the first "ブーブ" — the human watches a mind
 learn to *make things*, not just to *answer*.
 
-### 3.4 The honest crux — where a capable model is required, and the "no off-the-shelf core" decision
+### 3.4 The honest crux — where a capable model is required, and whose it may be
 
-Generating a *working, novel* GUI (rung R3) needs a code-capable generator. The
-from-raw-byte-256 baby cannot do this, and **buying one off the shelf is
-forbidden** by the project's "魂は借りない / no off-the-shelf core" decision
-(product-soul.md; base-model-survey.md). These two truths are not in conflict if
-we are honest about the ramp:
+> Rewritten 2026-12-23 (mk_pino's decision, inbox #56). Until then this section said
+> that no outside model may stand in for R3. The mind is still not borrowed; what
+> changed is that the owner may plug in an outside brain as a *tool*.
+
+Generating a *working, novel* tool (rung R3) needs a code-capable generator. The
+from-raw-byte-256 baby cannot do this.
 
 - **R0–R2 need NO capable model.** The skeletons are *human-authored, audited
   code* that ships in the app (R0/R1) or is authored via selfc under the same
-  germ discipline (R2). The mind's faculty here is *selection + parameterization
-  + composition* — squarely within reach of a growing R3 model (it is a routing /
-  small-structured-output task, the same family as teach/ask/route it already
-  does). So the imaginary UI is **usable, end-to-end, long before R3** — that is
-  the entire point of starting at R0.
-- **R3 (free generation) is a model-capability milestone, not a plumbing task.**
-  It arrives if and only if the *grown* resident mind becomes code-capable on its
-  own, by the project's own evolution path (native-student.md / r3-model-widening
-  .md / moe-distillation-survey.md). We do **not** smuggle in a frozen foreign
-  coder to fake R3. If that capability never grows, the imaginary UI **stays at
-  R0–R2 honestly** and is still a real, shippable generative-tool surface. The
-  doc refuses to promise R3 on a timeline the baby cannot meet.
-- **The squaring, stated once, plainly:** "no off-the-shelf core" means the
-  *mind* is not borrowed; it does **not** forbid human-authored skeleton *code*
-  in the app (the galaxy page, the kernel, the germ are all human-authored). R0–R2
-  tools are human-authored scaffolds the *mind learns to wield*; R3 tools would
-  be the *mind's own* generation. The borrowed-soul prohibition bites only at R3,
-  and at R3 the answer is "grow it, don't buy it" — the same answer the whole
-  project gives.
+  germ discipline (R2). They stay with the resident mind and the human-authored
+  skeletons.
+- **R3 may be an outside brain that the owner connects.** It is a tool, not the
+  mind: it carries its own name tag, it is off by default, the owner turns it on
+  and can cut it at any time, and the page shows it while it is on. Only the words
+  the owner typed for that request leave the device — no conversation, no record of
+  the ark, no key. What it writes is untrusted (§8) and is not spread to the fleet.
+- **The mind is not borrowed.** The outside brain never answers as the star, and it
+  is not a teacher here. If the resident mind grows code-capable by its own path
+  (native-student.md / r3-model-widening.md / moe-distillation-survey.md), R3 moves
+  to it.
+
+**What runs today (R0, first slice, 2026-12-23).** The choice of the tool is a fixed
+table (`arch/common/tool_pick.c`), not the mind, and the page says so on the card.
+"The mind picks the skeleton" (§3.2, §3.5) is still design. Known limit (audit-307): a
+statement that ends like a request opens the tool too (「妹が電卓を貸してくれない」, "my
+sister won't lend me a calculator"), and the star does not answer that message. The rest of the plan —
+the tool-spec, the outside brain's door, our own screen — is
+`research/generative-desktop.md` (ROADMAP track D).
 
 ### 3.5 R0 — the first slice (one skeleton the mind can summon by intent)
 
@@ -537,7 +540,7 @@ attack the human's session.** The reconciliation:
 **Do-NOT-fork list:** no second mouth (no serial `chat.c` revival for web); no
 second event feed (chat + tools ride `/events`); no timer-driven proactive speech
 (§5 is event-driven by construction); no faked capability rung (§3.3 — a rung
-ships only when measured); no off-the-shelf coder smuggled in to fake R3 (§3.4);
+ships only when measured); no outside brain passed off as the mind (§3.4);
 no popularity/ranking ever introduced by the chat layout (§4.1 keeps the firefly
 soul); no cross-node reach by a conjured tool beyond p-fs gossip-as-data (§6, the
 Collective boundary, self-access §6).
@@ -580,6 +583,8 @@ already exist.
 > *may* arrive — or set R2 as a near goal on hosted nodes? (RECOMMENDED: R0–R1 on
 > the product roadmap; R2 as a hosted research slice; R3 strictly "if the mind
 > grows it," never promised on a date.)
+> **Decided 2026-12-23 (inbox #56):** R3 is on the roadmap too, through an outside
+> brain that the owner connects (§3.4; ROADMAP track D, D2–D4).
 
 ---
 

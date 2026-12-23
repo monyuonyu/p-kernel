@@ -1,0 +1,226 @@
+BUILT c [] fca6e070b9e51a1c
+BUILT base [] cc0d63afdcca26d4
+BUILT nc-V1_EVERY [-DN5SC_NC_V1_EVERY] ab5e231f534dfb62
+BUILT nc-WIDE_EVERY [-DN5SC_NC_WIDE_EVERY] ab854b4a4c7a9d83
+BUILT nc-NARROW_K [-DN5SC_NC_NARROW_K] c384f05e45c36a91
+BUILDS DONE 2026-12-23T10:54:39+00:00
+START C2 2026-12-23T10:59:34+00:00
+END C2 2026-12-23T11:13:33+00:00 min_avail_MB=3117 load 61.78 48.37 27.79 11/2228 191697
+START main 1 2026-12-23T11:13:33+00:00
+END main 1 2026-12-23T11:31:06+00:00 min_avail_MB=2113 load 38.28 32.04 30.41 1/2043 197437
+START main 2 2026-12-23T11:31:06+00:00
+END main 2 2026-12-23T11:41:15+00:00 min_avail_MB=3504 load 93.64 51.17 35.67 27/2471 200700
+START nc V1_EVERY 2026-12-23T11:41:15+00:00
+END nc V1_EVERY 2026-12-23T11:51:03+00:00 min_avail_MB=4527 load 23.74 20.14 25.99 1/2036 203475
+START nc WIDE_EVERY 2026-12-23T11:51:03+00:00
+END nc WIDE_EVERY 2026-12-23T11:59:55+00:00 min_avail_MB=4564 load 19.81 14.74 20.08 1/2057 206008
+START nc NARROW_K 2026-12-23T11:59:55+00:00
+END nc NARROW_K 2026-12-23T12:08:32+00:00 min_avail_MB=4883 load 35.08 18.23 18.70 2/2034 208725
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=9 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=753016
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=7.24 registered=64 alive=64 relay_tcp=9 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=39049 frames=539273
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=761650
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=9.27 registered=64 alive=64 relay_tcp=8 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=51262 frames=553000
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=49 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1886549
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.40 registered=128 alive=128 relay_tcp=49 stopped=128 rows_full=0 region_ok=85 zone=32 regions=5 drops=6553 frames=1627160
+[n5] run N=128 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1896082
+[n5] run N=128 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=13.88 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=64 zone=32 regions=5 drops=137861 frames=993103
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1948420
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1934876
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2397193
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2385348
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2149410
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2145112
+DONE 2026-12-23T12:08:32+00:00
+START C2-retake 2026-12-23T12:08:34+00:00
+END C2-retake 2026-12-23T12:18:04+00:00 min_avail_MB=4296 load 16.52 13.66 16.86 4/2049 212395
+START main 3 2026-12-23T12:18:04+00:00
+END main 3 2026-12-23T12:26:41+00:00 min_avail_MB=4221 load 7.66 9.47 13.61 1/2035 214715
+RDONE 2026-12-23T12:26:41+00:00
+START DIAG 2026-12-23T12:26:43+00:00
+PINNED 2026-12-23T12:31:56+00:00 128 kernels on cpu 0,1
+END DIAG 2026-12-23T12:34:28+00:00 min_avail_MB=3257 load 39.27 26.08 19.59 4/2071 219195
+DDONE 2026-12-23T12:34:28+00:00
+START DIAG2 2026-12-23T12:36:21+00:00
+PINNED 2026-12-23T12:40:42+00:00 128 kernels on cpu 0
+END DIAG2 2026-12-23T12:43:14+00:00 min_avail_MB=4443 load 79.86 37.74 24.82 2/2048 223252
+D2DONE 2026-12-23T12:43:14+00:00
+=== c2base
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=9 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=753016
+[n5] run N=64 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=764690
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=7.24 registered=64 alive=64 relay_tcp=9 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=39049 frames=539273
+[n5] run N=64 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=765670
+--- logs-c2base-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 63.3 (n 64) region_ok 64
+run-N64-S0-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 33.1 (n 64) region_ok 64
+run-N64-S1-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+SUSPECT lines total 0 files 66 
+--- logs-c2base-64-2
+run-N64-S0-1.txt SWIM7375 narrow rxf med 63.3 (n 64) region_ok 64
+run-N64-S0-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 33.1 (n 64) region_ok 64
+run-N64-S1-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+SUSPECT lines total 0 files 66 
+=== c2c
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=761650
+[n5] run N=64 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=765428
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=9.27 registered=64 alive=64 relay_tcp=8 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=51262 frames=553000
+[n5] run N=64 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=64 alive=64 relay_tcp=8 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=762977
+--- logs-c2c-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 63.7 (n 64) region_ok 64
+run-N64-S0-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 32.5 (n 64) region_ok 64
+run-N64-S1-2.txt SWIM7375 narrow rxf med 64.7 (n 64) region_ok 64
+SUSPECT lines total 0 files 66 
+--- logs-c2c-64-2
+run-N64-S0-1.txt SWIM7375 narrow rxf med 63.7 (n 64) region_ok 64
+run-N64-S0-2.txt SWIM7375 narrow rxf med 65.4 (n 64) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 32.5 (n 64) region_ok 64
+run-N64-S1-2.txt SWIM7375 narrow rxf med 64.7 (n 64) region_ok 64
+SUSPECT lines total 0 files 66 
+=== dgc
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=695697
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=32 drop_pct=-0.10 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=-675 frames=654861
+--- logs-dgc-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 92.8 (n 32) | wide rxf med 92.6 (n 32) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 89.1 (n 32) | wide rxf med 88.8 (n 32) region_ok 64
+SUSPECT lines total 333 files 66 l1.log:6 l10.log:6 l11.log:7 l12.log:6 l13.log:6 l14.log:6 l15.log:6 l16.log:6 l17.log:6 l18.log:6 l19.log:7 l2.log:7 l20.log:6 l21.log:6 l22.log:6 l23.log:6 l24.log:6 l25.log:6 l26.log:6 l27.log:6
+=== dgw
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=757581
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=63 zone=32 regions=2 drops=0 frames=716580
+--- logs-dgw-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 108.9 (n 32) | wide rxf med 108.2 (n 32) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 105.0 (n 32) | wide rxf med 104.2 (n 32) region_ok 63
+SUSPECT lines total 164 files 66 l1.log:3 l10.log:3 l11.log:3 l12.log:3 l13.log:3 l14.log:3 l15.log:3 l16.log:3 l17.log:3 l18.log:3 l19.log:3 l2.log:3 l20.log:3 l21.log:3 l22.log:3 l23.log:3 l24.log:3 l25.log:3 l26.log:3 l27.log:3
+=== dhc
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=694660
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=604058
+--- logs-dhc-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 92.8 (n 32) | wide rxf med 92.6 (n 32) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 84.8 (n 32) | wide rxf med 84.6 (n 32) region_ok 64
+SUSPECT lines total 89 files 66 l1.log:2 l10.log:2 l11.log:2 l12.log:2 l13.log:2 l14.log:2 l15.log:2 l16.log:2 l17.log:2 l18.log:1 l19.log:2 l2.log:2 l20.log:2 l21.log:2 l22.log:2 l23.log:2 l24.log:2 l25.log:2 l26.log:1 l27.log:2
+=== dhw
+[n5] run N=64 scen=S0 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=0 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=758157
+[n5] run N=64 scen=S1 rep=1 window=60 narrow_max=32 drop_pct=0.00 registered=64 alive=64 relay_tcp=0 stopped=64 rows_full=0 region_ok=64 zone=32 regions=2 drops=0 frames=666408
+--- logs-dhw-64-1
+run-N64-S0-1.txt SWIM7375 narrow rxf med 109.3 (n 32) | wide rxf med 108.5 (n 32) region_ok 64
+run-N64-S1-1.txt SWIM7375 narrow rxf med 101.0 (n 32) | wide rxf med 100.2 (n 32) region_ok 64
+SUSPECT lines total 0 files 66 
+=== main
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=49 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1886549
+[n5] run N=128 scen=S0 rep=2 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1896082
+[n5] run N=128 scen=S0 rep=3 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1899484
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.40 registered=128 alive=128 relay_tcp=49 stopped=128 rows_full=0 region_ok=85 zone=32 regions=5 drops=6553 frames=1627160
+[n5] run N=128 scen=S1 rep=2 window=60 narrow_max=64 drop_pct=13.88 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=64 zone=32 regions=5 drops=137861 frames=993103
+[n5] run N=128 scen=S1 rep=3 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1888931
+--- logs-main-128-1
+run-N128-S0-1.txt SWIM7375 narrow rxf med 108.1 (n 64) | wide rxf med 107.7 (n 64) region_ok 128
+run-N128-S0-2.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S0-3.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 90.5 (n 64) | wide rxf med 89.0 (n 64) region_ok 85
+run-N128-S1-2.txt SWIM7375 narrow rxf med 41.2 (n 64) | wide rxf med 38.1 (n 64) region_ok 64
+run-N128-S1-3.txt SWIM7375 narrow rxf med 109.2 (n 64) | wide rxf med 108.8 (n 64) region_ok 128
+SUSPECT lines total 19807 files 130 l1.log:174 l10.log:180 l100.log:160 l101.log:167 l102.log:152 l103.log:156 l104.log:167 l105.log:163 l106.log:122 l107.log:129 l108.log:126 l109.log:125 l11.log:193 l110.log:125 l111.log:145 l112.log:126 l113.log:85 l114.log:79 l115.log:82 l116.log:80
+--- logs-main-128-2
+run-N128-S0-1.txt SWIM7375 narrow rxf med 108.1 (n 64) | wide rxf med 107.7 (n 64) region_ok 128
+run-N128-S0-2.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S0-3.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 90.5 (n 64) | wide rxf med 89.0 (n 64) region_ok 85
+run-N128-S1-2.txt SWIM7375 narrow rxf med 41.2 (n 64) | wide rxf med 38.1 (n 64) region_ok 64
+run-N128-S1-3.txt SWIM7375 narrow rxf med 109.2 (n 64) | wide rxf med 108.8 (n 64) region_ok 128
+SUSPECT lines total 62184 files 130 l1.log:469 l10.log:487 l100.log:480 l101.log:467 l102.log:467 l103.log:476 l104.log:464 l105.log:462 l106.log:491 l107.log:470 l108.log:502 l109.log:486 l11.log:504 l110.log:476 l111.log:486 l112.log:480 l113.log:455 l114.log:499 l115.log:484 l116.log:479
+--- logs-main-128-3
+run-N128-S0-1.txt SWIM7375 narrow rxf med 108.1 (n 64) | wide rxf med 107.7 (n 64) region_ok 128
+run-N128-S0-2.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S0-3.txt SWIM7375 narrow rxf med 109.5 (n 64) | wide rxf med 109.1 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 90.5 (n 64) | wide rxf med 89.0 (n 64) region_ok 85
+run-N128-S1-2.txt SWIM7375 narrow rxf med 41.2 (n 64) | wide rxf med 38.1 (n 64) region_ok 64
+run-N128-S1-3.txt SWIM7375 narrow rxf med 109.2 (n 64) | wide rxf med 108.8 (n 64) region_ok 128
+SUSPECT lines total 0 files 130 
+=== nc-NARROW_K
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1948420
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=5 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=1934876
+--- logs-nc-NARROW_K-128-1
+run-N128-S0-1.txt SWIM7375 narrow rxf med 116.0 (n 64) | wide rxf med 115.8 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 115.1 (n 64) | wide rxf med 114.8 (n 64) region_ok 128
+SUSPECT lines total 43 files 130 l14.log:1 l17.log:2 l18.log:1 l20.log:2 l27.log:1 l32.log:2 l33.log:1 l34.log:1 l35.log:1 l36.log:1 l37.log:1 l38.log:1 l39.log:1 l40.log:1 l41.log:1 l42.log:1 l43.log:1 l45.log:1 l47.log:1 l48.log:1
+=== nc-V1_EVERY
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2397193
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=3 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2385348
+--- logs-nc-V1_EVERY-128-1
+run-N128-S0-1.txt SWIM7375 narrow rxf med 174.0 (n 64) | wide rxf med 173.6 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 173.0 (n 64) | wide rxf med 172.5 (n 64) region_ok 128
+SUSPECT lines total 0 files 130 
+=== nc-WIDE_EVERY
+[n5] run N=128 scen=S0 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=0 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2149410
+[n5] run N=128 scen=S1 rep=1 window=60 narrow_max=64 drop_pct=0.00 registered=128 alive=128 relay_tcp=0 stopped=128 rows_full=0 region_ok=128 zone=32 regions=4 drops=0 frames=2145112
+--- logs-nc-WIDE_EVERY-128-1
+run-N128-S0-1.txt SWIM7375 narrow rxf med 142.1 (n 64) | wide rxf med 141.2 (n 64) region_ok 128
+run-N128-S1-1.txt SWIM7375 narrow rxf med 142.2 (n 64) | wide rxf med 141.3 (n 64) region_ok 128
+SUSPECT lines total 0 files 130 
+left out: run-N128-S1-2.txt
+left out: run-N64-S1-1.txt
+=== V1..V4 curve
+[n5c] UNMEASURABLE N=64 S1 rep 1: drop 9.27% > 1%
+[n5c] UNMEASURABLE N=128 S1 rep 2: drop 13.88% > 1%
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 1 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] V4 S0 N=128 rep 1 PASS
+[n5c] V4 S0 N=128 rep 2 PASS
+[n5c] V4 S0 N=128 rep 3 PASS
+[n5c] V1 S0 N=128 narrow PASS: med 15057 B/s base 14960 ratio 1.01 line 1.20 (p90 15159 / 14970)
+[n5c] V2 S0 N=128 narrow FAIL: med 30129 B/s base 23793 ratio 1.27 line 1.20 (p90 30147 / 23809)
+[n5c] V3 S0 N=128 narrow PASS: med 52842 kB base 52860 line 54908 (p90 53064 / 53080)
+[n5c] rec CPU S0 N=128 narrow med 0.96% p90 1.01% (not a gate)
+[n5c] V4 S1 N=128 rep 1 FAIL: region_ok 85/128
+[n5c] V4 S1 N=128 rep 2 FAIL: region_ok 64/128
+[n5c] V4 S1 N=128 rep 3 PASS
+[n5c] V1 S1 N=128 narrow PASS: med 14329 B/s base 14161 ratio 1.01 line 1.20 (p90 14699 / 14364)
+[n5c] V2 S1 N=128 narrow PASS: med 23841 B/s base 20662 ratio 1.15 line 1.20 (p90 24001 / 20798)
+[n5c] V3 S1 N=128 narrow PASS: med 52861 kB base 52790 line 54838 (p90 53084 / 53088)
+[n5c] rec CPU S1 N=128 narrow med 2.15% p90 2.34% (not a gate)
+[n5c] UNMEASURABLE: 2 run(s) broke the validity rule
+rc 2
+=== V1..V4 curve-valid
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] V4 S0 N=128 rep 1 PASS
+[n5c] V4 S0 N=128 rep 2 PASS
+[n5c] V4 S0 N=128 rep 3 PASS
+[n5c] V1 S0 N=128 narrow PASS: med 15057 B/s base 14960 ratio 1.01 line 1.20 (p90 15159 / 14970)
+[n5c] V2 S0 N=128 narrow FAIL: med 30129 B/s base 23793 ratio 1.27 line 1.20 (p90 30147 / 23809)
+[n5c] V3 S0 N=128 narrow PASS: med 52842 kB base 52860 line 54908 (p90 53064 / 53080)
+[n5c] rec CPU S0 N=128 narrow med 0.96% p90 1.01% (not a gate)
+[n5c] V4 S1 N=128 rep 1 FAIL: region_ok 85/128
+[n5c] V4 S1 N=128 rep 3 PASS
+[n5c] V1 S1 N=128 narrow PASS: med 14567 B/s base 14887 ratio 0.98 line 1.20 (p90 14853 / 14966)
+[n5c] V2 S1 N=128 narrow PASS: med 28060 B/s base 23768 ratio 1.18 line 1.20 (p90 28140 / 23780)
+[n5c] V3 S1 N=128 narrow PASS: med 52716 kB base 53126 line 55174 (p90 53034 / 53172)
+[n5c] rec CPU S1 N=128 narrow med 2.09% p90 2.19% (not a gate)
+[n5c] RED: V2 S0 N=128 narrow; V4 S1 N=128 rep 1
+rc 1
+=== V1..V4 curve-old64
+[n5c] UNMEASURABLE N=128 S1 rep 2: drop 13.88% > 1%
+[n5c] V4 S0 N=64 rep 1 PASS
+[n5c] V4 S0 N=64 rep 2 PASS
+[n5c] V4 S1 N=64 rep 1 PASS
+[n5c] V4 S1 N=64 rep 2 PASS
+[n5c] V4 S0 N=128 rep 1 PASS
+[n5c] V4 S0 N=128 rep 2 PASS
+[n5c] V4 S0 N=128 rep 3 PASS
+[n5c] V1 S0 N=128 narrow PASS: med 15057 B/s base 14960 ratio 1.01 line 1.20 (p90 15159 / 14965)
+[n5c] V2 S0 N=128 narrow FAIL: med 30129 B/s base 23886 ratio 1.26 line 1.20 (p90 30147 / 23896)
+[n5c] V3 S0 N=128 narrow PASS: med 52842 kB base 53116 line 55164 (p90 53064 / 53142)
+[n5c] rec CPU S0 N=128 narrow med 0.96% p90 1.01% (not a gate)
+[n5c] V4 S1 N=128 rep 1 FAIL: region_ok 85/128
+[n5c] V4 S1 N=128 rep 2 FAIL: region_ok 64/128
+[n5c] V4 S1 N=128 rep 3 PASS
+[n5c] V1 S1 N=128 narrow PASS: med 14329 B/s base 14887 ratio 0.96 line 1.20 (p90 14699 / 14966)
+[n5c] V2 S1 N=128 narrow PASS: med 23841 B/s base 23873 ratio 1.00 line 1.20 (p90 24001 / 23884)
+[n5c] V3 S1 N=128 narrow PASS: med 52861 kB base 53131 line 55179 (p90 53084 / 53154)
+[n5c] rec CPU S1 N=128 narrow med 2.15% p90 2.34% (not a gate)
+[n5c] UNMEASURABLE: 1 run(s) broke the validity rule
+rc 2

@@ -495,6 +495,7 @@ def a12(pg, tok):
     res("A12-change", bool(ch) and ('"heir":"%s"' % HEIR2).encode() in api(), "text=%r api=%r" % (txt(), api()[:90]))
 
     a13(pg, tok)
+    a14(pg)
 
     def mock(route):
         if route.request.method != "GET":
@@ -582,6 +583,84 @@ def a13(pg, tok):
         "state=%r want=%r boxes=%r" % (txt("#argivest"), want, boxes()))
     pg.unroute("**/ark/heir/peers")
     pg.unroute("**/ark/heir/deposit")
+
+
+# A14 (2026-12-23, written before the screen): the person's own names for the devices
+# whose key is known. The replies are put in by the test (the live ones: run_ark_name.sh).
+#   A14-label    3 is named: its line has the number AND the name; 1 has the number only;
+#                a name that is HTML stays text (no element, no script)
+#   A14-ask      only the pinned 3 and 4 have a name button; it opens with the name of
+#                now, and what is typed goes out as ONE POST /ark/peer/name "4 <name>"
+#   A14-confirm  the question before the deposit says the name next to the number
+#   A14-state    "did not answer" says the name too
+#   A14-heir     the heir line: the head of the key AND the name
+A14 = ["A14-label", "A14-ask", "A14-confirm", "A14-state", "A14-heir"]
+
+
+def a14(pg):
+    html = "<img src=x onerror=window.__nm=1>"
+    names = {3: "母のスマホ", 4: html}
+    st = {"state": "idle", "at": 0}
+    sent, said = [], []
+
+    def peers(route):
+        rows = [dict({"node": n, "alive": 1, "pinned": int(n in (3, 4))}, **({"name": names[n]} if n in names else {}))
+                for n in (1, 3, 4)]
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"me": 2, "state": st["state"], "at": st["at"], "peers": rows}))
+
+    def name(route):
+        b = route.request.post_data
+        sent.append(b)
+        names[int(b.split(" ")[0])] = b.split(" ", 1)[1]
+        route.fulfill(status=200, content_type="text/plain", body="ok")
+
+    def give(route):
+        st.update(state="noanswer", at=3)
+        route.fulfill(status=200, content_type="text/plain", body="ok")
+
+    def dev(n, nm=""):
+        return pg.evaluate("a=>S('gv_dev').split('{d}').join(a[0]+(a[1]&&String(S('gv_nm')).split('{n}').join(a[1])))", [str(n), nm])
+
+    def line(n):
+        return pg.evaluate("n=>{const i=document.querySelector('#argivelist input[value=\"'+n+'\"]');return i?i.closest('label').textContent:''}", str(n))
+
+    def on_dialog(d):
+        said.append((d.type, d.message, d.default_value))
+        d.accept("はは") if d.type == "prompt" else d.accept()
+    pg.route("**/ark/heir/peers", peers)
+    pg.route("**/ark/peer/name", name)
+    pg.route("**/ark/heir/deposit", give)
+    pg.on("dialog", on_dialog)
+    pg.evaluate("hrLoad()")
+    poll(pg, lambda: "母のスマホ" in line(3), 5)
+    pg.wait_for_timeout(300)
+    bad = pg.evaluate("document.querySelectorAll('#argivelist img').length+(window.__nm||0)")
+    res("A14-label", line(1) == dev(1) and line(3) == dev(3, "母のスマホ") and line(4) == dev(4, html)
+        and "3" in line(3) and bad == 0, "lines=%r elements=%r" % ([line(n) for n in (1, 3, 4)], bad))
+    btn = pg.evaluate("[...document.querySelectorAll('#argivelist button')].map(b=>b.dataset.node)")
+    if btn == ["3", "4"]:
+        pg.click("#argivelist button[data-node='4']")
+        poll(pg, lambda: "はは" in line(4), 5)
+    res("A14-ask", btn == ["3", "4"] and sent == ["4 はは"] and said[:1] and said[0][0] == "prompt"
+        and said[0][2] == html and line(4) == dev(4, "はは"), "buttons=%r sent=%r said=%r line=%r" % (btn, sent, said, line(4)))
+    del said[:]
+    for v in ("1", "3", "4"):
+        if shown(pg, "#argivelist input[value='%s']" % v):
+            pg.set_checked("#argivelist input[value='%s']" % v, True)
+    if shown(pg, "#argiveset"):
+        pg.click("#argiveset")
+    poll(pg, lambda: pg.text_content("#argivest") != "", 5)
+    q = said[0][1] if said else ""
+    res("A14-confirm", dev(1) in q and dev(3, "母のスマホ") in q, "said=%r" % said)
+    want = pg.evaluate("a=>S('gv_noanswer').split('{d}').join('3'+S('gv_nm').split('{n}').join(a))", "母のスマホ")
+    res("A14-state", want == pg.text_content("#argivest") and "母のスマホ" in want, "state=%r want=%r" % (pg.text_content("#argivest"), want))
+    h = pg.evaluate("a=>hrText({heir:a[0],name:a[1],deposit:null})", [HEIR2, "母のスマホ"])
+    h0 = pg.evaluate("a=>hrText({heir:a,deposit:null})", HEIR2)
+    res("A14-heir", HEIR2[:8] in h and "母のスマホ" in h and HEIR2[:8] in h0 and "undefined" not in h0, "%r %r" % (h, h0))
+    pg.remove_listener("dialog", on_dialog)
+    for u in ("**/ark/heir/peers", "**/ark/peer/name", "**/ark/heir/deposit"):
+        pg.unroute(u)
 
 
 GUARDED_PREFIX =("/self.json", "/profile", "/console.txt", "/log.txt", "/ark/", "/teach", "/ask", "/events")
@@ -779,7 +858,7 @@ finally:                                  # never leave a node on the port (the 
             p.kill()
             p.wait()
 ALLC = ["A8-url", "A8-ask", "A8-order", "A8-key", "A8-clear", "A8-header", "A8-heir", "A8-rec", "A8-done",
-        "A8-later", "A8-resume", "A8-skip"] + A10 + A11 + A12 + A13 + ["A12-none", "A13-none"]
+        "A8-later", "A8-resume", "A8-skip"] + A10 + A11 + A12 + A13 + A14 + ["A12-none", "A13-none"]
 for c in ALLC:                            # a check the run never reached is a red
     if c not in RESULTS:
         res(c, False, "not reached")

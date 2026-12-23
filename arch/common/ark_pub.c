@@ -6,7 +6,7 @@
  * the first ARKP_BODY_LEN bytes. The reader checks, in this order: the form,
  * the node against the name, the signature under the record's own Ed25519 key,
  * then the pin (so a bit flipped in the Ed25519 key is E_SIG, not E_OTHER).
- * Falsifiers: -DARKP_NC_NOSIG, -DARKP_NC_NOPIN, -DARKP_NC_NONODE. */
+ * Falsifiers: -DARKP_NC_NOSIG, -DARKP_NC_NOPIN, -DARKP_NC_NONODE, -DARKP_NC_NAME_RAW. */
 #include <string.h>
 #include "ark_pub.h"
 #include "ed25519.h"
@@ -104,4 +104,73 @@ int arkp_forget(arkp_pins *t, uint32_t node)
             return 1;
         }
     return 0;
+}
+
+/* ---- the person's names (ark_pub.h) --------------------------------------- */
+#ifndef ARKP_NC_NAME_RAW
+static int name_cp_ok(uint32_t c)
+{
+    if (c < 0x20 || (c >= 0x7F && c < 0xA0)) return 0;              /* control */
+    if (c == 0x200B || c == 0xFEFF) return 0;                       /* invisible (U+200D joins emoji: kept) */
+    if (c == 0x061C || c == 0x200E || c == 0x200F) return 0;        /* direction marks */
+    if (c >= 0x2028 && c <= 0x202E) return 0;                       /* separators, embeddings, overrides */
+    return !(c >= 0x2060 && c <= 0x206F);                           /* isolates and other invisible ones */
+}
+static int name_ok(const uint8_t *s, int len)
+{
+    int seen = 0;
+    if (len < 1 || len > ARKP_NAME_MAX) return 0;
+    for (int i = 0; i < len; ) {
+        uint32_t c = s[i++], min = 0;
+        int more = 0;
+        if (c >= 0x80) {
+            if (c >= 0xC2 && c <= 0xDF)      { more = 1; min = 0x80;    c &= 0x1F; }
+            else if (c >= 0xE0 && c <= 0xEF) { more = 2; min = 0x800;   c &= 0x0F; }
+            else if (c >= 0xF0 && c <= 0xF4) { more = 3; min = 0x10000; c &= 0x07; }
+            else return 0;
+        }
+        for (; more; more--) {
+            if (i >= len || (s[i] & 0xC0) != 0x80) return 0;
+            c = c << 6 | (s[i++] & 0x3Fu);
+        }
+        if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF) || !name_cp_ok(c)) return 0;
+        if (c != ' ' && c != 0x3000 && c != 0xA0) seen = 1;
+    }
+    return seen;
+}
+#endif
+
+int arkp_name_set(arkp_names *t, const uint8_t ed_pub[32], const char *s, int len)
+{
+    if (!t || !ed_pub || (!s && len) || len < 0 || t->n < 0 || t->n > ARKP_PIN_MAX) return ARKP_E_ARG;
+    int i = 0;
+    while (i < t->n && memcmp(t->e[i].ed_pub, ed_pub, 32) != 0) i++;
+    if (len == 0) {
+        if (i < t->n) {
+            t->e[i] = t->e[t->n - 1];
+            memset(&t->e[--t->n], 0, sizeof t->e[0]);
+        }
+        return 0;
+    }
+#ifndef ARKP_NC_NAME_RAW
+    if (!name_ok((const uint8_t *)s, len)) return ARKP_E_ARG;
+#else
+    if (len > ARKP_NAME_MAX) len = ARKP_NAME_MAX;
+#endif
+    if (i == t->n) {
+        if (t->n >= ARKP_PIN_MAX) return ARKP_E_FULL;
+        memcpy(t->e[i].ed_pub, ed_pub, 32);
+        t->n++;
+    }
+    memset(t->e[i].s, 0, sizeof t->e[i].s);
+    memcpy(t->e[i].s, s, (size_t)len);
+    t->e[i].len = (uint8_t)len;
+    return 0;
+}
+
+const arkp_name *arkp_name_get(const arkp_names *t, const uint8_t ed_pub[32])
+{
+    if (!t || !ed_pub || t->n < 0 || t->n > ARKP_PIN_MAX) return NULL;
+    for (int i = 0; i < t->n; i++) if (memcmp(t->e[i].ed_pub, ed_pub, 32) == 0) return &t->e[i];
+    return NULL;
 }

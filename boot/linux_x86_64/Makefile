@@ -164,6 +164,7 @@ COMMON_C_SRCS = \
     ui_api.c \
     galaxy.c \
     gx_sha1.c \
+    tool_pick.c \
     spec.c \
     retrieval.c \
     dkva.c \

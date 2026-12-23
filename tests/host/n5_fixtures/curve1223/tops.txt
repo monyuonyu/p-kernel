@@ -1,0 +1,316 @@
+## rec-c2base/run-N64-S0-1.txt
+  narrow txb med 14952 sum 1258800 top 1:168749 33:167435 19:14980 48:14976
+  narrow rxb med 23359 sum 1495680 top 33:23824 1:23811 6:23395 2:23386
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4178 txb 204 rxf 63.3 txf 3.1
+  narrow port 7380 med rxb 19181 txb 14761 rxf 64.4 txf 49.1
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+## rec-c2base/run-N64-S0-2.txt
+  narrow txb med 14816 sum 1260013 top 33:170604 1:170020 3:14968 45:14966
+  narrow rxb med 23788 sum 1523320 top 33:24208 1:24202 7:23803 2:23798
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4314 txb 200 rxf 65.4 txf 3.0
+  narrow port 7380 med rxb 19476 txb 14614 rxf 65.4 txf 48.6
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+## rec-c2base/run-N64-S1-1.txt
+  narrow txb med 13801 sum 1071489 top 1:109328 33:105082 63:14539 55:14530
+  narrow rxb med 16480 sum 1053765 top 1:17720 33:17661 19:16897 4:16789
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 2185 txb 236 rxf 33.1 txf 3.6
+  narrow port 7380 med rxb 14307 txb 13561 rxf 47.8 txf 45.0
+  narrow kd med tx 12.4 pub 0.40 wide 0.00
+## rec-c2base/run-N64-S1-2.txt
+  narrow txb med 14814 sum 1261503 top 33:171070 1:170938 10:15113 27:14966
+  narrow rxb med 23821 sum 1525284 top 33:24234 1:24226 11:23838 7:23835
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4319 txb 200 rxf 65.4 txf 3.0
+  narrow port 7380 med rxb 19500 txb 14613 rxf 65.5 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+## rec-c2c/run-N64-S0-1.txt
+  narrow txb med 14964 sum 1266918 top 33:171641 1:171237 43:14980 10:14980
+  narrow rxb med 23778 sum 1523073 top 1:24357 33:24299 39:23831 4:23807
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4206 txb 206 rxf 63.7 txf 3.1
+  narrow port 7380 med rxb 19570 txb 14761 rxf 65.7 txf 49.1
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+## rec-c2c/run-N64-S0-2.txt
+  narrow txb med 14956 sum 1262094 top 1:171048 33:170864 40:14967 13:14965
+  narrow rxb med 23808 sum 1524804 top 1:24343 33:24336 38:23824 24:23822
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4315 txb 199 rxf 65.4 txf 3.0
+  narrow port 7380 med rxb 19494 txb 14761 rxf 65.5 txf 49.1
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+## rec-c2c/run-N64-S1-1.txt
+  narrow txb med 13434 sum 1071070 top 1:123558 33:116803 16:13954 62:13952
+  narrow rxb med 17556 sum 1125605 top 1:18567 2:18084 33:17965 10:17884
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 2146 txb 255 rxf 32.5 txf 3.9
+  narrow port 7380 med rxb 15399 txb 13091 rxf 51.5 txf 43.4
+  narrow kd med tx 12.4 pub 0.40 wide 0.00
+## rec-c2c/run-N64-S1-2.txt
+  narrow txb med 14887 sum 1262352 top 33:171586 1:169552 3:15116 55:15114
+  narrow rxb med 23768 sum 1522232 top 33:24299 1:24298 62:23785 60:23784
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 4271 txb 199 rxf 64.7 txf 3.0
+  narrow port 7380 med rxb 19495 txb 14688 rxf 65.5 txf 48.9
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+## rec-dgc/run-N64-S0-1.txt
+  narrow txb med 10959 sum 355277 top 1:16131 12:11045 16:11040 4:11038
+  narrow rxb med 15578 sum 498681 top 1:15806 16:15586 26:15586 24:15586
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 7121 txb 438 rxf 92.8 txf 6.3
+  narrow port 7380 med rxb 8457 txb 10521 rxf 48.7 txf 48.9
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+  wide txb med 2260 sum 224507 top 257:154664 266:2272 262:2269 272:2268
+  wide rxb med 12020 sum 384912 top 257:12348 262:12028 277:12026 282:12026
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 7105 txb 474 rxf 92.6 txf 6.6
+  wide port 7380 med rxb 4915 txb 1786 rxf 16.8 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dgc/run-N64-S1-1.txt
+  narrow txb med 9945 sum 324311 top 1:14787 17:10544 30:10230 8:10108
+  narrow rxb med 14418 sum 461664 top 1:14640 8:14445 31:14444 20:14436
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 6835 txb 425 rxf 89.1 txf 6.2
+  narrow port 7380 med rxb 7583 txb 9509 rxf 45.2 txf 45.0
+  narrow kd med tx 13.4 pub 0.40 wide 0.00
+  wide txb med 2191 sum 197534 top 257:129395 266:2346 272:2341 268:2252
+  wide rxb med 10929 sum 349893 top 257:11194 278:10938 280:10936 271:10936
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 6817 txb 458 rxf 88.8 txf 6.3
+  wide port 7380 med rxb 4112 txb 1729 rxf 14.1 txf 32.0
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dgw/run-N64-S0-1.txt
+  narrow txb med 10963 sum 354818 top 1:16259 4:11044 9:11042 12:11040
+  narrow rxb med 17301 sum 553825 top 1:17520 5:17316 4:17314 29:17311
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8852 txb 440 rxf 108.9 txf 6.3
+  narrow port 7380 med rxb 8449 txb 10521 rxf 48.7 txf 48.9
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+  wide txb med 2318 sum 226323 top 257:154569 275:2328 263:2328 285:2327
+  wide rxb med 13687 sum 438302 top 257:14020 284:13696 282:13696 281:13694
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8778 txb 531 rxf 108.2 txf 7.1
+  wide port 7380 med rxb 4910 txb 1786 rxf 16.8 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dgw/run-N64-S1-1.txt
+  narrow txb med 10077 sum 325249 top 1:14372 32:10373 31:10281 2:10279
+  narrow rxb med 16146 sum 516852 top 1:16357 9:16174 10:16171 20:16168
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8537 txb 429 rxf 105.0 txf 6.2
+  narrow port 7380 med rxb 7609 txb 9658 rxf 45.2 txf 45.5
+  narrow kd med tx 13.9 pub 0.50 wide 0.00
+  wide txb med 2245 sum 200162 top 257:130659 282:2308 278:2296 265:2256
+  wide rxb med 12604 sum 403549 top 257:12890 271:12614 265:12613 263:12612
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8458 txb 517 rxf 104.2 txf 6.9
+  wide port 7380 med rxb 4144 txb 1728 rxf 14.2 txf 32.0
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dhc/run-N64-S0-1.txt
+  narrow txb med 10886 sum 354073 top 1:16245 8:11041 12:11039 5:11037
+  narrow rxb med 15545 sum 497658 top 1:15760 28:15568 31:15564 24:15556
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 7120 txb 437 rxf 92.8 txf 6.3
+  narrow port 7380 med rxb 8424 txb 10446 rxf 48.6 txf 48.6
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+  wide txb med 2263 sum 223540 top 257:153577 262:2274 280:2270 278:2270
+  wide rxb med 11989 sum 383840 top 257:12282 262:11994 264:11993 281:11992
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 7106 txb 477 rxf 92.6 txf 6.6
+  wide port 7380 med rxb 4882 txb 1786 rxf 16.7 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dhc/run-N64-S1-1.txt
+  narrow txb med 8818 sum 284523 top 1:12416 3:9113 7:8988 18:8970
+  narrow rxb med 12974 sum 415343 top 1:13128 11:13004 6:13004 21:13002
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 6512 txb 403 rxf 84.8 txf 5.8
+  narrow port 7380 med rxb 6461 txb 8421 rxf 40.6 txf 40.8
+  narrow kd med tx 10.3 pub 0.30 wide 0.00
+  wide txb med 2112 sum 162416 top 257:96779 272:2251 271:2250 285:2132
+  wide rxb med 9560 sum 306075 top 257:9754 286:9574 285:9572 288:9571
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 6494 txb 437 rxf 84.6 txf 6.0
+  wide port 7380 med rxb 3066 txb 1670 rxf 10.5 txf 30.9
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dhw/run-N64-S0-1.txt
+  narrow txb med 10883 sum 353919 top 1:16254 28:11046 15:11038 17:11038
+  narrow rxb med 17303 sum 553891 top 1:17522 8:17314 28:17311 9:17311
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8875 txb 440 rxf 109.3 txf 6.3
+  narrow port 7380 med rxb 8428 txb 10445 rxf 48.6 txf 48.6
+  narrow kd med tx 16.2 pub 0.50 wide 0.00
+  wide txb med 2319 sum 225853 top 257:154261 267:2329 265:2329 259:2323
+  wide rxb med 13708 sum 438906 top 257:14032 264:13712 275:13712 258:13712
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8806 txb 534 rxf 108.5 txf 7.2
+  wide port 7380 med rxb 4901 txb 1786 rxf 16.8 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-dhw/run-N64-S1-1.txt
+  narrow txb med 8822 sum 284622 top 1:12285 17:9122 32:8993 2:8991
+  narrow rxb med 14688 sum 469987 top 1:14848 2:14745 12:14737 9:14713
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8199 txb 409 rxf 101.0 txf 5.9
+  narrow port 7380 med rxb 6486 txb 8421 rxf 40.8 txf 40.8
+  narrow kd med tx 10.3 pub 0.30 wide 0.00
+  wide txb med 2156 sum 164836 top 257:97672 280:2326 262:2308 278:2179
+  wide rxb med 11221 sum 359260 top 257:11428 284:11258 281:11246 286:11245
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8129 txb 488 rxf 100.2 txf 6.5
+  wide port 7380 med rxb 3090 txb 1670 rxf 10.6 txf 30.9
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S0-1.txt
+  narrow txb med 15014 sum 1294514 top 33:180670 1:180558 53:15167 4:15159
+  narrow rxb med 30052 sum 1924609 top 1:30679 33:30663 51:30083 14:30080
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8779 txb 392 rxf 108.1 txf 5.7
+  narrow port 7380 med rxb 21271 txb 14613 rxf 98.5 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2228 sum 746696 top 289:304538 257:304202 282:2284 274:2278
+  wide rxb med 18483 sum 1184253 top 257:19324 289:19267 318:18505 300:18504
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8744 txb 440 rxf 107.7 txf 6.0
+  wide port 7380 med rxb 9738 txb 1786 rxf 33.4 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S0-2.txt
+  narrow txb med 15009 sum 1290782 top 1:180041 33:178952 5:15162 11:15161
+  narrow rxb med 30133 sum 1931669 top 1:32527 33:30804 38:30162 55:30159
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8890 txb 393 rxf 109.5 txf 5.7
+  narrow port 7380 med rxb 21245 txb 14613 rxf 98.3 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2230 sum 748931 top 289:305622 257:305449 315:2239 288:2238
+  wide rxb med 18586 sum 1190940 top 289:19389 257:19373 308:18597 310:18594
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8858 txb 444 rxf 109.1 txf 6.1
+  wide port 7380 med rxb 9728 txb 1787 rxf 33.3 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S0-3.txt
+  narrow txb med 15148 sum 1295915 top 1:181256 33:180430 5:15166 29:15162
+  narrow rxb med 30202 sum 1934972 top 1:31639 33:30838 27:30225 29:30221
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8892 txb 392 rxf 109.5 txf 5.7
+  narrow port 7380 med rxb 21311 txb 14761 rxf 98.6 txf 49.1
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+  wide txb med 2230 sum 751340 top 289:306672 257:306592 307:2238 299:2238
+  wide rxb med 18642 sum 1194502 top 289:19454 257:19412 293:18652 259:18652
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8862 txb 443 rxf 109.1 txf 6.1
+  wide port 7380 med rxb 9778 txb 1786 rxf 33.5 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S1-1.txt
+  narrow txb med 14138 sum 1176008 top 1:148301 33:147556 32:14830 30:14706
+  narrow rxb med 26137 sum 1674386 top 1:26972 33:26805 31:26369 3:26307
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 7333 txb 408 rxf 90.5 txf 6.0
+  narrow port 7380 med rxb 18798 txb 13691 rxf 88.7 txf 45.5
+  narrow kd med tx 13.9 pub 0.50 wide 0.00
+  wide txb med 2154 sum 618873 top 257:243756 289:239763 258:2653 274:2459
+  wide rxb med 14669 sum 940353 top 257:15651 289:15546 266:14685 290:14685
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 7223 txb 388 rxf 89.0 txf 5.4
+  wide port 7380 med rxb 7446 txb 1786 rxf 25.5 txf 32.5
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S1-2.txt
+  narrow txb med 13853 sum 1028452 top 1:86850 33:78242 16:14468 49:14467
+  narrow rxb med 15403 sum 986996 top 1:16904 3:16115 7:15821 5:15819
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 3294 txb 393 rxf 41.2 txf 5.8
+  narrow port 7380 med rxb 12223 txb 13393 rxf 59.2 txf 44.4
+  narrow kd med tx 12.9 pub 0.40 wide 0.00
+  wide txb med 2046 sum 395320 top 257:117224 289:79953 258:71532 295:2372
+  wide rxb med 6608 sum 410945 top 257:9174 285:8115 281:8086 274:8082
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 3082 txb 267 rxf 38.1 txf 3.8
+  wide port 7380 med rxb 3534 txb 1786 rxf 11.8 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-main/run-N128-S1-3.txt
+  narrow txb med 14997 sum 1285246 top 33:181967 1:178022 40:15162 48:15161
+  narrow rxb med 29983 sum 1920071 top 1:30580 33:30561 44:30008 53:30000
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 8865 txb 391 rxf 109.2 txf 5.7
+  narrow port 7380 med rxb 21118 txb 14611 rxf 97.7 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2224 sum 744988 top 257:304674 289:302570 317:2373 303:2365
+  wide rxb med 18536 sum 1189435 top 289:21062 257:19306 308:18544 301:18544
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 8838 txb 440 rxf 108.8 txf 6.0
+  wide port 7380 med rxb 9699 txb 1786 rxf 33.2 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-NARROW_K/run-N128-S0-1.txt
+  narrow txb med 15086 sum 1294604 top 1:181562 33:180222 22:15169 36:15168
+  narrow rxb med 30896 sum 1979385 top 1:32330 33:31552 41:30916 16:30909
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 9620 txb 400 rxf 116.0 txf 5.8
+  narrow port 7380 med rxb 21276 txb 14688 rxf 98.4 txf 48.9
+  narrow kd med tx 16.5 pub 0.50 wide 0.00
+  wide txb med 2223 sum 750580 top 289:306736 257:306510 281:2234 285:2234
+  wide rxb med 19389 sum 1242398 top 289:20232 257:20141 297:19400 304:19399
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 9604 txb 438 rxf 115.8 txf 6.0
+  wide port 7380 med rxb 9787 txb 1786 rxf 33.5 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-NARROW_K/run-N128-S1-1.txt
+  narrow txb med 15014 sum 1287686 top 33:181060 1:178440 3:15318 30:15177
+  narrow rxb med 30692 sum 1965473 top 1:31276 33:31273 2:30710 7:30707
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 9541 txb 402 rxf 115.1 txf 5.8
+  narrow port 7380 med rxb 21151 txb 14611 rxf 98.0 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2219 sum 743058 top 257:303431 289:302252 292:2377 272:2351
+  wide rxb med 19199 sum 1231492 top 289:21231 257:19988 302:19212 268:19211
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 9519 txb 435 rxf 114.8 txf 6.0
+  wide port 7380 med rxb 9680 txb 1786 rxf 33.2 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-V1_EVERY/run-N128-S0-1.txt
+  narrow txb med 15042 sum 1294727 top 1:181503 33:178926 63:15195 62:15195
+  narrow rxb med 34411 sum 2205221 top 1:36831 33:35034 5:34432 26:34428
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 13144 txb 424 rxf 174.0 txf 6.2
+  narrow port 7380 med rxb 21265 txb 14613 rxf 98.3 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2265 sum 753946 top 289:307137 257:307077 300:2270 294:2270
+  wide rxb med 22890 sum 1466277 top 257:23670 289:23642 307:22900 275:22899
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 13115 txb 478 rxf 173.6 txf 6.6
+  wide port 7380 med rxb 9777 txb 1786 rxf 33.5 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-V1_EVERY/run-N128-S1-1.txt
+  narrow txb med 15038 sum 1292299 top 33:181177 1:178390 61:15335 50:15195
+  narrow rxb med 34276 sum 2194869 top 1:34978 33:34823 28:34303 20:34297
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 13066 txb 425 rxf 173.0 txf 6.2
+  narrow port 7380 med rxb 21210 txb 14611 rxf 98.2 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2260 sum 747122 top 257:304325 289:302692 295:2421 308:2420
+  wide rxb med 22725 sum 1456932 top 289:24745 257:23490 281:22752 307:22747
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 13029 txb 474 rxf 172.5 txf 6.6
+  wide port 7380 med rxb 9694 txb 1786 rxf 33.2 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-WIDE_EVERY/run-N128-S0-1.txt
+  narrow txb med 15011 sum 1294834 top 1:181504 33:180658 17:15165 20:15161
+  narrow rxb med 33667 sum 2156948 top 1:35212 33:34324 50:33689 64:33686
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 12377 txb 393 rxf 142.1 txf 5.7
+  narrow port 7380 med rxb 21292 txb 14613 rxf 98.5 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2286 sum 755037 top 289:306922 257:306873 287:2292 285:2292
+  wide rxb med 22082 sum 1414635 top 257:22904 289:22846 287:22090 269:22088
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 12294 txb 499 rxf 141.2 txf 6.6
+  wide port 7380 med rxb 9788 txb 1786 rxf 33.5 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00
+## rec-nc-WIDE_EVERY/run-N128-S1-1.txt
+  narrow txb med 15009 sum 1289893 top 33:181146 1:178007 32:15295 40:15164
+  narrow rxb med 33581 sum 2150204 top 33:34162 1:34156 25:33593 11:33592
+  narrow port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  narrow port 7375 med rxb 12374 txb 394 rxf 142.2 txf 5.7
+  narrow port 7380 med rxb 21205 txb 14612 rxf 98.2 txf 48.6
+  narrow kd med tx 16.0 pub 0.50 wide 0.00
+  wide txb med 2287 sum 747522 top 257:303662 289:302095 262:2431 319:2420
+  wide rxb med 21967 sum 1408773 top 289:24332 257:22658 294:21973 274:21972
+  wide port 0 med rxb 0 txb 0 rxf 0.0 txf 0.0
+  wide port 7375 med rxb 12291 txb 499 rxf 141.3 txf 6.6
+  wide port 7380 med rxb 9675 txb 1786 rxf 33.1 txf 33.1
+  wide kd med tx 0.0 pub 0.00 wide 0.00

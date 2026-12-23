@@ -91,6 +91,16 @@
   @keyframes wakepulse{0%,100%{opacity:.55}50%{opacity:1}}
   /* the empty-state hint at the top of an empty conversation */
   .bub.sys.chatempty{font-style:italic;line-height:1.6;max-width:88%}
+  /* a tool the owner asked for (track D, D1): a card in the conversation, its body a
+     sandboxed frame (toolOpen below) */
+  .toolcard{align-self:stretch;flex:0 0 auto;background:#11121b;border:1px solid #2b3b52;
+    border-radius:12px;overflow:hidden}
+  .toolbar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 4px 12px;
+    color:#cbe1ff;font-size:13px}
+  .toolx{background:none;border:0;color:#f38ba8;font-family:inherit;font-size:12px;
+    padding:8px;cursor:pointer}
+  .toolby{color:#6c7086;font-size:11px;padding:0 12px 6px}
+  .toolcard iframe{display:block;width:100%;border:0;background:#11121b}
   #chatform{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #181825;
     box-sizing:border-box}
   #chatin{flex:1;min-width:0;font-size:16px;background:#181825;color:#cdd6f4;
@@ -257,6 +267,10 @@
   #argivelist label{display:flex;align-items:center;gap:8px;margin:0;padding:9px 6px;font-size:13px;
     color:#cdd6f4;border-bottom:1px solid #181825;cursor:pointer}
   #argivelist input{width:auto;margin:0;flex:none}
+  #argivelist .gvrow{display:flex;align-items:center;gap:8px}
+  #argivelist .gvrow label{flex:1;min-width:0;overflow-wrap:anywhere}
+  #argivelist .gvrow button{flex:none;font-size:12px;padding:5px 10px;background:#181825;color:#cdd6f4;
+    border:1px solid #313244;border-radius:6px;cursor:pointer}
   #molist .morow{padding:9px 6px;border-bottom:1px solid #181825;font-size:12px;color:#cdd6f4;
     display:flex;justify-content:space-between;align-items:center;gap:10px}
   #molist .morow button{background:#181825;color:#cdd6f4;border:1px solid #313244;
@@ -546,10 +560,17 @@ Object.assign(I18N.en,{
   gv_noanswer:"Device {d} did not answer, so nothing was deposited this time. Try again when it is running, or pick another.",
   gv_refused:"Device {d} has a different key from before, so nothing was deposited this time. Ask its owner whether they reinstalled it.",
   gv_error:"The shares could not be deposited. Try again.",
+  gv_nm:" ({n})", gv_name:"Name", hr_nm:"Your name for their device: {n}.",
+  gv_nameask:"Your own name for device {d}. It stays on this device and is not shown to anyone else. Leave it empty to remove it.",
+  gv_namebad:"Use a shorter name (up to 48 bytes) on one line.",
   hr_clearask:"Cancel? The person you chose will not receive your records any more. Shares already given to them cannot be taken back.",
   mo_h:"When your words helped", mo_none:"none yet",
   mo_line:"The words you taught, “{k} → {v}”, answered a question on another device ({d})",
-  mo_card:"make a card", mo_card_foot:"p-kernel · an ark of lived records"
+  mo_card:"make a card", mo_card_foot:"p-kernel · an ark of lived records",
+  tl_calc:"Calculator", tl_note:"Note", tl_timer:"Timer", tl_close:"close",
+  tl_by:"Opened from a fixed table of words. Your star did not make this.",
+  tl_noteph:"Write here. Closing it erases it.",
+  tl_start:"Start", tl_stop:"Pause", tl_again:"Again", tl_min:"minutes", tl_end:"Time is up"
 });
 Object.assign(I18N.ja,{
   ae_keyh:"記録の鍵の控え（一度だけ表示します）",
@@ -589,10 +610,17 @@ Object.assign(I18N.ja,{
   gv_noanswer:"端末 {d} から返事が無かったので、今回は預けませんでした。動いているときにもう一度試すか、別の端末を選んでください。",
   gv_refused:"端末 {d} の鍵が前と違うので、今回は預けませんでした。入れ直したのかどうか、持ち主に確かめてください。",
   gv_error:"預けられませんでした。もう一度試してください。",
+  gv_nm:"（{n}）", gv_name:"呼び名", hr_nm:"その人の端末の呼び名は「{n}」です。",
+  gv_nameask:"端末 {d} の呼び名。この端末の中だけに残り、ほかの人には見えません。空にすると消えます。",
+  gv_namebad:"1 行で、もっと短い呼び名にしてください（日本語で 16 文字まで）。",
   hr_clearask:"取り消しますか？ 選んだ人は、あなたの記録を受け取れなくなります。もう渡した分け前は取り戻せません。",
   mo_h:"あなたの言葉が役に立った瞬間", mo_none:"まだありません",
   mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
-  mo_card:"カードにする", mo_card_foot:"p-kernel · 生きた記録の方舟"
+  mo_card:"カードにする", mo_card_foot:"p-kernel · 生きた記録の方舟",
+  tl_calc:"電卓", tl_note:"メモ", tl_timer:"タイマー", tl_close:"閉じる",
+  tl_by:"決まった表で選んだ道具です。星が作ったものではありません。",
+  tl_noteph:"ここに書けます。閉じると消えます。",
+  tl_start:"始める", tl_stop:"止める", tl_again:"もう一度", tl_min:"分", tl_end:"時間です"
 });
 function L(){ return I18N[curLang] || I18N.en; }
 function S(k){ const t=L(); return (t && t[k]!=null) ? t[k] : I18N.en[k]; }
@@ -1737,6 +1765,7 @@ function dispatch(v){
     // it. These are the ONLY chat frames now; the old reply/taught/refused
     // (word->word) cases were removed with the toy mechanic.
     case "tok":  chatTok(v); break;       // {text:"<chunk>"} — append to the reply
+    case "tool": toolOpen(v); break;      // {kind,sec} — the owner asked for a tool
     case "done": chatDone(); break;       // the reply is complete
   }
 }
@@ -2005,6 +2034,102 @@ function chatDone(){
     chatStream.textContent="…";
   }
   chatStream=null;
+}
+// ── tools (track D, D1; research/generative-desktop.md 4) ─────────
+//    {"type":"tool","kind":"calc"|"note"|"timer","sec":N}: the node's fixed table
+//    (tool_pick.c) read a request in the owner's words. The three tools below are
+//    written by a person; the star chose nothing, and the card says so. Each runs in
+//    a frame that is a stranger to this page:
+//      sandbox="allow-scripts"   an opaque origin: no page DOM, no storage
+//      its own CSP               no fetch, image or socket to anywhere
+//      the page's frame-src      it cannot move itself elsewhere (galaxy.c's header)
+//    Nothing is saved: closing the card is the end of the tool.
+const TOOL_CSP="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\">";
+const TOOL_CSS="body{margin:0;padding:4px 10px 10px;background:#11121b;color:#cdd6f4;font:15px system-ui,sans-serif}"
+  +"button,input,textarea{font:inherit;color:inherit;background:#1e2030;border:1px solid #313244;border-radius:8px;box-sizing:border-box}"
+  +"button{cursor:pointer;min-height:42px}button:active{background:#2b3b52}";
+const TOOL_BODY={
+  calc:{h:268,html:"<style>#d{text-align:right;font-size:26px;height:42px;line-height:42px;overflow:hidden;padding:0 6px}"
+    +"#k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#k button{min-height:38px}.o{color:#89b4fa}</style><div id=d>0</div><div id=k></div>",
+    js:()=>{
+      const d=document.getElementById("d"),k=document.getElementById("k");
+      const F={"+":(a,b)=>a+b,"-":(a,b)=>a-b,"*":(a,b)=>a*b,"/":(a,b)=>a/b};
+      const L={"*":"×","/":"÷","-":"−","B":"⌫"};
+      let a=null,op=null,cur="0",fresh=true;     // fresh: the next digit starts a number
+      const fmt=v=>Number.isFinite(v)?String(Number(v.toPrecision(12))):"—";
+      const work=()=>{ if(a===null) a=Number(cur);
+        else if(op!==null && !fresh) a=F[op](a,Number(cur));
+        cur=fmt(a); fresh=true; if(!Number.isFinite(a)){ a=null; op=null; return false; } return true; };
+      const press=c=>{
+        if(c>="0" && c<="9"){ if(fresh){ cur="0"; fresh=false; } if(cur.length<14) cur=cur==="0"?c:cur+c; }
+        else if(c==="."){ if(fresh){ cur="0"; fresh=false; } if(cur.indexOf(".")<0) cur+="."; }
+        else if(c==="B"){ if(!fresh) cur=cur.length>1?cur.slice(0,-1):"0"; }
+        else if(c==="C"){ a=null; op=null; cur="0"; fresh=true; }
+        else if(c==="="){ if(op!==null){ if(work()){ a=null; op=null; } } }
+        else if(F[c]){ if(work()) op=c; }
+        d.textContent=cur;
+      };
+      for(const c of "C B / * 7 8 9 - 4 5 6 + 1 2 3 = 0 .".split(" ")){
+        const b=document.createElement("button"); b.dataset.k=c; b.textContent=L[c]||c;
+        if(!(c>="0"&&c<="9")&&c!==".") b.className="o";
+        if(c==="0") b.style.gridColumn="span 3";
+        b.onclick=()=>press(c); k.appendChild(b);
+      }
+      addEventListener("keydown",e=>{
+        const c=e.key==="Enter"?"=":e.key==="Backspace"?"B":e.key==="Escape"?"C":e.key;
+        if(c.length===1 && "0123456789.+-*/=BC".indexOf(c)>=0){ e.preventDefault(); press(c); } });
+    }},
+  note:{h:170,html:"<textarea id=n style='width:100%;height:150px;padding:8px;resize:none;font-size:16px'></textarea>",
+    js:P=>{ document.getElementById("n").placeholder=P.noteph; }},
+  timer:{h:150,html:"<style>#t{text-align:center;font-size:44px;font-variant-numeric:tabular-nums;height:62px}"
+    +"#t.end{color:#f9e2af}#r{display:flex;gap:8px;justify-content:center;align-items:center}#g{min-width:120px}"
+    +"#m{width:80px;height:42px;text-align:right;padding:0 8px;font-size:16px}</style>"
+    +"<div id=t></div><div id=r><span id=w><input id=m type=number min=1 max=1440 value=3> <span id=u></span></span><button id=g></button></div>",
+    js:P=>{
+      const t=document.getElementById("t"),g=document.getElementById("g"),m=document.getElementById("m");
+      document.getElementById("u").textContent=P.min;
+      let total=0,left=0,end=0,id=0;             // ms; end: the wall clock when it is over
+      const two=n=>(n<10?"0":"")+n;
+      const draw=()=>{ const s=Math.ceil(left/1000),h=Math.floor(s/3600),n=Math.floor(s/60)%60;
+        t.dataset.total=total/1000; t.textContent=(h?h+":"+two(n):n)+":"+two(s%60); };
+      const set=s=>{ total=left=s*1000; t.className=""; draw(); };
+      const stop=()=>{ clearInterval(id); id=0; };
+      const go=()=>{ end=Date.now()+left; g.textContent=P.stop; id=setInterval(()=>{
+        left=Math.max(0,end-Date.now()); draw();
+        if(!left){ stop(); t.className="end"; t.textContent=P.end; g.textContent=P.again; } },200); };
+      const typed=()=>Math.min(1440,Math.max(1,Math.floor(Number(m.value))||1))*60;
+      g.onclick=()=>{ if(id){ stop(); left=Math.max(0,end-Date.now()); draw(); g.textContent=P.start; return; }
+        if(!left) set(total/1000); go(); };
+      m.oninput=()=>{ if(!id) set(typed()); };
+      if(P.sec){ document.getElementById("w").remove(); set(P.sec); go(); }  // the time was said: run
+      else { set(typed()); g.textContent=P.start; }                          // not said: ask
+    }}
+};
+function toolDoc(kind,sec){
+  const b=TOOL_BODY[kind];
+  const P={sec:sec,noteph:S("tl_noteph"),start:S("tl_start"),stop:S("tl_stop"),again:S("tl_again"),
+           min:S("tl_min"),end:S("tl_end")};
+  return "<!doctype html><html><head><meta charset=utf-8>"+/*TL-CSP*/TOOL_CSP+"<style>"+TOOL_CSS+"</style></head><body>"
+    +b.html+"<script>("+b.js.toString()+")("+JSON.stringify(P).replace(/</g,"\\u003c")+")<\/script></body></html>";
+}
+function toolOpen(v){
+  const kind=v&&v.kind, l=document.getElementById("chatlog");
+  if(!l || !Object.prototype.hasOwnProperty.call(TOOL_BODY,kind)) return;
+  const sec=Math.min(86400,Math.max(0,Math.floor(Number(v.sec))||0));
+  chatThinkingHide();
+  const c=document.createElement("div"); c.className="toolcard"; c.dataset.kind=kind;
+  const bar=document.createElement("div"); bar.className="toolbar";
+  const n=document.createElement("span"); n.textContent=S("tl_"+kind);
+  const x=document.createElement("button"); x.type="button"; x.className="toolx"; x.textContent=S("tl_close");
+  x.onclick=()=>{ c.remove(); chatRefreshEmpty(); };
+  bar.append(n,x);
+  const by=document.createElement("div"); by.className="toolby"; by.textContent=S("tl_by");
+  const f=document.createElement("iframe");
+  /*TL-SANDBOX*/f.setAttribute("sandbox","allow-scripts");
+  f.title=S("tl_"+kind); f.style.height=TOOL_BODY[kind].h+"px"; f.srcdoc=toolDoc(kind,sec);
+  c.append(bar,by,f); l.appendChild(c);
+  // show the card from its top (a frame taller than the list would hide its name)
+  l.scrollTop=c.offsetTop-l.offsetTop;
 }
 // send the owner's free-text message upstream as one {"t":"chat","text":...}
 // frame. Echo it as a "me" bubble and show the thinking indicator while the
@@ -2281,7 +2406,7 @@ async function arLoad(){
 // many are enough, how many run now (the node asks SWIM at the GET), the last check.
 function hrText(j){
   if(!j || !j.heir) return S("hr_none");
-  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8)), d=/*HR-DEP*/j.deposit;
+  const t=S("hr_set").split("{h}").join(j.heir.slice(0,8))+(j.name?" "+S("hr_nm").split("{n}").join(j.name):""), d=/*HR-DEP*/j.deposit;
   if(!d) return t+" "+S("hr_nodep");
   if(d.stale) return t+" "+S("hr_stale");
   if(/*HR-REPICK*/d.repick) return t+" "+S("hr_repick");
@@ -2300,6 +2425,22 @@ async function hrLoad(){
 // none is ticked for the person. The node asks each one for its key first, which takes
 // seconds: the answer of the POST only says it began, the state says how it ended.
 let gvRows=[], gvTimer=0, gvLast="";
+// The person's own names ("name" in the reply, only for a device whose key is known;
+// POST /ark/peer/name). The number always stays in front of the name: the number is
+// what the owner of the device can confirm.
+let gvNames=new Map();
+function gvNum(n,nm){ return /*NM-NUM*/n+(nm?S("gv_nm").split("{n}").join(nm):""); }
+function gvWho(n){ return gvNum(String(n),gvNames.get(n)); }
+function gvDev(n){ return S("gv_dev").split("{d}").join(gvWho(n)); }
+async function gvName(n){
+  const v=prompt(S("gv_nameask").split("{d}").join(n), gvNames.get(n)||"");
+  if(v===null) return;
+  try{
+    const r=await fetch("/ark/peer/name",{method:"POST",body:(n+" "+v.trim()).trim()});
+    if(r.ok){ arErr(""); hrLoad(); }
+    else arErr(r.status===400 ? S("gv_namebad") : S("ae_fail")+" ("+r.status+")");
+  }catch(_){ arErr(S("ae_fail")); }
+}
 async function gvLoad(heir){
   clearTimeout(gvTimer);
   const $=id=>document.getElementById(id);
@@ -2310,16 +2451,24 @@ async function gvLoad(heir){
   $("argive").style.display="";
   const keep=new Set([...document.querySelectorAll("#argivelist input:checked")].map(e=>+e.value));
   gvRows=j.peers.filter(x=>x.alive);
+  gvNames=new Map(j.peers.filter(x=>x.name).map(x=>[x.node,x.name]));
   const few=gvRows.length<3, asking=j.state==="asking";
   $("argivet").textContent = few ? S("gv_alone") : S("gv_t").split("{me}").join(j.me);
   const box=$("argivelist"); box.innerHTML="";
   if(!few) for(const x of gvRows){
     const l=document.createElement("label"), c=document.createElement("input");
     c.type="checkbox"; c.value=String(x.node); c.checked=/*GV-TICK*/keep.has(x.node); c.disabled=asking;
-    l.append(c, S("gv_dev").split("{d}").join(x.node)); box.appendChild(l);
+    const t=gvDev(x.node);
+    l.append(c, /*NM-TEXT*/t);
+    const row=document.createElement("div"); row.className="gvrow"; row.appendChild(l);
+    if(x.pinned){
+      const b=document.createElement("button"); b.textContent=S("gv_name"); b.dataset.node=x.node;
+      b.disabled=asking; b.onclick=()=>gvName(x.node); row.appendChild(b);
+    }
+    box.appendChild(row);
   }
   $("argiveset").style.display = few ? "none" : ""; $("argiveset").disabled=asking;
-  $("argivest").textContent = j.state==="idle" ? "" : S("gv_"+j.state).split("{d}").join(j.at);
+  $("argivest").textContent = j.state==="idle" ? "" : S("gv_"+j.state).split("{d}").join(gvWho(j.at));
   if(asking) gvTimer=setTimeout(()=>gvLoad(true),2000);
   else if(gvLast==="asking" && j.state==="done"){ gvLast="done"; hrLoad(); }   // the new numbers
   gvLast=j.state;
@@ -2327,7 +2476,7 @@ async function gvLoad(heir){
 document.getElementById("argiveset").onclick=async()=>{
   const pick=[...document.querySelectorAll("#argivelist input:checked")].map(e=>+e.value);
   if(pick.length<3 || pick.length>5){ arErr(S("gv_pick")); return; }
-  if(!confirm(S("gv_ask").split("{d}").join(pick.map(n=>S("gv_dev").split("{d}").join(n)).join(", ")))) return;
+  if(!confirm(S("gv_ask").split("{d}").join(pick.map(gvDev).join(", ")))) return;
   try{
     const r=await fetch("/ark/heir/deposit",{method:"POST",body:/*GV-PICK*/pick.join(" ")});
     if(r.ok){ arErr(""); gvLast="asking"; gvLoad(true); } else arErr(S("ae_fail")+" ("+r.status+")");

@@ -2089,7 +2089,7 @@ void ark_rec_give_run(void)
 }
 
 /* GET /ark/heir/peers: {"me":0,"state":"idle","at":0,"peers":[{"node":1,"alive":1,
- * "pinned":0},...]}: the devices SWIM holds ALIVE and the pinned ones, by number, at
+ * "pinned":0},...]} (and "name" where the person named it): the devices SWIM holds ALIVE and the pinned ones, by number, at
  * most GIVE_ROWS ("more":1 when there are others). The length, -1 = too small */
 INT ark_heir_http_peers(char *o, UW cap)
 {
@@ -2110,15 +2110,19 @@ INT ark_heir_http_peers(char *o, UW cap)
         if (rows == GIVE_ROWS) { more = 1; break; }
         at = jput(o, at, cap, rows++ ? ",{\"node\":" : "{\"node\":"); at = jdec(o, at, cap, (unsigned long)n);
         at = jput(o, at, cap, up ? ",\"alive\":1" : ",\"alive\":0");
-        at = jput(o, at, cap, pin ? ",\"pinned\":1}" : ",\"pinned\":0}");
+        at = jput(o, at, cap, pin ? ",\"pinned\":1" : ",\"pinned\":0");
+        char nm[ARKPEER_NAME_JSON];                 /* the person's own name, if they gave one */
+        if (pin && ark_peer_name_json(n, 0, nm)) { at = jput(o, at, cap, ",\"name\":\""); at = jput(o, at, cap, nm); at = jput(o, at, cap, "\""); }
+        at = jput(o, at, cap, "}");
     }
     at = jput(o, at, cap, more ? "],\"more\":1}\n" : "]}\n");
     if (at < cap) o[at] = 0;
     return at + 1 >= cap ? -1 : (INT)at;
 }
 
-/* the heir now: 1 and out = 64 hex, 0 = none (never set, or cleared) */
-INT ark_heir_http_get(char out[65])
+/* the heir now: 1 and out = 64 hex, 0 = none (never set, or cleared); name = what the
+ * person calls the device with that key, for JSON ("" = none, or its key is not pinned) */
+INT ark_heir_http_get(char out[65], char name[ARKPEER_NAME_JSON])
 {
     static const char H[] = "0123456789abcdef";
     if (http_enter() != 0) return ARK_HTTP_BUSY;
@@ -2126,6 +2130,7 @@ INT ark_heir_http_get(char out[65])
     if (pfs_dag_read((const UB *)"ark/heir", 8, heir, sizeof heir) == (INT)sizeof heir && heir[0] == 1) {
         for (UW i = 0; i < 32; i++) { out[2 * i] = H[heir[1 + i] >> 4]; out[2 * i + 1] = H[heir[1 + i] & 15]; }
         out[64] = 0;
+        (void)ark_peer_name_json(0, heir + 1, name);
         r = 1;
     }
     rec_release();

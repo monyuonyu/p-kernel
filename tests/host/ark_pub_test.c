@@ -15,10 +15,16 @@
  *   [arkp-full]   ARKP_PIN_MAX nodes pinned, one more E_FULL; a pinned one
  *                 still takes a newer seq
  *   [arkp-args]   NULLs, a bad magic (E_FORM, signed so only the form is wrong)
+ *   [arkp-name]   the person's name for a device, by its Ed25519 key: taken (48
+ *                 bytes, a joined emoji), replaced, taken away by an empty one;
+ *                 refused and the old one kept: 49 bytes, blanks only, control
+ *                 bytes, C1, U+2028, direction marks, U+200B, broken UTF-8 (a cut
+ *                 end, an overlong form, a surrogate, above U+10FFFF)
  * Falsifiers (run_ark_pub.sh nc):
  *   -DARKP_NC_NOSIG  (the signature is not checked)      [arkp-sig]
  *   -DARKP_NC_NOPIN  (another key replaces the pin)      [arkp-tofu]
  *   -DARKP_NC_NONODE (the name is not compared)          [arkp-node]
+ *   -DARKP_NC_NAME_RAW (any bytes are a name)          [arkp-name]
  * Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>
@@ -163,6 +169,44 @@ int main(void)
         int fm = arkp_accept(&T, 5, r);
         snprintf(what, sizeof what, "[arkp-args] NULLs refused, a signed record with a bad magic %d (want E_FORM)", fm);
         check(ok && fm == ARKP_E_FORM && T.n == 0, what);
+    }
+
+    /* the person's names */
+    {
+        static arkp_names N;
+        static const char *const BAD[] = {
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "   ", "a\nb", "a\tb", "a\x7f", "a\xC2\x85",
+            "a\xE2\x80\xA8", "a\xE2\x80\xAE" "b", "a\xE2\x81\xA6", "a\xE2\x80\x8B", "a\xEF\xBB\xBF",
+            "a\xE3\x81", "\x81", "a\xC0\xAF", "a\xED\xA0\x80", "a\xF4\x90\x80\x80", "a\xFF",
+        };
+        static const char *const GOOD[] = {
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "\xE6\xAF\x8D", "a \"b\" \\ c",
+            "\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7",
+        };
+        int bad = 0, good = 0;
+        memset(&N, 0, sizeof N);
+        int s0 = arkp_name_set(&N, PK7, "old", 3);
+        for (unsigned i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+            int e = arkp_name_set(&N, PK7, BAD[i], (int)strlen(BAD[i]));
+            const arkp_name *g = arkp_name_get(&N, PK7);
+            if (e == ARKP_E_ARG && g && g->len == 3 && memcmp(g->s, "old", 3) == 0) bad++;
+        }
+        for (unsigned i = 0; i < sizeof GOOD / sizeof GOOD[0]; i++) {
+            int l = (int)strlen(GOOD[i]), e = arkp_name_set(&N, PK7, GOOD[i], l);
+            const arkp_name *g = arkp_name_get(&N, PK7);
+            if (e == 0 && g && g->len == l && memcmp(g->s, GOOD[i], (size_t)l) == 0) good++;
+        }
+        int other = arkp_name_get(&N, PKF) == NULL, one = N.n == 1;
+        int gone = arkp_name_set(&N, PK7, "", 0) == 0 && arkp_name_get(&N, PK7) == NULL && N.n == 0;
+        int full = 0;
+        uint8_t k[32];
+        for (int i = 0; i < ARKP_PIN_MAX; i++) { memset(k, i + 1, 32); full += arkp_name_set(&N, k, "n", 1) == 0; }
+        memset(k, 0xEE, 32);
+        int over = arkp_name_set(&N, k, "n", 1);
+        snprintf(what, sizeof what, "[arkp-name] refused %d of %d, taken %d of %d, one more than %d: %d (want E_FULL)",
+                 bad, (int)(sizeof BAD / sizeof BAD[0]), good, (int)(sizeof GOOD / sizeof GOOD[0]), full, over);
+        check(s0 == 0 && bad == (int)(sizeof BAD / sizeof BAD[0]) && good == (int)(sizeof GOOD / sizeof GOOD[0]) &&
+              other && one && gone && full == ARKP_PIN_MAX && over == ARKP_E_FULL, what);
     }
 
     printf("SUMMARY: %d FAIL\n", fails);
