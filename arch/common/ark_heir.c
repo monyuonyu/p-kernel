@@ -123,6 +123,11 @@ int arkh_offer(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint32_t poin
     if (!o)
         for (int i = 0; i < ARKH_OFFERS_MAX; i++)
             if (!c->offers[i].used) { o = &c->offers[i]; break; }
+    /* all rows taken: one of a key that is no longer an heir (its offer is refused above).
+     * There is one: fewer heirs (ARKH_HEIRS_MAX) than rows, and this key has no row */
+    if (!o)
+        for (int i = 0; i < ARKH_OFFERS_MAX; i++)
+            if (!key_in((const uint8_t (*)[ARKH_KEY_LEN])c->heirs, c->n_heirs, c->offers[i].key)) { o = &c->offers[i]; break; }
     if (!o) return ARKH_DROP;
     memcpy(o->key, key, ARKH_KEY_LEN);
     o->t_recv = now;
