@@ -75,7 +75,9 @@ void _start(void)
     d_puts("[infer_d] starting — Phase 12 Transformer inference daemon\r\n");
 
     /* K-DDS トピックを開く */
-    int h_req = sys_topic_open(AI_TOPIC_REQ, 1);  /* QoS=1 RELIABLE */
+    /* QoS=0 (BEST_EFFORT): sub は「次の pub」まで待つ。1/2 では最後の
+     * リクエストが残っている限り即座に返り、同じ推論を回り続ける。 */
+    int h_req = sys_topic_open(AI_TOPIC_REQ, 0);
     if (h_req < 0) {
         d_puts("[infer_d] ERROR: cannot open ai/req topic\r\n");
         sys_exit(1);

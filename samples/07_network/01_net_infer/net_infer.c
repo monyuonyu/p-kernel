@@ -238,7 +238,7 @@ void _start(void)
     plib_puts(r == 0 ? "sent\r\n" : "queued (ARP pending)\r\n");
 
     /* 受信を 2 秒待機                                                */
-    /* シングルノードでは誰も応答しないので E_TMOUT (-50) になります。  */
+    /* シングルノードでは誰も応答しないので E_TMOUT になります。  */
     unsigned char rbuf[128];
     PK_SYS_UDP_RECV rp;
     rp.port       = 9000;
@@ -258,7 +258,7 @@ void _start(void)
         plib_puts(":");
         plib_putu(rp.src_port);
         plib_puts("\r\n");
-    } else if (r == -50) {
+    } else if (r == E_TMOUT) {
         plib_puts("timeout (expected in single-node mode)\r\n");
     } else {
         plib_puts("error (");

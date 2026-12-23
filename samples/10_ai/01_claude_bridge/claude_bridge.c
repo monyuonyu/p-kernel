@@ -95,6 +95,16 @@ static int skip_headers(const char *buf, int len)
     return -1;
 }
 
+/* sys_tcp_write は 1 回に 1 セグメント (1460 バイト) までしか送らない */
+static void tcp_send_all(int h, const char *p, int len)
+{
+    while (len > 0) {
+        int n = (len > 1400) ? 1400 : len;
+        if (sys_tcp_write(h, p, n) < 0) return;
+        p += n; len -= n;
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* ファイルに書く (上書き)                                            */
 /* ------------------------------------------------------------------ */
@@ -142,10 +152,10 @@ static int call_claude(const char *prompt, char *resp_out, int resp_max)
     sys_tcp_write(h, hdr2, cb_strlen(hdr2));
 
     /* ボディ (プロンプトテキスト) */
-    sys_tcp_write(h, prompt, plen);
+    tcp_send_all(h, prompt, plen);
 
     /* レスポンス受信 */
-    char raw[2048];
+    char raw[2048 + 512];   /* 応答本文 + HTTP ヘッダ */
     int total = 0;
     int n;
     while (total < (int)sizeof(raw) - 1 &&
@@ -185,8 +195,9 @@ void _start(void)
     plib_puts("[bridge] proxy endpoint: 10.0.2.2:8080\r\n");
     plib_puts("[bridge] polling: " PROMPT_PATH "\r\n");
 
-    char prompt[512];
-    char response[1024];
+    /* カーネル側 (shell.c cmd_evolve) は 1024 で書き、2048 で読む */
+    char prompt[1024];
+    char response[2048];
 
     for (;;) {
         /* prompt.txt が存在するまで待つ */
@@ -255,13 +266,13 @@ static void handle_code_block(const char *resp, int rlen)
 
         /* [/CODE] を探す */
         int end = start;
-        while (end < rlen - etlen) {
+        while (end <= rlen - etlen) {
             int em = 1;
             for (int j = 0; j < etlen; j++) if (resp[end+j] != etag[j]) { em = 0; break; }
             if (em) break;
             end++;
         }
-        if (end >= rlen - etlen) continue;
+        if (end > rlen - etlen) continue;
 
         int codelen = end - start;
         if (codelen <= 0 || codelen > 4096) continue;
@@ -279,7 +290,7 @@ static void handle_code_block(const char *resp, int rlen)
         sys_tcp_write(h, ch1, cb_strlen(ch1));
         sys_tcp_write(h, clen_str, cb_strlen(clen_str));
         sys_tcp_write(h, "\r\n\r\n", 4);
-        sys_tcp_write(h, resp + start, (unsigned int)codelen);
+        tcp_send_all(h, resp + start, codelen);
 
         /* ELF レスポンスを受け取る */
         static char elf_buf[65536];
