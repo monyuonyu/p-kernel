@@ -15,6 +15,7 @@
 #include "kdds.h"
 #include "vfs.h"
 #include "kernel.h"
+#include "pk_nosw.h"
 #include <tmonitor.h>
 
 /* ------------------------------------------------------------------ */
@@ -83,49 +84,80 @@ static INT ps_streq(const char *a, const char *b)
 /* persist_save_one — 単一トピックをディスクに書く                    */
 /* ------------------------------------------------------------------ */
 
-static void persist_save_one(const KDDS_TOPIC *t)
+_Static_assert(sizeof(((PERSIST_RECORD *)0)->data) == KDDS_DATA_MAX,
+               "a record must hold the largest topic");
+
+/* 書き込み中のファイル。"kd_*.dat" なので、置き換えの直前に電源が落ちても
+ * 復元の対象になる (中の rec.name がトピック名)。 */
+#define PERSIST_TMP  "/kd_~new.dat"
+
+static BOOL persist_save_one(const KDDS_TOPIC *t)
 {
-    PERSIST_RECORD rec;
+    static PERSIST_RECORD rec;   /* 同時に 1 つ (persist_checkpoint) */
+    PK_NOSW_ENTER();             /* 発行や受信が書き換えている途中を読まない */
     rec.magic    = PERSIST_MAGIC;
     rec.version  = PERSIST_VERSION;
     rec.qos      = t->qos;
-    rec.data_len = t->data_len;
+    rec.data_len = (t->data_len > KDDS_DATA_MAX) ? KDDS_DATA_MAX : t->data_len;
 
     /* name をゼロクリアしてコピー */
     for (INT i = 0; i < 32; i++) rec.name[i] = '\0';
     for (INT i = 0; t->name[i] && i < 31; i++) rec.name[i] = t->name[i];
 
-    ps_memcpy(rec.data, t->data, t->data_len);
+    ps_memcpy(rec.data, t->data, rec.data_len);
+    PK_NOSW_LEAVE();
     /* 残りをゼロクリア */
-    for (INT i = (INT)t->data_len; i < 128; i++) rec.data[i] = 0;
+    for (INT i = (INT)rec.data_len; i < KDDS_DATA_MAX; i++) rec.data[i] = 0;
 
     char fname[48];
-    topic_to_filename(t->name, fname);
+    topic_to_filename(rec.name, fname);
 
-    /* 既存ファイルを削除してから新規作成 (上書き相当) */
-    vfs_unlink(fname);   /* エラーは無視 (ファイルが無い場合) */
-
-    INT fd = vfs_create(fname);
+    /* 別名で全部書けてから置き換える: 途中で失敗しても前の版が残る */
+    INT fd = vfs_create(PERSIST_TMP);
     if (fd < 0) {
         ps_puts("[persist] create failed: ");
         ps_puts(fname);
         ps_puts("\r\n");
         persist_stats.errors++;
-        return;
+        return FALSE;
     }
 
     INT r = vfs_write(fd, &rec, (UW)sizeof(rec));
     vfs_close(fd);
 
-    if (r < 0) {
+    if (r != (INT)sizeof(rec) || vfs_rename(PERSIST_TMP, fname) < 0) {
+        vfs_unlink(PERSIST_TMP);
         ps_puts("[persist] write failed: ");
         ps_puts(fname);
         ps_puts("\r\n");
         persist_stats.errors++;
-        return;
+        return FALSE;
     }
 
     persist_stats.saved++;
+    return TRUE;
+}
+
+/* 以前の fat32.c は長い名前を 8.3 に切り詰めて作り、30 秒ごとに同名のファイルを
+ * 増やしていた。保存し直せたトピックについて、その切れた名前のファイルを消す。 */
+static void remove_cut_files(const char *name)
+{
+    char f[48], cut[16];
+    topic_to_filename(name, f);
+
+    INT base = ps_strlen(f) - 5;            /* '/' と ".dat" を除く長さ */
+    if (base <= 8) return;                  /* 切られていない */
+    INT i = 0;
+    for (; i < 9; i++) cut[i] = f[i];       /* '/' + 8 文字 */
+    for (INT k = 0; k < 5; k++) cut[i++] = ".dat"[k];
+
+    /* その名前を正しく使っているトピックがあれば触らない */
+    for (W t = 0; t < KDDS_TOPIC_MAX; t++) {
+        if (!kdds_topics[t].open) continue;
+        topic_to_filename(kdds_topics[t].name, f);
+        if (ps_streq(f, cut)) return;
+    }
+    while (vfs_unlink(cut) == 0) { }
 }
 
 /* ------------------------------------------------------------------ */
@@ -136,16 +168,36 @@ void persist_checkpoint(void)
 {
     if (!vfs_ready) return;
 
-    INT count = 0;
+    /* persist_task とシェルの persist save が呼ぶ。レコードと一時ファイルは 1 つ。 */
+    static BOOL busy = FALSE;
+    PK_NOSW_ENTER();
+    BOOL running = busy;
+    busy = TRUE;
+    PK_NOSW_LEAVE();
+    if (running) {
+        ps_puts("[persist] a checkpoint is already running\r\n");
+        return;
+    }
+
+    static BOOL cleaned = FALSE;
+    INT  count = 0;
+    BOOL all = TRUE;
     for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
         if (!kdds_topics[i].open)         continue;
         if (kdds_topics[i].data_len == 0) continue;   /* 未発行トピックはスキップ */
         /* プロセスレジストリは起動毎にリセット — 永続化しない */
         const char *n = kdds_topics[i].name;
         if (n[0]=='p' && n[1]=='r' && n[2]=='o' && n[3]=='c' && n[4]=='/') continue;
-        persist_save_one(&kdds_topics[i]);
-        count++;
+        if (persist_save_one(&kdds_topics[i])) count++;
+        else all = FALSE;
     }
+    if (all && !cleaned) {      /* 切れた名前は複数のトピックが共有しうるので全部の後 */
+        for (W i = 0; i < KDDS_TOPIC_MAX; i++)
+            if (kdds_topics[i].open && kdds_topics[i].data_len > 0)
+                remove_cut_files(kdds_topics[i].name);
+        cleaned = TRUE;
+    }
+    busy = FALSE;
 
     persist_stats.checkpoints++;
     if (count > 0) {
@@ -153,6 +205,17 @@ void persist_checkpoint(void)
         ps_putdec((UW)count);
         ps_puts(" topic(s) saved\r\n");
     }
+}
+
+/* 読めた r バイトが正しいレコードか。バージョン 1 (data が 128B) も受け付ける。 */
+static BOOL record_ok(PERSIST_RECORD *rec, INT r)
+{
+    INT max = (rec->version == 1) ? PERSIST_V1_DATA : KDDS_DATA_MAX;
+    if (r < (INT)sizeof(*rec) - KDDS_DATA_MAX + max) return FALSE;
+    if (rec->magic != PERSIST_MAGIC) return FALSE;
+    if (rec->version != 1 && rec->version != PERSIST_VERSION) return FALSE;
+    rec->name[31] = '\0';
+    return rec->data_len > 0 && rec->data_len <= max;
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,11 +229,10 @@ void persist_restore_all(void)
     /* ルートディレクトリを列挙し "kd_*.dat" を探す
      * static: 初期タスクのスタックが 1KB しかないためスタックオーバーフロー防止 */
     static VFS_DIRENT entries[32];
-    INT n = vfs_readdir("/", entries, 32);
-    if (n < 0) return;
-
     INT restored = 0;
 
+    /* 32 件ずつ全部見る: kd_*.dat はディスクの他のファイルより後ろにある */
+    for (INT pos = 0, n; (n = vfs_readdir_from("/", pos, entries, 32)) > 0; pos += n)
     for (INT e = 0; e < n; e++) {
         if (entries[e].is_dir) continue;
 
@@ -191,15 +253,12 @@ void persist_restore_all(void)
         INT fd = vfs_open(fpath);
         if (fd < 0) continue;
 
-        /* static: ループ内でも 168B をスタックに積まないよう static 化 */
+        /* static: ループ内でも 232B をスタックに積まないよう static 化 */
         static PERSIST_RECORD rec;
         INT r = vfs_read(fd, &rec, (UW)sizeof(rec));
         vfs_close(fd);
 
-        if (r != (INT)sizeof(rec)) continue;
-        if (rec.magic   != PERSIST_MAGIC)   continue;
-        if (rec.version != PERSIST_VERSION) continue;
-        if (rec.data_len == 0 || rec.data_len > 128) continue;
+        if (!record_ok(&rec, r)) continue;
 
         /* kdds_topics[] に直接書き込む (ネットワーク前なので broadcast 不要) */
         W slot = -1;
@@ -208,6 +267,13 @@ void persist_restore_all(void)
             if (kdds_topics[i].open && ps_streq(kdds_topics[i].name, rec.name)) {
                 slot = i; break;
             }
+        }
+        /* 1 つのトピックに複数のファイルがあれば、正しい名前のものを取る
+         * (切れた名前の古いファイル、置き換え前の PERSIST_TMP) */
+        if (slot >= 0) {
+            char own[48];
+            topic_to_filename(rec.name, own);
+            if (!ps_streq(own, fpath)) continue;
         }
         /* なければ空きスロットを確保 */
         if (slot < 0) {
@@ -279,8 +345,7 @@ void persist_list(void)
     }
 
     static VFS_DIRENT entries[32];
-    INT n = vfs_readdir("/", entries, 32);
-    if (n < 0) {
+    if (vfs_readdir("/", entries, 32) < 0) {
         ps_puts("[persist] readdir failed\r\n");
         return;
     }
@@ -289,6 +354,7 @@ void persist_list(void)
     ps_puts("  File                              Name             Bytes\r\n");
 
     INT found = 0;
+    for (INT pos = 0, n; (n = vfs_readdir_from("/", pos, entries, 32)) > 0; pos += n)
     for (INT e = 0; e < n; e++) {
         if (entries[e].is_dir) continue;
         const char *nm = entries[e].name;
@@ -311,7 +377,7 @@ void persist_list(void)
         INT r = vfs_read(fd, &rec, (UW)sizeof(rec));
         vfs_close(fd);
 
-        if (r != (INT)sizeof(rec) || rec.magic != PERSIST_MAGIC) continue;
+        if (!record_ok(&rec, r)) continue;
 
         ps_puts("  "); ps_puts(nm);
         /* パディング */
@@ -350,10 +416,11 @@ void persist_clear(void)
     }
 
     static VFS_DIRENT entries[32];
-    INT n = vfs_readdir("/", entries, 32);
-    if (n < 0) return;
+    INT deleted = 0, before = 0;
 
-    INT deleted = 0;
+    /* 消した分だけ後ろのエントリが前に詰まる */
+    for (INT pos = 0, n; (n = vfs_readdir_from("/", pos, entries, 32)) > 0;
+         pos += n - (deleted - before), before = deleted)
     for (INT e = 0; e < n; e++) {
         if (entries[e].is_dir) continue;
         const char *nm = entries[e].name;

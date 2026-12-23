@@ -29,7 +29,8 @@ _start_real:
     mov %ebx, multiboot_info_ptr
     
     # スタック設定（32ビット）
-    mov $0x200000, %esp
+    # 専用領域: 固定番地 0x200000 は大きくなった .bss の中で、変数を壊していた
+    mov $boot_stack_top, %esp
     
     # 32ビットシリアルポート初期化
     call serial_init_32
@@ -303,6 +304,12 @@ pdp_table:
 .align 4096
 pd_table:
     .space 4096
+
+# ブート用スタック（初期タスクが始まるまで使う）
+.align 16
+boot_stack:
+    .space 16384
+boot_stack_top:
 
 # Multiboot情報保存用変数
 .section .data
