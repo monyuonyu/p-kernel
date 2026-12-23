@@ -238,6 +238,8 @@ void compat_ota_gate_test(void)
 
     /* the operator ADOPTS the author key (selfc adopt <key>) — the only trust
      * anchor; a fresh node with an empty allowlist accepts NO OTA (fail-closed). */
+    static SIGN_ALLOW_SAVE kept;
+    sign_allow_save(&kept);
     sign_allow_clear();
     sign_allow_add(author_pk);
 
@@ -316,7 +318,7 @@ void compat_ota_gate_test(void)
     co_puts(" allowlist_count="); co_putdec((UW)sign_allow_count());
     co_puts("\r\n");
 
-    sign_allow_clear();
+    sign_allow_restore(&kept);
 
 #ifdef OTA_SKIP_VERIFY
     co_puts("[signed-ota-gate] (FALSIFIER -DOTA_SKIP_VERIFY active: gate is vacuous)\r\n");

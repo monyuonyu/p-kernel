@@ -41,6 +41,7 @@
  */
 
 #include "dtr.h"
+#include "ga.h"             /* ga_cancel */
 #include "retrieval.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
@@ -233,7 +234,9 @@ static void cmd_train(UW epochs)
                                  " analytic backprop\r\n");
 
     /* block concurrent dtr_infer while weights are mid-update (the GA
-     * uses the same flag for the same reason) */
+     * uses the same flag for the same reason). A GA step this preempted
+     * must not write its weights over the trained ones afterwards. */
+    ga_cancel();
     dtr_ga_busy = 1;
 
     SYSTIM t0, t1;
@@ -296,6 +299,7 @@ static void cmd_save(void)
     wblob.h.ffn_dim  = DTR_FFN_DIM;
     wblob.h.out_dim  = DTR_OUT_DIM;
     wblob.h._pad[0] = wblob.h._pad[1] = wblob.h._pad[2] = 0;
+    ga_cancel();                 /* else this may save a mutant under test */
     dtr_weights_get(wblob.w);
 
     INT r = pfs_dag_save((const UB *)DTR_WEIGHTS_REF, DTR_WEIGHTS_REF_LEN,
@@ -314,11 +318,26 @@ static void cmd_save(void)
 /* shared load core: read + validate + install. Returns E_OK style:
  * 0 on success, -1 not found, -2 rejected. Used by `dtr load` and by
  * the guard recover_fn after a worker-task fault. */
+static INT wblob_install(INT r);
 static INT load_weights_from_pfs(void)
 {
     INT r = pfs_dag_read((const UB *)DTR_WEIGHTS_REF, DTR_WEIGHTS_REF_LEN,
                          &wblob, (UW)sizeof(wblob));
     if (r == PFS_E_NOTFOUND) return -1;
+    return wblob_install(r);
+}
+
+/* genome.c installs the very bytes it verified (no second read of the ref) */
+INT dtr_install_wblob(const void *blob, INT len)
+{
+    if (len != (INT)sizeof(wblob)) return -2;
+    for (INT i = 0; i < len; i++) ((UB *)&wblob)[i] = ((const UB *)blob)[i];
+    return wblob_install(len);
+}
+
+/* validate the r bytes in wblob, install the weights */
+static INT wblob_install(INT r)
+{
     if (r != (INT)sizeof(wblob) ||
         wblob.h.magic    != DTR_WBLOB_MAGIC ||
         wblob.h.version  != DTR_WBLOB_VER   ||
@@ -329,6 +348,7 @@ static INT load_weights_from_pfs(void)
         wblob.h.ffn_dim  != DTR_FFN_DIM ||
         wblob.h.out_dim  != DTR_OUT_DIM)
         return -2;
+    ga_cancel();                 /* else a GA step in progress puts the old weights back */
     dtr_weights_set(wblob.w);
     return 0;
 }

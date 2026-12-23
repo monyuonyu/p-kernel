@@ -13,6 +13,7 @@
 #include "ga.h"
 #include "dtr.h"
 #include "kernel.h"
+#include "pk_nosw.h"
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 /* dtr_infer() is declared in dtr.h (included above); the cert calls the
@@ -86,6 +87,32 @@ static void ga_mutate(const float *src, float *dst)
 /* ga_step — 1 世代の進化                                            */
 /* ------------------------------------------------------------------ */
 
+static volatile UB ga_active;   /* ga_step が重みを持っている間 1 */
+
+void ga_cancel(void)
+{
+    PK_NOSW_ENTER();
+    if (ga_active) {
+        dtr_weights_set(ga_best_weights);
+        ga_active   = 0;
+        dtr_ga_busy = 0;
+    }
+    PK_NOSW_LEAVE();
+}
+
+/* 取り消されていなければ重みを置く。last なら手放す。0 = 取り消された */
+static INT ga_put(const float *w, INT last)
+{
+    PK_NOSW_ENTER();
+    INT mine = ga_active;
+    if (mine) {
+        dtr_weights_set(w);
+        if (last) { ga_active = 0; dtr_ga_busy = 0; }
+    }
+    PK_NOSW_LEAVE();
+    return mine;
+}
+
 void ga_step(void)
 {
     /* ログが少なすぎる場合はスキップ */
@@ -94,13 +121,20 @@ void ga_step(void)
         return;
     }
 
+    /* 1. 現在の重みを best として保存
+     * 2. 推論をブロック (dtr_infer は -1 を返すようになる)
+     *    誰かが学習中 (busy) なら、その途中の重みには触らない */
+    PK_NOSW_ENTER();
+    INT taken = dtr_ga_busy;
+    if (!taken) {
+        dtr_weights_get(ga_best_weights);
+        dtr_ga_busy = 1;
+        ga_active   = 1;
+    }
+    PK_NOSW_LEAVE();
+    if (taken) { ga_stats.skipped++; return; }
+
     ga_stats.ga_steps++;
-
-    /* 1. 現在の重みを best として保存 */
-    dtr_weights_get(ga_best_weights);
-
-    /* 2. 推論をブロック (dtr_infer は -1 を返すようになる) */
-    dtr_ga_busy = 1;
 
     /* 3. baseline fitness: 現在の重みで推論ログを再評価 */
     float best_fit = dtr_eval_confidence();
@@ -108,23 +142,24 @@ void ga_step(void)
     /* 4. 変異体を試す */
     for (INT k = 0; k < GA_POP_SIZE - 1; k++) {
         ga_mutate(ga_best_weights, ga_cand_weights);
-        dtr_weights_set(ga_cand_weights);
+        if (!ga_put(ga_cand_weights, 0)) return;
         float fit = dtr_eval_confidence();
 
         /* baseline より有意に改善している場合のみ採用 */
         if (fit > best_fit + 0.005f) {
+            PK_NOSW_ENTER();             /* ga_cancel が途中を見ないように */
+            if (ga_active)
+                for (INT i = 0; i < DTR_WEIGHT_FLOATS; i++)
+                    ga_best_weights[i] = ga_cand_weights[i];
+            PK_NOSW_LEAVE();
             best_fit = fit;
-            for (INT i = 0; i < DTR_WEIGHT_FLOATS; i++)
-                ga_best_weights[i] = ga_cand_weights[i];
             ga_stats.improvements++;
         }
     }
 
-    /* 5. 最良重みを書き戻す */
-    dtr_weights_set(ga_best_weights);
-
-    /* 6. 推論ロック解除 */
-    dtr_ga_busy = 0;
+    /* 5. 最良重みを書き戻す
+     * 6. 推論ロック解除 */
+    if (!ga_put(ga_best_weights, 1)) return;
 
     /* fitness を記録 */
     ga_stats.best_fitness_pct = (UB)(best_fit * 100.0f);

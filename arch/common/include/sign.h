@@ -49,6 +49,13 @@ INT  sign_allow_add(const U1 pk[ED25519_PUBLIC_KEY_LEN]);  /* 1=added/present */
 INT  sign_allow_has(const U1 pk[ED25519_PUBLIC_KEY_LEN]);  /* 1=allowlisted   */
 INT  sign_allow_count(void);                               /* adopted signers */
 void sign_allow_clear(void);                               /* test reset      */
+/* a self-test that clears the list saves the operator's before and puts it back */
+typedef struct {
+    U1  pk[SIGN_ALLOWLIST_MAX][ED25519_PUBLIC_KEY_LEN];
+    INT n;
+} SIGN_ALLOW_SAVE;
+void sign_allow_save(SIGN_ALLOW_SAVE *s);
+void sign_allow_restore(const SIGN_ALLOW_SAVE *s);
 
 /* ------------------------------------------------------------------ */
 /* the signed ARTIFACT MANIFEST — ONE shape, ONE primitive, serving      */

@@ -662,5 +662,9 @@ void dtr_worker_task(INT stacd, void *exinf);
  * the object does not exist (prints a warning, weights unchanged). */
 void dtr_recover_weights(void);
 
+/* Install a "dtr/weights" blob (DTR_WBLOB_HDR + params) of len bytes the caller
+ * already holds. 0, or -2 when size, magic or dims do not fit (nothing set). */
+INT dtr_install_wblob(const void *blob, INT len);
+
 /* `dtr crash` arms this; dtr_worker_task trips on it. */
 extern volatile UB dtr_crash_req;

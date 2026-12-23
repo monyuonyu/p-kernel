@@ -152,16 +152,17 @@ static UB g_srcbuf[PFS_BLOCK_MAX + 1];     /* CODE entry C source       */
  * "resolves only verified refs"; opt-in so no bar is lowered silently.) */
 INT genome_verify_required(void);   /* fwd */
 
-/* compute the content-id of the LOCAL "dtr/weights" blob (the artifact a
- * weight manifest signs). Returns 1 + fills id_out, or 0 if not present. */
+/* the LOCAL "dtr/weights" blob (the artifact a weight manifest signs) as
+ * `dtr save` stores it, header and weights, read into g_wblob. Returns its
+ * length + fills id_out with its content-id, or 0 if not present. */
+static UB g_wblob[sizeof(DTR_WBLOB_HDR) + DTR_WEIGHT_FLOATS * 4];
 static INT genome_weights_id(U1 id_out[PFS_ID_LEN])
 {
-    static float wbuf[DTR_WEIGHT_FLOATS];
     INT n = pfs_dag_read((const UB *)GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN,
-                         wbuf, (UW)sizeof wbuf);
-    if (n != (INT)sizeof wbuf) return 0;
-    pfs_id_compute(wbuf, (UW)sizeof wbuf, id_out);
-    return 1;
+                         g_wblob, (UW)sizeof g_wblob);
+    if (n != (INT)sizeof g_wblob) return 0;
+    pfs_id_compute(g_wblob, (UW)n, id_out);
+    return n;
 }
 
 /* ------------------------------------------------------------------ */
@@ -252,16 +253,16 @@ INT genome_publish(U1 role)
      * weights blob (different content-id) cannot reuse this signature. */
     {
         U1 wid[PFS_ID_LEN];
-        if (genome_weights_id(wid)) {
-            SIGN_MANIFEST wm;
-            if (sign_manifest_make(wid, GENOME_VER, &wm)) {
-                if (pfs_dag_save((const UB *)GENOME_SIG_REF, GENOME_SIG_REF_LEN,
-                                 &wm, (UW)sizeof wm) == PFS_OK)
-                    gn_puts("[genome] signed weights manifest '" GENOME_SIG_REF
-                            "' published (Ed25519; binds the weight content-id "
-                            "to this node's key)\r\n");
-            }
-        }
+        SIGN_MANIFEST wm;
+        if (genome_weights_id(wid) && sign_manifest_make(wid, GENOME_VER, &wm) &&
+            pfs_dag_save((const UB *)GENOME_SIG_REF, GENOME_SIG_REF_LEN,
+                         &wm, (UW)sizeof wm) == PFS_OK)
+            gn_puts("[genome] signed weights manifest '" GENOME_SIG_REF
+                    "' published (Ed25519; binds the weight content-id "
+                    "to this node's key)\r\n");
+        else
+            gn_puts("[genome] weights NOT signed: no '" GENOME_SIG_REF "' was "
+                    "published; a node that adopted this key will refuse them\r\n");
     }
 
     g_role      = role;
@@ -281,7 +282,8 @@ INT genome_publish(U1 role)
 /* sprout — an empty plate grows into a full cell                      */
 /* ------------------------------------------------------------------ */
 
-static void sprout_weights(const GENOME_ENTRY *e, UW tries)
+/* 1 = the weights were installed, 0 = not (the reason is printed) */
+static INT sprout_weights(const GENOME_ENTRY *e, UW tries)
 {
     if (!gn_eq(e->name, e->name_len,
                GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN)) {
@@ -289,14 +291,14 @@ static void sprout_weights(const GENOME_ENTRY *e, UW tries)
         gn_putn(e->name, e->name_len);
         gn_puts("' — only '" GENOME_WEIGHTS_REF "' has a loader; "
                 "skipped (honest)\r\n");
-        return;
+        return 0;
     }
     gn_puts("[genome] weights: waiting for '" GENOME_WEIGHTS_REF
             "' replica...\r\n");
     if (wait_ref(GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN, tries) < 0) {
         gn_puts("[genome] weights never arrived — the brain is missing, "
                 "cell is NOT full\r\n");
-        return;
+        return 0;
     }
 
     /* signing.md §4.3: VERIFIED WEIGHTS. If this node has adopted any signer,
@@ -304,10 +306,10 @@ static void sprout_weights(const GENOME_ENTRY *e, UW tries)
      * names this exact weight blob AND verifies under an adopted key. An
      * unsigned or forged-signer weights artifact is REFUSED (the brain stays
      * unchanged). A node with an empty allowlist keeps legacy behaviour. */
+    U1 wid[PFS_ID_LEN];
+    INT have_id = genome_weights_id(wid);
     if (genome_verify_required()) {
-        U1 wid[PFS_ID_LEN];
         SIGN_MANIFEST wm;
-        INT have_id  = genome_weights_id(wid);
         INT have_man = pfs_dag_read((const UB *)GENOME_SIG_REF, GENOME_SIG_REF_LEN,
                                     &wm, (UW)sizeof wm) == (INT)sizeof wm;
         INT verified = have_id && have_man &&
@@ -316,15 +318,20 @@ static void sprout_weights(const GENOME_ENTRY *e, UW tries)
             gn_puts("[genome] weights REFUSED — no valid signature by an "
                     "adopted key (signing.md §4.3: unsigned/forged weights are "
                     "not installed). Brain unchanged.\r\n");
-            return;
+            return 0;
         }
         gn_puts("[genome] weights signature VERIFIED against an adopted key\r\n");
     }
 
-    /* the dtr load core: read + validate + install (prints its own
-     * verdict). Public API from dtr.h — same function guard.c uses. */
-    dtr_recover_weights();
+    /* the dtr load core: validate + install the bytes checked above, not the
+     * ref read again (a newer head may have arrived in between). */
+    if (dtr_install_wblob(g_wblob, have_id) != 0) {
+        gn_puts("[genome] weights rejected (bad size/magic/dims) — brain "
+                "unchanged\r\n");
+        return 0;
+    }
     gn_puts("[genome] weights: restored through the dtr load core\r\n");
+    return 1;
 }
 
 static void sprout_code(const GENOME_ENTRY *e, UW tries)
@@ -410,15 +417,13 @@ INT genome_sprout(UW tries)
     gn_puts(role_str(g_man.role));
     gn_puts("  entries="); gn_putdec(g_man.entry_cnt); gn_puts("\r\n");
 
-    U1 got_weights = 0;
+    INT got_weights = 0;
     for (UW i = 0; i < g_man.entry_cnt; i++) {
         const GENOME_ENTRY *e = &g_man.entries[i];
         if (e->name_len == 0 || e->name_len > GENOME_NAME_LEN) continue;
         switch (e->kind) {
         case GENOME_K_WEIGHTS:
-            sprout_weights(e, tries);
-            got_weights = (probe_ref(GENOME_WEIGHTS_REF,
-                                     GENOME_WEIGHTS_REF_LEN) >= 0);
+            got_weights = sprout_weights(e, tries);
             break;
         case GENOME_K_CODE:
             sprout_code(e, tries);
@@ -520,6 +525,8 @@ INT genome_sign_live_test(void)
     U1 wid[PFS_ID_LEN];
     pfs_id_compute(wbuf, (UW)sizeof wbuf, wid);
 
+    static SIGN_ALLOW_SAVE kept;       /* the operator's adopted signers */
+    sign_allow_save(&kept);
     sign_allow_clear();
 
     /* (1) DISEASE — unsigned: no companion at all -> verify fails. */
@@ -534,7 +541,7 @@ INT genome_sign_live_test(void)
     /* sign the weights with THIS node's key (the producer). */
     SIGN_MANIFEST wm;
     INT made = sign_manifest_make(wid, GENOME_VER, &wm);
-    if (!made) { gn_puts("[sign-genome] manifest make failed\r\n"); return 0; }
+    if (!made) { sign_allow_restore(&kept); gn_puts("[sign-genome] manifest make failed\r\n"); return 0; }
 
     /* (2) DISEASE — signer NOT adopted: a valid signature, but the operator
      *     never adopted the key -> REFUSED (adoption is consent). */
@@ -567,7 +574,7 @@ INT genome_sign_live_test(void)
         else gn_puts("[sign-genome] adopted-signer, matching weights: RESOLVED\r\n");
     }
 
-    sign_allow_clear();
+    sign_allow_restore(&kept);
     gn_puts(ok ? "[sign-genome] PASS\r\n" : "[sign-genome] FAIL\r\n");
     return ok;
 }

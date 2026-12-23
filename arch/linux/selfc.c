@@ -1561,6 +1561,8 @@ static void selfc_test(void)
         INT pass = 1;
         selfc_sup_reset();
         selfc_sup_set_probation(10000);
+        static SIGN_ALLOW_SAVE kept;
+        sign_allow_save(&kept);
         sign_allow_clear();
 
         /* derive node A's keypair (the remote author) + an EVIL keypair. */
@@ -1657,7 +1659,7 @@ static void selfc_test(void)
         if (!served) pass = 0;
 
         #undef FLEET_PUBLISH_SIG
-        sign_allow_clear();
+        sign_allow_restore(&kept);
         selfc_sup_reset();
         if (pass) tm_printf((const UB *)"[sign-fleet] PASS\n");
         else      tm_printf((const UB *)"[sign-fleet] FAIL\n");
