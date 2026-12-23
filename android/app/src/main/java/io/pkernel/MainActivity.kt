@@ -189,7 +189,8 @@ class MainActivity : AppCompatActivity() {
         /* state, in human words: poll the star's window; swap 灯す/眠らせる
          * so the screen never asks you to light an already-shining star. */
         Thread({
-            while (!isFinishing) {
+            // isDestroyed too: a rotated activity is destroyed, never "finishing"
+            while (!isFinishing && !isDestroyed) {
                 val id = currentNodeId()
                 val lit = try {
                     java.net.Socket().use { sk ->
@@ -233,8 +234,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(PKernelService.EXTRA_RELAY_HOST, host)
             putExtra(PKernelService.EXTRA_RELAY_PORT, port)
             putExtra(PKernelService.EXTRA_RELAY_KEY,  key)
-            // boot-hang fix: this is the owner tapping 灯す in front of the
-            // phone. Mark it explicit so onStartCommand pierces the battery/
+            // boot-hang fix: this is the owner tapping 灯す (or opening the app)
+            // in front of the phone. Mark it explicit so onStartCommand pierces the battery/
             // WiFi gate — a deliberate tap must never be silently skipped.
             putExtra(PKernelService.EXTRA_USER_EXPLICIT, true)
         }
@@ -301,7 +302,7 @@ class MainActivity : AppCompatActivity() {
         fun ensureNodeId(prefs: android.content.SharedPreferences): Int {
             // honour an already-derived id (also lets the engineer page pin one).
             val existing = prefs.getInt(PREF_NODE_ID, 0)
-            if (existing in 1 until DNODE_MAX) return existing
+            if (BootParams.nodeIdOk(existing)) return existing
 
             val stored = prefs.getString(PREF_NODE_SEED, null)
             val seedHex: String = if (!stored.isNullOrEmpty()) {

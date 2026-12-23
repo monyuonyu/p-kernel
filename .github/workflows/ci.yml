@@ -69,6 +69,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: check_parity.sh (Android .so + host x86_64<->aarch64 module lists)
         run: tools/android/check_parity.sh
+      # values-*/strings.xml are generated: a string added by hand to one of them
+      # would be lost at the next run of the generator.
+      - name: gen_strings.py leaves the tree unchanged
+        run: |
+          python3 tools/android/gen_strings.py
+          git diff --exit-code -- android/app/src/main/res
       # Android run-gate decision (RunGate.kt, pure Kotlin — no Android SDK):
       # the owner's 灯す pierce must survive the sticky battery tick (the CI
       # emulator smoke red of run 44774377700). Lives here, not in the advisory
@@ -77,7 +83,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: RunGate unit + 5 negatives (tests/android/run_gate_unit.sh)
+      - name: RunGate unit + 8 negatives (tests/android/run_gate_unit.sh)
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o /tmp/kc.zip \
@@ -86,11 +92,12 @@ jobs:
           unzip -q /tmp/kc.zip -d /tmp/kc
           export KOTLINC=/tmp/kc/kotlinc/bin/kotlinc
           bash tests/android/run_gate_unit.sh
-          for m in nc_ignore_pierce nc_never_clear nc_pierce_always nc_b5_no_charging nc_b5_unknown_open; do
+          for m in nc_ignore_pierce nc_never_clear nc_pierce_always nc_b5_no_charging nc_b5_unknown_open \
+                   nc_no_restart nc_log_uncapped nc_log_twice; do
             rc=0; bash tests/android/run_gate_unit.sh "$m" || rc=$?
             if [ "$rc" != 1 ]; then echo "negative $m: rc=$rc (want 1)"; exit 1; fi
           done
-          echo "RunGate: real PASS, 5 negatives red"
+          echo "RunGate: real PASS, 8 negatives red"
 
   vendor-patch-inventory:
     # gap-ledger 行 VENDOR-PATCH-LOSS への第2の梯子段(2026-08-12 のゲートは

@@ -25,6 +25,21 @@ package io.pkernel
 
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** What a node is booted with. */
+data class BootParams(val nodeId: Int, val relayHost: String, val relayPort: Int,
+                      val relayKey: String, val lanOn: Boolean) {
+    companion object {
+        /** Ids the cluster has a row for: 1..DNODE_MAX-1 (drpc.h). */
+        const val NODE_ID_MAX = 63
+        fun nodeIdOk(id: Int): Boolean = id in 1..NODE_ID_MAX
+
+        /** A kernel already runs with `live` (null: none) and a start asks for
+         *  `want`: only a new process can take the new values. */
+        fun restartNeeded(live: BootParams?, want: BootParams): Boolean =
+            live != null && live != want   // NC-RESTART
+    }
+}
+
 class RunGate {
     enum class Action { BOOT, STOP, NONE }
 

@@ -69,7 +69,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PKernelService : Service() {
@@ -93,6 +92,8 @@ class PKernelService : Service() {
     private var bootRelayPort = 7400
     private var bootRelayKey = ""
     private var bootLanOn = false
+    // What the running kernel was booted with (null: not booted).
+    private var live: BootParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,6 +108,8 @@ class PKernelService : Service() {
         // be null/empty, so fall back to the persisted "ump" prefs.
         bootNodeId    = intent?.getIntExtra(EXTRA_NODE_ID, prefs.getInt(EXTRA_NODE_ID, 1))
                             ?: prefs.getInt(EXTRA_NODE_ID, 1)
+        // An id saved by an older engineer page may be out of range.
+        if (!BootParams.nodeIdOk(bootNodeId)) bootNodeId = MainActivity.ensureNodeId(prefs)
         bootRelayHost = intent?.getStringExtra(EXTRA_RELAY_HOST)
                             ?: prefs.getString(EXTRA_RELAY_HOST, "") ?: ""
         bootRelayPort = intent?.getIntExtra(EXTRA_RELAY_PORT, prefs.getInt(EXTRA_RELAY_PORT, 7400))
@@ -133,6 +136,18 @@ class PKernelService : Service() {
 
         startForeground(NOTIF_ID, buildNotification(bootNodeId, statusText(bootRelayHost, bootRelayPort)))
 
+        // "Save & relight" on a running node: there is no native shutdown, so
+        // the new values need a new process. Return first, then exit; the
+        // system starts the service again with this same intent.
+        val want = BootParams(bootNodeId, bootRelayHost, bootRelayPort, bootRelayKey, bootLanOn)
+        if (BootParams.restartNeeded(live, want)) {
+            appendLog("[ump] boot settings changed — restarting the node.\n")
+            android.os.Handler(mainLooper).post {
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            return START_REDELIVER_INTENT
+        }
+
         // The runtime receiver lives for the whole service lifetime: it both
         // boots when power becomes allowed and pauses (stopSelf) at the floor.
         registerPowerReceiver()
@@ -143,7 +158,8 @@ class PKernelService : Service() {
         // (MainActivity.startKernel / GalaxyActivity.relight) the launching
         // intent carries EXTRA_USER_EXPLICIT=true. A deliberate tap in front of
         // the phone PIERCES the battery/WiFi gate once — the star lights even
-        // below the floor, because the person asked for it. Background/auto
+        // below the floor, because the person asked for it. Opening the app
+        // from the launcher counts as asking (tests/android/emulator_smoke.sh). Background/auto
         // starts (BootReceiver, ResumeJobService, sticky restart) never set the
         // flag, so the battery-safe floor is unchanged for them. This closes the
         // silent-skip bug where a false gate left bootKernelOnce() uncalled and
@@ -161,7 +177,7 @@ class PKernelService : Service() {
             bootKernelOnce(bootNodeId, bootRelayHost, bootRelayPort, bootRelayKey, bootLanOn)
         } else if (running.get()) {
             // Already lit by an earlier pierce in this process (a later start
-            // without the explicit flag, e.g. the app reopened): leave it lit
+            // without the explicit flag, e.g. ResumeJobService): leave it lit
             // and do NOT overwrite the notification with a "waiting" reason.
         } else if (!powerAllowed()) {
             appendLog("[ump] battery-safe mode: battery is low and unplugged — " +
@@ -223,6 +239,7 @@ class PKernelService : Service() {
                                relayPort: Int, relayKey: String,
                                lanOn: Boolean) {
         if (!running.compareAndSet(false, true)) return
+        live = BootParams(nodeId, relayHost, relayPort, relayKey, lanOn)
         // The kernel is (re)booting, so any pending charge-resume job is stale.
         // Cancel it so it can't double-fire when the phone is next plugged in.
         cancelResumeJob()
@@ -325,10 +342,11 @@ class PKernelService : Service() {
     private fun startLogPoller(pk: PKernel) {
         pollerThread = Thread({
             val buf = ByteArray(4096)
+            val text = Utf8Stream()
             while (!Thread.currentThread().isInterrupted) {
                 val n = try { pk.readStdout(buf, buf.size) } catch (e: Throwable) { 0 }
                 if (n > 0) {
-                    appendLog(String(buf, 0, n, StandardCharsets.UTF_8))
+                    appendLog(text.decode(buf, n))
                 } else {
                     try { Thread.sleep(50) } catch (_: InterruptedException) { return@Thread }
                 }
@@ -585,8 +603,9 @@ class PKernelService : Service() {
         const val EXTRA_RELAY_KEY  = "relay_key"
         // N-1b: LAN-direct opt-in (relay-free same-WiFi mesh). OFF by default.
         const val EXTRA_LAN_ON     = "lan_on"
-        /* boot-hang fix: set true ONLY when the owner deliberately taps 灯す
-         * (MainActivity/GalaxyActivity). The owner's explicit tap pierces the
+        /* boot-hang fix: set true ONLY when the owner is in front of the phone:
+         * taps 灯す (MainActivity/GalaxyActivity), opens the app, or restarts a
+         * lit star from the engineer page. The owner's explicit tap pierces the
          * battery/WiFi run-gate once in onStartCommand. Background/auto starts
          * (BootReceiver, ResumeJobService, sticky restart) MUST leave it false
          * so the battery-safe floor is never weakened for them. */
@@ -595,8 +614,7 @@ class PKernelService : Service() {
         const val LAN_PORT         = 7351
 
         private const val LOG_CAP = 64 * 1024
-        private val logBuf = StringBuilder(LOG_CAP)
-        private val pending = StringBuilder()
+        private val log = LogRing(LOG_CAP)
 
         /* --- engineer-page snapshot (read by LogActivity) -----------------
          * The most recent boot params + durable store path, captured the
@@ -615,26 +633,11 @@ class PKernelService : Service() {
         @Volatile var snapLanOn     = false
             private set
 
-        @Synchronized
-        fun appendLog(s: String) {
-            if (logBuf.length + s.length > LOG_CAP) {
-                val drop = logBuf.length + s.length - LOG_CAP
-                logBuf.delete(0, drop.coerceAtMost(logBuf.length))
-            }
-            logBuf.append(s)
-            pending.append(s)
-        }
+        fun appendLog(s: String) = log.append(s)
 
-        @Synchronized
-        fun drainLog(): String {
-            if (pending.isEmpty()) return ""
-            val out = pending.toString()
-            pending.setLength(0)
-            return out
-        }
+        fun drainLog(): String = log.drain()
 
         /** The whole ring buffer (engineer page renders the full tail). */
-        @Synchronized
-        fun snapshotLog(): String = logBuf.toString()
+        fun snapshotLog(): String = log.snapshot()
     }
 }
