@@ -603,6 +603,86 @@ done:
     return rv;
 }
 
+/* --- scenario 12: a TCP client that stops reading ----------------------- */
+/*
+ * The relay gives up on a write after 1 s. If part of a frame is already in the
+ * stream by then, the next frame would land in the middle of it and every frame
+ * after that would be cut in the wrong place. So a connection whose write failed
+ * must end: the client sees whole frames, then EOF, never a torn one.
+ */
+static int test_tcp_slow_reader(void)
+{
+    const int port = 27426;
+    pid_t pid = fork();
+    if (pid < 0) { perror("fork slow"); return 1; }
+    if (pid == 0) {
+        setenv("PKERNEL_RELAY_KEY", TEST_KEY_HEX, 1);
+        char p[16]; snprintf(p, sizeof(p), "%d", port);
+        execl("./relay", "./relay", "-p", p, (char *)NULL);
+        _exit(127);
+    }
+    usleep(500 * 1000);
+
+    int rv = 1, udp = open_client_socket(), tcp = socket(AF_INET, SOCK_STREAM, 0);
+    static unsigned char buf[2048];
+    unsigned char body[1300];
+    memset(body, 0xAB, sizeof(body));
+    struct sockaddr_in to = {0};
+    to.sin_family      = AF_INET;
+    to.sin_addr.s_addr = htonl(0x7F000001);
+    to.sin_port        = htons(port);
+    TcpReasm rr;
+    tcp_reasm_init(&rr);
+    int small = 4096, frames = 0, plen = 0, n;
+    if (udp < 0 || tcp < 0) goto done;
+    setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    if (connect(tcp, (struct sockaddr *)&to, sizeof(to)) < 0) { perror("[tcp_slow] connect"); goto done; }
+    n = pkt_make_v2(buf, REL_REG, 3, 0, 1, NULL, 0);
+    if (tcp_send_framed_test(tcp, buf, n) < 0) goto done;
+    usleep(200 * 1000);
+
+    /* 6 MB to a client that does not read: the relay's send buffer fills up */
+    uint64_t nonce = 1;
+    for (int i = 0; i < 4800; i++) {
+        n = pkt_make_v2(buf, REL_DATA, 2, 3, nonce++, body, (int)sizeof(body));
+        sendto(udp, buf, (size_t)n, 0, (struct sockaddr *)&to, sizeof(to));
+        if (i % 50 == 0) usleep(1000);
+    }
+    usleep(2000 * 1000);                     /* the 1 s write limit passes */
+
+    /* it wakes up, says it is still there, and reads on */
+    n = pkt_make_v2(buf, REL_REG, 3, 0, 2, NULL, 0);
+    (void)tcp_send_framed_test(tcp, buf, n);
+    for (int i = 0; i < 6000; i++) {
+        if (i < 200) {                       /* more traffic while it reads */
+            n = pkt_make_v2(buf, REL_DATA, 2, 3, nonce++, body, (int)sizeof(body));
+            sendto(udp, buf, (size_t)n, 0, (struct sockaddr *)&to, sizeof(to));
+        }
+        errno = 0;
+        plen = tcp_recv_framed_test(tcp, &rr, buf, sizeof(buf), 1500);
+        if (plen <= 0) break;
+        if (plen < HEAD || buf[0] != 0x59 || buf[1] != 0x4C || buf[2] != 0x45 || buf[3] != 0x52) {
+            fprintf(stderr, "[tcp_slow] torn stream after %d whole frames (len=%d)\n", frames, plen);
+            goto done;
+        }
+        frames++;
+    }
+    /* the connection must end: -3 = EOF, or a reset (we wrote after the relay
+     * closed). -2 without a reset is a length no frame can have. */
+    if (frames == 0 || !(plen == -3 || errno == ECONNRESET)) {
+        fprintf(stderr, "[tcp_slow] no clean end after %d frames (plen=%d)\n", frames, plen);
+        goto done;
+    }
+    fprintf(stderr, "[tcp_slow] PASS — %d whole frames, then %s\n",
+            frames, plen == -3 ? "EOF" : "a reset");
+    rv = 0;
+done:
+    if (tcp >= 0) close(tcp);
+    if (udp >= 0) close(udp);
+    kill(pid, SIGTERM); waitpid(pid, NULL, 0);
+    return rv;
+}
+
 /* --- main --------------------------------------------------------------- */
 
 /* --- N2b scenario 9: relay v3, 16-bit node ids -------------------------- */
@@ -993,8 +1073,10 @@ int main(int argc, char **argv)
     fails += test_v3_lease();
     fails += test_v3_delay();
 
+    fails += test_tcp_slow_reader();
+
     fprintf(stderr, "\n[relay-test] %s (%d failure%s)\n",
-            fails == 0 ? "PASS — all 11 scenarios green (6 UDP + de-framer + TCP↔UDP + v3 ×3)"
+            fails == 0 ? "PASS — all 12 scenarios green (6 UDP + de-framer + TCP↔UDP + v3 ×3 + slow TCP reader)"
                        : "FAIL",
             fails, fails == 1 ? "" : "s");
     return fails == 0 ? 0 : 1;

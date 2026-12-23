@@ -549,7 +549,9 @@ static INT gx_ws_send_stage(INT slot)
         hdr[hn++] = (char)((n >> 8) & 0xFF);
         hdr[hn++] = (char)(n & 0xFF);
     }
-    if (gx_q(slot, hdr, hn) < 0) return -1;
+    /* all or nothing: a header without its payload would break the stream */
+    if (g_cli[slot].ob_len + hn + n > GX_OUTBUF) return -1;
+    gx_q(slot, hdr, hn);
     return gx_q(slot, gx_ws_stage, n);
 }
 
@@ -560,7 +562,8 @@ static INT gx_ws_send_ctrl(INT slot, UB opcode, const char *payload, INT n)
     char hdr[2];
     hdr[0] = (char)(0x80 | opcode);
     hdr[1] = (char)n;                                /* control payload <125 */
-    if (gx_q(slot, hdr, 2) < 0) return -1;
+    if (g_cli[slot].ob_len + 2 + n > GX_OUTBUF) return -1;   /* all or nothing */
+    gx_q(slot, hdr, 2);
     if (n > 0) return gx_q(slot, payload, n);
     return 0;
 }
@@ -2260,10 +2263,11 @@ void galaxy_task(INT stacd, void *exinf)
 #endif
             for (;;) {
                 UI_EVENT ev;
+                /* room first: an event taken without it would be cut in half */
+                if (c->ob_len > GX_OUTBUF - 256) break;
                 INT er = gx_next_event(&c->sse_cursor, &ev, 0);
                 if (er <= 0) break;
                 gx_sse_event(i, &ev);
-                if (c->ob_len > GX_OUTBUF - 256) break;  /* flush room      */
             }
             /* keepalive comment every 15s so dead clients fail on write. */
             if (now - c->last_ping >= 15000) {

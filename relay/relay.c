@@ -587,7 +587,10 @@ static void handle_lease(int sock, const struct sockaddr_in *from,
 
 /* Write a length-framed packet ([u16 big-endian len][pkt]) to a TCP client
  * fd, flushing partial writes with a bounded POLLOUT wait. Returns 0 on
- * success, -1 on a hard error / disconnect (caller drops the connection). */
+ * success, -1 on a hard error / disconnect. A failed write may have left half
+ * a frame in the stream, and a reader cannot find the next frame after that:
+ * so the stream is shut down here, and the poll loop reads EOF and reaps the
+ * fd (test_relay.c tcp_slow). */
 static int tcp_write_framed(int fd, const unsigned char *pkt, int len)
 {
     if (len < 0 || len > MAX_PKT) return -1;
@@ -600,11 +603,15 @@ static int tcp_write_framed(int fd, const unsigned char *pkt, int len)
         if (w > 0) { off += (int)w; continue; }
         if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             struct pollfd p = { .fd = fd, .events = POLLOUT, .revents = 0 };
-            if (poll(&p, 1, 1000) <= 0) return -1;
+            if (poll(&p, 1, 1000) > 0) continue;
+            errno = ETIMEDOUT;
+        } else if (w < 0 && errno == EINTR) {
             continue;
         }
-        if (w < 0 && errno == EINTR) continue;
-        return -1;   /* EPIPE / ECONNRESET / etc. */
+        int e = errno;   /* the timeout, or EPIPE / ECONNRESET / etc. */
+        shutdown(fd, SHUT_RDWR);
+        errno = e;
+        return -1;
     }
     return 0;
 }
@@ -662,7 +669,7 @@ static void deliver_now(int sock, int dst_node,
             if (verbose) fprintf(stderr,
                 "[relay] tcp write node %d fd=%d failed: %s\n",
                 dst_node, table[dst_node].tcp_fd, strerror(errno));
-            /* mark the route dead; the poll loop will reap the fd on POLLHUP */
+            /* mark the route dead; the poll loop reaps the fd (shut down above) */
             table[dst_node].active = 0;
         }
         return;
