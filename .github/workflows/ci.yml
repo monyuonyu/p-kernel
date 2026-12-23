@@ -6007,6 +6007,11 @@ jobs:
       # leaves behind, the resident baby kept across corpora, tiers and writers.
       - name: LLM tier host units (gguf, frontier mouth, resident baby)
         run: timeout 300 bash tests/host/run_llm_unit.sh
+      # The bare x86 file system on a RAM disk: names longer than 8.3, a full or failing
+      # disk, a rename onto itself, what a reboot finds again (fat32.c, vfs.c, fs_ssy.c,
+      # persist.c, ide.c whole, no QEMU), and the stack frames of sfs.c.
+      - name: "File system of the bare x86 kernel (host unit tests)"
+        run: bash tests/host/run_x86_fs.sh
 
   android-emulator-smoke:
     # RUNTIME smoke — closes fable5 audit gap G1 (highest-ranked risk).
