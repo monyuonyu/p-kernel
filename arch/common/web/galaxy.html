@@ -608,7 +608,7 @@ Object.assign(I18N.ja,{
   mo_line:"あなたが教えた『{k} → {v}』が、別の端末の問いに答えました（{d}）",
   mo_card:"カードにする", mo_card_foot:"p-kernel · 生きた記録の方舟",
   tl_calc:"電卓", tl_note:"メモ", tl_timer:"タイマー", tl_close:"閉じる",
-  tl_by:"決まった表で選んで開きました。星が考えて作ったものではありません。",
+  tl_by:"決まった表で選んだ道具です。星が作ったものではありません。",
   tl_noteph:"ここに書けます。閉じると消えます。",
   tl_start:"始める", tl_stop:"止める", tl_again:"もう一度", tl_min:"分", tl_end:"時間です"
 });
@@ -2020,8 +2020,8 @@ const TOOL_CSS="body{margin:0;padding:4px 10px 10px;background:#11121b;color:#cd
   +"button,input,textarea{font:inherit;color:inherit;background:#1e2030;border:1px solid #313244;border-radius:8px;box-sizing:border-box}"
   +"button{cursor:pointer;min-height:42px}button:active{background:#2b3b52}";
 const TOOL_BODY={
-  calc:{h:290,html:"<style>#d{text-align:right;font-size:26px;height:42px;line-height:42px;overflow:hidden;padding:0 6px}"
-    +"#k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.o{color:#89b4fa}</style><div id=d>0</div><div id=k></div>",
+  calc:{h:268,html:"<style>#d{text-align:right;font-size:26px;height:42px;line-height:42px;overflow:hidden;padding:0 6px}"
+    +"#k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#k button{min-height:38px}.o{color:#89b4fa}</style><div id=d>0</div><div id=k></div>",
     js:()=>{
       const d=document.getElementById("d"),k=document.getElementById("k");
       const F={"+":(a,b)=>a+b,"-":(a,b)=>a-b,"*":(a,b)=>a*b,"/":(a,b)=>a/b};
