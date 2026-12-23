@@ -144,11 +144,11 @@ else red N6 "on B or C: '$f'; on A: '$g'"; fi
 # N7
 stop "$PB"; node 2 n n & PB=$!; exec 6<>"$d/fn"; up n
 echo "ark rec new 1 hello" >&6; wait_for "$d/ln.log" '\[ark-rec\] .*no=0' 30
-echo "ark peer forget 1" >&3; sleep 1
+k7=$(grep -ac "$M" "$d/da/ark.names"); echo "ark peer forget 1" >&3; sleep 1; g7=$(grep -ac "$M" "$d/da/ark.names")
 ask 1 a2 ': NEW'; a=$?; r1=$(row 1); r2=$(row 2); c7=$(name "2"); r3=$(row 2)
-if [ "$a" = 0 ] && [ "$r1" = "-" ] && [ "$r2" = "Aoi's phone" ] && [ "$c7" = 200 ] && [ "$r3" = "-" ]; then
-    ok N7 "another device under the number 1 does not get the name; an empty name takes one away"
-else red N7 "asked again $a name of the new one '$r1' of C '$r2' cleared $c7 '$r3'"; fi
+if [ "$a" = 0 ] && [ "$k7" = 1 ] && [ "$g7" = 0 ] && [ "$r1" = "-" ] && [ "$r2" = "Aoi's phone" ] && [ "$c7" = 200 ] && [ "$r3" = "-" ]; then
+    ok N7 "another device under the number 1 does not get the name, forget takes it out of ark.names; an empty name takes one away"
+else red N7 "asked again $a, in ark.names before $k7 after the forget $g7, name of the new one '$r1' of C '$r2' cleared $c7 '$r3'"; fi
 
 for f in 3 5 6; do { echo "quit" >&$f; } 2>/dev/null; done
 bad="${bad# }"

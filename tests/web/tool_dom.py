@@ -8,6 +8,7 @@ galaxy.html) and headless Chromium. Checks (fixed before the tools were written)
             180 s too; 「1秒のタイマー開いて」 reaches its end
   T3        「メモ開いて」: a note that takes text; closing removes it; a new one is empty;
             the text is in neither localStorage nor sessionStorage
+            (T1-T3: the tool is the whole answer, the star does not talk over it)
   T4        a question, a negation, a look-alike (openai) open nothing, and the star
             answers in its own voice (a mind bubble, then the reply ends)
   T5-dom    from inside the tool's frame: the page's DOM and storage are out of reach
@@ -96,9 +97,9 @@ def last_frame(pg):
 
 
 def t1(pg):
-    new, _m = say(pg, "電卓開いて")
-    if new != 1:
-        res("T1", False, "cards +%d" % new)
+    new, mind = say(pg, "電卓開いて")
+    if new != 1 or mind != 0:
+        res("T1", False, "cards +%d mind +%d" % (new, mind))
         return
     f = last_frame(pg)
     got = []
@@ -116,9 +117,9 @@ def t1(pg):
 def t2(pg):
     why = []
     for text in ("3分のタイマー", "３分のタイマー"):
-        new, _m = say(pg, text)
-        if new != 1:
-            why.append("%s: cards +%d" % (text, new))
+        new, mind = say(pg, text)
+        if new != 1 or mind != 0:
+            why.append("%s: cards +%d mind +%d" % (text, new, mind))
             continue
         f = last_frame(pg)
         tot = f.get_attribute("#t", "data-total")
@@ -141,9 +142,9 @@ def t2(pg):
 
 def t3(pg):
     mark = "買うもの：牛乳とねぎ\n二行目"
-    new, _m = say(pg, "メモ開いて")
-    if new != 1:
-        res("T3", False, "cards +%d" % new)
+    new, mind = say(pg, "メモ開いて")
+    if new != 1 or mind != 0:
+        res("T3", False, "cards +%d mind +%d" % (new, mind))
         return
     n = pg.locator(".toolcard").count()
     f = last_frame(pg)

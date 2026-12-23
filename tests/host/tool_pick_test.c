@@ -55,6 +55,15 @@ static const struct { const char *s; int kind; int sec; } YES[] = {
     { "3分か5分のタイマー開いて", TOOL_TIMER, 0 },      /* two times: ask     */
     { "3時のタイマー開いて", TOOL_TIMER, 0 },           /* a clock time       */
     { "99999999999999999999分のタイマー開いて", TOOL_TIMER, 0 },
+    /* 「…くれない」「…くれる」 with no ? : asked of the star when the tool comes first */
+    { "電卓開いてくれない", TOOL_CALC, 0 },
+    { "ちょっと電卓貸してくれる", TOOL_CALC, 0 },
+    { "ねえ、メモ出してくれない", TOOL_NOTE, 0 },
+    { "暗算は苦手。電卓を出してくれない", TOOL_CALC, 0 },
+    { "3分のタイマーかけてくれる", TOOL_TIMER, 180 },
+    { "すみませんが電卓を貸してもらえますか", TOOL_CALC, 0 },   /* か asks, wherever the tool is */
+    { "そこの電卓を貸してくれる？", TOOL_CALC, 0 },
+    { "計算したいから電卓がほしい", TOOL_CALC, 0 },
 };
 
 static const char *NO[] = {
@@ -75,6 +84,14 @@ static const char *NO[] = {
     "what is a calculator?", "do you need a calculator?", "make a note of this",
     "show me notes about cats", "reopen the calculators", "notebook open",
     "\xe9\x9b", "\xff\xfe\xe3\x82", "電卓\xe9\x96",
+    /* told about somebody (audit-307 TOOL-STATEMENT) */
+    "妹が電卓を貸してくれない", "妹が電卓を貸してくれる", "母はいつもメモを見せてくれる",
+    "先生が電卓を使わせてくれない", "だれも電卓を貸してくれない。", "弟はタイマーをかけてくれる",
+    "友だちがノートとメモを見せてくれます", "店員さんが電卓を出してくれます",
+    "昨日は電卓を貸してもらえない", "暗算は苦手。妹が電卓を貸してくれないんだ",
+    "子どもが電卓をほしい", "娘が電卓をほしいんだ",
+    /* an ASCII word stands alone, also beside Japanese (audit-307 TOOL-TEST-HOLES 3) */
+    "mycalculator出して", "calculators出して", "電卓 reopen", "電卓 opened",
 };
 
 int main(void)
