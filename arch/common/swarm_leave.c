@@ -200,6 +200,7 @@ void swarm_leave_cmd(const UB *a, UW n, void (*out)(const char *))
     pfs_dur_freeze_weights();     /* and no write-back of the RAM copies until the restart */
     if (pfs_dur_exists("mind.rw"))         { (void)pfs_dur_remove("mind.rw"); weights++; }
     if (pfs_dur_exists("ns1_student.bin")) { (void)pfs_dur_remove("ns1_student.bin"); weights++; }
+    if (pfs_dur_exists("ns1_student.bin.old")) (void)pfs_dur_remove("ns1_student.bin.old");  /* one set aside at a boot */
     out("[leave] foreign "); sl_dec(out, foreign);
     out(" weights "); sl_dec(out, weights);
     out(" unknown "); sl_dec(out, c.unknown);

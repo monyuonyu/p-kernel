@@ -29,7 +29,7 @@
  *  (native-student.md §A.2/§A.4/§A.5), honestly deferred — see the NS report.
  */
 #include "student.h"
-/* pk_nosw.h (hosted x86_64 only; empty elsewhere): st_forward shares tw_buf and
+/* pk_nosw.h (hosted x86_64 only; empty elsewhere): st_forward shares
  * the st_frozen / st_fw / remote counters across ALL models and frees m->cache
  * on every call; backward and eval read that cache; adam and the blob / merge /
  * grow functions rewrite m->w. Before the hosted exit dispatch nothing here was
@@ -278,6 +278,7 @@ typedef struct {
     float *gate;             /* [L][n][E]  router logits                   */
     int   *topk_e;           /* [L][n][E]  chosen expert ids (E-slot, heap) */
     float *topk_w;           /* [L][n][E]  softmax weight over chosen       */
+    float *eo;               /* [KMAX][D]  one token's expert outputs       */
     int   *topk_n;           /* [L][n]     runtime firing width (K..E)      */
     float *e_g, *e_u, *e_h;  /* [L][n][E][DFF] gate/up/h (E-slot, heap)     */
     /* output */
@@ -304,6 +305,8 @@ static size_t cache_floats(const st_model *m, int n)
     s += (size_t)L * n * D;            /* f_in     */
     s += (size_t)L * n;                /* f_rstd   */
     s += (size_t)L * n * E;            /* gate     */
+    s += (size_t)L * n * E;            /* topk_w   */
+    s += (size_t)KMAX * D;             /* eo       */
     s += (size_t)L * n * E * DFF * 3;  /* e_g,e_u,e_h (E-slot, runtime/heap) */
     s += (size_t)n * D;                /* o_in     */
     s += (size_t)n;                    /* o_rstd   */
@@ -694,6 +697,8 @@ static st_cache *cache_get(st_model *m, int n)
     c->f_in   = fp + off; off += (size_t)L * n * D;
     c->f_rstd = fp + off; off += (size_t)L * n;
     c->gate   = fp + off; off += (size_t)L * n * E;
+    c->topk_w = fp + off; off += (size_t)L * n * E;
+    c->eo     = fp + off; off += (size_t)KMAX * D;
     c->e_g    = fp + off; off += (size_t)L * n * E * DFF;
     c->e_u    = fp + off; off += (size_t)L * n * E * DFF;
     c->e_h    = fp + off; off += (size_t)L * n * E * DFF;
@@ -702,9 +707,6 @@ static st_cache *cache_get(st_model *m, int n)
     c->probs  = fp + off; off += (size_t)n * V;
     c->topk_e = ip;                              /* [L][n][E] expert ids    */
     c->topk_n = ip + (size_t)L * n * E;          /* [L][n] runtime width    */
-    /* topk_w lives in a separate static-grown float buffer (set in st_forward,
-     * sized L*n*KMAX) so it survives the per-FD cache realloc in grad-check. */
-    c->topk_w = NULL; /* set below */
     (void)hdr;
     m->cache = c;
     return c;
@@ -799,7 +801,7 @@ static int   st_fw_experts[ST_KMAX]; /* final token's final-layer chosen expert 
  * The remote-expert transport + gating predicate are CALLER-installed (the
  * kernel wires DRPC; the cert wires a stub). When EITHER is NULL the MoE loop
  * is byte-identical to the pre-SS-6 single-node forward.  Observability counts
- * are reset at the top of each st_forward. */
+ * are written at the end of each st_forward. */
 static st_remote_expert_fn st_remote_fn   = NULL;
 static st_remote_gate_fn   st_remote_gate = NULL;
 static void               *st_remote_ctx  = NULL;
@@ -821,7 +823,7 @@ int st_last_remote_fallback(void) { return st_remote_fallback_cnt; }
  * transport; the cert wires an in-process fleet). When st_dmoe_score is NULL or
  * st_dmoe_nbank==0 the joint-routing branch in st_forward is NEVER taken and the
  * MoE loop is byte-identical to the pre-DMOE forward (the [dmoe-bank-empty-
- * identity] gate). Counts reset at the top of each st_forward. */
+ * identity] gate). Counts are written at the end of each st_forward. */
 static st_dmoe_score_fn st_dmoe_score = NULL;
 static st_dmoe_fire_fn  st_dmoe_fire  = NULL;
 static int              st_dmoe_nbank = 0;
@@ -882,8 +884,8 @@ static int dmoe_router_pick(const float *gate, int *xe, int ecand)
 }
 
 /* ---- SS-4 (ss4-function-preserving-growth-plan.md §1.3): the per-expert
- * liveness mask router_pick reads.  st_forward points this at the resident
- * model's m->alive (nexpert-sized) for the MoE loop, then clears it.  When it is
+ * liveness mask router_pick reads.  router_pick_alive points this at the
+ * model's m->alive (nexpert-sized) for one pick, then clears it.  When it is
  * NULL — every pre-SS-4 / never-grown model — selection is BYTE-IDENTICAL to the
  * pre-SS-4 router_pick (the all-alive case): the skip branch below is never
  * taken, n_alive == ne, and the sort + widening + softmax execute the same float
@@ -955,6 +957,18 @@ static int router_pick(const float *gate, int *topk_e, float *topk_w, int ne)
     return nk;
 }
 
+/* SS-4: router_pick with this model's liveness mask (NULL == all-alive), in one
+ * region: a forward of another model in another task sets its own. */
+static int router_pick_alive(const st_model *m, const float *gate, int *topk_e, float *topk_w)
+{
+    PK_NOSW_ENTER();
+    st_router_alive = m->alive;
+    int nk = router_pick(gate, topk_e, topk_w, m->nexpert);
+    st_router_alive = NULL;
+    PK_NOSW_LEAVE();
+    return nk;
+}
+
 /* TEST HOOK: exercise the EXACT production selection on a crafted gate of length
  * ST_NEXPERT (the M-tier expert count — the SS-1 cert's contract; the gate
  * vector the caller supplies is ST_NEXPERT long).  Scratch bound to KMAX. */
@@ -976,16 +990,12 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
     st_cache *c = cache_get(m, n);
     if (!c) return ST_E_OOM;
     const unsigned br_e = st_cache_epoch, br_g = st_breathe_gen;   /* DMN-NETSTALL */
-    /* topk_w needs L*n*E floats (E-slot per token; heap, no-VLA) in a separate
-     * static-grown buffer so it survives the per-FD cache realloc in grad-check. */
-    static float *tw_buf = NULL; static size_t tw_cap = 0;
-    size_t tw_need = (size_t)L * n * E;
-    if (tw_need > tw_cap) { free(tw_buf); tw_buf = (float *)malloc(tw_need * sizeof(float)); tw_cap = tw_need; }
-    if (!tw_buf) return ST_E_OOM;
-    c->topk_w = tw_buf;
     st_frozen_pos = 0;   /* frozen routing replays in (l,t) visit order */
-    st_remote_fired_cnt = 0; st_remote_fallback_cnt = 0;  /* SS-6 per-forward */
-    st_bank_fired_cnt = 0; st_bank_dropped_cnt = 0;       /* DMOE per-forward */
+    /* A remote or bank expert may wait for the network, and then another task's
+     * forward (of its own model) runs in the middle: what lives across that
+     * wait is in this model's cache or a local, never a static. */
+    int remote_fired = 0, remote_fallback = 0;            /* SS-6 per-forward */
+    int bank_fired = 0, bank_dropped = 0;                 /* DMOE per-forward */
     /* DMOE-A joint-routing branch: active iff a bank is installed AND non-empty.
      * When inactive EVERY line below is byte-identical to the pre-DMOE forward. */
     const int dmoe_active = (st_dmoe_score && st_dmoe_fire && st_dmoe_nbank > 0);
@@ -993,11 +1003,6 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
     int  dmoe_last_nk = 0;              /* final-token final-layer fired width   */
     int  dmoe_last_e[KMAX];             /* final-token final-layer chosen ids    */
     for (int j = 0; j < KMAX; j++) dmoe_last_e[j] = -1;
-    /* SS-4: point router_pick at this model's liveness mask (NULL == all-alive,
-     * byte-identical to pre-SS-4).  st_forward is single-threaded / non-reentrant
-     * (shares tw_buf / st_frozen_pos), so a file-static pointer is safe. */
-    st_router_alive = m->alive;
-
     const float *W  = m->w;
     /* embed: resid[layer 0] */
     float *r0 = c->resid;  /* [n][D] for layer 0 */
@@ -1100,7 +1105,8 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
              * to the pre-DMOE forward (the [dmoe-bank-empty-identity] gate). ── */
             if (dmoe_active) {
                 float xg[ST_DMOE_CAND_MAX];
-                for (int e = 0; e < E; e++) xg[e] = gt[e];   /* floor logits first */
+                for (int e = 0; e < E; e++)      /* floor logits first; a DEAD one is LOST */
+                    xg[e] = (m->alive && !m->alive[e]) ? -1e30f : gt[e];
                 int nb = st_dmoe_score(l, fin, D, xg + E,
                                        ST_DMOE_CAND_MAX - E, st_dmoe_ctx);
                 if (nb < 0) nb = 0;
@@ -1108,11 +1114,10 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
                 int xe[KMAX];
                 int nk = dmoe_router_pick(xg, xe, E + nb);
 
-                static float eo_all[KMAX][DMAX];   /* fixed L-tier K, d_model     */
                 int alive_slot[KMAX];
                 for (int j = 0; j < nk; j++) {
                     int id = xe[j];
-                    float *eo = eo_all[j];
+                    float *eo = c->eo + (size_t)j * D;
                     if (id < E) {
                         /* floor expert: the EXACT single-node SwiGLU (one math). */
                         const float *w1 = W + m->o_w1 + ((size_t)l * E + id) * DFF * D;
@@ -1138,9 +1143,9 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
                          * this node does not hold (the SS-6 clause DMOE inverts). */
                         int bslot = id - E;
                         if (st_dmoe_fire(l, bslot, fin, D, eo, st_dmoe_ctx) == 0) {
-                            alive_slot[j] = 1; st_bank_fired_cnt++;
+                            alive_slot[j] = 1; bank_fired++;
                         } else {
-                            alive_slot[j] = 0; st_bank_dropped_cnt++;
+                            alive_slot[j] = 0; bank_dropped++;
                         }
                     }
                 }
@@ -1162,7 +1167,7 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
                 for (int i = 0; i < D; i++) moe[i] = 0.0f;
                 for (int j = 0; j < nk; j++) {
                     if (!alive_slot[j]) continue;
-                    float wj = wsurv[j] / ssum; const float *eo = eo_all[j];
+                    float wj = wsurv[j] / ssum; const float *eo = c->eo + (size_t)j * D;
                     for (int i = 0; i < D; i++) moe[i] += wj * eo[i];
                 }
                 for (int i = 0; i < D; i++) x[i] += moe[i];  /* residual in place */
@@ -1177,11 +1182,11 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
 
             int   *te = c->topk_e + ((size_t)l * n + t) * E;
             float *tw = c->topk_w + ((size_t)l * n + t) * E;
-            int    nk = router_pick(gt, te, tw, E);
+            int    nk = router_pick_alive(m, gt, te, tw);
             c->topk_n[(size_t)l * n + t] = nk;   /* runtime firing width      */
 
             /* ── SS-6 (special-structure-mind.md §5): materialize EACH chosen
-             * expert's [D] down-projection output into eo_all[j], LOCALLY or on
+             * expert's [D] down-projection output into eo[j], LOCALLY or on
              * a PEER (SS-5 placement), then sum them into moe[] in a FIXED
              * canonical reduction order (ascending slot j == the single-node
              * order — CRITIQUE GATE #3). A remote expert returns the SAME [D]
@@ -1189,15 +1194,13 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
              * single-node forward. When no hook is installed the inner branch is
              * always local => byte-unchanged from the pre-SS-6 forward.
              *
-             * eo_all is a FILE-STATIC fixed [KMAX][DMAX] scratch (NOT a stack
-             * array: KMAX*DMAX floats = 8 KB would risk the kernel's small
-             * stack — the feedback_hosted_relay_stack_overflow class). st_forward
-             * is single-threaded / non-reentrant (shares tw_buf / st_frozen_pos),
-             * so a file-static scratch is safe and [no-vla] by construction. */
-            static float eo_all[KMAX][DMAX];   /* fixed L-tier K, d_model */
+             * eo is a [KMAX][D] scratch in this model's cache: not on the stack
+             * (KMAX*DMAX floats = 8 KB would risk the kernel's small stack — the
+             * feedback_hosted_relay_stack_overflow class), and not static (a
+             * remote call lets another model's forward run). */
             for (int j = 0; j < nk; j++) {
                 int e = te[j];
-                float *eo = eo_all[j];
+                float *eo = c->eo + (size_t)j * D;
 
                 /* SS-6 gating + remote attempt: ONLY the EXTRA experts (slot
                  * j >= K_min) are ever eligible (local K_min ALWAYS local); the
@@ -1208,11 +1211,11 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
                     st_remote_gate(l, j, K, e, st_remote_ctx)) {
                     if (st_remote_fn(l, e, fin, D, DFF, eo, st_remote_ctx) == 0) {
                         did_remote = 1;
-                        st_remote_fired_cnt++;
+                        remote_fired++;
                     } else {
                         /* timeout / absent peer -> recompute LOCALLY below
                          * (lose the WIDTH, not correctness; honest degraded). */
-                        st_remote_fallback_cnt++;
+                        remote_fallback++;
                     }
                 }
 
@@ -1252,7 +1255,7 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
             float moe[DMAX];   /* [no-vla] bound to the L-tier d_model */
             for (int i = 0; i < D; i++) moe[i] = 0.0f;
             for (int j = 0; j < nk; j++) {
-                float wj = tw[j]; const float *eo = eo_all[j];
+                float wj = tw[j]; const float *eo = c->eo + (size_t)j * D;
                 for (int i = 0; i < D; i++) moe[i] += wj * eo[i];
             }
             for (int i = 0; i < D; i++) x[i] += moe[i];  /* residual in place */
@@ -1303,7 +1306,8 @@ PK_NOSW_FN(int, st_forward, (st_model *m, const uint8_t *bytes, int n, float *lo
         long cells = (long)L * n;
         st_fw_milli = cells ? (int)((sumw * 1000) / cells) : 0;
     }
-    st_router_alive = NULL;   /* SS-4: clear; never leak the mask past forward */
+    st_remote_fired_cnt = remote_fired; st_remote_fallback_cnt = remote_fallback;
+    st_bank_fired_cnt = bank_fired; st_bank_dropped_cnt = bank_dropped;
     return ST_OK;
 }
 
@@ -1512,7 +1516,7 @@ static int kv_step(st_model *m, st_kvcache *kv, uint8_t b, int pos,
         }
         int   te[EMAX];
         float tw[EMAX];
-        int   nk = router_pick(gt, te, tw, E);   /* st_freeze_routing==0 here */
+        int   nk = router_pick_alive(m, gt, te, tw);   /* st_freeze_routing==0 here */
 
         float moe[DMAX];
         for (int i = 0; i < D; i++) moe[i] = 0.0f;
@@ -2421,6 +2425,17 @@ size_t st_rg_w_size(const st_model *m)
     return m ? sizeof(ST_BLOB_HDR) + (size_t)m->n_params * sizeof(float) : 0;
 }
 
+/* the tier a student blob says it was saved in, or -1 (not one this build reads) */
+int st_blob_tier(const void *buf, size_t len)
+{
+    ST_BLOB_HDR h;
+    if (!buf || len < sizeof h) return -1;
+    for (size_t i = 0; i < sizeof h; i++) ((unsigned char *)&h)[i] = ((const unsigned char *)buf)[i];
+    if (h.magic != ST_BLOB_MAGIC || h.version != ST_BLOB_VER ||
+        h.ns_ver != (uint32_t)NS_STUDENT_VER || h.tier >= ST_NTIER) return -1;
+    return (int)h.tier;
+}
+
 /* read one float from a (possibly unaligned) student-blob byte stream at the
  * w[] payload region: w starts immediately after the header. idx is a float
  * index into w[]. Byte copy -> alignment-safe on every arch. */
@@ -3171,6 +3186,7 @@ static int st_round_adopt_core(st_model *live, st_model *cand, const float *cmu,
         live->w[i] = cand->w[i]; live->mu[i] = cmu ? cmu[i] : 0.0f; live->vu[i] = cvu ? cvu[i] : 0.0f;
     }
     live->adam_t = cadam;
+    st_breathe_gen++;            /* a writer: a DMN pass waiting in a breath drops itself */
     PK_NOSW_LEAVE();
     return 1;
 }

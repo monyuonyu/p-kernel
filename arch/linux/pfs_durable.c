@@ -301,6 +301,24 @@ int pfs_dur_remove(const char *fname)
     return unlink(path) == 0 ? 0 : -1;
 }
 
+/* <dir>/<from> becomes <dir>/<to>, replacing it. 0 on success, else -1. */
+int pfs_dur_rename(const char *from, const char *to)
+{
+    const char *dir = pfs_dur_dir();
+    if (!dir) return -1;
+    char a[PFS_DUR_PATH_MAX], b[PFS_DUR_PATH_MAX];
+    if (snprintf(a, sizeof a, "%s/%s", dir, from) >= (int)sizeof a) return -1;
+    if (snprintf(b, sizeof b, "%s/%s", dir, to) >= (int)sizeof b) return -1;
+#ifdef _WIN32
+    (void)unlink(b);                        /* rename does not replace there */
+#endif
+    if (rename(a, b) != 0) return -1;
+#ifndef _WIN32
+    { int dfd = open(dir, O_RDONLY | O_DIRECTORY); if (dfd >= 0) { (void)dur_fsync(dfd); close(dfd); } }
+#endif
+    return 0;
+}
+
 /* True if `s` is exactly PFS_DUR_HEX_LEN lowercase-hex chars — i.e. looks
  * like a block-id filename (skips ".", "..", "refs.tab", "*.tmp"). */
 static int is_block_name(const char *s)

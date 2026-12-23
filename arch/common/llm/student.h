@@ -350,6 +350,9 @@ int  st_load(st_model *m, const void *buf, size_t len);
  * blob WITHOUT mutating m). 0 (refused) on any mismatch/short buffer. Pure
  * read; does not touch m. */
 int  st_blob_tier_ok(const st_model *m, const void *buf, size_t len);
+/* the tier a blob's header (its first 40 bytes) names, or -1 (not a blob of
+ * this build): what to st_init_tier before st_load. */
+int  st_blob_tier(const void *buf, size_t len);
 
 /* st_merge_cohort: average the WEIGHTS (w[]) of `into` with `count` SAME-TIER
  * peer student blobs, folding the plain (uniform) mean back into into->w[]. The

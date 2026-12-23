@@ -295,13 +295,19 @@ int dlb_compound_distill(st_model *m, int rounds, float lr, int require_verified
      * rest, so the [0,MAX) distill sequence stays identical on every node. */
     for (int r = 0; r < rounds; r++) {
         for (int i = 0; i < g_ring_n; i++) {
+            /* one region with the count: an enqueue into a full ring shifts the
+             * traces down, and t would name the next one (the step nests) */
+            PK_NOSW_ENTER();
             dlb_trace *t = &g_ring[i];
-            if (require_verified && !t->verified) continue;   /* the HARD GATE */
-            if (t->rounds_done >= DLB_TRACE_ROUNDS_MAX) continue; /* budget spent */
-            if (t->len < 2) continue;
-            ST_TRAIN_STEP(m, t->bytes, t->len, logits, lr);
-            t->rounds_done++;              /* consume one pass of the budget */
-            t->unsaved++;
+            if (i < g_ring_n &&
+                (!require_verified || t->verified) &&         /* the HARD GATE */
+                t->rounds_done < DLB_TRACE_ROUNDS_MAX &&      /* budget left   */
+                t->len >= 2) {
+                ST_TRAIN_STEP(m, t->bytes, t->len, logits, lr);
+                t->rounds_done++;          /* consume one pass of the budget */
+                t->unsaved++;
+            }
+            PK_NOSW_LEAVE();
         }
     }
     free(logits);
