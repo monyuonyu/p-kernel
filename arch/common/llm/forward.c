@@ -109,7 +109,7 @@ const char *lm_strerror(int e)
 {
     switch (e) {
         case LM_OK:        return "ok";
-        case LM_E_META:    return "missing metadata key";
+        case LM_E_META:    return "missing or impossible metadata value";
         case LM_E_TENSOR:  return "missing tensor";
         case LM_E_OOM:     return "out of memory";
         case LM_E_TYPE:    return "unexpected tensor type";
@@ -243,25 +243,47 @@ static void rope_head(float *h, int head_dim, int pos, float base)
 }
 
 /* ============================== load ==================================== */
+/* A GGUF is a file from outside: the forward indexes by these numbers and by
+ * the tensors' own dims, so all of them are checked here, as u64, before use. */
+#define LM_DIM_MAX  (1u << 24)
+
+/* a metadata count in 1..max */
+static int meta_dim(const gguf_file *gf, const char *key, uint64_t max, int *out)
+{
+    uint64_t u;
+    if (!gguf_get_u64(gf, key, &u) || u == 0 || u > max) return LM_E_META;
+    *out = (int)u;
+    return LM_OK;
+}
+
+/* the tensor is exactly [ne0, ne1] (a [ne0] vector: ne1 = 1); a matrix is F32
+ * or Q8_0, a norm F32 only. gguf_open checked that its bytes are in the file. */
+static int want(const gguf_tensor *t, int norm, int ne0, int ne1)
+{
+    if (t->type != GGML_TYPE_F32 && (norm || t->type != GGML_TYPE_Q8_0)) return LM_E_TYPE;
+    for (uint32_t d = 0; d < GGUF_MAX_DIMS; d++) {
+        uint64_t have = d < t->n_dims ? t->dims[d] : 1;
+        uint64_t need = d == 0 ? (uint64_t)ne0 : d == 1 ? (uint64_t)ne1 : 1;
+        if (have != need) return LM_E_SHAPE;
+    }
+    return LM_OK;
+}
+
 int lm_load(lm_model *m, const gguf_file *gf)
 {
     for (size_t i = 0; i < sizeof(*m); i++) ((char *)m)[i] = 0;
     m->gf = gf;
 
-    uint64_t u;
-    float    f;
-    if (!gguf_get_u64(gf, "llama.block_count", &u))                       return LM_E_META;
-    m->n_layer = (int)u;
-    if (!gguf_get_u64(gf, "llama.embedding_length", &u))                  return LM_E_META;
-    m->d_model = (int)u;
-    if (!gguf_get_u64(gf, "llama.attention.head_count", &u))              return LM_E_META;
-    m->n_head = (int)u;
-    if (!gguf_get_u64(gf, "llama.attention.head_count_kv", &u))           return LM_E_META;
-    m->n_kv_head = (int)u;
-    if (!gguf_get_u64(gf, "llama.feed_forward_length", &u))               return LM_E_META;
-    m->d_ff = (int)u;
-    if (!gguf_get_u64(gf, "llama.context_length", &u))                    return LM_E_META;
-    m->max_ctx = (int)u;
+    int   rc;
+    float f;
+    /* n_layer < 1000: layer_name writes three digits */
+    if ((rc = meta_dim(gf, "llama.block_count", 999, &m->n_layer))                    != LM_OK) return rc;
+    if ((rc = meta_dim(gf, "llama.embedding_length", LM_DIM_MAX, &m->d_model))        != LM_OK) return rc;
+    if ((rc = meta_dim(gf, "llama.attention.head_count", LM_DIM_MAX, &m->n_head))     != LM_OK) return rc;
+    if ((rc = meta_dim(gf, "llama.attention.head_count_kv", LM_DIM_MAX, &m->n_kv_head)) != LM_OK) return rc;
+    if ((rc = meta_dim(gf, "llama.feed_forward_length", LM_DIM_MAX, &m->d_ff))        != LM_OK) return rc;
+    if ((rc = meta_dim(gf, "llama.context_length", LM_DIM_MAX, &m->max_ctx))          != LM_OK) return rc;
+    if (m->d_model % m->n_head != 0 || m->n_head % m->n_kv_head != 0) return LM_E_META;
     if (!gguf_get_f32(gf, "llama.rope.freq_base", &f))                    f = 10000.0f;
     m->rope_base = f;
     if (!gguf_get_f32(gf, "llama.attention.layer_norm_rms_epsilon", &f))  f = 1e-5f;
@@ -275,8 +297,10 @@ int lm_load(lm_model *m, const gguf_file *gf)
     m->tok_embd = find_tensor(gf, "token_embd.weight");
     m->out_norm = find_tensor(gf, "output_norm.weight");
     if (!m->tok_embd || !m->out_norm) return LM_E_TENSOR;
+    if (m->tok_embd->dims[1] == 0 || m->tok_embd->dims[1] > LM_DIM_MAX) return LM_E_SHAPE;
     m->vocab = (int)m->tok_embd->dims[1];
-    if ((int)m->tok_embd->dims[0] != m->d_model) return LM_E_SHAPE;
+    if ((rc = want(m->tok_embd, 0, m->d_model, m->vocab)) != LM_OK) return rc;
+    if ((rc = want(m->out_norm, 1, m->d_model, 1))        != LM_OK) return rc;
 
     /* allocate per-layer handle arrays */
     int L = m->n_layer;
@@ -308,16 +332,16 @@ int lm_load(lm_model *m, const gguf_file *gf)
             !m->attn_out[l] || !m->ffn_norm[l] || !m->ffn_gate[l] || !m->ffn_up[l] ||
             !m->ffn_down[l]) { lm_free(m); return LM_E_TENSOR; }
         /* shape sanity (orientation is the M1b open caveat — assert it). */
-        if ((int)m->attn_q[l]->dims[0] != m->d_model ||
-            (int)m->attn_q[l]->dims[1] != m->n_head * m->head_dim) { lm_free(m); return LM_E_SHAPE; }
-        if ((int)m->attn_k[l]->dims[0] != m->d_model ||
-            (int)m->attn_k[l]->dims[1] != m->n_kv)              { lm_free(m); return LM_E_SHAPE; }
-        if ((int)m->attn_out[l]->dims[0] != m->n_head * m->head_dim ||
-            (int)m->attn_out[l]->dims[1] != m->d_model)         { lm_free(m); return LM_E_SHAPE; }
-        if ((int)m->ffn_gate[l]->dims[0] != m->d_model ||
-            (int)m->ffn_gate[l]->dims[1] != m->d_ff)            { lm_free(m); return LM_E_SHAPE; }
-        if ((int)m->ffn_down[l]->dims[0] != m->d_ff ||
-            (int)m->ffn_down[l]->dims[1] != m->d_model)         { lm_free(m); return LM_E_SHAPE; }
+        const int dm = m->d_model, dq = m->n_head * m->head_dim;
+        if ((rc = want(m->attn_norm[l], 1, dm, 1))        != LM_OK ||
+            (rc = want(m->attn_q[l],    0, dm, dq))       != LM_OK ||
+            (rc = want(m->attn_k[l],    0, dm, m->n_kv))  != LM_OK ||
+            (rc = want(m->attn_v[l],    0, dm, m->n_kv))  != LM_OK ||
+            (rc = want(m->attn_out[l],  0, dq, dm))       != LM_OK ||
+            (rc = want(m->ffn_norm[l],  1, dm, 1))        != LM_OK ||
+            (rc = want(m->ffn_gate[l],  0, dm, m->d_ff))  != LM_OK ||
+            (rc = want(m->ffn_up[l],    0, dm, m->d_ff))  != LM_OK ||
+            (rc = want(m->ffn_down[l],  0, m->d_ff, dm))  != LM_OK) { lm_free(m); return rc; }
     }
 
     /* scratch + KV cache */
@@ -368,6 +392,7 @@ int lm_forward(lm_model *m, int token_id)
     const int g   = nh / nkv;                 /* Q heads per KV head (GQA)     */
     const int pos = m->pos;
     if (pos >= m->max_ctx) return LM_E_SHAPE; /* context overflow              */
+    if (token_id < 0 || token_id >= m->vocab) return LM_E_SHAPE;  /* the tokenizer's ids are the file's */
 
     /* --- token embedding lookup (row token_id of token_embd, Q8_0) --- */
     /* dequant one row: y = embd[id] = the id-th row (length d_model). We reuse

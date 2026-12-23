@@ -354,7 +354,14 @@ int gguf_open(gguf_file *gf, const char *path)
     for (uint64_t i = 0; i < gf->n_tensors; i++) {
         gguf_tensor *t = &gf->tensors[i];
         uint64_t nelem = (t->n_dims == 0) ? 0 : 1;
-        for (uint32_t d = 0; d < t->n_dims; d++) nelem *= t->dims[d];
+        for (uint32_t d = 0; d < t->n_dims; d++) {
+            /* the product (and * bpb below) must not wrap: a wrapped nbytes
+             * would pass the bounds check */
+            if (t->dims[d] && nelem > (UINT64_MAX / 256) / t->dims[d]) {
+                gguf_close(gf); return GGUF_E_DATAOFF;
+            }
+            nelem *= t->dims[d];
+        }
 
         uint64_t blk, bpb;
         ggml_block_geom(t->type, &blk, &bpb);
