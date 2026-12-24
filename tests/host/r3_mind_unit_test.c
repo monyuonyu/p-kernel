@@ -244,6 +244,9 @@ static void t_clock(void)
     check("a stamp at the end of the clock is refused", r3_fq_seq < 100 && held(0) == -1);
     teach_from(1, 1000, 0, 3);
     check("an ordinary jump is taken", held(0) == 3 && r3_fq_seq > 1000);
+    fresh();
+    for (UW i = 1; i <= 4; i++) teach_from(1, i * 0x3FFFFFFFu, (int)i & 1, 3);
+    check("four packets do not climb to the end of the clock", r3_fq_seq < 0x01000000u);
 }
 
 static void t_token(void)

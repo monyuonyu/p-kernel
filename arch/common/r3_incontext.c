@@ -6703,8 +6703,11 @@ static UW   mt_seq_get(pk_node_t org)        { int r = MT_SEQ_ROW(org); return r
 static void mt_seq_put(pk_node_t org, UW v)  { int r = MT_SEQ_ROW(org); if (r >= 0) mt_last_seq[r] = v; }
 /* A stamp this far ahead of every stamp seen here is no teach count: taken,
  * it would bring r3_fq_seq to its wrap and no later teach could win again.
- * (One packet only: a sender that climbs step by step is not stopped.) */
-#define MT_STAMP_AHEAD_MAX 0x40000000u
+ * A stamp counts teaches, so a node that joins late is behind by thousands, not by
+ * a million. With 0x40000000 here four packets were enough; now it takes over 4000,
+ * each one taken as a teach and printed. (A sender that sends them is not stopped:
+ * every node trusts the clock of a mesh member.) */
+#define MT_STAMP_AHEAD_MAX 0x00100000u
 static INT mt_stamp_wild(UW s) { return s > r3_fq_seq && s - r3_fq_seq > MT_STAMP_AHEAD_MAX; }
 /* no room for a new key: the queue is full and nothing in it is RETAINED */
 static INT r3_fq_no_room(void)
