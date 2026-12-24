@@ -43,9 +43,9 @@ def fat32(path, files, mb=33):
 
 
 class VM:
-    def __init__(self, args, log=None):
+    def __init__(self, args, log=None, mem=256):
         q = os.environ.get("QEMU", "qemu-system-x86_64")
-        self.p = subprocess.Popen([q, "-m", "256", "-cpu", "qemu64", "-display", "none",
+        self.p = subprocess.Popen([q, "-m", str(mem), "-cpu", "qemu64", "-display", "none",
                                    "-serial", "stdio"] + args,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT)
