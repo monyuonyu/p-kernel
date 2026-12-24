@@ -15,6 +15,7 @@
 #      here SIGSTOP): the late reply was then read as the answer to the next request
 #   p5 `selfc test` leaves no topic handle, no germ, no BAD mark by its own
 #      SIGKILL, and `gate` (its unit) is not runnable without an adopt
+#   p6 a node that is killed takes its germs with it
 #   n1 the 66th save is version 66 and can be adopted (the head was looked for
 #      from version 1, at most 64 back)
 #   n2 a name longer than 11 characters is refused (it was cut: two units with
@@ -59,7 +60,7 @@ waitre() {   # waitre <ERE> <seconds> [<count>]
     echo "  (${LOG##*/}: no line matching [$1] in $2 s)"; return 1
 }
 stop() {
-    pkill -9 -P "$KP"      # a germ does not end with the node
+    pkill -9 -P "$KP"      # also with a kernel from before p6
     say exit
     for _ in $(seq 30); do kill -0 "$KP" 2>/dev/null || break; sleep 0.1; done
     kill -9 "$KP" 2>/dev/null; exec 7>&-; wait "$KP" 2>/dev/null
@@ -95,6 +96,20 @@ part_retire() {
     out | grep -aq 'transient death' && [ "$g" = 0 ] && ok=1
     verdict p2-retire-backoff "$ok" "germs 2 s after a retire in the back-off: $g (want 0)"
     stop
+}
+
+part_orphan() {
+    start orphan
+    say 'selfc save u long'; say 'selfc adopt u 1'; say 'selfc run u'
+    waitre "germinated 'u'@1" 15
+    local g ok=0 left=0 p
+    g=$(pgrep -P "$KP" | tr '\n' ' ')
+    kill -9 "$KP"; wait "$KP" 2>/dev/null; sleep 1
+    # a zombie (Z, init has not reaped it yet) is dead
+    for p in $g; do case "$(ps -o stat= -p "$p")" in ""|Z*) ;; *) left=$((left + 1)); kill -9 "$p" ;; esac; done
+    [ -n "$g" ] && [ "$left" = 0 ] && ok=1
+    verdict p6-orphan "$ok" "germs of the killed node [$g] still alive: $left (want 0)"
+    exec 7>&-
 }
 
 part_echo() {
@@ -167,12 +182,12 @@ part_node() {
     stop
 }
 
-for p in deaths retire echo selftest names node; do "part_$p" > "$WORK/r-$p" 2>&1 & done
+for p in deaths retire orphan echo selftest names node; do "part_$p" > "$WORK/r-$p" 2>&1 & done
 wait
 cat "$WORK"/r-*
 if grep -aq 'no libtcc' "$LOGDIR/proc-deaths.log"; then
     echo "[selfc-proc] SKIP (this build has no libtcc)"; exit 0
 fi
 n=$(cat "$WORK"/r-* | grep -ac '^\[selfc-proc\] .* PASS')
-if [ "$n" = 9 ]; then echo "[selfc-proc] ALL PASS"; exit 0; fi
-echo "[selfc-proc] FAIL ($n of 9)"; exit 1
+if [ "$n" = 10 ]; then echo "[selfc-proc] ALL PASS"; exit 0; fi
+echo "[selfc-proc] FAIL ($n of 10)"; exit 1

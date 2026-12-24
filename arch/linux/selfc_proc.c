@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/syscall.h>
+#include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -243,10 +244,15 @@ int selfc_proxy_kdds_sub(int h, void *buf, int buflen, int timeout_ms)
  * scheduler conflict — see the long comment in sup_spawn). */
 extern volatile int arch_irq_disabled_flag;
 
+static pid_t node_pid;                  /* the parent, noted before the fork */
+
 static void child_sandbox_and_run(void (*entry)(void), int child_fd,
                                    const char *name, UW cpu_s, int eval)
 {
     selfc_in_child = 1;                 /* FIRST: mark child for all guards */
+    /* a germ does not outlive its node, however that ends */
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() != node_pid) _exit(0);              /* it ended just before */
     arch_irq_disabled_flag = 1;         /* no dispatch in the child, ever */
     /* (0) IMMEDIATELY sever the shell's stdin: point fd 0 at /dev/null before
      *     ANYTHING else, so even within the fork window the child can never
@@ -578,6 +584,7 @@ static int sup_spawn(SELFC_SUP *s, void (*entry)(void), U4 seq)
     extern volatile int arch_irq_disabled_flag;
     extern void arch_irq_enable_with_drain(void);
     arch_irq_disabled_flag = 1;             /* enter critical section (parent) */
+    node_pid = getpid();
     pid_t pid = fork();
     if (pid < 0) {
         arch_irq_enable_with_drain();
