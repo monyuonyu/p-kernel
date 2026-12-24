@@ -333,6 +333,9 @@ int main(void)
     int dup = role;
     v.src_node = 3; raft_rx(0, 0, (const UB *)&v, sizeof v);
     CHECK("raft-vote", dup == RAFT_CANDIDATE && role == RAFT_LEADER, "one voter's repeated reply counted twice");
+    UW t0 = cur_term;
+    v.term = 0xFFFFFFFFu; raft_rx(0, 0, (const UB *)&v, sizeof v);
+    CHECK("raft-term", cur_term == t0, "one packet brings the term to its end");
     return fails != 0;
 }
 

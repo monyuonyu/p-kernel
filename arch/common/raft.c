@@ -175,6 +175,9 @@ void raft_rx(UW src_ip, UH src_port, const UB *data, UH len)
 
     const RAFT_PKT *p = (const RAFT_PKT *)data;
     if (p->magic != RAFT_MAGIC || p->version != RAFT_VERSION) return;
+    /* no cluster had that many elections: taken, the next one here would wrap to
+     * term 0 and nobody could win again */
+    if (p->term > 0x7FF00000u) return;
 
     /* 古い任期のメッセージは無視 */
     if (p->term < cur_term) return;
