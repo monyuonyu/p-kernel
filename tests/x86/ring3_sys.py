@@ -10,6 +10,7 @@ for i, e in enumerate(elfs):        # 8.3 names; samples keep a readable list
     files["PROBE.ELF" if i == 0 else "S%d.ELF" % i] = open(e, "rb").read()
     if "infer_d" in e: files["INFER_D.ELF"] = files.pop("S%d.ELF" % i)
     if "hello" in e: files["HELLO.ELF"] = files["S%d.ELF" % i]      # posix2 looks for it
+files["LEAK.ELF"] = files["PROBE.ELF"]      # spawn passes no arguments
 disk = os.path.join(work, "disk.img")
 fat32(disk, files)
 
@@ -57,10 +58,11 @@ try:
     result("a fault in a child ends the program", bool(out) and "ring3 fault" in out
            and "FAIL" not in out and ntask() == before, "")
 
-    vm.cmd("spawn probe.elf leak", "[proc] exited", 20)
+    out = vm.cmd("spawn leak.elf", "[proc] exited", 20)
+    ran = bool(out) and "[r3] PASS leak-round" in out
     out = vm.cmd("dproc", "p-kernel>", 20) or ""
     result("a spawned program that ended is EXITED",
-           "probe.elf" in out and "RUNNING" not in out, out.strip()[-200:])
+           ran and "leak.elf" in out and "RUNNING" not in out, out.strip()[-200:])
 
     # a sample is right when it ends by itself and prints no error
     for i, e in enumerate(elfs[1:], 1):

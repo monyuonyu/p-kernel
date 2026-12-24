@@ -80,6 +80,7 @@ static USR_AI_JOB usr_ai[USR_AI_MAX];
 static ID   stdin_sem;         /* count = bytes available in ring buffer */
 static ID   stdin_exit_sem;    /* signalled once when user ELF calls SYS_EXIT */
 static BOOL stdin_active;      /* TRUE while a user ELF is running         */
+static ID   stdin_proc;        /* the program that has the console         */
 static UB   stdin_rbuf[STDIN_BUFSZ];
 static volatile UB stdin_wptr; /* next write index (wraps at 256)          */
 static volatile UB stdin_rptr; /* next read  index (wraps at 256)          */
@@ -92,8 +93,13 @@ void stdin_activate(void)
     while (tk_wai_sem(stdin_exit_sem, 1, TMO_POL) == E_OK) {}
     stdin_wptr = 0;
     stdin_rptr = 0;
+    stdin_proc = 0;
     stdin_active = TRUE;
 }
+
+/* Called from shell.c with the tid elf_exec() returned, before it waits (the
+ * program has a lower priority than the shell, so it has not run yet) */
+void stdin_attach(ID tid) { stdin_proc = tid; }
 
 /* Called from shell.c on elf_exec() failure */
 void stdin_deactivate(void) { stdin_active = FALSE; }
@@ -133,6 +139,12 @@ static W user_last_exit = USER_EXIT_NONE;
 
 W user_last_exit_code(void) { return user_last_exit; }
 
+/* Only of the program the shell waits for, not of a resident one */
+static void user_note_exit(W code)
+{
+    if (user_proc_of(knl_ctxtsk->tskid) == stdin_proc) user_last_exit = code;
+}
+
 /* Context-independent teardown of a user process's kernel-side
  * resources: subsystem cleanup (sockets, fds), shell-relay unblock,
  * page-table destroy, FPU slot reset.
@@ -145,10 +157,10 @@ W user_last_exit_code(void) { return user_last_exit; }
  * the shell/killer outprioritises the launcher tasks, so the victim
  * is never mid-run here.
  *
- * paging_switch(kernel_cr3) before the destroy is required in BOTH
- * contexts: the CPU may currently be running on the victim's CR3
- * (the dispatcher never switches CR3; only user_exec does), and
- * destroying the live tables would hand them to the next exec.      */
+ * The running task can be one of the victim's own (SYS_EXIT, a fault, a
+ * child that ends the program): paging_proc_destroy() moves it to the
+ * kernel CR3 before the tables and the memory are free for the next
+ * exec.                                                              */
 static void user_children_teardown(ID proc);
 static void pipe_teardown(ID proc);
 static void usr_ai_teardown(ID proc);
@@ -171,20 +183,14 @@ void user_proc_teardown(ID tid)
 #ifndef KDDS_LEAK_DISEASE_CONTROL    /* matched-control build: omit the cure */
     kdds_close_by_owner(tid);
 #endif
-    /* Free process page tables and restore kernel address space */
-    {
-        UW proc_cr3 = paging_get_task_cr3(tid);
-        paging_switch(paging_get_kernel_cr3());
-        if (proc_cr3 != paging_get_kernel_cr3()) {
-            paging_proc_destroy(proc_cr3);
-            paging_set_task_cr3(tid, 0);
-        }
-    }
+    /* Free page tables and memory (no-op for a task without its own) */
+    paging_proc_destroy(paging_get_task_cr3(tid));
     /* Drop the per-task FPU image: a reused tid starts clean */
     fpu_task_reset(tid);
     /* Unblock the shell relay loop — last: the shell outranks us and may
-     * load the next program as soon as it is signalled. */
-    if (stdin_active) {
+     * load the next program as soon as it is signalled.  Not for a resident
+     * program that ends while another one has the console. */
+    if (stdin_active && stdin_proc == tid) {
         stdin_active = FALSE;
         tk_sig_sem(stdin_exit_sem, 1);
     }
@@ -226,7 +232,7 @@ static void user_proc_unwind(void)
  * wave's problem (the existing fs_ssy cleanupfn path is the model). */
 void user_fault_reap(void)
 {
-    user_last_exit = USER_EXIT_FAULT;
+    user_note_exit(USER_EXIT_FAULT);
     user_proc_unwind();
     /* NOTREACHED */
 }
@@ -721,7 +727,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
          * destination would let a ring-3 caller scribble over kernel memory. */
         if (!user_range_ok(buf, (UW)len)) return -1;
         if (arg0 == 0) {
-            if (!stdin_active || len == 0) return -1;
+            if (!stdin_active || len == 0 ||
+                stdin_proc != user_proc_of(knl_ctxtsk->tskid)) return -1;
             if (tk_wai_sem(stdin_sem, 1, TMO_FEVR) != E_OK) return -1;
             UB *dst = (UB *)buf;
             INT n = 0;
@@ -1092,6 +1099,9 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
          * (entry_number*8)|3.  We use GDT slot 8 (selector 0x43) which is
          * already set up; just update the base to musl's TLS block address. */
         if (arg0) {
+            /* one TLS descriptor: it is the Linux-style program's */
+            if (paging_get_task_brk(user_proc_of(knl_ctxtsk->tskid)) < USER_RB_LO)
+                return -1;
             unsigned int *ud = (unsigned int *)(UW)arg0;
             /* ISO-USERPTR: ud[0] is written, ud[1] is read (user_desc). */
             if (!user_range_ok(ud, 2 * sizeof(unsigned int))) return -1;
@@ -1153,7 +1163,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         tm_putstring((UB *)"\r\n[proc] exited (code=");
         sout_num(arg0);
         tm_putstring((UB *)")\r\np-kernel> ");
-        user_last_exit = arg0;   /* gate-1 class channel (see above) */
+        user_note_exit(arg0);    /* gate-1 class channel (see above) */
         user_proc_unwind();      /* never returns */
         return 0;
     }
@@ -1201,7 +1211,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         ID cur = knl_ctxtsk->tskid;
         USR_TASK_CTX *c = user_child(cur);
         if (!c) {                       /* main task: the program ends */
-            user_last_exit = 0;
+            user_note_exit(0);
             user_proc_unwind();
         }
         user_child_cleanup(cur);
@@ -2122,7 +2132,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     case SYS_TK_EXD_TSK: {
         ID cur = knl_ctxtsk->tskid;
         if (!user_child(cur)) {         /* main task: the program ends */
-            user_last_exit = 0;
+            user_note_exit(0);
             user_proc_unwind();
         }
         user_child_forget(cur);

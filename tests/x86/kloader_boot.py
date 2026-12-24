@@ -23,6 +23,7 @@ mon = os.path.join(work, "mon")
 vm = VM(["-kernel", boot + "/kloader.bin", "-monitor", "unix:%s,server,nowait" % mon] + drive)
 try:
     result("boots PKNL.BIN from disk", vm.wait("p-kernel>", 60) > 0, vm)
+    result("the kernel gets the memory map", "Memory map available" in vm.out, vm)
     vm.cmd("kload open", "p-kernel>", 10)
     n = len(vm.out)
     s = socket.socket(socket.AF_UNIX); s.connect(mon); s.sendall(b"system_reset\n"); time.sleep(0.5)

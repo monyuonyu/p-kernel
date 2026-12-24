@@ -488,7 +488,9 @@ with `from_ring==3` replaced by `from_EL==0` (`SPSR_EL1.M == 0`).
   path; `infer_d.elf` uses `SYS_DTR_SUBMIT` (`infer_d.c:112`) — also
   unchanged (CDN-9). The kernel-compute counter intentionally measures
   these as kernel computes.
-- **One address space; one mind** (CDN-4a). A fault kills the whole ring-3
+- **One address space; one mind** (CDN-4a). [Since 2026-12-24 each x86 program
+  has its own memory and the dispatcher switches CR3 (`arch/x86/include/paging.h`),
+  so several can run at once; the mind is still one program.] A fault kills the whole ring-3
   mind; kernel survives. Per-module spaces deferred (CDN-4b).
 - **No async** — `0x240/0x241` SUBMIT/WAIT split (CDN-5) untouched.
 - **aarch64 EL0 still future** (II.5 sketch unchanged).

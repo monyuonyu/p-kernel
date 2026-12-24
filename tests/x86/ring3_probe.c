@@ -5,9 +5,16 @@
  *   exec probe.elf leak     end while fds, a pipe, an AI job, a child task, a
  *                           cyclic handler, a semaphore, an event flag, a
  *                           mutex and a port are still there
+ *   spawn leak.elf          (a copy; spawn passes no arguments) as "leak"
  *   exec probe.elf cfault   a child task writes to kernel memory
  *   exec probe.elf foreign  tries to change every task and object of the kernel
  *   exec probe.elf fill     writes to all memory a program may have
+ *   spawn resX.elf          (a copy) resident X: answers questions, checks its memory each time
+ *   exec probe.elf ask X..  asks the residents X.. five times each
+ *   exec probe.elf stop X   ends resident X, then still reads the console
+ *   exec probe.elf virgin   its memory holds nothing of an earlier program
+ *   exec probe.elf other    asks the kernel to write to the Linux region (native ELF)
+ *   exec probe.elf poke     writes to the Linux region itself: must fault
  *   exec probe.elf udp      prints the datagrams that came in while it slept
  */
 #include "plibc.h"
@@ -391,6 +398,111 @@ static void fill(void)
     check("the-kernel-keeps-out-of-it", bad == 0, (int)bad);
 }
 
+/* ---- several programs at once ------------------------------------- */
+
+#define PAT_N  16384
+extern char _start[];
+static unsigned pat[PAT_N];         /* the same address in every copy */
+static volatile unsigned r_ticks, r_child;
+static void h_res(void) { r_ticks++; }
+static void t_res(int s, void *e) { (void)s; (void)e; for (;;) { r_child++; tk_dly_tsk(30); } }
+
+static unsigned code_sum(void)
+{
+    unsigned s = 0, *p = (unsigned *)((unsigned)_start & ~0xfffu);
+    for (int i = 0; i < 1024; i++) s = s * 31 + p[i];
+    return s;
+}
+static unsigned gs0(void) { unsigned v; asm volatile("mov %%gs:0,%0" : "=r"(v)); return v; }
+static unsigned answer(unsigned id, unsigned q) { return (q * 1103515245u + 12345u) ^ id; }
+
+static int topic(const char *k, char id)
+{
+    char n[8] = { 'r', 'e', 's', '/', k[0], id, 0 };
+    return sys_topic_open(n, 0);        /* LATEST_ONLY */
+}
+
+static void resident(char id)
+{
+    int is_linux = (unsigned)_start >= 0x08000000;
+    int q = topic("q", id), a = topic("a", id);
+    unsigned sum = code_sum(), tls = is_linux ? gs0() : 0, last = 0;
+    float f = 1.0f;
+    for (int i = 0; i < PAT_N; i++) pat[i] = id * 0x01010101u + i;
+    int t = mk(t_res, 9, 0);
+    tk_sta_tsk(t, 0);
+    PK_CCYC c = { TA_CYC_STA, h_res, 40, 0 };
+    if (q < 0 || a < 0 || t < 0 || tk_cre_cyc(&c) < 0) plib_puts("[r3] FAIL resident-start\r\n");
+    plib_puts("[r3] resident up\r\n");
+    for (;;) {
+        unsigned m[2] = { 0, 0 };
+        tk_dly_tsk(20);
+        f = f * 1.5f; if (f > 1000.0f) f /= 1000.0f;
+        if (sys_topic_sub(q, m, 4, 0) < 4 || m[0] == last) continue;
+        last = m[0];
+        if (last == 0xdeadu) sys_exit(0);
+        int ok = code_sum() == sum && (!is_linux || gs0() == tls);
+        for (int i = 0; i < PAT_N; i++) if (pat[i] != id * 0x01010101u + i) ok = 0;
+        unsigned t0 = r_ticks, c0 = r_child;
+        tk_dly_tsk(120);
+        if (r_ticks == t0 || r_child == c0) ok = 0;     /* its tasks run too */
+        unsigned r[2] = { last, answer(id, last) + !ok };
+        sys_topic_pub(a, r, 8);
+    }
+}
+
+static int ask(char id, unsigned q)
+{
+    int h = topic("q", id), a = topic("a", id), ok = 0;
+    unsigned r[2];
+    sys_topic_pub(h, &q, 4);
+    for (int i = 0; i < 100 && !ok; i++) {
+        tk_dly_tsk(20);
+        if (sys_topic_sub(a, r, 8, 0) == 8 && r[0] == q) ok = r[1] == answer(id, q) ? 1 : -1;
+    }
+    sys_topic_close(h); sys_topic_close(a);
+    return ok;
+}
+
+static void ask_all(const char *ids)
+{
+    PK_SYSTIM tm;
+    tk_get_otm(&tm);
+    for (int k = 0; k < 5; k++)
+        for (const char *p = ids; *p; p++) {
+            int r = ask(*p, (tm.lo << 4) + k + 1);
+            if (r != 1) {
+                char n[] = "resident-?-answers";
+                n[9] = *p; check(n, 0, r);
+                return;
+            }
+        }
+    check("residents-answer", pat[0] == 0, (int)pat[0]);
+}
+
+static void stop(const char *id)
+{
+    ask(id[0], 0xdeadu);
+    char b[4] = { 0 };
+    plib_puts("[r3] type x\r\n");
+    int n;
+    while ((n = sys_read(0, b, 1)) == 1 && b[0] != 'x') { }
+    check("console-stays-with-the-program", n == 1, n);
+}
+
+static void virgin(void)
+{
+    unsigned n = 0;
+    for (unsigned *p = (unsigned *)0x480000; p < (unsigned *)0xFD0000; p++) n += *p != 0;
+    check("memory-is-zero-at-start", n == 0, (int)n);
+}
+
+static void other(void)
+{
+    int e = sys_getcwd((char *)0x08100000, 64);
+    check("kernel-does-not-write-there", e < 0, e);
+}
+
 static void udp(void)
 {
     static char d[512];
@@ -441,9 +553,16 @@ void probe_main(int *sp)
     char **argv = (char **)(sp + 1);
     const char *mode = argc >= 2 ? argv[1] : "";
 
-    if (streq(mode, "leak")) { leave_things_behind(); sys_exit(0); }
+    const char *self = argc >= 1 ? argv[0] : "";
+    if (self[0] == 'r' && self[1] == 'e' && self[2] == 's') resident((char)(self[3] - 32));
+    if (streq(self, "leak.elf") || streq(mode, "leak")) { leave_things_behind(); sys_exit(0); }
     if (streq(mode, "foreign")) { foreign(); sys_exit(nfail); }
     if (streq(mode, "fill"))    { fill();    sys_exit(nfail); }
+    if (streq(mode, "ask"))     { ask_all(argv[2]); sys_exit(nfail); }
+    if (streq(mode, "stop"))    { stop(argv[2]); sys_exit(nfail); }
+    if (streq(mode, "virgin"))  { virgin();  sys_exit(nfail); }
+    if (streq(mode, "other"))   { other();   sys_exit(nfail); }
+    if (streq(mode, "poke"))    { *(volatile int *)0x08100000 = 1; check("poke", 0, 0); sys_exit(1); }
     if (streq(mode, "udp"))     { udp();     sys_exit(nfail); }
     if (streq(mode, "cfault")) {
         int t = mk(t_faults, 7, 0);

@@ -14,6 +14,9 @@
 #   - a program reaches only the tasks, semaphores, flags, mutexes, topics and
 #     files it made itself, and those are deleted when it ends
 #   - it can write to all of its memory without hitting the kernel's
+#   - several programs at once (ring3_spaces.py): each has its own memory; the
+#     others go on working while one runs, ends, faults or is killed; a program
+#     too many is refused; -m 256, 128 and 64
 #   - a UDP socket (second boot, port R3_PORT) queues what arrives unread
 # exit 0 = all green, 1 = a check failed, 2 = no build / no boot
 # ---------------------------------------------------------------------------
@@ -49,4 +52,12 @@ for s in $SAMPLES; do
     elf "$ROOT/samples/$s.c" "$WORK/$(basename "$s").elf" || exit 2
     LIST="$LIST $WORK/$(basename "$s").elf"
 done
-timeout -k 5 420 python3 "$HERE/ring3_sys.py" "$KERNEL" "$WORK" "${R3_PORT:-31400}" "$WORK/probe.elf" $LIST
+# the probe once more as a Linux-style ELF (0x08048000)
+sed 's/0x00400000;/0x08048000;/' "$USER/user.ld" > "$WORK/linux.ld"
+( cd "$USER" && $CC $UF -I. -static -Wl,--build-id=none,--no-warn-rwx-segments \
+    -T "$WORK/linux.ld" "$HERE/ring3_probe.c" -o "$WORK/linux.elf" ) || exit 2
+rc=0
+timeout -k 5 420 python3 "$HERE/ring3_sys.py" "$KERNEL" "$WORK" "${R3_PORT:-31400}" "$WORK/probe.elf" $LIST || rc=$?
+timeout -k 5 420 python3 "$HERE/ring3_spaces.py" "$KERNEL" "$WORK" "$WORK/probe.elf" \
+    "$WORK/linux.elf" "$WORK/infer_d.elf" || rc=$?
+exit $rc

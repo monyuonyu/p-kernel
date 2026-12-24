@@ -11,7 +11,8 @@
  *    USER_CS = 0x23
  *    USER_DS = 0x2B
  *
- *  User-space memory map (fits inside QEMU default 128 MB):
+ *  User-space memory map (addresses; the memory behind them is each
+ *  program's own, see paging.h):
  *    USER_CODE_BASE  0x00400000  ELF segments loaded here  (4 MB)
  *    [heap]          0x00500000+ brk grows upward from end of BSS
  *    USER_STACK_TOP  0x01000000  user stack top           (16 MB)
