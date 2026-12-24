@@ -4826,7 +4826,8 @@ INT swim_life_self_test(void (*emit)(const char *))
 /*  x0  T's ACK just inside SWIM_IND_TMO_MS is passed on               */
 /*  x1  after it, it is not (R1 stopped waiting)                       */
 /*  o1  one more asker than the table holds: the newest gets its ACK   */
-/*  o2  and only the oldest does not                                   */
+/*  o2  and only the oldest does not. The askers before OLD ask again, */
+/*      so the oldest is not the first entry of the table              */
 /*  o3  an asker that asks again and again uses one entry              */
 /*  m1  my own probe of T with the same seq is answered too            */
 /*  d1  two ACKs to one probe (two helpers) do not answer the next one */
@@ -4914,13 +4915,15 @@ INT swim_ack_relay_self_test(void (*emit)(const char *))
     ACKR(tap.n == 0, "x1 an ACK after the asker gave up is not");
     swim_test_skew_ms = 0;
 
-    for (i = 0; i <= SWIM_ACKR_N; i++) {
-        swim_test_skew_ms = (UW)i;         /* i ms later than the first: i = 0 is the oldest */
-        ackr_rx(SWIM_PING_REQ, 706, R, T, R1 + (UW)i);
+    enum { OLD = 5 };
+    for (i = 0; i <= SWIM_ACKR_N + OLD; i++) {   /* one a ms: all, 0..OLD-1 again, then the one too many */
+        swim_test_skew_ms = (UW)i;
+        ackr_rx(SWIM_PING_REQ, 706, R, T,
+                R1 + (UW)(i < SWIM_ACKR_N ? i : i < SWIM_ACKR_N + OLD ? i - SWIM_ACKR_N : SWIM_ACKR_N));
     }
     tap.n = 0; ackr_rx(SWIM_ACK, 706, T, T, IPT);
     ACKR(ackr_got(&tap, 706, T, R1 + SWIM_ACKR_N) == 1, "o1 a full table: the newest asker gets its ACK");
-    ACKR(tap.n == SWIM_ACKR_N && ackr_got(&tap, 706, T, R1) == 0, "o2 a full table: only the oldest does not");
+    ACKR(tap.n == SWIM_ACKR_N && ackr_got(&tap, 706, T, R1 + OLD) == 0, "o2 a full table: only the oldest does not");
     swim_test_skew_ms = 0;
     ackr_rx(SWIM_PING_REQ, 707, R, T, R2);
     for (i = 0; i < 2 * SWIM_ACKR_N; i++) ackr_rx(SWIM_PING_REQ, (UH)(710 + i), R, U, R1);

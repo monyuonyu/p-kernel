@@ -81,7 +81,9 @@ def view(i):
 
 
 def about(i, at, peer):
-    return [l for l in text(i)[at:].split("\n") if re.search(r"\[(swim|drpc)\] node %d\b" % peer, l)]
+    """what node i said of the peer since `at`, a state it took from gossip too: which
+    node says SUSPECT or DEAD first differs from run to run"""
+    return [l for l in text(i)[at:].split("\n") if re.search(r"\[(swim|drpc)\] (gossip: )?node %d\b" % peer, l)]
 
 
 try:
@@ -105,6 +107,7 @@ try:
     res("C1", dead == [0, 0] and "DEAD" not in now, "DEAD lines %s, at the end %s" % (dead, now))
     via = [sum("ALIVE (indirect probe)" in l for l in s) for s in said]
     print("note back to ALIVE through a helper %s" % via, flush=True)
+    print("note of the lines, by gossip %s" % [sum("gossip:" in l for l in s) for s in said], flush=True)
     sus = [sum("suspect" in l.lower() for l in s) for s in said]
     res("C2", max(sus) <= 1 and now == ["ALIVE", "ALIVE"], "SUSPECT lines %s, at the end %s" % (sus, now))
     at0 = len(text(0))
@@ -113,6 +116,7 @@ try:
     while time.time() - t0 < 60 and not any("DEAD" in l for l in about(0, at0, 1)):
         time.sleep(0.5)
     res("C3", any("DEAD" in l for l in about(0, at0, 1)), "node 1 killed: %.0f s" % (time.time() - t0))
+    print("note node 0 on node 1: %s" % " | ".join(about(0, at0, 1)), flush=True)
 finally:
     stop = True
     for q in qemu:
