@@ -7,6 +7,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#define ARK_CHAIN_MAX 3u                     /* a long chain is restored in parts */
 #include "../../arch/common/ark_rec.c"
 extern void *malloc(__SIZE_TYPE__), *realloc(void *, __SIZE_TYPE__);     /* stdlib.h fights include/stdint.h */
 extern int atoi(const char *);
@@ -121,6 +122,17 @@ int main(void)
     fresh();
     ark_rec_http_put(-1, (const U1 *)"mine", 4, &no, &seq);
     check("a node with records of its own refuses", sh(rs, "already has records") && nrec() == 1);
+
+    /* ---- a record with more versions than chain[] holds ---- */
+    fresh(); sh(rs, "done");
+    INT vers = 0;
+    for (INT i = 0; i < 7; i++) { char t[8]; sprintf(t, "v%d", i); vers += ark_rec_http_put(2, (const U1 *)t, 2, &no, &seq) == 0; }
+    char rl[96] = "rec restore ";
+    desc_load();
+    for (UW i = 0; i < PFS_ID_LEN; i++) sprintf(rl + strlen(rl), "%02x", desc.sdesc[i]);
+    fresh();
+    check("a long chain is restored whole", vers == 7 && sh(rl, "restore done nrec=3") && sh("rec sum 2", "seq=8 len=2")
+          && sh("rec sum 2 @1", "len=5") && sh("rec sum 2 @4", "len=2") && sh("rec get 2 @5", "v3"));
 
     /* ---- the body for the page stays after the shell reads another record ---- */
     fresh(); sh(rs, "done");

@@ -6,6 +6,7 @@ by a browser (galaxy.c).
   L3  POST /profile takes the three fields full of 3-byte characters (URL-encoded: 9 each)
   L4  a handle cut to 24 bytes is cut between letters, and /ws opens with a UTF-8 frame
   L5  a handle that is no UTF-8 at all does not break /ws either
+  L6  clients that connect and never finish a request (one per slot) are let go
 usage: galaxy_live.py <p-kernel> <workdir> <port>     exit 0 = ALL PASS
 """
 import base64, http.client, json, os, socket, subprocess, sys, time
@@ -91,6 +92,19 @@ def l5():
     return st == 200 and s and set(s) == {"\ufffd"}, (st, s)
 
 
+def l6():
+    held = [socket.create_connection(("127.0.0.1", port), 10) for _ in range(4)]
+    held[0].sendall(b"GET / HTTP/1.1\r\nX: ")
+    t = time.time()
+    while time.time() - t < 40:
+        try:
+            if req("GET", "/manifesto")[0] == 200:
+                return True, ""
+        except (OSError, http.client.HTTPException):
+            time.sleep(1)
+    return False, "40 s with 4 silent clients: no answer"
+
+
 try:
     for _ in range(150):
         try:
@@ -99,7 +113,7 @@ try:
         except OSError:
             time.sleep(0.2)
     tok = open(os.path.join(work, "galaxy.token")).read().strip()
-    for name, f in (("L1", l1), ("L2", l2), ("L3", l3), ("L4", l4), ("L5", l5)):
+    for name, f in (("L1", l1), ("L2", l2), ("L3", l3), ("L4", l4), ("L5", l5), ("L6", l6)):
         attempt(name, f)
 finally:
     node.kill()

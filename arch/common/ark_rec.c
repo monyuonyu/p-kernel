@@ -91,7 +91,9 @@ extern void  _exit(int);
 #define AKS_BLK_AAD     96u
 #define AKS_BLK_CT      (PFS_BLOCK_MAX - AKS_BLK_HDR)                     /* 3984 */
 #define ARK_FANOUT      ((AKS_BLK_CT - 4u) / PFS_ID_LEN)                  /* 124 */
-#define ARK_CHAIN_MAX   1024u
+#ifndef ARK_CHAIN_MAX
+#define ARK_CHAIN_MAX   1024u     /* versions held at a time while a record is restored */
+#endif
 _Static_assert(ARK_FANOUT == 124 && ARK_FANOUT <= ARK_IDX_IDS, "one fanout for both trees (audit-170 1)");
 
 enum { VIS_SELF = 0, VIS_HEIR = 1, VIS_PUBLIC = 2 };
@@ -827,6 +829,25 @@ static INT put_version(INT is_new, UW no, UW kind, UW len, INT vis)
 
 static INT hexv(UB c);
 
+/* the version chain from the newest one (head), `skip` versions passed over, the next up
+ * to ARK_CHAIN_MAX ids into chain[]: their number, or -1 = a version is missing. `more`
+ * = older ones follow */
+static INT chain_walk(const U1 head[PFS_ID_LEN], UW skip, INT *more)
+{
+    U1 sid[PFS_ID_LEN];
+    UW m = 0;
+    cpy(sid, head, PFS_ID_LEN);
+    for (UW i = 0;; i++) {
+        if (i >= skip) {
+            if (m == ARK_CHAIN_MAX) { *more = 1; return (INT)m; }
+            cpy(chain[m++], sid, PFS_ID_LEN);
+        }
+        if (srec_load(sid) != 0) return -1;
+        if (is0(srec.prev)) { *more = 0; return (INT)m; }
+        cpy(sid, srec.prev, PFS_ID_LEN);
+    }
+}
+
 /* `ark rec restore <AKSD id>` (ark-entry.md 5): a node with the same ark.key and no
  * records of its own fetches the sealed index and records from the region, opens them,
  * and writes its plain records and both indexes again (the AKSR/AKSF are reused).
@@ -858,23 +879,29 @@ static void restore(const U1 sd[PFS_ID_LEN])
     for (UW i = first; i < dp.nrec; i++) {
         U1 sid[PFS_ID_LEN], prid[PFS_ID_LEN];
         if (sfind(dp.root, dp.depth, dp.fanout, i, sid) != 0) { P("[ark-rec] restore error: index of record "); pdec(i); P(" missing or cannot open\r\n"); return; }
-        UW m = 0;
-        for (;;) {
-            if (m >= ARK_CHAIN_MAX || srec_load(sid) != 0) { P("[ark-rec] restore error: a version of record "); pdec(i); P(" is missing\r\n"); return; }
-            cpy(chain[m++], sid, PFS_ID_LEN);
-            if (is0(srec.prev)) break;
-            cpy(sid, srec.prev, PFS_ID_LEN);
+        /* the oldest version first; a chain longer than chain[] in parts */
+        UW skip = 0; INT m = 0, more = 1;
+        while (more) {
+            m = chain_walk(sid, skip, &more);
+            if (m < 0) { P("[ark-rec] restore error: a version of record "); pdec(i); P(" is missing\r\n"); return; }
+            if (more) skip += ARK_CHAIN_MAX;
         }
         zero(prid, PFS_ID_LEN);
-        for (UW k = m; k-- > 0;) {
-            INT rr = srec_read(chain[k]);
-            if (rr == -2) { P("[ark-rec] restore error: a fragment of record "); pdec(i); P(" is missing\r\n"); return; }
-            if (rr != 0 || rec.rec_no != i) { P("[ark-rec] restore cannot open a version of record "); pdec(i); P("\r\n"); return; }
-            cpy(rec.prev, prid, PFS_ID_LEN);
-            if (rec_write(rec.len, prid, 1) != 0) { P("[ark-rec] restore error: a block was not stored\r\n"); return; }
-            nver++;
+        for (;;) {
+            for (UW k = (UW)m; k-- > 0;) {
+                INT rr = srec_read(chain[k]);
+                if (rr == -2) { P("[ark-rec] restore error: a fragment of record "); pdec(i); P(" is missing\r\n"); return; }
+                if (rr != 0 || rec.rec_no != i) { P("[ark-rec] restore cannot open a version of record "); pdec(i); P("\r\n"); return; }
+                cpy(rec.prev, prid, PFS_ID_LEN);
+                if (rec_write(rec.len, prid, 1) != 0) { P("[ark-rec] restore error: a block was not stored\r\n"); return; }
+                nver++;
+            }
+            if (skip == 0) break;
+            skip -= ARK_CHAIN_MAX;
+            m = chain_walk(sid, skip, &more);
+            if (m < 0) { P("[ark-rec] restore error: a version of record "); pdec(i); P(" is missing\r\n"); return; }
         }
-        if (index_set(i, prid, chain[0]) != 0) { P("[ark-rec] restore error: the index was not saved\r\n"); return; }
+        if (index_set(i, prid, sid) != 0) { P("[ark-rec] restore error: the index was not saved\r\n"); return; }
     }
     P("[ark-rec] restore done nrec="); pdec(desc.nrec); P(" versions="); pdec(nver); P("\r\n");
 }

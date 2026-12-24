@@ -140,7 +140,7 @@ typedef struct {
     INT  is_ws;           /* §3.7 held-open WebSocket (chat + events)     */
     U4   sse_cursor;      /* next UI event ring index this client sends   */
     UW   last_ping;       /* ms of last keepalive (SSE comment / WS ping) */
-    UW   since;           /* ms the SSE stream opened (the oldest gives way) */
+    UW   since;           /* ms it connected, or its SSE stream opened (the oldest gives way) */
     INT  ob_len;          /* pending bytes in ob[]                        */
     char ob[GX_OUTBUF];
 } GX_CLIENT;
@@ -738,6 +738,7 @@ static INT gx_next_event(U4 *cursor, UI_EVENT *ev, U4 *retry)
 #define GX_POST_SMALL  256     /* /teach, /ask body cap                   */
 #define GX_POST_PROF   (3 * (ARK_HANDLE_MAX + ARK_NAME_MAX + ARK_MSG_MAX) + 128) /* /profile body cap: the fields full + ack, mid, names */
 #define GX_REQ_MAX     (GX_POST_PROF + 2048)
+#define GX_REQ_MS      20000   /* a whole request must be here by then       */
 
 typedef struct {
     INT  is_post;
@@ -2202,6 +2203,7 @@ void galaxy_task(INT stacd, void *exinf)
             GX_BIG_FREE(s);
             g_cli[s].in_use = 1; g_cli[s].is_sse = 0; g_cli[s].is_ws = 0;
             g_cli[s].ob_len = 0; g_reqn[s] = 0;
+            g_cli[s].since = gx_now_ms();
         }
 
         UW now = gx_now_ms();
@@ -2210,6 +2212,11 @@ void galaxy_task(INT stacd, void *exinf)
             if (!g_cli[i].in_use) continue;
 
             if (!g_cli[i].is_sse && !g_cli[i].is_ws) {
+                /* a connection that never finishes its request holds one of the few
+                 * slots: four silent ones shut everybody out */
+                if (now - g_cli[i].since > GX_REQ_MS) {
+                    galaxy_io_close(i); g_cli[i].in_use = 0; continue;
+                }
                 /* read request bytes into the slot scratch (or the one big
                  * buffer a /ark/rec POST took, ark-entry.md 7.2 3) */
                 char *rq = GX_RQ(i);
