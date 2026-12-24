@@ -9,15 +9,17 @@
  *  access kernel memory.  It saves the modified table as "kernel_cr3".
  *
  *  paging_proc_create() allocates a private PML4+PDPT+PD for each user
- *  process, copies the kernel PD (U/S=0 everywhere), then sets the
- *  two user regions to U/S=1 so the ELF code, heap and stack are
- *  accessible from ring-3.  Nothing of the kernel lies in them (linker.ld).
+ *  process, copies the kernel PD (U/S=0 everywhere), then points region A
+ *  at a memory slot of its own (and region B, for a Linux-style program, at
+ *  its identity frames) with U/S=1.  Nothing of the kernel lies there.
  *
- *  Since we use identity mapping (VA=PA), C pointer values are physical
- *  addresses — no translation needed.
+ *  Everywhere else VA=PA, so kernel pointers are physical addresses.
+ *  See paging.h for the map.
  */
 
 #include "paging.h"
+#include "task.h"
+#include "user_range.h"
 #include <tmonitor.h>
 
 /* 64-bit page table entry */
@@ -31,7 +33,7 @@ typedef unsigned long long PTE;
 #define PT_ENTRIES  512        /* entries per 4 KB table   */
 
 /* ----------------------------------------------------------------- */
-/* Page-table pool (3 tables per process × 4 processes = 12 slots)  */
+/* Page-table pool (3 tables per process, 8 processes)               */
 /* ----------------------------------------------------------------- */
 
 #define POOL_SIZE  24
@@ -42,8 +44,12 @@ static BOOL pt_used[POOL_SIZE];
 static PTE *pool_alloc(void)
 {
     for (INT i = 0; i < POOL_SIZE; i++) {
-        if (!pt_used[i]) {
-            pt_used[i] = TRUE;
+        UINT im;
+        DI(im);                 /* two loaders may be at it */
+        BOOL mine = !pt_used[i];
+        if (mine) pt_used[i] = TRUE;
+        EI(im);
+        if (mine) {
             for (INT j = 0; j < PT_ENTRIES; j++)
                 pt_pool[i][j] = 0;
             return pt_pool[i];
@@ -124,11 +130,83 @@ void paging_init(void)
 }
 
 /* ----------------------------------------------------------------- */
+/* Memory of the programs                                            */
+/* ----------------------------------------------------------------- */
+
+#define RA_SIZE     (USER_RA_HI - USER_RA_LO)       /* 12 MB = 6 huge pages */
+#define RB_SIZE     (USER_RB_HI - USER_RB_LO)
+#define SLOT_NUM    6
+#define SLOT1_BASE  0x04000000UL        /* = X86_SYSTEMAREA_END, 2 MB aligned */
+_Static_assert(X86_SYSTEMAREA_END <= SLOT1_BASE, "kernel heap in the user slots");
+_Static_assert(SLOT1_BASE + (SLOT_NUM - 1) * RA_SIZE <= USER_RB_LO, "slots reach region B");
+
+IMPORT int memory_usable(unsigned int base, unsigned int length);   /* boot/x86/memory.c */
+
+static UW slot_cr3[SLOT_NUM];           /* program in the slot, 0 = free */
+static UW region_b_cr3;                 /* the Linux-style program, 0 = none */
+#define CR3_TAKEN   1UL                 /* reserved, tables not ready yet */
+
+static UW slot_base(INT i)
+{
+    return i == 0 ? USER_RA_LO : SLOT1_BASE + (UW)(i - 1) * RA_SIZE;
+}
+
+/* Take a slot; -1 = none.  Without a memory map only the identity slot. */
+static INT slot_take(void)
+{
+    for (INT i = 0; i < SLOT_NUM; i++) {
+        if (i > 0 && memory_usable(slot_base(i), RA_SIZE) != 1) continue;
+        UINT im;
+        DI(im);
+        BOOL mine = slot_cr3[i] == 0;
+        if (mine) slot_cr3[i] = CR3_TAKEN;
+        EI(im);
+        if (mine) return i;
+    }
+    return -1;
+}
+
+static void mem_zero(UW base, UW size)
+{
+    void *p = (void *)base;
+    UW    n = size / 4;
+    asm volatile("cld; rep stosl" : "+D"(p), "+c"(n) : "a"(0) : "memory");
+}
+
+static INT slot_of(UW cr3)
+{
+    for (INT i = 0; i < SLOT_NUM; i++) if (slot_cr3[i] == cr3) return i;
+    return -1;
+}
+
+/* ----------------------------------------------------------------- */
 /* paging_proc_create                                                */
 /* ----------------------------------------------------------------- */
 
-UW paging_proc_create(void)
+UW paging_proc_create(BOOL linux_abi)
 {
+    if (linux_abi) {
+        if (memory_usable(USER_RB_LO, RB_SIZE) == 0) {
+            tm_putstring((UB *)"[paging] no memory at 0x08000000-0x08FFFFFF (Linux ELF)\r\n");
+            return 0;
+        }
+        UINT im;
+        DI(im);
+        BOOL mine = region_b_cr3 == 0;
+        if (mine) region_b_cr3 = CR3_TAKEN;
+        EI(im);
+        if (!mine) {
+            tm_putstring((UB *)"[paging] another Linux ELF is running, only one fits\r\n");
+            return 0;
+        }
+    }
+    INT slot = slot_take();
+    if (slot < 0) {
+        tm_putstring((UB *)"[paging] no free memory slot: too many programs running\r\n");
+        if (linux_abi) region_b_cr3 = 0;
+        return 0;
+    }
+
     PTE *proc_pml4 = pool_alloc();
     PTE *proc_pdpt = pool_alloc();
     PTE *proc_pd   = pool_alloc();
@@ -138,6 +216,8 @@ UW paging_proc_create(void)
         if (proc_pml4) pool_free(proc_pml4);
         if (proc_pdpt) pool_free(proc_pdpt);
         if (proc_pd)   pool_free(proc_pd);
+        slot_cr3[slot] = 0;
+        if (linux_abi) region_b_cr3 = 0;
         return 0;
     }
 
@@ -150,38 +230,46 @@ UW paging_proc_create(void)
             proc_pd[i] = kpd[i];
     }
 
-    /*
-     * Grant ring-3 access to two regions:
-     *
-     * Region A — p-kernel native ELFs (user.ld at 0x400000):
-     *   PD[2..7]  0x400000–0xFFFFFF   12 MB  code/BSS/heap/stack
-     *
-     * Region B — Linux-standard ELFs (musl/glibc load at 0x08048000):
-     *   PD[64..71] 0x08000000–0x08FFFFFF  16 MB  text/data/heap
-     *   PD[319]    0x27E00000–0x27FFFFFF  2 MB   Linux stack area
-     *
-     * With identity mapping (VA=PA), we just enable the huge-page
-     * entries in the process PD for both regions.
-     */
+    /* Region A: native ELFs (user.ld at 0x400000), and the stacks of all
+     * programs, the Linux-style ones too */
+    for (UW off = 0; off < RA_SIZE; off += 0x200000UL)
+        proc_pd[(USER_RA_LO + off) >> 21] = (PTE)(slot_base(slot) + off)
+                                            | PTE_P | PTE_RW | PTE_US | PTE_PS;
 
-    /* Region A: p-kernel native (0x400000–0xFFFFFF) */
-    for (INT pd_i = 2; pd_i <= 7; pd_i++)
-        proc_pd[pd_i] = (PTE)((UW)pd_i * 0x200000UL)
-                        | PTE_P | PTE_RW | PTE_US | PTE_PS;
-
-    /* Region B: Linux standard load address (0x08000000–0x08FFFFFF) */
-    for (INT pd_i = 64; pd_i <= 71; pd_i++)
-        proc_pd[pd_i] = (PTE)((UW)pd_i * 0x200000UL)
-                        | PTE_P | PTE_RW | PTE_US | PTE_PS;
-
-    /* Note: Linux stack uses PD[7] (0xE00000-0xFFFFFF) which is already
-     * mapped in Region A above.  No separate stack mapping needed. */
+    /* Region B: Linux standard load address (0x08048000), text/data/heap */
+    if (linux_abi)
+        for (UW va = USER_RB_LO; va < USER_RB_HI; va += 0x200000UL)
+            proc_pd[va >> 21] = (PTE)va | PTE_P | PTE_RW | PTE_US | PTE_PS;
 
     /* Wire up PDPT and PML4 with U/S=1 so the MMU can walk them */
     proc_pdpt[0] = (PTE)(UW)proc_pd   | PTE_P | PTE_RW | PTE_US;
     proc_pml4[0] = (PTE)(UW)proc_pdpt | PTE_P | PTE_RW | PTE_US;
 
-    return (UW)proc_pml4;   /* VA = PA (identity mapping) */
+    /* Nothing of the program that had the memory before */
+    mem_zero(slot_base(slot), RA_SIZE);
+    if (linux_abi) mem_zero(USER_RB_LO, RB_SIZE);
+
+    UW cr3 = (UW)proc_pml4;     /* page tables lie where VA = PA */
+    slot_cr3[slot] = cr3;
+    if (linux_abi) region_b_cr3 = cr3;
+    return cr3;
+}
+
+void *paging_proc_kaddr(UW cr3, UW va)
+{
+    if (va >= USER_RA_LO && va < USER_RA_HI) {
+        INT slot = slot_of(cr3);
+        return slot < 0 ? NULL : (void *)(slot_base(slot) + (va - USER_RA_LO));
+    }
+    if (va >= USER_RB_LO && va < USER_RB_HI && region_b_cr3 == cr3)
+        return (void *)va;
+    return NULL;
+}
+
+BOOL paging_region_b_ok(void)
+{
+    UW cr3 = paging_get_task_cr3(knl_ctxtsk->tskid);
+    return cr3 == kernel_cr3 || cr3 == region_b_cr3;
 }
 
 /* ----------------------------------------------------------------- */
@@ -190,15 +278,58 @@ UW paging_proc_create(void)
 
 void paging_proc_destroy(UW cr3)
 {
-    if (!cr3) return;
+    if (!cr3 || cr3 == kernel_cr3) return;
+
+    /* First nobody may load it any more: the dispatcher takes the CR3 from
+     * the table, and the running task can be one of the program's. */
+    for (INT i = 0; i < PAGING_MAX_TASKS; i++)
+        if (task_cr3_table[i] == cr3) task_cr3_table[i] = 0;
+    UW now;
+    asm volatile("movl %%cr3, %0" : "=r"(now));
+    if (now == cr3) paging_switch(kernel_cr3);
 
     PTE *proc_pml4 = (PTE *)(UW)(cr3                  & ~0xFFFUL);
     PTE *proc_pdpt = (PTE *)(UW)((UW)(proc_pml4[0])   & ~0xFFFUL);
     PTE *proc_pd   = (PTE *)(UW)((UW)(proc_pdpt[0])   & ~0xFFFUL);
 
+    INT slot = slot_of(cr3);
+    if (slot >= 0) slot_cr3[slot] = 0;
+    if (region_b_cr3 == cr3) region_b_cr3 = 0;
+
     pool_free(proc_pd);
     pool_free(proc_pdpt);
     pool_free(proc_pml4);
+}
+
+/* ----------------------------------------------------------------- */
+/* Dispatcher hooks — dispatch.S, interrupts disabled                */
+/* ----------------------------------------------------------------- */
+
+/* FS and GS of a program: the kernel does not touch them, so they stay in the
+ * registers and have to be switched with it.  GS is the TLS selector in a
+ * Linux-style program and USER_DS in the others. */
+static UH user_fs[PAGING_MAX_TASKS];
+static UH user_gs[PAGING_MAX_TASKS];
+
+void knl_user_save_ctx(TCB *tcb)
+{
+    ID tid = tcb->tskid;
+    if (tid < 1 || tid >= PAGING_MAX_TASKS || !task_cr3_table[tid]) return;
+    asm volatile("movw %%fs, %0" : "=m"(user_fs[tid]));
+    asm volatile("movw %%gs, %0" : "=m"(user_gs[tid]));
+}
+
+void knl_user_restore_ctx(TCB *tcb)
+{
+    if (!kernel_cr3) return;            /* before paging_init() */
+    ID tid  = tcb->tskid;
+    UW next = paging_get_task_cr3(tid), now;
+    asm volatile("movl %%cr3, %0" : "=r"(now));
+    if (next != now) paging_switch(next);
+    if (next != kernel_cr3) {
+        asm volatile("movw %0, %%fs" :: "m"(user_fs[tid]));
+        asm volatile("movw %0, %%gs" :: "m"(user_gs[tid]));
+    }
 }
 
 /* ----------------------------------------------------------------- */
@@ -207,8 +338,10 @@ void paging_proc_destroy(UW cr3)
 
 void paging_set_task_cr3(ID tid, UW cr3)
 {
-    if (tid >= 1 && tid < PAGING_MAX_TASKS)
+    if (tid >= 1 && tid < PAGING_MAX_TASKS) {
+        user_fs[tid] = user_gs[tid] = 0;    /* user_exec() loads them */
         task_cr3_table[tid] = cr3;
+    }
 }
 
 UW paging_get_task_cr3(ID tid)

@@ -56,6 +56,7 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 /* stdin relay API (syscall.c) — forwards serial chars to user ELF stdin */
 IMPORT void stdin_activate(void);
 IMPORT void stdin_deactivate(void);
+IMPORT void stdin_attach(ID tid);
 IMPORT void stdin_feed(UB c);
 IMPORT ID   stdin_get_exit_sem(void);
 IMPORT void sio_recv_frame(UB *buf, INT size);
@@ -1239,6 +1240,8 @@ static void cmd_exec(const char *arg)
         return;
     }
 
+    stdin_attach(tid);
+
     /* Phase 9 (dproc): RUNNING として全クラスタに通知 */
     /* パスだけを登録する: フェイルオーバーは e.path をそのまま開く */
     dproc_register(pathbuf, tid);
@@ -1427,6 +1430,7 @@ static ER r3_run_elf(const char *path, const char *cmdline)
         stdin_deactivate();
         return (ER)tid;
     }
+    stdin_attach(tid);
     ER er = tk_wai_sem(stdin_get_exit_sem(), 1, 15000);
     stdin_deactivate();
     return er;
@@ -1442,12 +1446,11 @@ static void ring3_test(void)
         return;
     }
 
-    /* ---- quiesce the single user address space (CDN-4a) ----------
-     * All user ELFs share USER_CODE_BASE 0x400000; a resident daemon
-     * (init.rc: `guard /infer_d.elf`) would be clobbered by our execs
-     * and fault at an unpredictable time, poisoning the reaped==1
-     * exact check.  Pause the watchdog and kill the daemon; resumed
-     * at the end (heal then revives it). */
+    /* ---- quiesce -------------------------------------------------
+     * Pause the watchdog and kill the resident daemon (init.rc: `guard
+     * /infer_d.elf`): programs have their own memory, but the exact
+     * checks below count every reaped fault and every kernel inference.
+     * Resumed at the end (heal then revives it). */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -1579,7 +1582,7 @@ static void ring3_mind(void)
         return;
     }
 
-    /* ---- quiesce — Wave B preamble verbatim (CDN-4a single space) -- */
+    /* ---- quiesce — Wave B preamble verbatim ------------------------ */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -1855,7 +1858,7 @@ static void dproc_test(void)
         return;
     }
 
-    /* quiesce — same preamble as the ring3 gates (single user space) */
+    /* quiesce — same preamble as the ring3 gates: the pool count is exact */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -2467,6 +2470,7 @@ static void run_initrc(void)
                 sout("[init.rc] exec failed\r\n");
                 continue;
             }
+            stdin_attach(tid);
             ID esem = stdin_get_exit_sem();
             tk_wai_sem(esem, 1, 30000);
             stdin_deactivate();
