@@ -51,7 +51,8 @@ _start:
     /* スタック設定 */
     movl $KLOADER_STACK_TOP, %esp
 
-    /* kl_main() 呼び出し */
+    /* kl_main(Multiboot 情報) 呼び出し。%ebx はここまで壊していない */
+    pushl %ebx
     call kl_main
 
     /* kl_main は返らないはずだが、返ってきたら停止 */
