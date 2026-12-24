@@ -14,16 +14,18 @@ src = open(sys.argv[1], encoding="utf-8").read()
 w = sys.argv[2]
 a = src.index("#define WS_STAGE_MAX")
 b = src.index("/* frame the staged payload")
+u = src.index("static INT gx_utf8_len(")            # the character's length, defined above it
+u = src[u:src.index("\n}\n", u) + 3]
 open(w + "/utf.c", "w", encoding="utf-8").write("""#include <stdio.h>
 #include <string.h>
 typedef int INT; typedef unsigned int UW;
-""" + src[a:b] + """
+""" + u + src[a:b] + """
 int main(void) {
-    static char b[70000]; unsigned char h[4]; (void)ws_str; (void)ws_dec;
+    static char b[70000]; unsigned char h[4]; (void)ws_dec;
     while (fread(h, 1, 4, stdin) == 4) {
         INT n = h[0] | h[1] << 8 | h[2] << 16; char *p = b + sizeof b - n;   /* a read past n is out of b */
         if ((INT)fread(p, 1, n, stdin) != n) return 2;
-        ws_reset(); ws_strn(p, n);
+        ws_reset(); if (ws_strn(p, n, 0) != n) return 3;
         h[0] = gx_ws_stagen & 255; h[1] = gx_ws_stagen >> 8; h[2] = h[3] = 0;
         fwrite(h, 1, 4, stdout); fwrite(gx_ws_stage, 1, gx_ws_stagen, stdout);
     }

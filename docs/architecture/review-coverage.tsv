@@ -1,5 +1,5 @@
 # path	lines	blob	date	depth	note  (written by tools/review_coverage.py)
-.github/workflows/ci.yml	6230	3802e8165a0f	2026-12-24	read	bug hunt; a comment
+.github/workflows/ci.yml	6250	af51998fb93b	2026-12-24	read	read: audit-309 merge, CI fixes
 .gitignore	41	47a2ad25a3f6	2026-12-23	read	bug hunt, build files
 android/.gitignore	12	b72ea941ae32	2026-12-23	read	bug hunt, build files
 android/app/build.gradle.kts	103	4062e73bb6ae	2026-12-23	read	bug hunt, build files
@@ -136,7 +136,7 @@ arch/common/dtr_train.c	573	bac492c1fae1	2026-12-24	read	bug hunt; the fixes re-
 arch/common/ed25519.c	775	8e9d3465fd99	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/edf.c	267	e96dedaf8a9e	2026-12-23	read	bug hunt, part 05
 arch/common/ga.c	292	58ff14869faa	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/galaxy.c	2399	ae951ea75cbf	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/galaxy.c	2401	3ee1b18e17ee	2026-12-24	read	read: audit-309 merge, CI fixes
 arch/common/gen_succession.c	493	0a2c03b58dfb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/genome.c	680	fa4866550e76	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/gossip_learn.c	2505	0358cecdf5a9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
@@ -284,7 +284,7 @@ arch/common/pipeline.c	146	57eb85fdf509	2026-12-23	read	bug hunt, part 07
 arch/common/placement.c	302	63e5d46bf92e	2026-12-23	read	bug hunt, part 07
 arch/common/pmesh.c	765	ac091ae689d1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/protect.c	996	94e93a34f59f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/r3_incontext.c	10901	1b1e62c0f941	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/common/r3_incontext.c	10917	f0054ba30fdf	2026-12-24	read	read: audit-309 merge, CI fixes
 arch/common/r3_vocab.c	140	9f35da2e1b1e	2026-12-23	read	bug hunt, part 09
 arch/common/raft.c	454	8f8334783499	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
 arch/common/reflex.c	1040	ce2cbeaa234e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -308,7 +308,7 @@ arch/common/sxvm_unit.c	112	348f7fc81db2	2026-12-23	read	bug hunt, part 10
 arch/common/tcb_churn.c	190	6f665780438f	2026-12-23	read	bug hunt, part 10
 arch/common/tensor.c	185	8a251df7d67a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/tk_conform.c	1203	f33056a1d5e7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/tool_pick.c	388	1b6a191e97d9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/tool_pick.c	435	9b78972e4b01	2026-12-24	read	read: audit-309 merge, CI fixes
 arch/common/ui_api.c	276	fb535598c861	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/vital.c	149	69955cc8cd74	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/web/galaxy.html	3189	1cc1286929b3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -1074,13 +1074,13 @@ samples/11_distributed/run_ss6_live_fallback.sh	88	4fc98275ef8d	2026-12-23	read	
 samples/11_distributed/run_supernode_autopromote_live.sh	151	e35508ac012a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 samples/11_distributed/run_supernode_fwd.sh	275	3dd8ab0fa91a	2026-12-23	read	bug hunt, part 24
 samples/11_distributed/run_survival_bench.sh	499	a0e59ebe400c	2026-12-23	read	bug hunt, part 24
-samples/11_distributed/run_swarm_demo.sh	231	cd229b859fbf	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_distributed/run_swarm_demo.sh	231	6ba708d5284c	2026-12-24	read	read: audit-309 merge, CI fixes
 samples/12_ring3/01_core_moe/core_moe.c	44	fda6a14cc2f1	2026-12-23	read	bug hunt, part 24
 samples/12_ring3/02_core_crash/core_crash.c	40	0109b654cdda	2026-12-23	read	bug hunt, part 24
 samples/12_ring3/03_core_mind/core_mind.c	163	ab3bb2937ac9	2026-12-23	read	bug hunt, part 24
 samples/13_survival_loop/concurrent_infer.sh	230	fd8579bd3e2e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 samples/13_survival_loop/kill_one.sh	234	bfcb0464c478	2026-12-23	read	bug hunt, part 24
-samples/14_genome/sprout.sh	131	75ccc0e84740	2026-12-23	read	bug hunt, part 24
+samples/14_genome/sprout.sh	131	8cd6e8030aba	2026-12-24	read	read: audit-309 merge, CI fixes
 samples/15_reflex/reflex_demo.sh	140	10f4203407b9	2026-12-23	read	bug hunt, part 24
 samples/18_breathing/breathe.sh	115	57f589e9ccad	2026-12-23	read	bug hunt, part 24
 samples/19_dynamic_id/dynamic_id_test.py	196	9acae639c1bb	2026-12-23	read	bug hunt, part 24
@@ -1231,7 +1231,7 @@ tests/host/run_ark_heir.sh	44	a4954feabbc7	2026-12-24	read	bug hunt; the fixes r
 tests/host/run_ark_heirkey.sh	130	39b5f15a978c	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_life.sh	43	301a9ab8f32c	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_mix.sh	94	e22756a6a17d	2026-12-23	read	bug hunt, part 26
-tests/host/run_ark_name.sh	160	0a4834b6d02e	2026-12-23	read	new on master, read at the merge
+tests/host/run_ark_name.sh	160	d74179b71626	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/host/run_ark_peer.sh	144	7b7ff21a04f3	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_pub.sh	42	f158d394c3d9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_ark_rec.sh	193	b8a4f4be0238	2026-12-23	read	bug hunt, part 26
@@ -1344,6 +1344,7 @@ tests/host/run_survival4_undo_net.sh	99	d84e728ff64e	2026-12-23	read	bug hunt, p
 tests/host/run_survival_l0.sh	147	32f72ce11762	2026-12-23	read	bug hunt, part 27
 tests/host/run_survival_l1.sh	213	fc6cbd0737c7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_survival_l2.sh	228	1326b8d58007	2026-12-23	read	bug hunt, part 27
+tests/host/run_swarm_demo_lt.sh	59	d392e774133b	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/host/run_swarm_leave.sh	152	a280ba50818d	2026-12-23	read	bug hunt, part 27
 tests/host/run_swim_env_rounds.sh	107	6261dbc560ae	2026-12-23	read	bug hunt, part 27
 tests/host/run_swim_selfsuspect.sh	132	e415bfd278e3	2026-12-23	read	bug hunt, part 27
@@ -1354,8 +1355,10 @@ tests/host/run_sxvm_prec.sh	48	534b97ffb3e3	2026-12-23	read	bug hunt, part 27
 tests/host/run_sxvm_unit.sh	39	bda7427c9f9e	2026-12-23	read	bug hunt, part 27
 tests/host/run_sxvm_useful.sh	51	f863c512a6a7	2026-12-23	read	bug hunt, part 27
 tests/host/run_sxvm_z3.sh	48	fc0f213d139d	2026-12-23	read	bug hunt, part 27
+tests/host/run_teach_fanout.sh	90	894266ba834b	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/host/run_timer_unit.sh	17	a7e6388c5b5e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_tk_conform.sh	108	7ff37c029c47	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ws_utf8.sh	31	4d0990fefea8	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/host/run_x86_fs.sh	32	6b29752b62a5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/sfs_rx_test.c	106	7ad014849c00	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/sio_test.c	96	aa52af6a76ac	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -1371,7 +1374,8 @@ tests/host/sxvm_z3.py	309	57d58edf1425	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z3_sum.py	89	1c6a4e12a6fa	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z5_kinds.py	47	e16ca37eaa4e	2026-12-23	read	bug hunt, part 27
 tests/host/timer_unit_test.c	117	b9e09596c113	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/host/tool_pick_test.c	111	e86fb9159ee4	2026-12-23	read	new on master, read at the merge
+tests/host/tool_pick_test.c	128	07fe65d6f37e	2026-12-24	read	read: audit-309 merge, CI fixes
+tests/host/ws_utf8_check.py	82	677ea8f75fa3	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/host/x86_fs_test.c	360	84c9f702e805	2026-12-24	read	bug hunt; a stub
 tests/host/x86_ide_test.c	54	b388aba1216e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/idle_cpu.sh	89	00a2cdfa15eb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -1616,8 +1620,8 @@ tests/web/consent_dom_cert.py	248	38018092b8c9	2026-12-23	read	bug hunt, part 32
 tests/web/galaxy_page_dom.py	151	810310098d26	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/web/run_ark_entry_dom.sh	200	35e7b3194c56	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/web/run_consent_dom.sh	43	d6e852ad1001	2026-12-23	read	bug hunt, part 32
-tests/web/run_tool_dom.sh	122	ec3ebcdf0776	2026-12-23	read	new on master, read at the merge
-tests/web/tool_dom.py	281	a971f13a7592	2026-12-23	read	new on master, read at the merge
+tests/web/run_tool_dom.sh	136	bd6f401d2541	2026-12-24	read	read: audit-309 merge, CI fixes
+tests/web/tool_dom.py	282	393274a7d9d7	2026-12-24	read	read: audit-309 merge, CI fixes
 tests/windows/dur_overwrite_test.c	63	1dbba8961867	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/windows/fiber_fpctl.c	110	698d8f48a059	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/windows/sock_errno_test.c	100	42c9154455f4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
