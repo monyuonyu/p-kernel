@@ -64,6 +64,14 @@ static void fd_release(INT vfd)
         fs_fds[vfd].in_use = FALSE;
 }
 
+/* Opened by the program of the calling task?  The kernel uses the same fd
+ * table (persist, ark, ...); its files have no owner here. */
+BOOL fs_fd_mine(INT vfd)
+{
+    return vfd >= 0 && vfd < FS_MAX_FD && fs_fds[vfd].in_use &&
+           user_proc_of(fs_fds[vfd].owner_tid) == user_proc_of(knl_ctxtsk->tskid);
+}
+
 /* ------------------------------------------------------------------ */
 /* cleanupfn — called by knl_ssy_cleanup() when a task exits          */
 /* ------------------------------------------------------------------ */
@@ -119,6 +127,7 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         if (IS_STD_FD(arg0)) return 0;
         if (!vfs_ready) return -1;
         INT vfd = TO_VFS_FD(arg0);
+        if (!fs_fd_mine(vfd)) return -1;
         vfs_close(vfd);
         fd_release(vfd);
         return 0;
@@ -127,6 +136,7 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
     case SYS_DUP: {
         /* arg0=fd */
         if (!vfs_ready) return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
         INT vfd = vfs_dup(TO_VFS_FD(arg0));
         if (vfd < 0) return -1;
         fd_record(vfd, knl_ctxtsk->tskid);
@@ -134,12 +144,12 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_DUP2: {
-        /* arg0=old fd, arg1=new fd — never over another program's file */
+        /* arg0=old fd, arg1=new fd — never over a file of another program or
+         * of the kernel (open, but not ours) */
         INT nv = TO_VFS_FD(arg1);
         if (!vfs_ready || nv < 0 || nv >= FS_MAX_FD) return -1;
-        if (fs_fds[nv].in_use &&
-            user_proc_of(fs_fds[nv].owner_tid) != user_proc_of(knl_ctxtsk->tskid))
-            return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
+        if (!fs_fd_mine(nv) && vfs_tell(nv) >= 0) return -1;
         INT vfd = vfs_dup2(TO_VFS_FD(arg0), nv);
         if (vfd < 0) return -1;
         fd_record(vfd, knl_ctxtsk->tskid);
@@ -151,6 +161,7 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         if (IS_STD_FD(arg0)) return -1;
         if (!vfs_ready) return -1;
         INT vfd = TO_VFS_FD(arg0);
+        if (!fs_fd_mine(vfd)) return -1;
         W   base;
         switch (arg2) {
         case 0:  base = 0;                   break;   /* SEEK_SET */
