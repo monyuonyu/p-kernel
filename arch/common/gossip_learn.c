@@ -67,12 +67,37 @@ void gl_scale(float *w, float s, UW n)
     for (UW i = 0; i < n; i++) w[i] *= s;
 }
 
-void gl_merge(float *out, const float *const *models, UW count, UW n)
+/* #62-4: finite and |v| <= GL_WEIGHT_ABS_MAX, from the bits (exponent all
+ * ones = inf/NaN). The falsifier -DGL_SANE_OFF makes it always TRUE (the
+ * old, unchecked merge) so [gl-sane] must go red. */
+static BOOL gl_float_sane(float v)
 {
-    if (count == 0) return;
+#ifdef GL_SANE_OFF
+    (void)v; return TRUE;
+#else
+    union { float f; UW u; } b; b.f = v;
+    if ((b.u & 0x7F800000u) == 0x7F800000u) return FALSE;   /* inf / NaN */
+    return (v <= GL_WEIGHT_ABS_MAX && v >= -GL_WEIGHT_ABS_MAX) ? TRUE : FALSE;
+#endif
+}
+
+BOOL gl_weights_sane(const float *w, UW n)
+{
+    for (UW i = 0; i < n; i++) if (!gl_float_sane(w[i])) return FALSE;
+    return TRUE;
+}
+
+UW gl_merge(float *out, const float *const *models, UW count, UW n)
+{
+    if (count == 0) return 0;
+    UW kept = 0;
+    for (UW k = 0; k < count; k++) if (gl_weights_sane(models[k], n)) kept++;
+    if (kept == 0) return 0;                  /* nobody sane: out untouched */
     for (UW i = 0; i < n; i++) out[i] = 0.0f;
-    for (UW k = 0; k < count; k++) gl_accumulate(out, models[k], n);
-    gl_scale(out, 1.0f / (float)count, n);
+    for (UW k = 0; k < count; k++)
+        if (gl_weights_sane(models[k], n)) gl_accumulate(out, models[k], n);
+    gl_scale(out, 1.0f / (float)kept, n);
+    return kept;
 }
 
 /* ------------------------------------------------------------------ */
@@ -98,14 +123,31 @@ void gl_accumulate_w(float *acc, float *wsum,
 #define GL_MERGE_MAXFLOATS  21568u   /* >= R_NP; the largest weighted body */
 static float gl_wsum[GL_MERGE_MAXFLOATS];
 
-void gl_merge_w(float *out, const float *const *models,
-                const float *const *weights, UW count, float eps, UW n)
+/* a weight vector is usable when every entry is sane and >= 0 */
+static BOOL gl_wt_sane(const float *wt, UW n)
 {
-    if (count == 0) return;
-    if (n > GL_MERGE_MAXFLOATS) return;        /* scratch bound (defensive) */
+    for (UW i = 0; i < n; i++) {
+        if (!gl_float_sane(wt[i])) return FALSE;
+#ifndef GL_SANE_OFF
+        if (wt[i] < 0.0f) return FALSE;
+#endif
+    }
+    return TRUE;
+}
+
+UW gl_merge_w(float *out, const float *const *models,
+              const float *const *weights, UW count, float eps, UW n)
+{
+    if (count == 0) return 0;
+    if (n > GL_MERGE_MAXFLOATS) return 0;      /* scratch bound (defensive) */
+    UW kept = 0;
+    for (UW k = 0; k < count; k++)
+        if (gl_weights_sane(models[k], n) && gl_wt_sane(weights[k], n)) kept++;
+    if (kept == 0) return 0;                   /* nobody sane: out untouched */
     for (UW i = 0; i < n; i++) { out[i] = 0.0f; gl_wsum[i] = 0.0f; }
     for (UW k = 0; k < count; k++)
-        gl_accumulate_w(out, gl_wsum, models[k], weights[k], n);
+        if (gl_weights_sane(models[k], n) && gl_wt_sane(weights[k], n))
+            gl_accumulate_w(out, gl_wsum, models[k], weights[k], n);
     /* normalize per-parameter by Σ wt + eps (denominator safety only).
      * The plain-mean FALLBACK for a parameter neither model trained is
      * delivered by the CALLER adding a uniform floor to each model's
@@ -115,6 +157,7 @@ void gl_merge_w(float *out, const float *const *models,
      * for every parameter, so the per-param SUM stays order-independent
      * ([wmerge-nocentral]); it only guards a literal all-zero weight. */
     for (UW i = 0; i < n; i++) out[i] /= (gl_wsum[i] + eps);
+    return kept;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2358,6 +2401,118 @@ void gl_g23_test(void)
     gp("[g23] ==== done ====\r\n");
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* ================================================================== */
+/* [gl-sane] #62-4 — a broken model must not poison the merge.          */
+/* gl_merge / gl_merge_w leave out, whole, a model holding NaN, inf or  */
+/* |w| > GL_WEIGHT_ABS_MAX (and a weight vector that is not finite and  */
+/* >= 0). With every model sane the result equals the pre-#62 arithmetic */
+/* bit for bit (the reference below is that old code, written out).     */
+/* Falsifier -DGL_SANE_OFF (no check): s1 s2 s3 s5 w1 w2 w3 go red.     */
+/* `dtr gossip sane`.                                                   */
+/* ================================================================== */
+#define GS_N  DTR_WEIGHT_FLOATS
+static float gs_m[4][GS_N], gs_wt[4][GS_N], gs_out[GS_N], gs_ref[GS_N];
+static float gs_bits(UW u) { union { UW u; float f; } b; b.u = u; return b.f; }
+static void gs_fill(void)
+{
+    for (UW k = 0; k < 4; k++)
+        for (UW i = 0; i < GS_N; i++) {
+            gs_m[k][i]  = (float)((INT)((i * 37u + k * 11u) % 101u) - 50) / 7.0f + 0.125f;
+            gs_wt[k][i] = (float)((i * 13u + k * 5u) % 17u) / 3.0f + 0.01f;
+        }
+}
+/* the pre-#62 gl_merge, written out */
+static void gs_old_mean(const float *const *m, UW c)
+{
+    for (UW i = 0; i < GS_N; i++) gs_ref[i] = 0.0f;
+    for (UW k = 0; k < c; k++) for (UW i = 0; i < GS_N; i++) gs_ref[i] += m[k][i];
+    float s = 1.0f / (float)c;
+    for (UW i = 0; i < GS_N; i++) gs_ref[i] *= s;
+}
+/* the pre-#62 gl_merge_w, written out (eps 1e-6) */
+static void gs_old_wmean(const float *const *m, const float *const *w, UW c)
+{
+    static float ws[GS_N];
+    for (UW i = 0; i < GS_N; i++) { gs_ref[i] = 0.0f; ws[i] = 0.0f; }
+    for (UW k = 0; k < c; k++)
+        for (UW i = 0; i < GS_N; i++) { gs_ref[i] += w[k][i] * m[k][i]; ws[i] += w[k][i]; }
+    for (UW i = 0; i < GS_N; i++) gs_ref[i] /= (ws[i] + 1e-6f);
+}
+/* out == ref element by element AND every element finite */
+static BOOL gs_same(void)
+{
+    for (UW i = 0; i < GS_N; i++) {
+        union { float f; UW u; } a, b; a.f = gs_out[i]; b.f = gs_ref[i];
+        if (a.u != b.u) return FALSE;
+        if ((a.u & 0x7F800000u) == 0x7F800000u) return FALSE;
+    }
+    return TRUE;
+}
+static INT gs_res(const char *name, BOOL ok)
+{
+    gp("[gl-sane] "); gp(name); gp(ok ? " PASS\r\n" : " FAIL\r\n");
+    return ok ? 0 : 1;
+}
+
+void gl_sane_test(void)
+{
+    INT red = 0; UW kept;
+    const float *m[4], *w[4];
+    gp("[gl-sane] ==== #62-4 broken weights in the merge (bound ");
+    gpd((UW)GL_WEIGHT_ABS_MAX); gp(") ====\r\n");
+
+    /* s0: three sane models -> the old arithmetic, bit for bit, kept 3 */
+    gs_fill(); m[0] = gs_m[0]; m[1] = gs_m[1]; m[2] = gs_m[2];
+    kept = gl_merge(gs_out, m, 3, GS_N); gs_old_mean(m, 3);
+    red += gs_res("s0-clean-same-bits", kept == 3 && gs_same());
+
+    /* s1..s3: model 2 broken at one index -> the mean of models 0 and 1 */
+    static const UW bad[3] = { 0x7FC00000u, 0x7F800000u, 0x7149F2CAu /* 1e30 */ };
+    static const char *bn[3] = { "s1-nan-left-out", "s2-inf-left-out", "s3-1e30-left-out" };
+    for (UW b = 0; b < 3; b++) {
+        gs_fill(); gs_m[2][7] = gs_bits(bad[b]);
+        m[0] = gs_m[0]; m[1] = gs_m[1]; m[2] = gs_m[2];
+        kept = gl_merge(gs_out, m, 3, GS_N); gs_old_mean(m, 2);
+        red += gs_res(bn[b], kept == 2 && gs_same());
+    }
+
+    /* s4: exactly the bound is sane (kept 3, old bits) */
+    gs_fill(); gs_m[1][3] = GL_WEIGHT_ABS_MAX; gs_m[2][4] = -GL_WEIGHT_ABS_MAX;
+    m[0] = gs_m[0]; m[1] = gs_m[1]; m[2] = gs_m[2];
+    kept = gl_merge(gs_out, m, 3, GS_N); gs_old_mean(m, 3);
+    red += gs_res("s4-bound-is-sane", kept == 3 && gs_same());
+
+    /* s5: every model broken -> out untouched, returns 0 */
+    gs_fill(); gs_m[0][0] = gs_bits(0x7FC00000u); gs_m[1][1] = gs_bits(0xFF800000u);
+    for (UW i = 0; i < GS_N; i++) gs_out[i] = 42.0f;
+    m[0] = gs_m[0]; m[1] = gs_m[1];
+    kept = gl_merge(gs_out, m, 2, GS_N);
+    { BOOL ok = (kept == 0); for (UW i = 0; i < GS_N; i++) if (gs_out[i] != 42.0f) ok = FALSE;
+      red += gs_res("s5-all-broken-untouched", ok); }
+
+    /* w0: weighted, three sane pairs -> the old arithmetic, bit for bit */
+    gs_fill();
+    for (UW k = 0; k < 3; k++) { m[k] = gs_m[k]; w[k] = gs_wt[k]; }
+    kept = gl_merge_w(gs_out, m, w, 3, 1e-6f, GS_N); gs_old_wmean(m, w, 3);
+    red += gs_res("w0-clean-same-bits", kept == 3 && gs_same());
+
+    /* w1: model 2 NaN; w2: weight 2 NaN; w3: weight 2 negative -> pairs 0,1 */
+    for (UW b = 0; b < 3; b++) {
+        gs_fill();
+        if (b == 0) gs_m[2][9]  = gs_bits(0x7FC00000u);
+        if (b == 1) gs_wt[2][9] = gs_bits(0x7FC00000u);
+        if (b == 2) gs_wt[2][9] = -5.0f;
+        for (UW k = 0; k < 3; k++) { m[k] = gs_m[k]; w[k] = gs_wt[k]; }
+        kept = gl_merge_w(gs_out, m, w, 3, 1e-6f, GS_N); gs_old_wmean(m, w, 2);
+        red += gs_res(b == 0 ? "w1-model-nan-left-out" :
+                      b == 1 ? "w2-weight-nan-left-out" : "w3-weight-negative-left-out",
+                      kept == 2 && gs_same());
+    }
+    gp(red ? "[gl-sane] RED\r\n" : "[gl-sane] ALL PASS\r\n");
+}
+#endif /* _TK_HOSTED_LIBC_ */
+
 void gl_cmd(const UB *args, UW len)
 {
     const UB *end = args + len;
@@ -2369,6 +2524,7 @@ void gl_cmd(const UB *args, UW len)
     if (gl_tok(p, end, "ceiling")) { gl_g23_test(); return; }  /* G23 node ceiling >32 */
 #ifdef _TK_HOSTED_LIBC_
     if (gl_tok(p, end, "scaling")) { scaling_self_test(); return; }  /* society-of-minds [scaling-*] cert */
+    if (gl_tok(p, end, "sane")) { gl_sane_test(); return; }          /* #62-4 [gl-sane] */
 #endif
     if (gl_tok(p, end, "guard")) {                            /* live guard score   */
         p += 5;

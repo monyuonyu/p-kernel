@@ -4961,6 +4961,9 @@ static void m_wait(const UB *p, const UB *end)
  * see the transport helpers; the verbs dispatch them here. */
 static void m_merge(void);
 #ifdef _TK_HOSTED_LIBC_
+static void r3_foldsane_test(void);   /* #62-4 [mw-sane] */
+#endif
+#ifdef _TK_HOSTED_LIBC_
 static void r3_mwguard_test(void);   /* Path W loop guard (mind mwguard) */
 #endif
 void r3_onemind_test(void);
@@ -5000,6 +5003,7 @@ void mind_cmd(const UB *args, UW len)
     else if (m_kw(&p, end, "lang"))  r3_lang_test();
     else if (m_kw(&p, end, "merge")) m_merge();                /* LM-10 M-b  */
 #ifdef _TK_HOSTED_LIBC_
+    else if (m_kw(&p, end, "foldsane")) r3_foldsane_test();   /* #62-4 */
     else if (m_kw(&p, end, "mwguard")) r3_mwguard_test();     /* Path W guard */
 #endif
     else if (m_kw(&p, end, "onemind")) r3_onemind_test();      /* LM-10 cert */
@@ -7533,6 +7537,101 @@ static void r3_mwguard_test(void)
 }
 #endif
 
+/* #62-4: add one source into the running sum mw_out (have = sources already
+ * in it) when its weights are sane; returns 1 if taken, 0 if refused. The
+ * arithmetic for sane sources is the pre-#62 one: out = first; out += next. */
+static INT mw_fold_take(const float *src, INT have)
+{
+    if (!gl_weights_sane(src, R_NP)) return 0;
+    if (have == 0) for (INT i = 0; i < R_NP; i++) mw_out[i]  = src[i];
+    else           for (INT i = 0; i < R_NP; i++) mw_out[i] += src[i];
+    return 1;
+}
+
+/* divide the running sum by the number of sources taken (>= 1) */
+static void mw_fold_finish(INT taken)
+{
+    float inv = 1.0f / (float)taken;
+    for (INT i = 0; i < R_NP; i++) mw_out[i] *= inv;
+}
+
+#ifdef _TK_HOSTED_LIBC_
+/* [mw-sane] #62-4 — the Path W fold (mw_fold_region) sums its sources itself
+ * (it does not call gl_merge), so it carries the same check through
+ * mw_fold_take. This drives mw_fold_take/mw_fold_finish exactly as
+ * mw_fold_region does and compares with gl_merge over the sane sources
+ * (values, not bits: 0.0f + -0.0f differs from -0.0f; the data has no -0).
+ * Falsifier -DGL_SANE_OFF: m1 m2 m3 go red. `mind foldsane`. Uses the
+ * mw_* scratch; the caller holds the mind_cmd gate (like `mind merge`). */
+static float fs_src[3][R_NP], fs_ref[R_NP];
+static INT fs_run(const INT *use, INT n, INT *taken_out)
+{   /* the mw_fold_region sequence: self first, then peers */
+    INT taken = mw_fold_take(fs_src[use[0]], 0), folded = 0;
+    for (INT k = 1; k < n; k++) {
+        if (!mw_fold_take(fs_src[use[k]], taken)) continue;
+        taken++; folded++;
+    }
+    *taken_out = taken;
+    if (folded == 0) return 0;
+    mw_fold_finish(taken);
+    return folded;
+}
+static BOOL fs_same(void)
+{
+    for (INT i = 0; i < R_NP; i++) {
+        union { float f; UW u; } a; a.f = mw_out[i];
+        if ((a.u & 0x7F800000u) == 0x7F800000u) return FALSE;
+        if (mw_out[i] != fs_ref[i]) return FALSE;
+    }
+    return TRUE;
+}
+static void fs_fill(void)
+{
+    for (INT k = 0; k < 3; k++)
+        for (INT i = 0; i < R_NP; i++)
+            fs_src[k][i] = (float)((INT)(((UW)i * 29u + (UW)k * 7u) % 97u) - 48) / 5.0f + 0.25f;
+}
+static INT fs_res(const char *n, BOOL ok)
+{
+    r_puts("[mw-sane] "); r_puts(n); r_puts(ok ? " PASS\r\n" : " FAIL\r\n");
+    return ok ? 0 : 1;
+}
+static void r3_foldsane_test(void)
+{
+    static const INT all[3] = { 0, 1, 2 };
+    INT red = 0, taken = 0, f;
+    union { UW u; float f; } nan_b; nan_b.u = 0x7FC00000u;
+    const float *g[3];
+    r_puts("[mw-sane] ==== #62-4 the Path W fold refuses broken weights ====\r\n");
+
+    /* m0: self + 2 sane peers == gl_merge of the three */
+    fs_fill(); g[0] = fs_src[0]; g[1] = fs_src[1]; g[2] = fs_src[2];
+    (void)gl_merge(fs_ref, g, 3, R_NP);
+    f = fs_run(all, 3, &taken);
+    red += fs_res("m0-clean-equals-gl_merge", f == 2 && taken == 3 && fs_same());
+
+    /* m1: peer 2 NaN -> the mean of self and peer 1 */
+    fs_fill(); fs_src[2][100] = nan_b.f;
+    g[0] = fs_src[0]; g[1] = fs_src[1]; (void)gl_merge(fs_ref, g, 2, R_NP);
+    f = fs_run(all, 3, &taken);
+    red += fs_res("m1-peer-nan-left-out", f == 1 && taken == 2 && fs_same());
+
+    /* m2: my own rw[] NaN -> the mean of the two peers */
+    fs_fill(); fs_src[0][5] = nan_b.f;
+    g[0] = fs_src[1]; g[1] = fs_src[2]; (void)gl_merge(fs_ref, g, 2, R_NP);
+    f = fs_run(all, 3, &taken);
+    red += fs_res("m2-self-nan-left-out", f == 2 && taken == 2 && fs_same());
+
+    /* m3: both peers broken (inf, 1e30) -> no fold (rw[] would stay) */
+    fs_fill(); { union { UW u; float f; } b; b.u = 0x7F800000u; fs_src[1][0] = b.f;
+                 b.u = 0x7149F2CAu; fs_src[2][R_NP - 1] = b.f; }
+    f = fs_run(all, 3, &taken);
+    red += fs_res("m3-broken-peers-no-fold", f == 0);
+
+    r_puts(red ? "[mw-sane] RED\r\n" : "[mw-sane] ALL PASS\r\n");
+}
+#endif /* _TK_HOSTED_LIBC_ */
+
 /* THE merge: fold {self} U {region peers with a NEWER epoch} via gl_merge at
  * n=R_NP (the no-central averager, XI.0 #1). Sets rw[] to the mean, bumps
  * merge_epoch, emits ONE EV_MERGE. Returns peers folded (0 = nobody new).
@@ -7552,7 +7651,13 @@ static INT mw_fold_region(void)
      * sources / count) — done incrementally because only one mw_peer buffer
      * is held; order-independent to float rounding (the [onemind-nocentral]
      * proof bounds |fwd-rev| at n=R_NP). */
-    for (INT i = 0; i < R_NP; i++) mw_out[i] = mw_self[i];   /* {self} */
+    /* #62-4: every source passes gl_weights_sane first (NaN / inf / |w| >
+     * GL_WEIGHT_ABS_MAX -> left out whole). My own rw[] too: a broken self
+     * is replaced by the mean of the sane peers. All sane -> the old sum,
+     * bit for bit (mw_fold_take). */
+    INT taken = mw_fold_take(mw_self, 0);            /* {self} */
+    if (!taken)
+        r_puts("[onemind] fold: my own rw[] is not finite/sane — left out of the mean\r\n");
     INT folded = 0;
 #ifdef _TK_HOSTED_LIBC_
     for (INT o = 0; o < MW_ROWS; o++) {             /* N2 7c 2: rows, wide too */
@@ -7568,15 +7673,19 @@ static INT mw_fold_region(void)
 #endif
         if (pe < 0) continue;                        /* dropped (partial)     */
         if (!mw_should_fold(o, (UW)pe)) continue;   /* stale (loop guard)    */
-        for (INT i = 0; i < R_NP; i++) mw_out[i] += mw_peer[i];
+        if (!mw_fold_take(mw_peer, taken)) {         /* #62-4 broken weights  */
+            r_puts("[onemind] fold: refused a peer's rw[] (not finite/sane) row ");
+            r_putdec((UW)o); r_puts("\r\n");
+            continue;
+        }
+        taken++;
         folded++;
     }
     if (folded == 0) {
         r_puts("[onemind] fold: no region peer with a newer epoch — rw[] unchanged\r\n");
         return 0;
     }
-    float inv = 1.0f / (float)(1 + folded);
-    for (INT i = 0; i < R_NP; i++) mw_out[i] *= inv;
+    mw_fold_finish(taken);
     r3_weights_set(mw_out);
     /* NOTE: a fold does NOT bump merge_epoch — the PUBLISHED epoch tracks local
      * CONSOLIDATION only (r3_consolidate_idle_round), so a peer's chunk-ids are
