@@ -451,6 +451,9 @@ static void merge_entry(const PFSD_REF_ENT *in)
 {
     if (in->name_len == 0 || in->name_len > PFS_NAME_MAX) return;
     if (in->seq == 0) return;
+    /* no object has that many versions: taken, the next save here would wrap to seq 0,
+     * and no node takes such a ref again */
+    if (in->seq > 0x7FF00000u) return;
     if (pd_local_name(in->name, in->name_len)) return;   /* never adopt a peer's ark/, self/, law/ */
 
     PFSD_REF *cur = ref_find(in->name, in->name_len);

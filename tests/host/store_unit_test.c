@@ -156,6 +156,14 @@ static void run(void)
     }
     check("dag: two saves of one name at once are two versions", !bad);
 
+    /* a peer's ref at the end of the count: the next own save still gets through */
+    PFSD_REF_ENT far = ref_find("s/n", 3)->e;
+    UW top = far.seq;
+    far.seq = 0xFFFFFFFFu; far.head[0] ^= 1;
+    merge_entry(&far);
+    pfs_dag_save(N("s/n"), "own", 3);
+    check("dag: a peer cannot bring a name to the end of its count", ref_find("s/n", 3)->e.seq == top + 1);
+
     /* a version further back than the walk */
     for (int i = 0; i < 40; i++) { char c[4]; sprintf(c, "v%d", i); pfs_dag_save(N("long"), c, (UW)strlen(c)); }
     for (int i = 40; i < 70; i++) { char c[4]; sprintf(c, "v%d", i % 40); pfs_dag_save(N("long"), c, (UW)strlen(c)); }
