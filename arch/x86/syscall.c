@@ -22,6 +22,7 @@
 #include "user_obj.h"     /* mailbox / msgbuf / pools: links in kernel memory */
 #include "userspace.h"    /* user_exec */
 #include "dproc.h"        /* dproc_exit_by_tid */
+#include "rendezvous.h"   /* knl_get_tskid_rdvno */
 #include "pk_nosw.h"
 #include "kdds.h"
 #include "edf.h"
@@ -266,13 +267,20 @@ static UW        pipe_gen;
 #define PIPE_IDX(fd)       (((fd) - PIPE_FD_BASE) / 2)
 #define IS_PIPE_WRITE(fd)  (((fd) - PIPE_FD_BASE) % 2 == 1)
 
+/* Made by the caller's program? */
+static BOOL pipe_mine(INT pi)
+{
+    return pipes[pi].in_use &&
+           pipes[pi].proc == user_proc_of(knl_ctxtsk->tskid);
+}
+
 /* A token of sem_data / sem_space normally stands for one byte.  Closing
  * one end posts one extra token to wake a waiter on the other end; it
  * finds no byte (no space) behind it, passes the token on and gives up. */
 static W pipe_write(INT pi, const UB *buf, W len)
 {
     PIPE_SLOT *p = &pipes[pi];
-    if (!p->in_use || !p->write_end_open) return -1;
+    if (!pipe_mine(pi) || !p->write_end_open) return -1;
     UW gen = p->gen;
     W  n   = 0;
     while (n < len) {
@@ -292,7 +300,7 @@ static W pipe_write(INT pi, const UB *buf, W len)
 static W pipe_read(INT pi, UB *buf, W len)
 {
     PIPE_SLOT *p = &pipes[pi];
-    if (!p->in_use || !p->read_end_open) return -1;
+    if (!pipe_mine(pi) || !p->read_end_open) return -1;
     UW gen = p->gen;
     W  n   = 0;
     while (n < len) {
@@ -409,6 +417,44 @@ ID user_proc_of(ID tid)
     return c ? c->proc : tid;
 }
 
+/* Is this a task of the caller's program (TSK_SELF, its main task, a child)? */
+static BOOL user_own_task(ID tid)
+{
+    return tid == TSK_SELF ||
+           user_proc_of(tid) == user_proc_of(knl_ctxtsk->tskid);
+}
+
+/* A topic handle opened by the caller's program (the kernel's have owner 0) */
+static BOOL user_own_topic(W h)
+{
+    return h >= 0 && h < KDDS_HANDLE_MAX && kdds_handles[h].open &&
+           kdds_handles[h].owner > 0 && user_own_task(kdds_handles[h].owner);
+}
+
+/*
+ * A system call on an ID the program gave: only on what the program itself
+ * created.  IDs are small numbers, so without this a program could delete the
+ * kernel's semaphores or suspend its tasks.  Refused IDs do not exist for the
+ * caller (E_NOEXS).  Check and call are one no-switch region: another task of
+ * the program must not delete the object (and the kernel reuse the ID) in
+ * between; a call that waits lets the others run as usual.
+ */
+#define ON_OWN(ok, call)                                                    \
+    ({ W r_ = (W)E_NOEXS;                                                   \
+       PK_NOSW_ENTER();                                                     \
+       if (ok) r_ = (W)(call);                                              \
+       PK_NOSW_LEAVE();                                                     \
+       r_; })
+#define ON_OBJ(kind, id, call)  ON_OWN(user_obj_mine(kind, (ID)(id)), call)
+#define ON_TASK(tid, call)      ON_OWN(user_own_task((ID)(tid)), call)
+
+/* Create an object and record its owner in one piece */
+#define NEW_OBJ(kind, call)                                                 \
+    ({ PK_NOSW_ENTER();                                                     \
+       W r_ = user_obj_own(kind, user_proc_of(knl_ctxtsk->tskid), call);    \
+       PK_NOSW_LEAVE();                                                     \
+       r_; })
+
 /* The caller's own child, not a handler task */
 static USR_TASK_CTX *user_own_child(ID tid)
 {
@@ -514,6 +560,16 @@ static ID user_child_create(UB kind, UW entry, void *exinf, INT pri)
 static void user_hdr_fire(void *exinf)
 {
     tk_sta_tsk((ID)(UW)exinf, 0);   /* E_OBJ: the last run is not over */
+}
+
+/* Does the cyclic / alarm handler belong to the caller's program? */
+static BOOL user_own_hdr(UB kind, ID hid)
+{
+    ID proc = user_proc_of(knl_ctxtsk->tskid);
+    for (INT i = 0; i < USR_TASK_MAX; i++)
+        if (usr_ctx[i].kind == kind && usr_ctx[i].hid == hid &&
+            usr_ctx[i].proc == proc) return hid > 0;
+    return FALSE;
 }
 
 /* Delete a handler of the caller's program */
@@ -653,6 +709,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
             return pipe_write(PIPE_IDX(arg0), (const UB *)buf, len);
         }
         if (!vfs_ready) return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
         return vfs_write(TO_VFS_FD(arg0), buf, (UW)len);
     }
 
@@ -678,6 +735,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         }
         if (IS_STD_FD(arg0)) return -1;
         if (!vfs_ready) return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
         return vfs_read(TO_VFS_FD(arg0), buf, (UW)len);
     }
 
@@ -690,6 +748,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         if (IS_STD_FD(arg0)) return 0;
         if (IS_PIPE_FD(arg0)) {
             BOOL wr = IS_PIPE_WRITE(arg0);
+            if (!pipe_mine(PIPE_IDX(arg0))) return -1;
             return pipe_close(PIPE_IDX(arg0), wr, !wr);
         }
         /* fd release via fs_ssy_call */
@@ -781,7 +840,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
             st->st_ino = 0; st->st_mtime = 0;
             return 0;
         }
-        if (!vfs_ready) return -1;
+        if (!vfs_ready || !fs_fd_mine(TO_VFS_FD(arg0))) return -1;
         st->st_mode  = S_IFREG;
         st->st_size  = vfs_fsize(TO_VFS_FD(arg0));
         st->st_ino   = 0;
@@ -933,7 +992,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         unsigned int mode = 0100644; /* S_IFREG | 0644 */
         if (IS_STD_FD(posix_fd)) {
             mode = 020000 | 0666; /* S_IFCHR */
-        } else if (!IS_PIPE_FD(posix_fd) && vfs_ready) {
+        } else if (!IS_PIPE_FD(posix_fd) && vfs_ready &&
+                   fs_fd_mine(TO_VFS_FD(posix_fd))) {
             sz = (UW)vfs_fsize(TO_VFS_FD(posix_fd));
         }
         ks->st_dev = 1; ks->__ino = 1; ks->st_ino = 1;
@@ -994,20 +1054,22 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         if (iovcnt > 0 && !user_range_ok(iov, (UW)iovcnt * sizeof(iovec_t)))
             return -1;
         for (INT i = 0; i < iovcnt; i++) {
-            if (!iov[i].base || iov[i].len == 0) continue;
+            iovec_t v = iov[i];         /* once: ring 3 can change it */
+            if (!v.base || v.len == 0) continue;
             /* ISO-USERPTR: each scatter buffer is read on the user's behalf. */
-            if (!user_range_ok(iov[i].base, iov[i].len))
+            if (!user_range_ok(v.base, v.len))
                 return total > 0 ? total : -1;
             W r;
             if (IS_STD_FD(posix_fd)) {
-                sio_send_frame((const UB *)iov[i].base, (INT)iov[i].len);
-                r = (W)iov[i].len;
+                sio_send_frame((const UB *)v.base, (INT)v.len);
+                r = (W)v.len;
             } else if (IS_PIPE_FD(posix_fd) && IS_PIPE_WRITE(posix_fd)) {
-                r = pipe_write(PIPE_IDX(posix_fd), (const UB *)iov[i].base,
-                               (W)iov[i].len);
+                r = pipe_write(PIPE_IDX(posix_fd), (const UB *)v.base,
+                               (W)v.len);
             } else {
-                if (!vfs_ready) return total > 0 ? total : -1;
-                r = (W)vfs_write(TO_VFS_FD(posix_fd), iov[i].base, (UW)iov[i].len);
+                if (!vfs_ready || !fs_fd_mine(TO_VFS_FD(posix_fd)))
+                    return total > 0 ? total : -1;
+                r = (W)vfs_write(TO_VFS_FD(posix_fd), v.base, (UW)v.len);
             }
             if (r < 0) return total > 0 ? total : r;
             total += r;
@@ -1131,7 +1193,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_STA_TSK: {
         /* arg0=tid, arg1=stacd */
-        return (W)tk_sta_tsk((ID)arg0, (INT)arg1);
+        return ON_OWN(user_own_child((ID)arg0) != NULL,
+                      tk_sta_tsk((ID)arg0, (INT)arg1));
     }
 
     case SYS_TK_EXT_TSK: {
@@ -1157,12 +1220,12 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_WUP_TSK: {
         /* arg0=tid */
-        return (W)tk_wup_tsk((ID)arg0);
+        return ON_TASK(arg0, tk_wup_tsk((ID)arg0));
     }
 
     case SYS_TK_CHG_PRI: {
         /* arg0=tid, arg1=new_priority */
-        return (W)tk_chg_pri((ID)arg0, (PRI)arg1);
+        return ON_TASK(arg0, tk_chg_pri((ID)arg0, (PRI)arg1));
     }
 
     case SYS_TK_CHG_SLT: {
@@ -1170,6 +1233,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         ID tid = (ID)arg0;
         if (tid == TSK_SELF) tid = knl_ctxtsk->tskid;
         if (tid < 1 || tid > CFN_MAX_TSKID) return (W)E_ID;
+        if (!user_own_task(tid)) return (W)E_NOEXS;
         INT ticks = ((INT)arg1 + 9) / 10;
         if (ticks < 1)   ticks = 1;
         if (ticks > 255) ticks = 255;
@@ -1196,7 +1260,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_TSK *out = (PK_REF_TSK *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RTSK rtsk;
-        W r = (W)tk_ref_tsk(tid, &rtsk);
+        W r = ON_TASK(tid, tk_ref_tsk(tid, &rtsk));
         if (r < 0) return r;
         TCB *tcb = get_tcb(tid);
         out->pri      = (INT)rtsk.tskpri;
@@ -1222,21 +1286,22 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         pk.sematr  = TA_TFIFO;  /* 0: FIFO queue, cnt>1 allowed without TA_WMUL */
         pk.isemcnt = upk->isemcnt;
         pk.maxsem  = upk->maxsem;
-        return (W)tk_cre_sem(&pk);
+        return NEW_OBJ(UO_SEM, tk_cre_sem(&pk));
     }
 
     case SYS_TK_DEL_SEM: {
-        return (W)tk_del_sem((ID)arg0);
+        return ON_OBJ(UO_SEM, arg0, user_obj_drop(UO_SEM, (ID)arg0));
     }
 
     case SYS_TK_SIG_SEM: {
         /* arg0=semid, arg1=cnt */
-        return (W)tk_sig_sem((ID)arg0, (INT)arg1);
+        return ON_OBJ(UO_SEM, arg0, tk_sig_sem((ID)arg0, (INT)arg1));
     }
 
     case SYS_TK_WAI_SEM: {
         /* arg0=semid, arg1=cnt, arg2=timeout_ms */
-        return (W)tk_wai_sem((ID)arg0, (INT)arg1, (TMO)arg2);
+        return ON_OBJ(UO_SEM, arg0,
+                      tk_wai_sem((ID)arg0, (INT)arg1, (TMO)arg2));
     }
 
     /* ------------------------------------------------------------- */
@@ -1253,21 +1318,21 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         pk.exinf   = upk->exinf;
         pk.flgatr  = TA_TFIFO | TA_WMUL;
         pk.iflgptn = upk->iflgptn;
-        return (W)tk_cre_flg(&pk);
+        return NEW_OBJ(UO_FLG, tk_cre_flg(&pk));
     }
 
     case SYS_TK_DEL_FLG: {
-        return (W)tk_del_flg((ID)arg0);
+        return ON_OBJ(UO_FLG, arg0, user_obj_drop(UO_FLG, (ID)arg0));
     }
 
     case SYS_TK_SET_FLG: {
         /* arg0=flgid, arg1=setptn */
-        return (W)tk_set_flg((ID)arg0, (UINT)arg1);
+        return ON_OBJ(UO_FLG, arg0, tk_set_flg((ID)arg0, (UINT)arg1));
     }
 
     case SYS_TK_CLR_FLG: {
         /* arg0=flgid, arg1=clrptn */
-        return (W)tk_clr_flg((ID)arg0, (UINT)arg1);
+        return ON_OBJ(UO_FLG, arg0, tk_clr_flg((ID)arg0, (UINT)arg1));
     }
 
     case SYS_TK_WAI_FLG: {
@@ -1275,12 +1340,14 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_WAI_FLG *pk = (PK_WAI_FLG *)(UW)arg0;
         if (!pk || !user_range_ok(pk, sizeof(*pk))) return -1;  /* ISO-USERPTR */
         UINT flgptn = 0;
-        W r = (W)tk_wai_flg(pk->flgid, pk->waiptn, pk->wfmode,
-                             &flgptn, pk->tmout);
+        ID    flgid = pk->flgid;        /* once: ring 3 can change *pk */
+        UINT *p_out = pk->p_flgptn;
+        W r = ON_OBJ(UO_FLG, flgid, tk_wai_flg(flgid, pk->waiptn, pk->wfmode,
+                                               &flgptn, pk->tmout));
         /* ISO-USERPTR: p_flgptn is a user out-pointer the kernel writes. */
-        if (pk->p_flgptn) {
-            if (!user_range_ok((void *)(UW)pk->p_flgptn, sizeof(UINT))) return -1;
-            *pk->p_flgptn = flgptn;
+        if (p_out) {
+            if (!user_range_ok(p_out, sizeof(UINT))) return -1;
+            *p_out = flgptn;
         }
         return r;
     }
@@ -1427,7 +1494,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = slot (returned by SYS_AI_SUBMIT), arg1 = timeout_ms */
         INT slot = (INT)arg0;
         if (slot < 0 || slot >= USR_AI_MAX) return -1;
-        if (!usr_ai[slot].in_use) return -1;
+        if (!usr_ai[slot].in_use ||
+            usr_ai[slot].proc != user_proc_of(knl_ctxtsk->tskid)) return -1;
 
         ER er = tk_wai_ai_job(usr_ai[slot].jid, (TMO)arg1);
 
@@ -1466,6 +1534,7 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = handle, arg1 = data ptr, arg2 = len */
         const void *data = (const void *)(UW)arg1;
         if (!data || !user_range_ok(data, (UW)arg2)) return -1;  /* ISO-USERPTR (read) */
+        if (!user_own_topic(arg0)) return (W)E_NOEXS;
         return kdds_pub(arg0, data, arg2);
     }
 
@@ -1473,14 +1542,17 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_TOPIC_SUB* */
         PK_TOPIC_SUB *pk = (PK_TOPIC_SUB *)(UW)arg0;
         if (!pk || !user_range_ok(pk, sizeof(*pk))) return -1;  /* ISO-USERPTR */
-        void *buf = (void *)(UW)pk->buf_ptr;
+        PK_TOPIC_SUB k = *pk;           /* once: ring 3 can change *pk */
+        void *buf = (void *)(UW)k.buf_ptr;
         /* ISO-USERPTR: kdds_sub WRITES up to buflen bytes into buf. */
-        if (!buf || !user_range_ok(buf, (UW)pk->buflen)) return -1;
-        return kdds_sub(pk->handle, buf, pk->buflen, pk->timeout_ms);
+        if (!buf || !user_range_ok(buf, (UW)k.buflen)) return -1;
+        if (!user_own_topic(k.handle)) return (W)E_NOEXS;
+        return kdds_sub(k.handle, buf, k.buflen, k.timeout_ms);
     }
 
     case SYS_TOPIC_CLOSE: {
         /* arg0 = handle */
+        if (!user_own_topic(arg0)) return (W)E_NOEXS;
         kdds_close(arg0);
         return 0;
     }
@@ -1526,18 +1598,18 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         pk.exinf   = NULL;
         pk.mtxatr  = (ATR)upk->mtxatr;
         pk.ceilpri = (PRI)upk->ceilpri;
-        return (W)tk_cre_mtx(&pk);
+        return NEW_OBJ(UO_MTX, tk_cre_mtx(&pk));
     }
 
     case SYS_TK_DEL_MTX:
-        return (W)tk_del_mtx((ID)arg0);
+        return ON_OBJ(UO_MTX, arg0, user_obj_drop(UO_MTX, (ID)arg0));
 
     case SYS_TK_LOC_MTX:
         /* arg0=mtxid, arg1=tmout_ms */
-        return (W)tk_loc_mtx((ID)arg0, (TMO)arg1);
+        return ON_OBJ(UO_MTX, arg0, tk_loc_mtx((ID)arg0, (TMO)arg1));
 
     case SYS_TK_UNL_MTX:
-        return (W)tk_unl_mtx((ID)arg0);
+        return ON_OBJ(UO_MTX, arg0, tk_unl_mtx((ID)arg0));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: mailbox                                      */
@@ -1549,19 +1621,21 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_TK_DEL_MBX:
-        return user_obj_del_mbx((ID)arg0);
+        return ON_OBJ(UO_MBX, arg0, user_obj_del_mbx((ID)arg0));
 
     case SYS_TK_SND_MBX:
         /* arg0=mbxid, arg1=T_MSG* */
         /* ISO-USERPTR: checked there; nothing is linked into user memory. */
-        return user_obj_snd_mbx((ID)arg0, (void *)(UW)arg1);
+        return ON_OBJ(UO_MBX, arg0,
+                      user_obj_snd_mbx((ID)arg0, (void *)(UW)arg1));
 
     case SYS_TK_RCV_MBX: {
         /* arg0=mbxid, arg1=T_MSG** (out), arg2=tmout_ms */
         void *msg = NULL;
         /* ISO-USERPTR: arg1 is a user out-pointer the kernel writes. */
         if (!user_range_ok((void *)(UW)arg1, sizeof(T_MSG *))) return -1;
-        W er = user_obj_rcv_mbx((ID)arg0, &msg, (TMO)arg2);
+        W er = ON_OBJ(UO_MBX, arg0,
+                      user_obj_rcv_mbx((ID)arg0, &msg, (TMO)arg2));
         if (er < E_OK) return er;
         *(void **)(UW)arg1 = msg;
         return 0;
@@ -1581,23 +1655,25 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_TK_DEL_MBF:
-        return user_obj_del_mbf((ID)arg0);
+        return ON_OBJ(UO_MBF, arg0, user_obj_del_mbf((ID)arg0));
 
     case SYS_TK_SND_MBF: {
         /* arg0 = PK_SND_MBF* (mbfid, msg_ptr, msgsz, tmout) */
         PK_SND_MBF *upk = (PK_SND_MBF *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
         /* ISO-USERPTR: msg_ptr is a user buffer read by the kernel. */
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, (UW)upk->msgsz)) return -1;
-        return (W)tk_snd_mbf((ID)upk->mbfid,
-                               (void *)(UW)upk->msg_ptr,
-                               (INT)upk->msgsz, (TMO)upk->tmout);
+        PK_SND_MBF k = *upk;            /* once: ring 3 can change *upk */
+        if (!user_range_ok((void *)(UW)k.msg_ptr, (UW)k.msgsz)) return -1;
+        return ON_OBJ(UO_MBF, k.mbfid,
+                      tk_snd_mbf((ID)k.mbfid, (void *)(UW)k.msg_ptr,
+                                 (INT)k.msgsz, (TMO)k.tmout));
     }
 
     case SYS_TK_RCV_MBF:
         /* arg0=mbfid, arg1=buf_ptr, arg2=tmout_ms — returns received size.
          * ISO-USERPTR: buf_ptr must have room for the largest message. */
-        return user_obj_rcv_mbf((ID)arg0, (void *)(UW)arg1, (TMO)arg2);
+        return ON_OBJ(UO_MBF, arg0,
+                      user_obj_rcv_mbf((ID)arg0, (void *)(UW)arg1, (TMO)arg2));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: variable memory pool                         */
@@ -1613,15 +1689,17 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_TK_DEL_MPL:
-        return user_obj_del_mpl((ID)arg0);
+        return ON_OBJ(UO_MPL, arg0, user_obj_del_mpl((ID)arg0));
 
     case SYS_TK_GET_MPL:
         /* arg0=mplid, arg1=blksz, arg2=tmout_ms — returns block ptr or err */
-        return user_obj_get_mpl((ID)arg0, (W)arg1, (TMO)arg2);
+        return ON_OBJ(UO_MPL, arg0,
+                      user_obj_get_mpl((ID)arg0, (W)arg1, (TMO)arg2));
 
     case SYS_TK_REL_MPL:
         /* arg0=mplid, arg1=blk_ptr (a block GET_MPL handed back) */
-        return user_obj_rel_mpl((ID)arg0, (void *)(UW)arg1);
+        return ON_OBJ(UO_MPL, arg0,
+                      user_obj_rel_mpl((ID)arg0, (void *)(UW)arg1));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: fixed memory pool                            */
@@ -1637,15 +1715,16 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_TK_DEL_MPF:
-        return user_obj_del_mpf((ID)arg0);
+        return ON_OBJ(UO_MPF, arg0, user_obj_del_mpf((ID)arg0));
 
     case SYS_TK_GET_MPF:
         /* arg0=mpfid, arg1=tmout_ms — returns block ptr or err */
-        return user_obj_get_mpf((ID)arg0, (TMO)arg1);
+        return ON_OBJ(UO_MPF, arg0, user_obj_get_mpf((ID)arg0, (TMO)arg1));
 
     case SYS_TK_REL_MPF:
         /* arg0=mpfid, arg1=blf_ptr (a block GET_MPF handed back) */
-        return user_obj_rel_mpf((ID)arg0, (void *)(UW)arg1);
+        return ON_OBJ(UO_MPF, arg0,
+                      user_obj_rel_mpf((ID)arg0, (void *)(UW)arg1));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: cyclic handler                               */
@@ -1679,10 +1758,10 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         return user_hdr_delete(UC_CYC, (ID)arg0);
 
     case SYS_TK_STA_CYC:
-        return (W)tk_sta_cyc((ID)arg0);
+        return ON_OWN(user_own_hdr(UC_CYC, (ID)arg0), tk_sta_cyc((ID)arg0));
 
     case SYS_TK_STP_CYC:
-        return (W)tk_stp_cyc((ID)arg0);
+        return ON_OWN(user_own_hdr(UC_CYC, (ID)arg0), tk_stp_cyc((ID)arg0));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: alarm handler                                */
@@ -1715,10 +1794,11 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TK_STA_ALM:
         /* arg0=almid, arg1=almtim_ms */
-        return (W)tk_sta_alm((ID)arg0, (RELTIM)arg1);
+        return ON_OWN(user_own_hdr(UC_ALM, (ID)arg0),
+                      tk_sta_alm((ID)arg0, (RELTIM)arg1));
 
     case SYS_TK_STP_ALM:
-        return (W)tk_stp_alm((ID)arg0);
+        return ON_OWN(user_own_hdr(UC_ALM, (ID)arg0), tk_stp_alm((ID)arg0));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: task supplement                              */
@@ -1734,22 +1814,22 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
     }
 
     case SYS_TK_SUS_TSK:
-        return (W)tk_sus_tsk((ID)arg0);
+        return ON_TASK(arg0, tk_sus_tsk((ID)arg0));
 
     case SYS_TK_RSM_TSK:
-        return (W)tk_rsm_tsk((ID)arg0);
+        return ON_TASK(arg0, tk_rsm_tsk((ID)arg0));
 
     case SYS_TK_FRSM_TSK:
-        return (W)tk_frsm_tsk((ID)arg0);
+        return ON_TASK(arg0, tk_frsm_tsk((ID)arg0));
 
     case SYS_TK_REL_WAI:
-        return (W)tk_rel_wai((ID)arg0);
+        return ON_TASK(arg0, tk_rel_wai((ID)arg0));
 
     case SYS_TK_GET_TID:
         return (W)tk_get_tid();
 
     case SYS_TK_CAN_WUP:
-        return (W)tk_can_wup((ID)arg0);
+        return ON_TASK(arg0, tk_can_wup((ID)arg0));
 
     /* ------------------------------------------------------------- */
     /* T-Kernel native: ref APIs                                     */
@@ -1759,8 +1839,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_SEM *out = (PK_REF_SEM *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RSEM rsem;
-        ER er = tk_ref_sem((ID)arg0, &rsem);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_SEM, arg0, tk_ref_sem((ID)arg0, &rsem));
+        if (er < E_OK) return er;
         out->wtsk   = (W)rsem.wtsk;
         out->semcnt = (W)rsem.semcnt;
         return 0;
@@ -1770,8 +1850,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_FLG *out = (PK_REF_FLG *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RFLG rflg;
-        ER er = tk_ref_flg((ID)arg0, &rflg);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_FLG, arg0, tk_ref_flg((ID)arg0, &rflg));
+        if (er < E_OK) return er;
         out->wtsk   = (W)rflg.wtsk;
         out->flgptn = (UW)rflg.flgptn;
         return 0;
@@ -1781,8 +1861,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_MTX *out = (PK_REF_MTX *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RMTX rmtx;
-        ER er = tk_ref_mtx((ID)arg0, &rmtx);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_MTX, arg0, tk_ref_mtx((ID)arg0, &rmtx));
+        if (er < E_OK) return er;
         out->htsk = (W)rmtx.htsk;
         out->wtsk = (W)rmtx.wtsk;
         return 0;
@@ -1792,8 +1872,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_MBX *out = (PK_REF_MBX *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RMBX rmbx;
-        ER er = tk_ref_mbx((ID)arg0, &rmbx);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_MBX, arg0, tk_ref_mbx((ID)arg0, &rmbx));
+        if (er < E_OK) return er;
         out->wtsk = (W)rmbx.wtsk;
         return 0;
     }
@@ -1802,8 +1882,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_MBF *out = (PK_REF_MBF *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RMBF rmbf;
-        ER er = tk_ref_mbf((ID)arg0, &rmbf);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_MBF, arg0, tk_ref_mbf((ID)arg0, &rmbf));
+        if (er < E_OK) return er;
         out->wtsk    = (W)rmbf.wtsk;
         out->stsk    = (W)rmbf.stsk;
         out->msgsz   = (W)rmbf.msgsz;
@@ -1816,8 +1896,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_MPL *out = (PK_REF_MPL *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RMPL rmpl;
-        ER er = tk_ref_mpl((ID)arg0, &rmpl);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_MPL, arg0, tk_ref_mpl((ID)arg0, &rmpl));
+        if (er < E_OK) return er;
         out->wtsk  = (W)rmpl.wtsk;
         out->frsz  = (W)rmpl.frsz;
         out->maxsz = (W)rmpl.maxsz;
@@ -1828,8 +1908,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_MPF *out = (PK_REF_MPF *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RMPF rmpf;
-        ER er = tk_ref_mpf((ID)arg0, &rmpf);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_MPF, arg0, tk_ref_mpf((ID)arg0, &rmpf));
+        if (er < E_OK) return er;
         out->wtsk   = (W)rmpf.wtsk;
         out->frbcnt = (W)rmpf.frbcnt;
         return 0;
@@ -1839,8 +1919,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_CYC *out = (PK_REF_CYC *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RCYC rcyc;
-        ER er = tk_ref_cyc((ID)arg0, &rcyc);
-        if (er < E_OK) return (W)er;
+        W er = ON_OWN(user_own_hdr(UC_CYC, (ID)arg0), tk_ref_cyc((ID)arg0, &rcyc));
+        if (er < E_OK) return er;
         out->lfttim_ms = (W)rcyc.lfttim;
         out->cycstat   = (UW)rcyc.cycstat;
         return 0;
@@ -1850,8 +1930,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_REF_ALM *out = (PK_REF_ALM *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RALM ralm;
-        ER er = tk_ref_alm((ID)arg0, &ralm);
-        if (er < E_OK) return (W)er;
+        W er = ON_OWN(user_own_hdr(UC_ALM, (ID)arg0), tk_ref_alm((ID)arg0, &ralm));
+        if (er < E_OK) return er;
         out->lfttim_ms = (W)ralm.lfttim;
         out->almstat   = (UW)ralm.almstat;
         return 0;
@@ -1890,46 +1970,50 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         pk.poratr  = (ATR)upk->poratr;
         pk.maxcmsz = (INT)upk->maxcmsz;
         pk.maxrmsz = (INT)upk->maxrmsz;
-        return (W)tk_cre_por(&pk);
+        return NEW_OBJ(UO_POR, tk_cre_por(&pk));
     }
 
     case SYS_TK_DEL_POR:
-        return (W)tk_del_por((ID)arg0);
+        return ON_OBJ(UO_POR, arg0, user_obj_drop(UO_POR, (ID)arg0));
 
     case SYS_TK_CAL_POR: {
         /* arg0 = PK_CAL_POR* */
         PK_CAL_POR *upk = (PK_CAL_POR *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
+        PK_CAL_POR k = *upk;            /* once: ring 3 can change *upk */
         /* ISO-USERPTR: msg_ptr is a user call-message buffer; the reply (up
          * to the port's maxrmsz) is written back into it. */
         T_RPOR rpor;
-        ER er = tk_ref_por((ID)upk->porid, &rpor);
-        if (er < E_OK) return (W)er;
-        UW need = ((UW)upk->cmsgsz > (UW)rpor.maxrmsz)
-                  ? (UW)upk->cmsgsz : (UW)rpor.maxrmsz;
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, need)) return -1;
-        return (W)tk_cal_por((ID)upk->porid, (UINT)upk->calptn,
-                              (void *)(UW)upk->msg_ptr,
-                              (INT)upk->cmsgsz, (TMO)upk->tmout);
+        W er = ON_OBJ(UO_POR, k.porid, tk_ref_por((ID)k.porid, &rpor));
+        if (er < E_OK) return er;
+        UW need = ((UW)k.cmsgsz > (UW)rpor.maxrmsz)
+                  ? (UW)k.cmsgsz : (UW)rpor.maxrmsz;
+        if (!user_range_ok((void *)(UW)k.msg_ptr, need)) return -1;
+        return ON_OBJ(UO_POR, k.porid,
+                      tk_cal_por((ID)k.porid, (UINT)k.calptn,
+                                 (void *)(UW)k.msg_ptr,
+                                 (INT)k.cmsgsz, (TMO)k.tmout));
     }
 
     case SYS_TK_ACP_POR: {
         /* arg0 = PK_ACP_POR* */
         PK_ACP_POR *upk = (PK_ACP_POR *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
+        PK_ACP_POR k = *upk;            /* once: ring 3 can change *upk */
         /* ISO-USERPTR: msg_ptr receives the accepted call message (kernel
          * writes up to the port's maxcmsz). */
         T_RPOR rpor;
-        ER er = tk_ref_por((ID)upk->porid, &rpor);
-        if (er < E_OK) return (W)er;
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, (UW)rpor.maxcmsz)) return -1;
+        W er = ON_OBJ(UO_POR, k.porid, tk_ref_por((ID)k.porid, &rpor));
+        if (er < E_OK) return er;
+        if (!user_range_ok((void *)(UW)k.msg_ptr, (UW)rpor.maxcmsz)) return -1;
         RNO rdvno = 0;
-        W r = (W)tk_acp_por((ID)upk->porid, (UINT)upk->acpptn,
-                              &rdvno, (void *)(UW)upk->msg_ptr,
-                              (TMO)upk->tmout);
-        if (upk->p_rdvno) {
-            if (!user_range_ok((void *)(UW)upk->p_rdvno, sizeof(RNO))) return -1;
-            *(RNO *)(UW)upk->p_rdvno = rdvno;
+        W r = ON_OBJ(UO_POR, k.porid,
+                     tk_acp_por((ID)k.porid, (UINT)k.acpptn,
+                                &rdvno, (void *)(UW)k.msg_ptr,
+                                (TMO)k.tmout));
+        if (k.p_rdvno) {
+            if (!user_range_ok((void *)(UW)k.p_rdvno, sizeof(RNO))) return -1;
+            *(RNO *)(UW)k.p_rdvno = rdvno;
         }
         return r;
     }
@@ -1938,18 +2022,21 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         /* arg0 = PK_FWD_POR* */
         PK_FWD_POR *upk = (PK_FWD_POR *)(UW)arg0;
         if (!upk || !user_range_ok(upk, sizeof(*upk))) return -1;  /* ISO-USERPTR */
+        PK_FWD_POR k = *upk;            /* once: ring 3 can change *upk */
         /* ISO-USERPTR: msg_ptr is a user call-message buffer (read). */
-        if (!user_range_ok((void *)(UW)upk->msg_ptr, (UW)upk->cmsgsz)) return -1;
-        return (W)tk_fwd_por((ID)upk->porid, (UINT)upk->calptn,
-                               (RNO)upk->rdvno,
-                               (void *)(UW)upk->msg_ptr,
-                               (INT)upk->cmsgsz);
+        if (!user_range_ok((void *)(UW)k.msg_ptr, (UW)k.cmsgsz)) return -1;
+        /* the number names the calling task: it must be one of ours too */
+        if (!user_own_task(knl_get_tskid_rdvno((RNO)k.rdvno))) return (W)E_OBJ;
+        return ON_OBJ(UO_POR, k.porid,
+                      tk_fwd_por((ID)k.porid, (UINT)k.calptn, (RNO)k.rdvno,
+                                 (void *)(UW)k.msg_ptr, (INT)k.cmsgsz));
     }
 
     case SYS_TK_RPL_RDV:
         /* arg0=rdvno, arg1=msg_ptr, arg2=rmsgsz */
         /* ISO-USERPTR: msg_ptr is a user reply buffer (read). */
         if (!user_range_ok((void *)(UW)arg1, (UW)arg2)) return -1;
+        if (!user_own_task(knl_get_tskid_rdvno((RNO)arg0))) return (W)E_OBJ;
         return (W)tk_rpl_rdv((RNO)arg0, (void *)(UW)arg1, (INT)arg2);
 
     /* ------------------------------------------------------------- */
@@ -1993,8 +2080,8 @@ W syscall_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_RPOR *out = (PK_RPOR *)(UW)arg1;
         if (!out || !user_range_ok(out, sizeof(*out))) return -1;  /* ISO-USERPTR */
         T_RPOR rpor;
-        ER er = tk_ref_por((ID)arg0, &rpor);
-        if (er < E_OK) return (W)er;
+        W er = ON_OBJ(UO_POR, arg0, tk_ref_por((ID)arg0, &rpor));
+        if (er < E_OK) return er;
         out->wtsk    = (W)rpor.wtsk;
         out->atsk    = (W)rpor.atsk;
         out->maxcmsz = (W)rpor.maxcmsz;

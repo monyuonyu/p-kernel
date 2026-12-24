@@ -21,7 +21,7 @@
 
 #include "kernel.h"
 
-/* カーネルイメージ終端（boot/x86/kernel.ld が定義） */
+/* カーネルの .bss・.noinit の終端（boot/x86/kernel.ld が定義） */
 IMPORT UB _kernel_end[];
 
 /*

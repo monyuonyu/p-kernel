@@ -1,10 +1,12 @@
 /*
  *  user_obj.c (x86)
- *  Mailboxes, message buffers and memory pools of ring-3 programs,
- *  with their bookkeeping in kernel memory (see user_obj.h)
+ *  T-Kernel objects of ring-3 programs: who owns them, and mailboxes,
+ *  message buffers and memory pools with their bookkeeping in kernel
+ *  memory (see user_obj.h)
  */
 
 #include "kernel.h"
+#include "task.h"
 #include "user_obj.h"
 #include "user_range.h"
 #include "pk_nosw.h"   /* look-up + call in one piece: ring-3 tasks may race */
@@ -12,8 +14,7 @@
 
 IMPORT void *knl_Imalloc(W size);
 IMPORT void  knl_Ifree(void *ptr);
-
-enum { UO_FREE = 0, UO_BUSY, UO_MBX, UO_MBF, UO_MPL, UO_MPF };
+IMPORT ID    user_proc_of(ID tid);     /* syscall.c */
 
 typedef struct {
     UB   kind;
@@ -125,11 +126,68 @@ W user_obj_del_mbf(ID id) { return uo_del(UO_MBF, id); }
 W user_obj_del_mpl(ID id) { return uo_del(UO_MPL, id); }
 W user_obj_del_mpf(ID id) { return uo_del(UO_MPF, id); }
 
+/* ----------------------------------------------------------------- */
+/* Owners of semaphores, event flags, mutexes and ports               */
+/* ----------------------------------------------------------------- */
+
+/* Main task of the program that created the object, 0 = the kernel's */
+static ID sem_proc[CFN_MAX_SEMID + 1];
+static ID flg_proc[CFN_MAX_FLGID + 1];
+static ID mtx_proc[CFN_MAX_MTXID + 1];
+static ID por_proc[CFN_MAX_PORID + 1];
+
+static ID *own_slot(UB kind, ID id)
+{
+    static const struct { ID *proc; ID max; } tab[] = {
+        { sem_proc, CFN_MAX_SEMID }, { flg_proc, CFN_MAX_FLGID },
+        { mtx_proc, CFN_MAX_MTXID }, { por_proc, CFN_MAX_PORID },
+    };
+    if (kind < UO_SEM || kind > UO_POR) return NULL;
+    if (id < 1 || id > tab[kind - UO_SEM].max) return NULL;
+    return &tab[kind - UO_SEM].proc[id];
+}
+
+W user_obj_own(UB kind, ID proc, ID id)
+{
+    ID *p = own_slot(kind, id);
+    if (p) *p = proc;           /* id is an error code otherwise */
+    return (W)id;
+}
+
+BOOL user_obj_mine(UB kind, ID id)
+{
+    ID me = user_proc_of(knl_ctxtsk->tskid);
+    if (kind >= UO_SEM) {
+        ID *p = own_slot(kind, id);
+        return p != NULL && *p == me;
+    }
+    UOBJ *o = uo_find(kind, id);
+    return o != NULL && o->proc == me;
+}
+
+W user_obj_drop(UB kind, ID id)
+{
+    ID *p = own_slot(kind, id);
+    if (!p) return (W)E_NOEXS;
+    *p = 0;                     /* first: the ID is free again right after */
+    switch (kind) {
+    case UO_SEM: return (W)tk_del_sem(id);
+    case UO_FLG: return (W)tk_del_flg(id);
+    case UO_MTX: return (W)tk_del_mtx(id);
+    default:     return (W)tk_del_por(id);
+    }
+}
+
 void user_obj_teardown(ID proc)
 {
     for (INT i = 0; i < UOBJ_MAX; i++)
         if (uobj[i].kind > UO_BUSY && uobj[i].proc == proc)
             uo_delete(&uobj[i]);
+    for (UB kind = UO_SEM; kind <= UO_POR; kind++) {
+        ID *p;
+        for (ID id = 1; (p = own_slot(kind, id)) != NULL; id++)
+            if (*p == proc) user_obj_drop(kind, id);
+    }
 }
 
 /* ----------------------------------------------------------------- */

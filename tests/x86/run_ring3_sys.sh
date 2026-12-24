@@ -11,6 +11,10 @@
 #     headers, message buffers and pools never becomes a kernel pointer
 #   - pipes, lseek, dup, mmap2, AI jobs do not leak and return what they say
 #   - DS/ES survive system calls and interrupts
+#   - a program reaches only the tasks, semaphores, flags, mutexes, topics and
+#     files it made itself, and those are deleted when it ends
+#   - it can write to all of its memory without hitting the kernel's
+#   - a UDP socket (second boot, port R3_PORT) queues what arrives unread
 # exit 0 = all green, 1 = a check failed, 2 = no build / no boot
 # ---------------------------------------------------------------------------
 set -u
@@ -19,7 +23,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 USER="$ROOT/userland/x86"
 CC="${CROSS-i686-linux-gnu-}gcc"
 WORK="$(mktemp -d)"
-trap '[ -n "${R3_KEEP:-}" ] && cp "$WORK/serial.log" "$R3_KEEP" 2>/dev/null; rm -rf "$WORK"' EXIT
+trap '[ -n "${R3_KEEP:-}" ] && cat "$WORK"/serial*.log > "$R3_KEEP" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 SAMPLES="02_rtos/01_rtos_task/rtos_task 02_rtos/02_rtos_sync/rtos_sync
  02_rtos/03_mutex/mutex 02_rtos/04_task_ext/task_ext 03_ipc/01_mailbox/mailbox
@@ -45,4 +49,4 @@ for s in $SAMPLES; do
     elf "$ROOT/samples/$s.c" "$WORK/$(basename "$s").elf" || exit 2
     LIST="$LIST $WORK/$(basename "$s").elf"
 done
-timeout -k 5 420 python3 "$HERE/ring3_sys.py" "$KERNEL" "$WORK" "$WORK/probe.elf" $LIST
+timeout -k 5 420 python3 "$HERE/ring3_sys.py" "$KERNEL" "$WORK" "${R3_PORT:-31400}" "$WORK/probe.elf" $LIST

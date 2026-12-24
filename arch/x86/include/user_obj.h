@@ -16,9 +16,24 @@
  *
  *  `proc` is the main task of the program; user_obj_teardown() deletes
  *  what a program leaves behind.  IDs not created here are refused.
+ *
+ *  Semaphores, event flags, mutexes and rendezvous ports keep nothing in
+ *  user memory; for them only the owner is recorded (user_obj_own).  The
+ *  kernel's own objects have no owner, so ring 3 cannot reach them: the
+ *  system calls ask user_obj_mine() before they use an ID (syscall.c).
  */
 #pragma once
 #include "kernel.h"
+
+enum { UO_FREE = 0, UO_BUSY, UO_MBX, UO_MBF, UO_MPL, UO_MPF,
+       UO_SEM, UO_FLG, UO_MTX, UO_POR };
+
+/* Record what tk_cre_sem / flg / mtx / por returned; hands it on */
+W    user_obj_own(UB kind, ID proc, ID id);
+/* Was the object created by the program of the calling task? (any kind) */
+BOOL user_obj_mine(UB kind, ID id);
+/* Delete an owned UO_SEM / UO_FLG / UO_MTX / UO_POR */
+W    user_obj_drop(UB kind, ID id);
 
 W    user_obj_cre_mbx(ID proc, ATR atr);
 W    user_obj_snd_mbx(ID id, void *umsg);

@@ -15,10 +15,10 @@
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 #ifdef _X86_PC_
-/* The image ends where .bss begins (linker.ld): start.S clears .bss itself.
+/* The image ends behind .data (linker.ld): start.S clears .bss itself.
  * With .bss (16 MB, kload_buf in it) the push never fitted any receiver. */
-IMPORT UB __bss_start[];
-#define KLOAD_IMAGE_END  __bss_start
+IMPORT UB __image_end[];
+#define KLOAD_IMAGE_END  __image_end
 #else
 IMPORT UB _kernel_end[];   /* linker.ld で定義 */
 #define KLOAD_IMAGE_END  _kernel_end

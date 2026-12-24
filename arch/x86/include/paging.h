@@ -3,14 +3,16 @@
  *  Per-process address-space isolation using IA-32e 2MB huge-page tables
  *
  *  Memory layout (2MB huge pages):
- *    PD[0]  0x000000–0x1FFFFF  legacy/BIOS + kernel BSS   U/S=0  kernel only
- *    PD[1]  0x200000–0x3FFFFF  (reserved / unmapped)      U/S=0  kernel only
- *    PD[2]  0x400000–0x5FFFFF  user code + user stack      U/S=1  in proc CR3
- *    PD[3+] device/extended kernel                         U/S=0  kernel only
+ *    PD[0]  0x000000–0x1FFFFF  legacy/BIOS + kernel image  U/S=0  kernel only
+ *    PD[1]  0x200000–0x3FFFFF  (room for the image)        U/S=0  kernel only
+ *    PD[2..7]   0x400000–0xFFFFFF    user region A         U/S=1  in proc CR3
+ *    PD[8..31]  0x1000000–0x3FFFFFF  kernel .bss + heap    U/S=0  kernel only
+ *    PD[64..71] 0x8000000–0x8FFFFFF  user region B         U/S=1  in proc CR3
  *
- *  User ELF is linked at 0x400000 (user.ld).
- *  Initial user ESP = USER_STACK_TOP = 0x600000 (defined in gdt_user.h);
- *  stack grows down into 0x5F0000–0x5FFFFF — still within PD[2].
+ *  VA == PA, so a user region must hold nothing of the kernel: linker.ld
+ *  puts .bss (and with it the heap) above region A.
+ *  User ELF is linked at 0x400000 (user.ld), its stack ends at
+ *  USER_STACK_TOP (gdt_user.h).
  */
 #pragma once
 #include "kernel.h"
@@ -29,9 +31,9 @@ void paging_init(void);
 /*
  * paging_proc_create()
  *   Allocate a new set of page tables for a user process.
- *   Copies the kernel PD (all U/S=0) and grants U/S=1 for PD[2]
- *   (0x400000–0x5FFFFF) so the user ELF code and stack are accessible
- *   from ring-3.
+ *   Copies the kernel PD (all U/S=0) and grants U/S=1 for the two
+ *   user regions so the user ELF code, heap and stack are accessible from
+ *   ring-3.
  *   Returns the physical address of the new PML4 (= process CR3),
  *   or 0 on allocation failure.
  */

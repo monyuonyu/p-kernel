@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# ring3_sys.py <kernel> <workdir> <probe.elf> [sample.elf ...] — see run_ring3_sys.sh
-import os, re, sys, time
+# ring3_sys.py <kernel> <workdir> <udp port> <probe.elf> [sample.elf ...] — see run_ring3_sys.sh
+import os, re, socket, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from x86vm import VM, fat32
 
-kernel, work, elfs = sys.argv[1], sys.argv[2], sys.argv[3:]
+kernel, work, port, elfs = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4:]
 files = {"TEN.TXT": b"0123456789"}
 for i, e in enumerate(elfs):        # 8.3 names; samples keep a readable list
     files["PROBE.ELF" if i == 0 else "S%d.ELF" % i] = open(e, "rb").read()
@@ -38,6 +38,9 @@ try:
     left = [vm.cmd("exec probe.elf leak", "[proc] exited", 20) for _ in range(8)]
     result("8 programs that clean up nothing", all(o and "PASS leak-round" in o for o in left),
            "round %d" % next((i for i, o in enumerate(left) if not o or "PASS leak-round" not in o), 0))
+    bad_round = [i for i, o in enumerate(left) if not o or "PASS leak-round-objects" not in o]
+    result("their semaphores, flags, mutexes and ports are gone", not bad_round,
+           "round %s" % bad_round[:1])
     vm.cmd("", "p-kernel>", 10)
     after = ntask()
     result("their tasks are gone", before == after and before > 0, "%d -> %d" % (before, after))
@@ -77,6 +80,45 @@ try:
     result("infer_d answers a request once",
            "  total=1\r" in vm.out and "  total=33" not in vm.out)
     vm.cmd("kill infer_d.elf", "p-kernel>", 20)
+
+    # last, because they damage a kernel that lets them through
+    def broken():
+        # the KLOAD door (kload_rx_open) is one kernel byte the fill used to hit
+        o = vm.cmd("kload", "p-kernel>", 10) or ""
+        h = vm.cmd("exec hello.elf", "[proc] exited (code=0)", 20)
+        return ("the KLOAD door is open" if "receiver closed" not in o else
+                "the kernel does not run programs any more" if not h or ntask() <= 0 else "")
+    for mode, name in (("fill", "a program writes to all of its memory, the kernel lives"),
+                       ("foreign", "a program cannot touch the kernel's objects")):
+        vm.cmd("", "p-kernel>", 10)
+        out = vm.cmd("exec probe.elf " + mode, "[proc] exited", 40)
+        ok = bool(out) and "[r3] PASS" in out and "[r3] FAIL" not in out
+        note = "".join(re.findall(r"\[r3\] FAIL.*", out or "")[:1]).strip() or broken()
+        result(name, ok and not note, note)
+        if not ok or note: tail(vm)
+finally:
+    vm.close()
+
+# datagrams that arrive before the program asks for them: 3 sent, 3 read; of 12
+# the 8 oldest are kept (a full queue drops the new one); then all is normal
+vm = VM(["-kernel", kernel, "-drive", "file=%s,format=raw,if=ide,index=0" % disk, "-netdev",
+         "user,id=n0,hostfwd=udp:127.0.0.1:%d-10.0.2.15:7777" % port,
+         "-device", "rtl8139,netdev=n0"], os.path.join(work, "serial2.log"))
+try:
+    vm.wait("p-kernel>", 60); vm.cmd("", "p-kernel>", 10)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    pos, got = len(vm.out), []
+    for ch in "exec probe.elf udp\r":
+        vm.p.stdin.write(ch.encode()); vm.p.stdin.flush(); time.sleep(0.01)
+    for n in (3, 12, 1):
+        pos = vm.wait("udp: send now", 20, pos)
+        if pos < 0: break
+        for k in range(n):
+            s.sendto(bytes([97 + k]) * (k + 1), ("127.0.0.1", port)); time.sleep(0.03)
+        a = vm.wait("udp: got ", 20, pos)
+        pos = vm.wait(".\r", 20, a)
+        got.append(vm.out[a:pos - 2])
+    result("a UDP socket queues datagrams", got == ["abc", "abcdefgh", "a"], str(got))
 finally:
     vm.close()
 print("[ring3-sys] " + ("FAILED" if bad else "all green"))

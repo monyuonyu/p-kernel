@@ -2,9 +2,13 @@
  * ring3_probe.c — the ring-3 half of run_ring3_sys.sh
  *
  *   exec probe.elf          every check, one "[r3] PASS|FAIL <name>" each
- *   exec probe.elf leak     end while fds, a pipe, an AI job, a child task and
- *                           a cyclic handler are still there
+ *   exec probe.elf leak     end while fds, a pipe, an AI job, a child task, a
+ *                           cyclic handler, a semaphore, an event flag, a
+ *                           mutex and a port are still there
  *   exec probe.elf cfault   a child task writes to kernel memory
+ *   exec probe.elf foreign  tries to change every task and object of the kernel
+ *   exec probe.elf fill     writes to all memory a program may have
+ *   exec probe.elf udp      prints the datagrams that came in while it slept
  */
 #include "plibc.h"
 
@@ -298,6 +302,113 @@ static void test_rest(void)
     check("ai-600-jobs", i == 600, i);
 }
 
+/* ---- whose objects ------------------------------------------------- */
+
+#define ENOEXS  (-42)
+
+static int o_sem, o_flg, o_mtx;
+static volatile int o_child = -1;
+static void t_shares(int main_tid, void *e)
+{
+    (void)e;
+    int r = tk_loc_mtx(o_mtx, 0) | tk_unl_mtx(o_mtx);
+    r |= tk_set_flg(o_flg, 2) | tk_sig_sem(o_sem, 1) | tk_wup_tsk(main_tid);
+    o_child = r;
+}
+
+/* Nothing here changes a foreign object, so the old kernel lives on */
+static void test_owner(void)
+{
+    static int out[8];
+    int i, n = 0, r = 0;
+    for (i = 1; i <= 256; i++) if (tk_ref_sem(i, (void *)out) >= 0) n++;
+    check("kernel-semaphores-hidden", n == 0, n);
+    for (n = 0, i = 1; i <= 16; i++) if (__sc(0x134, i, (int)out, 0) >= 0) n++;
+    check("kernel-mutexes-hidden", n == 0, n);
+    int me = sys_getpid();
+    for (n = 0, i = 1; i <= 128; i++)
+        if (i != me && (tk_ref_tsk(i, (void *)out) >= 0 || tk_can_wup(i) >= 0)) n++;
+    check("kernel-tasks-hidden", n == 0, n);
+    static char buf[128];
+    for (n = 0, i = 0; i < 640; i++) if (sys_topic_sub(i, buf, 128, 0) != ENOEXS) n++;
+    check("kernel-topic-handles-refused", n == 0, n);
+
+    /* the program's own ones work, for its child tasks as well */
+    PK_CSEM s = { 0, 0, 4 };
+    PK_CFLG f = { 0, 1 };
+    PK_CMTX m = { 0, 0 };
+    PK_CPOR p = { 0, 16, 16 };
+    o_sem = tk_cre_sem(&s); o_flg = tk_cre_flg(&f); o_mtx = tk_cre_mtx(&m);
+    int por = tk_cre_por(&p);
+    int t = mk(t_shares, 7, 0);
+    tk_sta_tsk(t, me);
+    int w = tk_slp_tsk(1000);
+    unsigned got = 0;
+    r = tk_wai_sem(o_sem, 1, 1000) | tk_wai_flg(o_flg, 3, 0, &got, 1000);
+    check("own-objects-shared-with-a-child", o_child == 0 && w == 0 && r == 0 && got == 3,
+          o_child ? o_child : w ? w : r);
+    r = tk_del_sem(o_sem) | tk_del_flg(o_flg) | tk_del_mtx(o_mtx) | tk_del_por(por)
+        | tk_del_tsk(t);
+    check("own-objects-deleted", r == 0, r);
+    check("deleted-is-gone", tk_sig_sem(o_sem, 1) == ENOEXS && tk_del_mtx(o_mtx) == ENOEXS, 0);
+}
+
+/* Everything a program could do to the kernel's objects: all of it refused */
+static void foreign(void)
+{
+    static int out[8];
+    int i, n = 0, me = sys_getpid();
+    for (i = 1; i <= 256; i++)
+        if (tk_sig_sem(i, 1) >= 0 || tk_wai_sem(i, 1, 0) >= 0 || tk_del_sem(i) >= 0) n++;
+    for (i = 1; i <= 16; i++) {
+        if (tk_loc_mtx(i, 0) >= 0 || tk_del_mtx(i) >= 0) n++;
+        if (tk_set_flg(i, 1) >= 0 || tk_del_flg(i) >= 0 || tk_del_por(i) >= 0) n++;
+        if (tk_del_cyc(i) >= 0 || __sc(0x173, i, 0, 0) >= 0) n++;
+    }
+    for (i = 1; i <= 128; i++) {
+        if (i == me) continue;
+        if (tk_wup_tsk(i) >= 0 || tk_chg_pri(i, 30) >= 0 || tk_chg_slt(i, 10) >= 0 ||
+            tk_rel_wai(i) >= 0 || tk_sus_tsk(i) >= 0 || tk_ter_tsk(i) >= 0 ||
+            tk_ref_tsk(i, (void *)out) >= 0) n++;
+    }
+    for (i = 0; i < 640; i++) if (__sc(0x223, i, 0, 0) >= 0) n++;   /* topic close */
+    for (i = 3; i < 11; i++) if (sys_close(i) >= 0) n++;
+    check("nothing-of-the-kernel-reached", n == 0, n);
+}
+
+/* Region A from behind this image up to the child stacks, and the unused part
+ * of the main stack: all of it is the program's */
+static void fill(void)
+{
+    static char last;
+    unsigned *a = (unsigned *)0x480000, *b = (unsigned *)0xFD0000;
+    if ((unsigned)&last >= 0x480000) { check("probe-too-big", 0, 0); return; }
+    for (unsigned *p = a; p < b; p++) *p = 0xA5A5A5A5;
+    for (unsigned *p = (unsigned *)0xFE0000; p < (unsigned *)0xFFE000; p++) *p = 0xA5A5A5A5;
+    tk_dly_tsk(200);                /* the kernel goes on working meanwhile */
+    unsigned bad = 0;
+    for (unsigned *p = a; p < b; p++) if (*p != 0xA5A5A5A5) bad++;
+    check("the-kernel-keeps-out-of-it", bad == 0, (int)bad);
+}
+
+static void udp(void)
+{
+    static char d[512];
+    check("udp-bind", sys_udp_bind(7777) == 0, 0);
+    PK_SYS_UDP_RECV r = { .port = 7777, .buf = d, .buflen = sizeof(d) };
+    for (int round = 0; round < 3; round++) {
+        plib_puts("[r3] udp: send now\r\n");
+        tk_dly_tsk(2000);
+        plib_puts("[r3] udp: got ");
+        r.timeout_ms = 0;
+        for (int n; (n = sys_udp_recv(&r)) >= 0; ) {
+            sys_write(1, d, 1);             /* datagram k is k+1 times 'a'+k */
+            if (n != d[0] - 'a' + 1 || d[n - 1] != d[0]) plib_puts("!");
+        }
+        plib_puts(".\r\n");
+    }
+}
+
 static void leave_things_behind(void)
 {
     int p[2];
@@ -310,8 +421,16 @@ static void leave_things_behind(void)
     static char pool[256] __attribute__((aligned(16)));
     PK_CMPL l = { 0, sizeof(pool), pool };
     int m = tk_cre_mpl(&l);
+    PK_CSEM cs = { 0, 0, 1 };
+    PK_CFLG cf = { 0, 0 };
+    PK_CMTX cm = { 0, 0 };
+    PK_CPOR cp = { 0, 16, 16 };
+    int o = tk_cre_sem(&cs) > 0 && tk_cre_flg(&cf) > 0 && tk_cre_flg(&cf) > 0;
+    int x = tk_cre_mtx(&cm);
+    o = o && x > 0 && tk_loc_mtx(x, 0) == 0 && tk_cre_por(&cp) > 0;
     check("leak-round", fd >= 0 && d >= 0 && q == 0 && s >= 0 && t > 0 &&
                         y > 0 && m > 0, d);
+    check("leak-round-objects", o, x);
 }
 
 static void t_faults(int s, void *e) { (void)s; (void)e; *(volatile int *)KADDR = 1; }
@@ -323,6 +442,9 @@ void probe_main(int *sp)
     const char *mode = argc >= 2 ? argv[1] : "";
 
     if (streq(mode, "leak")) { leave_things_behind(); sys_exit(0); }
+    if (streq(mode, "foreign")) { foreign(); sys_exit(nfail); }
+    if (streq(mode, "fill"))    { fill();    sys_exit(nfail); }
+    if (streq(mode, "udp"))     { udp();     sys_exit(nfail); }
     if (streq(mode, "cfault")) {
         int t = mk(t_faults, 7, 0);
         tk_sta_tsk(t, 0);
@@ -330,6 +452,7 @@ void probe_main(int *sp)
         plib_puts("[r3] FAIL child-fault-ends-program\r\n");
         sys_exit(1);
     }
+    test_owner();
     test_segs();
     test_pointers();
     test_links();

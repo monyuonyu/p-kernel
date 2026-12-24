@@ -9,9 +9,9 @@
  *  access kernel memory.  It saves the modified table as "kernel_cr3".
  *
  *  paging_proc_create() allocates a private PML4+PDPT+PD for each user
- *  process, copies the kernel PD (U/S=0 everywhere), then sets PD[2]
- *  (0x400000–0x5FFFFF) to U/S=1 so the ELF code and user stack are
- *  accessible from ring-3.
+ *  process, copies the kernel PD (U/S=0 everywhere), then sets the
+ *  two user regions to U/S=1 so the ELF code, heap and stack are
+ *  accessible from ring-3.  Nothing of the kernel lies in them (linker.ld).
  *
  *  Since we use identity mapping (VA=PA), C pointer values are physical
  *  addresses — no translation needed.
