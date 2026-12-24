@@ -296,7 +296,7 @@ static INT refs_persist(void)
     unsigned len = (unsigned)(sizeof(PFSD_REFTAB_HDR) + n * sizeof(PFSD_REF_ENT));
     INT kept = 0;
     if (dur && pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf, len) == 0) kept = 1;
-    if (ark && (!dur || pfs_ark_note_get(0, 0) > 0) && pfs_ark_note_put(reftab_buf, len) == 0)                kept = 1;
+    if (ark && (!dur || pfs_ark_note_get(0, 0) > 0) && pfs_ark_note_put(reftab_buf, len) == 0) kept = 1;
     return kept ? PFS_OK : PFS_E_DURABLE;
 }
 
