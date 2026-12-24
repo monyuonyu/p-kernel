@@ -138,6 +138,21 @@ static BOOL persist_save_one(const KDDS_TOPIC *t)
     return TRUE;
 }
 
+/* 今の起動の中でだけ意味を持つトピック: 要求と応答、生死、告知。前の起動の値を戻すと、
+ * 要求番号が同じになった時に古い応答が今の応答として使われ、いないノードが見える。
+ * 保存も復元もしない (前の版が書いたファイルも読み飛ばす)。 */
+static BOOL topic_transient(const char *name)
+{
+    static const char *const pre[] = { "proc/", "dtr/", "vital/", "world/", "moe/", "reflex/",
+                                       "L/", "swarm/", "pfs/", "mind/", "cradle/", "sys/", "ai/" };
+    for (UW p = 0; p < sizeof pre / sizeof pre[0]; p++) {
+        INT i = 0;
+        while (pre[p][i] && name[i] == pre[p][i]) i++;
+        if (!pre[p][i]) return TRUE;
+    }
+    return FALSE;
+}
+
 /* 以前の fat32.c は長い名前を 8.3 に切り詰めて作り、30 秒ごとに同名のファイルを
  * 増やしていた。保存し直せたトピックについて、その切れた名前のファイルを消す。 */
 static void remove_cut_files(const char *name)
@@ -185,9 +200,7 @@ void persist_checkpoint(void)
     for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
         if (!kdds_topics[i].open)         continue;
         if (kdds_topics[i].data_len == 0) continue;   /* 未発行トピックはスキップ */
-        /* プロセスレジストリは起動毎にリセット — 永続化しない */
-        const char *n = kdds_topics[i].name;
-        if (n[0]=='p' && n[1]=='r' && n[2]=='o' && n[3]=='c' && n[4]=='/') continue;
+        if (topic_transient(kdds_topics[i].name)) continue;
         if (persist_save_one(&kdds_topics[i])) count++;
         else all = FALSE;
     }
@@ -258,7 +271,7 @@ void persist_restore_all(void)
         INT r = vfs_read(fd, &rec, (UW)sizeof(rec));
         vfs_close(fd);
 
-        if (!record_ok(&rec, r)) continue;
+        if (!record_ok(&rec, r) || topic_transient(rec.name)) continue;
 
         /* kdds_topics[] に直接書き込む (ネットワーク前なので broadcast 不要) */
         W slot = -1;

@@ -266,6 +266,11 @@ static W kdds_open_core(const char *name, W qos, W scope, int blocking)
     PK_NOSW_ENTER();
     W tidx = topic_find_or_create(name, qos, scope, TRUE);
     if (tidx >= 0) {
+        /* 誰も開いていないトピック (網から届いた、ディスクから戻った) の QoS は
+         * 作った側の仮のもの: 最初に開く者の QoS にする */
+        W u = 0;
+        while (u < KDDS_HANDLE_MAX && !(kdds_handles[u].open && kdds_handles[u].topic_idx == tidx)) u++;
+        if (u == KDDS_HANDLE_MAX) kdds_topics[tidx].qos = (UB)qos;
         while (h < KDDS_HANDLE_MAX && kdds_handles[h].open) h++;
         if (h < KDDS_HANDLE_MAX) {
             kdds_handles[h].topic_idx = tidx;

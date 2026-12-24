@@ -274,23 +274,27 @@ static void reboot(void) { memset(kdds_topics, 0, sizeof kdds_topics); persist_r
 static void t_persist(void)
 {
     for (int i = 0; i < 40; i++) { char n[16]; sprintf(n, "/e%d.elf", i); put(n, "e"); }   /* as on disk.img: over 32 files first */
-    topic(0, "sensor/watchdog", 5, 1); topic(1, "sensor/temperature", 192, 2); topic(2, "vital/0", 128, 3);
+    topic(0, "sensor/watchdog", 5, 1); topic(1, "sensor/temperature", 192, 2); topic(2, "user/note", 128, 3);
     persist_checkpoint(); UW u = used(); INT c = count("/");
     for (int i = 0; i < 5; i++) persist_checkpoint();
     T(used() == u); T(count("/") == c); T(persist_stats.errors == 0);
     reboot();
-    KDDS_TOPIC *a = find("sensor/watchdog"), *b = find("sensor/temperature"), *d = find("vital/0");
+    KDDS_TOPIC *a = find("sensor/watchdog"), *b = find("sensor/temperature"), *d = find("user/note");
     T(a && a->data_len == 5 && a->data[4] == 1); T(b && b->data_len == 192 && b->data[191] == 2);
     T(d && d->data_len == 128 && d->data[127] == 3);
+    /* what only the running boot means is not kept, nor taken from an old disk */
+    topic(3, "dtr/dkva/resp/1", 9, 4); topic(4, "ai/req", 9, 5); c = count("/"); persist_checkpoint(); T(count("/") == c);
+    KDDS_TOPIC old = kdds_topics[4]; T(persist_save_one(&old)); T(count("/") == c + 1);
+    reboot(); T(find("user/note") && !find("ai/req") && !find("dtr/dkva/resp/1"));
     persist_clear(); T(count("/") == 40);
 }
 static void t_persist_full(void)
 {
-    mkfs(200, 1, 4); fat32_mount(); topic(0, "vital/0", 5, 1); persist_checkpoint();
+    mkfs(200, 1, 4); fat32_mount(); topic(0, "user/note", 5, 1); persist_checkpoint();
     static char big[512]; INT f = vfs_create("/big"); while (vfs_write(f, big, 512) == 512) if (used() > 300) break; vfs_close(f);
     kdds_topics[0].data[0] = 9; persist_checkpoint();
     T(persist_stats.errors == 1);
-    reboot(); T(find("vital/0") && find("vital/0")->data[0] == 1);         /* the old copy is still there */
+    reboot(); T(find("user/note") && find("user/note")->data[0] == 1);         /* the old copy is still there */
 }
 /* files of the version before: 168-byte records under names cut to 8.3 */
 static void old_file(const char *name, int v)

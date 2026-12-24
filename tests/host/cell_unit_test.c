@@ -173,6 +173,13 @@ int main(void)
     for (int i = 0; i < 1000; i++) frame(nm, sizeof nm, "d");
     check("a name without its NUL takes no topic", open_topics() == before);
 
+    frame("q/be", 5, "one");                       /* a peer's topic, nobody has it open */
+    W q = kdds_open("q/be", KDDS_QOS_BEST_EFFORT);
+    check("the first opener's QoS counts for a topic that came from the net", q >= 0 && kdds_topics[kdds_handles[q].topic_idx].qos == KDDS_QOS_BEST_EFFORT);
+    W q2 = kdds_open("q/be", KDDS_QOS_LATEST_ONLY);
+    check("and a second opener does not change it", q2 >= 0 && kdds_topics[kdds_handles[q].topic_idx].qos == KDDS_QOS_BEST_EFFORT);
+    kdds_close(q2); kdds_close(q);
+
     kdds_pub(a, "mine", 5);
     for (int i = 0; i < 2 * KDDS_TOPIC_MAX; i++) frame(nm, snprintf(nm, sizeof nm, "z/%d", i) + 1, "d");
     W c = kdds_open("late", KDDS_QOS_LATEST_ONLY);

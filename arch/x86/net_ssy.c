@@ -77,9 +77,10 @@ static const udp_recv_fn udp_cbs[UDP_BIND_MAX] = {
 
 typedef struct {
     TCP_CONN *conn;
-    UB        busy;         /* taken: connected, or a connect is waiting */
+    UB        busy;         /* 1 = connected, TCP_WAITING = a connect is waiting */
     ID        owner_tid;    /* task that called SYS_TCP_CONNECT       */
 } USR_TCP_SLOT;
+#define TCP_WAITING  2       /* only the connecting task may free it */
 
 static USR_TCP_SLOT usr_tcp[USR_TCP_MAX];
 
@@ -216,7 +217,7 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
         PK_NOSW_ENTER();
         for (INT i = 0; i < USR_TCP_MAX; i++) {
             if (!usr_tcp[i].busy) {
-                usr_tcp[i].busy      = 1;
+                usr_tcp[i].busy      = TCP_WAITING;
                 usr_tcp[i].conn      = NULL;
                 usr_tcp[i].owner_tid = knl_ctxtsk->tskid;
                 slot = i;
@@ -231,6 +232,7 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
             usr_tcp[slot].busy = 0;
             return -1;
         }
+        usr_tcp[slot].busy = 1;
         return slot;
     }
 
@@ -253,7 +255,8 @@ static W net_dispatch(W nr, W arg0, W arg1, W arg2)
 
     case SYS_TCP_CLOSE: {
         INT h = (INT)arg0;
-        if (h < 0 || h >= USR_TCP_MAX || !usr_tcp[h].conn) return -1;
+        if (h < 0 || h >= USR_TCP_MAX || !usr_tcp[h].conn ||
+            usr_tcp[h].busy == TCP_WAITING) return -1;
         tcp_close(usr_tcp[h].conn);
         tcp_free(usr_tcp[h].conn);
         usr_tcp[h].conn = NULL;
