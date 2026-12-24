@@ -77,6 +77,18 @@ knl_taskmode:
     add  \reg, \reg, \scratch, lsl #3      /* + id*8  => id*72 */
     .endm
 
+/* the address of the task-independent nesting count (per CPU in SMP builds) */
+    .macro LD_TASKINDP reg, scratch
+#ifdef SMP_SELFTEST
+    mrs  \scratch, mpidr_el1
+    and  \scratch, \scratch, #0xFF
+    ldr  \reg, =g_smp_taskindp
+    add  \reg, \reg, \scratch, lsl #2
+#else
+    ldr  \reg, =knl_taskindp
+#endif
+    .endm
+
 /* -----------------------------------------------------------------------
  *  knl_dispatch_to_schedtsk / knl_force_dispatch
  *    Discard current context and switch to schedtsk.
@@ -158,24 +170,6 @@ knl_dispatch:
 .Ldispatch_loop:
 #ifdef SMP_SELFTEST
     LD_PERCPU_BASE x2, x3       /* x2 = &g_smpcpu[me] */
-    /* WB SMP-fix: production T-Kernel boot (g_smp_prod!=0) syncs this CPU's
-     * per-CPU schedtsk DOWN from the GLOBAL knl_schedtsk the μT3.0 core writes.
-     * Skipped (branch not taken) during the SMP self-test → the self-test build
-     * is byte-for-byte behaviourally unchanged.  See arch/aarch64/smp.c
-     * (g_smp_prod) for the full regression note. */
-    ldr x4, =g_smp_prod
-    ldr w4, [x4]
-    cbz w4, .Lno_prod_syncdown
-    /* CPU 0 only: the 3.0 core schedules CPU 0 alone. A secondary runs what the
-     * smp_*.c drivers put into ITS slot; taking the global here replaced that
-     * task with the one CPU 0 is running, and the secondary idled for ever. */
-    mrs x5, mpidr_el1
-    tst x5, #0xFF
-    b.ne .Lno_prod_syncdown
-    ldr x5, =knl_schedtsk
-    ldr x5, [x5]
-    str x5, [x2, #SMPCPU_SCHEDTSK]
-.Lno_prod_syncdown:
     ldr x0, [x2, #SMPCPU_SCHEDTSK] /* x0 = this CPU's schedtsk */
     cbz x0, .Lsmp_idle
 
@@ -207,20 +201,6 @@ knl_dispatch:
 .Lnot_live:
 
     str x0, [x2, #SMPCPU_CTXTSK]   /* this CPU's ctxtsk = schedtsk */
-
-    /* WB SMP-fix: mirror the chosen task UP into the GLOBAL knl_ctxtsk so the
-     * μT3.0 core's global-based reads (in_indp / END_CRITICAL_SECTION / mutex
-     * owner) see the task actually running on CPU 0.  g_smp_prod-gated: no-op
-     * during the self-test (byte-for-byte unchanged). */
-    ldr x4, =g_smp_prod
-    ldr w4, [x4]
-    cbz w4, .Lno_prod_mirror
-    mrs x4, mpidr_el1               /* CPU 0 only, as for the sync-down above */
-    tst x4, #0xFF
-    b.ne .Lno_prod_mirror
-    ldr x4, =knl_ctxtsk
-    str x0, [x4]
-.Lno_prod_mirror:
 
     ldr x1, [x0, #TCB_SSP]
     mov sp, x1
@@ -332,14 +312,14 @@ knl_timer_handler_startup:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
 
-    ldr x0, =knl_taskindp
+    LD_TASKINDP x0, x1
     ldr w1, [x0]
     add w1, w1, #1
     str w1, [x0]
 
     bl  knl_timer_handler
 
-    ldr x0, =knl_taskindp
+    LD_TASKINDP x0, x1
     ldr w1, [x0]
     sub w1, w1, #1
     str w1, [x0]
