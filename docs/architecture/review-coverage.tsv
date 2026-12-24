@@ -180,7 +180,7 @@ arch/common/include/guard.h	79	c2e9764795ad	2026-12-23	read	bug hunt, part 00
 arch/common/include/gx_sha1.h	44	9d51c02d5395	2026-12-23	read	bug hunt, part 00
 arch/common/include/heal.h	96	24bc22e6ed33	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/include/interocept.h	96	948be6e9459e	2026-12-23	read	bug hunt, part 00
-arch/common/include/kdds.h	317	6b4fff577100	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/kdds.h	319	999acdf56ef4	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/common/include/kloader_task.h	69	f464c1d8af40	2026-12-23	read	bug hunt, part 00
 arch/common/include/lm_consolidate.h	66	fe07a17d9a23	2026-12-23	read	bug hunt, part 00
 arch/common/include/lm_self.h	213	eac0f4347106	2026-12-23	read	bug hunt, part 00
@@ -236,7 +236,7 @@ arch/common/include/vfs.h	124	d7d503f82174	2026-12-24	read	bug hunt; the fixes r
 arch/common/include/vital.h	48	7f66832c58f6	2026-12-23	read	bug hunt, part 01
 arch/common/include/world.h	275	96f2692c8cb9	2026-12-23	read	bug hunt, part 01
 arch/common/interocept.c	398	8bc424b6b008	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/kdds.c	1767	4dd40ed74d60	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/kdds.c	1770	b035cd41b748	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/common/kloader_task.c	511	e5793518897f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/llm/cradle.c	901	93ed41fd1d93	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/llm/dev_capacity.c	236	6a44e90738f4	2026-12-23	read	bug hunt, part 01
@@ -278,7 +278,7 @@ arch/common/moe.c	1848	9ea97ab53965	2026-12-24	read	bug hunt; the fixes re-read 
 arch/common/netstack.c	1270	335b1d7a24a2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/perm.c	329	f386851a6968	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/pfs_block.c	1021	31771643f4a8	2026-12-23	read	bug hunt, part 06
-arch/common/pfs_dag.c	1045	5201b54a7c9f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/pfs_dag.c	1060	332e0662b241	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/common/pfs_repl.c	1460	79dae9f9f582	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/pipeline.c	146	57eb85fdf509	2026-12-23	read	bug hunt, part 07
 arch/common/placement.c	302	63e5d46bf92e	2026-12-23	read	bug hunt, part 07
@@ -353,7 +353,7 @@ arch/linux/pfs_ark.c	430	35743991a7f8	2026-12-24	read	bug hunt; the fixes re-rea
 arch/linux/pfs_durable.c	444	ee7911859858	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/linux/pool_preempt.c	1305	6aedd70014c4	2026-12-23	read	bug hunt, part 12
 arch/linux/selfc.c	2245	f5a846f89ef4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/linux/selfc_proc.c	1004	42be1b6e0457	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/selfc_proc.c	1011	42ec84e0232f	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/linux/sign_entropy.c	55	89f5c5fb2e83	2026-12-23	read	bug hunt, part 13
 arch/linux/test_node_id.c	88	c8e8c3d57251	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/linux/x86_64/arch_reboot.c	16	c8fed3f8c570	2026-12-23	read	bug hunt, copy of a read file
@@ -449,7 +449,7 @@ arch/x86/kserve.c	169	adb7f69f51c3	2026-12-23	read	bug hunt, part 13
 arch/x86/net_ssy.c	315	4028a8f79c2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/paging.c	238	63b3a606b5eb	2026-12-23	read	bug hunt, part 13
 arch/x86/pci.c	91	dbe3aad96bae	2026-12-23	read	bug hunt, part 13
-arch/x86/persist.c	460	d20878201432	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/persist.c	500	364817107f7f	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/x86/rtl8139.c	438	f3a62427815a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/selftest.c	624	fd4d01dba9c9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/shell.c	3187	2f7755088ea7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -540,7 +540,7 @@ boot/x86/user_hello/demo.c	196	ffb0b0e972e1	2026-12-23	read	bug hunt, part 15
 boot/x86/user_hello/hello.c	75	b2ee120b98ac	2026-12-23	read	bug hunt, part 15
 boot/x86/user_hello/test_all.c	715	56bf53d27448	2026-12-23	read	bug hunt, part 15
 docs/_config.yml	5	b822a4c51ab1	2026-12-23	read	bug hunt, part 33
-docs/index.html	1238	2aef5d3ec6ed	2026-12-23	read	bug hunt, part 33
+docs/index.html	1237	8825f965ee62	2026-12-24	read	bug hunt; last small fixes
 docs/sitemap.xml	15	b0590579914b	2026-12-23	read	bug hunt, part 33
 include/kernel/pinok/interrupt.h	43	e1e3583b9b71	2026-12-23	read	bug hunt, part 22
 include/kernel/pinok/intr.h	27	472b3f0e6d93	2026-12-23	read	bug hunt, part 22
@@ -1311,7 +1311,7 @@ tests/host/run_relay_unicast.sh	26	ea0970ef037c	2026-12-23	read	bug hunt, part 2
 tests/host/run_relay_xport.sh	37	96a83eb0ccb3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_self_ref_local.sh	80	8a691fca7c3c	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_eval.sh	188	0c97ecdb2135	2026-12-23	read	bug hunt, part 27
-tests/host/run_selfc_proc.sh	178	6e280699cbc9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_selfc_proc.sh	193	f4054aca5e0a	2026-12-24	read	bug hunt; last small fixes, each red then green
 tests/host/run_selfc_save_run.sh	46	be7fad628418	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_split.sh	126	08642ba8f506	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_states.sh	191	9d1b99d63a17	2026-12-23	read	bug hunt, part 27
@@ -1360,7 +1360,7 @@ tests/host/run_x86_fs.sh	32	6b29752b62a5	2026-12-24	read	bug hunt; the fixes re-
 tests/host/sfs_rx_test.c	106	7ad014849c00	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/sio_test.c	96	aa52af6a76ac	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/stop_galaxy.py	125	6a35a29c86ad	2026-12-23	read	bug hunt, part 27
-tests/host/store_unit_test.c	379	2c465f2ac554	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/store_unit_test.c	403	a25a2b616c35	2026-12-24	read	bug hunt; last small fixes, each red then green
 tests/host/student_mend_test.c	280	a5bc656efe34	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/swim_indirect.py	73	7f1b9c276009	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_ai_test.c	86	65bc2cc36f92	2026-12-23	read	bug hunt, part 27
@@ -1372,7 +1372,7 @@ tests/host/sxvm_z3_sum.py	89	1c6a4e12a6fa	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z5_kinds.py	47	e16ca37eaa4e	2026-12-23	read	bug hunt, part 27
 tests/host/timer_unit_test.c	117	b9e09596c113	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/tool_pick_test.c	111	e86fb9159ee4	2026-12-23	read	new on master, read at the merge
-tests/host/x86_fs_test.c	354	29eaa9d5ca9e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/x86_fs_test.c	359	88c15f62f16f	2026-12-24	read	bug hunt; last small fixes, each red then green
 tests/host/x86_ide_test.c	54	b388aba1216e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/idle_cpu.sh	89	00a2cdfa15eb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/llm/b1_held_test.c	153	4092963f8b6a	2026-12-23	read	bug hunt, part 27
