@@ -21,6 +21,8 @@
  *                   generation of the same peer starts to be fetched
  *    [gcs-holds]    2b: a kept generation is held for the boot SYNC (pfs_repl.c
  *                   does not stream it), a dropped one is not
+ *    [gcs-boot]     the same right after a restart (gl_gc_boot), before any round
+ *    [gcs-fetch]    a generation being fetched is held once its index is here
  *    [gcs-lost]     a kept generation whose index was lost (a power loss) is
  *                   forgotten and the cleanup goes on (before: "cannot be
  *                   read; nothing dropped" for every cleanup after)
@@ -74,6 +76,7 @@ extern void gl_gc_test_count(const unsigned char root[32], unsigned depth, unsig
                              unsigned *present, unsigned *seen);
 extern void gl_gc_test_desc(unsigned char root[32], unsigned *depth, unsigned *nchunk);
 extern int  gl_gc_holds(const unsigned char id[32]);
+extern void gl_gc_boot(void);
 
 static int g_pass, g_fail;
 #define CHECK(cond, msg) do { \
@@ -219,6 +222,13 @@ int main(void)
     hk += gl_gc_holds(cur[8].root) == 1; hd += gl_gc_holds(old7.root) == 1;
     printf("[gcs] held for the boot SYNC: a kept generation %d of %u ids, a dropped one %d\n", hk, NCH + 1u, hd);
     CHECK(hk == (int)NCH + 1 && hd == 0, "[gcs-holds] a kept generation is held (not streamed by a boot SYNC), a dropped one is not");
+
+    gl_gc_test_restart();
+    gl_gc_boot();                         /* as usermain does */
+    int hz = gl_gc_holds(cur[8].root) == 1;
+    for (unsigned c = 0; c < NCH; c++) hz += gl_gc_holds(cur[8].cid[c]) == 1;
+    printf("[gcs] held right after a restart: %d of %u ids\n", hz, NCH + 1u);
+    CHECK(hz == (int)NCH + 1, "[gcs-boot] a restarted node knows its kept generations before it answers a boot SYNC");
 
     /* audit-232 (test first, red on ad94eb1f): a kill after the note's
      * gl.gcref write and before its drop. Live: run_b5_gc.sh B5GC_PHASE=h3q,
@@ -390,6 +400,7 @@ int main(void)
     peer_gen(3, "gen two", 8);
     int f2 = gl_student_fetch(3, got, sizeof got);
     pfs_put("gen two", 8, cid);
+    CHECK(f2 < 0 && gl_gc_holds(cid) == 1, "[gcs-fetch] a chunk of a generation still being fetched is held");
     int f3 = gl_student_fetch(3, got, sizeof got);
     int own1 = pfs_dag_read((const unsigned char *)"ark/rec", 7, got, sizeof got);
     pfs_put("gen three", 10, 0);

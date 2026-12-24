@@ -692,6 +692,21 @@ INT gl_gc_holds(const U1 id[PFS_ID_LEN])
     return gl_gc_guard_ok && gl_gc_hash(id, 1) == 1;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* usermain, after the blocks are back and before any task: the roots are read
+ * and the guard is built now, not at the first round. Until then gl_gc_holds
+ * said 0, so a peer that had just restarted itself streamed its student chunks
+ * to a joining node, which later took them for blocks kept for another reason
+ * (gl_gc_look) and never cleaned them. Falsifier -DB5_NC_GC_NO_BOOT. */
+void gl_gc_boot(void)
+{
+#if !defined(B5_NC_NO_GC) && !defined(B5_NC_GC_NO_BOOT)
+    gl_gc_load();
+    if (!gl_gc_guard_ok) (void)gl_gc_guard();
+#endif
+}
+#endif
+
 /* the slot of st/<node>: its own, a free one, or (step 2) the one unchanged for
  * GL_GC_STALE changes (never the own one); its generations are then dropped */
 static GL_GC_REF *gl_gc_ref_of(pk_node_t node)
@@ -799,7 +814,10 @@ static void gl_gc_look(pk_node_t node, const U1 root[PFS_ID_LEN], const U1 (*id)
     }
 #endif
     r->pend = to;
-    if (to == 1) gl_gc_store();
+    if (to == 1) {
+        gl_gc_store();
+        (void)gl_gc_guard();                    /* its indexes are here: held from now on (gl_gc_holds) */
+    }
 #endif
 }
 
