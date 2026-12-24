@@ -13,6 +13,10 @@
 #   nc-no-framesrc TOOL_NC_NO_FRAME_SRC, the page is served without frame-src: T5-nav FAIL
 #   nc-raw-utf8    GX_NC_RAW_UTF8, the baby's bytes go out as they are (the form before
 #                  2026-12-23): the browser drops the socket, T4 FAIL only
+#   nc-speaks-too  TOOL_NC_SPEAKS_TOO, the star answers as well as the tool: T1 T2 T3 FAIL
+#   nc-statement   TOOL_NC_STATEMENT, 「妹が電卓を貸してくれない」 opens one too: P-no FAIL only
+#   nc-word-edge   TOOL_NC_WORD_EDGE, "mycalculator" holds a calculator: P-no FAIL only
+#                  (the last two are the table alone, no build)
 # In the three frame arms T1-T4 stay PASS and the other two T5 lines are printed, not judged,
 # except that each layer's own line must be the red one.
 # A mutation must find its anchor exactly once, else the arm is RED.
@@ -28,7 +32,7 @@ case "$(uname -m)" in
 esac
 unset PKERNEL_RELAY PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN PKERNEL_AUTONET PKERNEL_GALAXY
 PORT="${TOOL_DOM_PORT:-17861}"
-ARMS="${TOOL_DOM_ARMS:-plain nc-sec-fixed nc-no-ask nc-raw-utf8 nc-no-sandbox nc-no-csp nc-no-framesrc}"
+ARMS="${TOOL_DOM_ARMS:-plain nc-sec-fixed nc-no-ask nc-raw-utf8 nc-speaks-too nc-statement nc-word-edge nc-no-sandbox nc-no-csp nc-no-framesrc}"
 SRC="$ROOT/arch/common/web/galaxy.html"
 WORK="$(mktemp -d /tmp/tooldom.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -100,6 +104,16 @@ fi
 if on nc-raw-utf8; then
     if arm nc-raw-utf8 "$SRC" -DGX_NC_RAW_UTF8; then
         want nc-raw-utf8 FAIL T4; want nc-raw-utf8 PASS T1 T2 T3 T5-dom T5-net T5-nav; fi
+fi
+if on nc-speaks-too; then
+    if arm nc-speaks-too "$SRC" -DTOOL_NC_SPEAKS_TOO; then
+        want nc-speaks-too FAIL T1 T2 T3; want nc-speaks-too PASS T4; fi
+fi
+if on nc-statement; then
+    table nc-statement -DTOOL_NC_STATEMENT; want nc-statement FAIL P-no; want nc-statement PASS P-yes P-sec
+fi
+if on nc-word-edge; then
+    table nc-word-edge -DTOOL_NC_WORD_EDGE; want nc-word-edge FAIL P-no; want nc-word-edge PASS P-yes P-sec
 fi
 if on nc-no-sandbox; then
     if mutate "$WORK/nosb.html" '/*TL-SANDBOX*/f.setAttribute("sandbox","allow-scripts");' ''; then

@@ -4,8 +4,9 @@
  * A fixed table, no mind. It would rather miss a request than open a tool nobody
  * asked for: the tool's name must be followed by a request, with nothing but small
  * words between, and the request must end the sentence. So 「電卓を開いて計算した」 (a
- * story), 「電卓って何？」 (a question) and 「開かないで」 give nothing. A timer also opens
- * on a bare time: 「3分のタイマー」, "3 minute timer".
+ * story), 「電卓って何？」 (a question), 「開かないで」 and 「妹が電卓を貸してくれない」 (about
+ * somebody) give nothing. A timer also opens on a bare time: 「3分のタイマー」,
+ * "3 minute timer".
  *
  * Plain C, no libc and no kernel calls; the test is tests/host/tool_pick_test.c. */
 #include "tool_pick.h"
@@ -36,8 +37,10 @@ static int word_at(const char *s, int i, const char *w)
 {
     int n = at(s, i, w);
     if (n == 0) return 0;
+#ifndef TOOL_NC_WORD_EDGE    /* falsifier: a word inside a word counts -> P-no red */
     if (alnum(w[0]) && i > 0 && alnum(s[i - 1])) return 0;
     if (alnum(w[n - 1]) && alnum(s[i + n])) return 0;
+#endif
     return n;
 }
 
@@ -212,6 +215,36 @@ static const char *const ja_tail[] = {
     "ませんか", "けど", "よ", "ね", "な", "か", 0
 };
 
+/* 「…くれない」「…くれる」: a request to whoever is there, or a word about somebody
+ * (「妹が電卓を貸してくれない」). With か or ? it asks; without, only a sentence that
+ * begins with the tool does. */
+static const char *const ja_give[] = {
+    "くれません", "くれます", "くれない", "くれる",
+    "もらえません", "もらえます", "もらえない", "もらえる", 0
+};
+/* may stand before the tool at the head of such a request */
+static const char *const ja_head[] = {
+    " ", "、", ",", "の", "ねえ", "ねぇ", "あの", "すみません", "お願い", "じゃあ", "ちょっと",
+    "一つ", "ひとつ", "1つ", "新しい", "今すぐ", "すぐ", "早く", "もう一度", "また", 0
+};
+
+/* the sentence that holds the tool at t begins with it, small words apart */
+static int leads(const char *s, int t)
+{
+    int i = 0, n, v;
+    for (int k = 0; k < t; k++) {
+        if (s[k] == '!' || s[k] == '?' || s[k] == '\n' || (s[k] == '.' && !alnum(s[k + 1]))) i = k + 1;
+        else if (at(s, k, "。") || at(s, k, "…")) i = k + 3;
+    }
+    while (i < t) {
+        n = time_at(s, i, &v);
+        if (n == 0) n = any_at(s, i, ja_head);
+        if (n == 0) return 0;
+        i += n;
+    }
+    return 1;
+}
+
 /* the sentence is over at i ('?' only if ask) */
 static int over(const char *s, int i, int ask)
 {
@@ -223,7 +256,8 @@ static int over(const char *s, int i, int ask)
     return s[i] == '?' && ask;
 }
 
-static int ja_request(const char *s, int i)
+/* the tool is s[t..i) */
+static int ja_request(const char *s, int t, int i)
 {
     for (;;) {                                  /* the small words */
         int v, n = time_at(s, i, &v);
@@ -236,10 +270,23 @@ static int ja_request(const char *s, int i)
     if (n == 0) return 0;
     i += n;
     if (!want && (n = any_at(s, i, ja_want)) != 0) { want = 1; i += n; }  /* 開いてほしい */
+    int told = 0;
     while ((n = any_at(s, i, ja_tail)) != 0) {
         if (want && at(s, i, "か")) return 0;           /* 「ほしいですか」 asks */
+        if (any_at(s, i, ja_give) == n) told = 1;       /* 「くれませんか」 is longer: it asks */
+        else if (at(s, i, "か")) told = 0;
         i += n;
     }
+#ifndef TOOL_NC_STATEMENT   /* falsifier: a word about somebody opens it too -> P-no red */
+    if (told) {
+        int e = i;
+        while (s[e] == ' ' || s[e] == '!') e++;
+        if (s[e] != '?' && !leads(s, t)) return 0;
+    }
+    if (want && t >= 3 && at(s, t - 3, "が")) return 0;    /* 「子どもが電卓をほしい」 */
+#else
+    (void)told; (void)t; (void)leads;
+#endif
     return over(s, i, !want);
 }
 
@@ -369,7 +416,7 @@ int tool_pick(const char *text, int len, int *sec)
     for (int i = 0; i < n && !hit; i++) {
         int k, m = tool_at(s, i, &k);
         if (m == 0) continue;
-        if (ja_request(s, i + m)
+        if (ja_request(s, i, i + m)
 #ifdef TOOL_NC_NO_ASK       /* falsifier: the tool's name alone is enough -> T4 red */
             || 1
 #endif

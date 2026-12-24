@@ -3198,6 +3198,23 @@ static W mt_wire_send(const MT_TEACH_PKT *p)
     return kdds_pub(mt_pub_h, p, (W)sizeof *p);
 }
 
+/* " (fanout N)" of the kdds_pub that returned rc. N = 0 must not read as
+ * delivered (inbox #62-3): no relay, or no peer in the region yet. The count
+ * is kdds's last one, so a send that failed (rc < 0) is 0, not the count of an
+ * earlier one. Bare metal prints what it printed (crown). */
+static void m_put_fanout(W rc)
+{
+#if defined(_TK_HOSTED_LIBC_) && !defined(MT_NC_FANOUT_PLAIN)   /* falsifier: [teach-fanout] F1 */
+    UW n = rc < 0 ? 0 : kdds_pub_fanout();
+    r_puts(" (fanout "); r_putdec(n);
+    r_puts(n ? ")\r\n" : ") -- nobody has it yet\r\n");
+#else
+    (void)rc;
+    r_puts(" (fanout "); r_putdec(kdds_pub_fanout());
+    r_puts(")\r\n");
+#endif
+}
+
 static void m_publish_teach(UW fact_seq, U1 k, U1 v, U1 src)
 {
     /* solo node (no mesh): nothing to gossip to — stay silent and free. */
@@ -3219,17 +3236,16 @@ static void m_publish_teach(UW fact_seq, U1 k, U1 v, U1 src)
     mt_vocab_fp_fill(mt_pub_pkt.vocab_fp);
 
 #ifdef _TK_HOSTED_LIBC_
-    (void)mt_wire_send_org(&mt_pub_pkt, drpc_my_node);   /* N2 (c)(3): a wide self rides the tail */
+    W rc = mt_wire_send_org(&mt_pub_pkt, drpc_my_node);  /* N2 (c)(3): a wide self rides the tail */
 #else
-    (void)mt_wire_send(&mt_pub_pkt);               /* LM-15: the one wire-writer */
+    W rc = mt_wire_send(&mt_pub_pkt);              /* LM-15: the one wire-writer */
 #endif
     mt_pub_last = mt_pub_pkt; mt_pub_have = 1;     /* retain for re-drive    */
     r_puts("[mind] published mind/teach k="); r_putdec((UW)k);
     r_puts(" v="); r_putdec((UW)v);
     r_puts(" seq="); r_putdec(fact_seq);
     r_puts(" -> region "); r_putdec((UW)region_id());
-    r_puts(" (fanout "); r_putdec(kdds_pub_fanout());
-    r_puts(")\r\n");
+    m_put_fanout(rc);
 }
 
 /* re-drive the last local teach to the region (silent; the FIRST publish
