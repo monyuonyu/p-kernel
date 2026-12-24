@@ -96,6 +96,12 @@ static char other[8]; static INT other_rc;
 static void read_b(void) { other_rc = pfs_dag_read(N("b/y"), other, sizeof other); }
 static int sw_skip;                          /* switch at the n-th place from here */
 static void sw_later(void) { if (sw_skip-- > 0) { on_switch = sw_later; return; } read_b(); }
+static int twin_skip, twin_done;
+static void twin_later(void)
+{
+    if (twin_skip-- > 0) { on_switch = twin_later; return; }
+    twin_done = 1; pfs_dag_save(N("s/n"), "twin", 4);
+}
 static void run(void)
 {
     char t[8] = { 0 };
@@ -128,6 +134,24 @@ static void run(void)
         on_switch = 0;
     }
     check("dag: a read gives its own object's content", !bad);
+
+    /* another task saves the same name at each switch place of a save: both stay in the chain */
+    bad = 0;
+    for (int at = 0; at < 4; at++) {
+        pfs_dag_save(N("s/n"), "old", 3);
+        PFSD_REF *q = ref_find("s/n", 3);
+        UW was = q->e.seq;
+        twin_skip = at; on_switch = twin_later;
+        INT rc = pfs_dag_save(N("s/n"), "mine", 4);
+        on_switch = 0;
+        char c1[8] = { 0 }, c2[8] = { 0 };
+        INT n1 = pfs_dag_read_at(N("s/n"), was + 1, c1, sizeof c1), n2 = pfs_dag_read_at(N("s/n"), was + 2, c2, sizeof c2);
+        int twin = twin_done;
+        twin_done = 0;
+        if (twin && (rc != PFS_OK || q->e.seq != was + 2 || n1 < 0 || n2 < 0 || (c1[0] == 't') + (c2[0] == 't') != 1)) bad++;
+        if (at == 0 && !twin) bad++;
+    }
+    check("dag: two saves of one name at once are two versions", !bad);
 
     /* a version further back than the walk */
     for (int i = 0; i < 40; i++) { char c[4]; sprintf(c, "v%d", i); pfs_dag_save(N("long"), c, (UW)strlen(c)); }

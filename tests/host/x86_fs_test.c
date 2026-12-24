@@ -60,6 +60,7 @@ static TCB me;
 TCB *knl_ctxtsk = &me;
 ID user_proc_of(ID tid) { return tid; }        /* syscall.c: no child tasks here */
 KDDS_TOPIC kdds_topics[KDDS_TOPIC_MAX];
+void (*kdds_drop_hook)(const char *name);
 
 /* ---- mkfs --------------------------------------------------------- */
 static UW fatsz, data0;
@@ -286,6 +287,10 @@ static void t_persist(void)
     topic(3, "dtr/dkva/resp/1", 9, 4); topic(4, "ai/req", 9, 5); c = count("/"); persist_checkpoint(); T(count("/") == c);
     KDDS_TOPIC old = kdds_topics[4]; T(persist_save_one(&old)); T(count("/") == c + 1);
     reboot(); T(find("user/note") && !find("ai/req") && !find("dtr/dkva/resp/1"));
+    /* a topic deleted in the cluster does not come back; one made again stays */
+    kdds_drop_hook(find("user/note")->name); find("user/note")->open = 0;
+    kdds_drop_hook("sensor/watchdog");
+    persist_checkpoint(); reboot(); T(!find("user/note")); T(find("sensor/watchdog") != NULL);
     persist_clear(); T(count("/") == 40);
 }
 static void t_persist_full(void)

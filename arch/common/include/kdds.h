@@ -291,6 +291,8 @@ void kdds_delete_cluster(const char *name);
 /* トピックスロット tidx と、それを指す全ハンドルを閉じる (ローカルのみ)。
  * replica.c が受信した tombstone もこれで適用する。 */
 void kdds_topic_drop(W tidx);
+/* 消される直前のトピックの名前で呼ばれる (NULL = なし)。net タスクからも来る */
+extern void (*kdds_drop_hook)(const char *name);
 
 /* KDDS-DELCLUSTER cert (external audit 2026-06-13): opens handles on a cluster
  * topic, deletes the cluster via the REAL kdds_delete_cluster, and confirms NO

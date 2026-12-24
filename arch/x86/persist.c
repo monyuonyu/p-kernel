@@ -175,6 +175,43 @@ static void remove_cut_files(const char *name)
     while (vfs_unlink(cut) == 0) { }
 }
 
+/* クラスタから消された (`topic del`、他ノードの tombstone) トピックの名前。次の
+ * チェックポイントでファイルも消す: 残すと次の起動で戻ってくる。フックは net タスク
+ * からも来るので、名前を覚えるだけ (ディスクは触らない)。 */
+#define FORGET_MAX 8
+static char forget[FORGET_MAX][32];
+
+static void topic_dropped(const char *name)
+{
+    PK_NOSW_ENTER();
+    INT s = 0;
+    while (s < FORGET_MAX && forget[s][0] && !ps_streq(forget[s], name)) s++;
+    if (s < FORGET_MAX) {
+        INT i = 0;
+        for (; name[i] && i < 31; i++) forget[s][i] = name[i];
+        forget[s][i] = '\0';
+    }
+    PK_NOSW_LEAVE();
+    if (s == FORGET_MAX) ps_puts("[persist] too many deletions at once: a file stays\r\n");
+}
+
+static void remove_forgotten(void)
+{
+    for (INT s = 0; s < FORGET_MAX; s++) {
+        char name[32], f[48];
+        BOOL open = FALSE;
+        PK_NOSW_ENTER();
+        for (INT i = 0; i < 32; i++) name[i] = forget[s][i];
+        forget[s][0] = '\0';
+        for (W t = 0; t < KDDS_TOPIC_MAX; t++)      /* 作り直された */
+            if (kdds_topics[t].open && ps_streq(kdds_topics[t].name, name)) open = TRUE;
+        PK_NOSW_LEAVE();
+        if (!name[0] || open) continue;
+        topic_to_filename(name, f);
+        vfs_unlink(f);
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* persist_checkpoint — 全 open トピックを保存                        */
 /* ------------------------------------------------------------------ */
@@ -193,6 +230,8 @@ void persist_checkpoint(void)
         ps_puts("[persist] a checkpoint is already running\r\n");
         return;
     }
+
+    remove_forgotten();
 
     static BOOL cleaned = FALSE;
     INT  count = 0;
@@ -238,6 +277,7 @@ static BOOL record_ok(PERSIST_RECORD *rec, INT r)
 void persist_restore_all(void)
 {
     if (!vfs_ready) return;
+    kdds_drop_hook = topic_dropped;
 
     /* ルートディレクトリを列挙し "kd_*.dat" を探す
      * static: 初期タスクのスタックが 1KB しかないためスタックオーバーフロー防止 */

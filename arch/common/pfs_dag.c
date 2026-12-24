@@ -25,6 +25,7 @@
 #include "kdds.h"
 #include "drpc.h"
 #include "kernel.h"
+#include "pk_nosw.h"     /* the ref table: any task saves, the gossip task merges */
 #include "mind_snap.h"   /* 1-5: pfs_dag_head_id / pfs_dag_man_get (hosted only) */
 
 /* G24 durable backend (arch/linux/pfs_durable.c). Refs are the only
@@ -483,16 +484,20 @@ INT pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len)
     U1 content_id[PFS_ID_LEN];
     INT r = pfs_repl_put(buf, len, content_id);
     if (r != PFS_OK) return r;
+    INT tries = 0;
+again:;
 
     /* 2. manifest: prev = current head (zero = genesis), seq = prev+1.
      * The old manifest is untouched — saving never destroys the past. */
-    PFSD_REF *cur = ref_find((const char *)name, nlen);
     PFSD_MANIFEST man;                      /* a local: see the note on scratch */
     pd_memset(&man, 0, (UW)sizeof(man));
+    PK_NOSW_ENTER();
+    PFSD_REF *cur = ref_find((const char *)name, nlen);
     man.magic       = PFSD_MAN_MAGIC;
     man.version     = PFSD_VERSION;
     man.seq         = cur ? cur->e.seq + 1 : 1;
     if (cur) pd_memcpy(man.prev, cur->e.head, PFS_ID_LEN);
+    PK_NOSW_LEAVE();
     pd_memcpy(man.content, content_id, PFS_ID_LEN);
     man.content_len = len;
     man.origin      = (drpc_my_node == 0xFF) ? PFS_ORIGIN_SELF
@@ -504,11 +509,21 @@ INT pfs_dag_save(const UB *name, UW nlen, const void *buf, UW len)
     r = pfs_repl_put(&man, (UW)sizeof(man), man_id);
     if (r != PFS_OK) return r;
 
-    /* 3. move the ref (the only mutation in all of p-fs) */
+    /* 3. move the ref (the only mutation in all of p-fs). Another save of this
+     * name, or a peer's newer head, may have come since 2: then ours is not on top
+     * of it, and moving the ref would drop that version. Build it again. */
+    PK_NOSW_ENTER();
+    cur = ref_find((const char *)name, nlen);
+    if (cur ? (cur->e.seq + 1 != man.seq || !pd_id_eq(cur->e.head, man.prev)) : man.seq != 1) {
+        PK_NOSW_LEAVE();
+        if (++tries < 8) goto again;
+        return PFS_E_FULL;                  /* never seen; not a lost version */
+    }
     if (!cur) cur = ref_alloc();
-    if (!cur) return PFS_E_FULL;
+    if (!cur) { PK_NOSW_LEAVE(); return PFS_E_FULL; }
     r = ref_set(cur, (const char *)name, nlen, man_id, man.seq,
                 man.origin);
+    PK_NOSW_LEAVE();
 
     /* 4. gossip it now; the periodic beacon repeats it forever */
     beacon_publish();

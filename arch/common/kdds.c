@@ -1295,9 +1295,12 @@ void kdds_init(void)
 /* (ローカル削除と replica.c の tombstone 受信で共通)                  */
 /* ------------------------------------------------------------------ */
 
+void (*kdds_drop_hook)(const char *name);   /* x86 persist.c: its file goes too */
+
 void kdds_topic_drop(W tidx)
 {
     if (tidx < 0 || tidx >= KDDS_TOPIC_MAX) return;
+    if (kdds_drop_hook) kdds_drop_hook(kdds_topics[tidx].name);
     /* 対応するハンドルを全て閉じる (KDDS-DELCLUSTER, external audit
      * 2026-06-13: 以前はループ本体が空でハンドルが開きっぱなしで漏れていた)。
      * kdds_close と同じ後始末: subscriber セマフォを削除し、スロットを解放。 */
