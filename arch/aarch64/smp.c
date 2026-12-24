@@ -1436,7 +1436,11 @@ void smp_dispatch_run(void)
     {
         g_smpcpu[me].live = 1;
         __asm__ volatile("dmb st; sev" ::: "memory");
-        smp_dbg("[SMP] cpu1 entered PRODUCTION dispatcher (2tasks-prod)\r\n");
+        /* All seven secondaries come here, only CPU 1 gets a task: the others said
+         * "cpu1 entered" too, at the same moment, and the mixed letters made
+         * run_smp2.sh red 2 times in 3. */
+        if (me == 1)
+            smp_dbg("[SMP] cpu1 entered PRODUCTION dispatcher (2tasks-prod)\r\n");
         /* Wait until the driver has set g_smpcpu[me].schedtsk to the real B. */
         unsigned long tries = 0;
         for (;;) {
