@@ -261,7 +261,21 @@ static W kdds_open_core(const char *name, W qos, W scope, int blocking)
 {
     /* トピックとハンドルのスロット確保は 1 つの区間 (pk_nosw.h): 別のタスクが
      * 同じ空きを取ったり、まだハンドルのないこのトピックを捨てたりしない。
-     * セマフォはハンドルを取ってから区間の外で作る。 */
+     * セマフォは先に作り、同じ区間でハンドルに付ける: 後から付けると、その間に
+     * 他ノードの tombstone (net タスク) が閉じたスロットや、もう別のトピックが
+     * 使っているスロットに付いてしまう。 */
+    ID sem = -1;
+    if (blocking) {
+        /* subscriber 用セマフォを作成する */
+        T_CSEM cs = {
+            .exinf   = NULL,
+            .sematr  = TA_TFIFO,
+            .isemcnt = 0,
+            .maxsem  = 64
+        };
+        sem = tk_cre_sem(&cs);
+        if (sem < E_OK) return (W)sem;
+    }
     W h = 0;
     PK_NOSW_ENTER();
     W tidx = topic_find_or_create(name, qos, scope, TRUE);
@@ -274,7 +288,7 @@ static W kdds_open_core(const char *name, W qos, W scope, int blocking)
         while (h < KDDS_HANDLE_MAX && kdds_handles[h].open) h++;
         if (h < KDDS_HANDLE_MAX) {
             kdds_handles[h].topic_idx = tidx;
-            kdds_handles[h].sub_sem   = -1;
+            kdds_handles[h].sub_sem   = sem;
             kdds_handles[h].owner     = 0;   /* 既定: 所有者なし (カーネル所有)。
                                               * ring3 デーモンのハンドルは
                                               * SYS_TOPIC_OPEN が kdds_set_owner()
@@ -284,6 +298,7 @@ static W kdds_open_core(const char *name, W qos, W scope, int blocking)
         }
     }
     PK_NOSW_LEAVE();
+    if (sem >= E_OK && (tidx < 0 || h == KDDS_HANDLE_MAX)) tk_del_sem(sem);
     if (tidx < 0) {
         kd_puts("[kdds] topic table full\r\n");
         return -1;
@@ -291,19 +306,6 @@ static W kdds_open_core(const char *name, W qos, W scope, int blocking)
     if (h == KDDS_HANDLE_MAX) {
         kd_puts("[kdds] handle table full\r\n");
         return -1;
-    }
-
-    if (blocking) {
-        /* subscriber 用セマフォを作成する */
-        T_CSEM cs = {
-            .exinf   = NULL,
-            .sematr  = TA_TFIFO,
-            .isemcnt = 0,
-            .maxsem  = 64
-        };
-        ID sem = tk_cre_sem(&cs);
-        if (sem < E_OK) { kdds_close(h); return (W)sem; }
-        kdds_handles[h].sub_sem = sem;
     }
 
     kd_puts("[kdds] open  topic=\""); kd_puts(name);
@@ -706,7 +708,9 @@ W kdds_sub_next(W handle, void *buf, W buflen)
 void kdds_close(W handle)
 {
     if (handle < 0 || handle >= KDDS_HANDLE_MAX) return;
-    if (!kdds_handles[handle].open) return;
+
+    PK_NOSW_ENTER();                           /* 確保 (kdds_open_core) と対 */
+    if (!kdds_handles[handle].open) { PK_NOSW_LEAVE(); return; }
 
     /* セマフォを削除 */
     if (kdds_handles[handle].sub_sem >= 0) {
@@ -714,7 +718,6 @@ void kdds_close(W handle)
         kdds_handles[handle].sub_sem = -1;
     }
 
-    PK_NOSW_ENTER();                           /* 確保 (kdds_open_core) と対 */
     W tidx = kdds_handles[handle].topic_idx;
     kdds_handles[handle].owner = 0;
     kdds_handles[handle].open = 0;
@@ -1303,7 +1306,9 @@ void kdds_topic_drop(W tidx)
     if (kdds_drop_hook) kdds_drop_hook(kdds_topics[tidx].name);
     /* 対応するハンドルを全て閉じる (KDDS-DELCLUSTER, external audit
      * 2026-06-13: 以前はループ本体が空でハンドルが開きっぱなしで漏れていた)。
-     * kdds_close と同じ後始末: subscriber セマフォを削除し、スロットを解放。 */
+     * kdds_close と同じ後始末: subscriber セマフォを削除し、スロットを解放。
+     * 1 つの区間: 途中で空いたスロットを取った新しいハンドルを壊さない。 */
+    PK_NOSW_ENTER();
     for (W h = 0; h < KDDS_HANDLE_MAX; h++) {
         if (!kdds_handles[h].open) continue;
         if (kdds_handles[h].topic_idx != tidx) continue;
@@ -1318,6 +1323,7 @@ void kdds_topic_drop(W tidx)
     }
     /* 全ハンドルを閉じたのでトピックスロットを解放する */
     kdds_topics[tidx].open = 0;
+    PK_NOSW_LEAVE();
 }
 
 /* ------------------------------------------------------------------ */

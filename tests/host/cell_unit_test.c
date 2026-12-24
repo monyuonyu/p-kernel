@@ -145,6 +145,7 @@ static W second = -1; static int nested;
 ID   tk_cre_sem(const T_CSEM *c)                /* a task switch here: another task opens too */
 {
     (void)c;
+    if (nested == 2) { nested = 0; kdds_delete_cluster("t/del"); return 1; }    /* the net task: a tombstone */
     if (nested) { nested = 0; second = kdds_open_poll("t/b", KDDS_QOS_LATEST_ONLY); }
     return 1;
 }
@@ -167,6 +168,13 @@ int main(void)
     nested = 1;
     W a = kdds_open("t/a", KDDS_QOS_LATEST_ONLY);
     check("two opens at once get two handles", a >= 0 && second >= 0 && a != second);
+
+    nested = 2;
+    W d = kdds_open("t/del", KDDS_QOS_LATEST_ONLY);
+    check("a tombstone in the middle of an open leaves no closed handle with a semaphore",
+          d >= 0 && kdds_handles[d].open && kdds_handles[d].sub_sem == 1);
+    kdds_close(d);
+    if (d >= 0) kdds_handles[d].sub_sem = -1;
 
     int before = open_topics();
     memset(nm, 'x', sizeof nm);
