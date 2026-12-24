@@ -2,6 +2,7 @@
 # [ai-job], [gx-unit] and [ark-unit]: ai_job.c, galaxy.c and ark_rec.c built into small
 # host tests with ASan and UBSan (*_unit_test.c). exit 0 = all PASS.
 set -u
+export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 K="$R/kernel/mtkernel3"; C="$R/arch/common"

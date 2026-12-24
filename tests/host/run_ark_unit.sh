@@ -4,6 +4,7 @@
 # built into a small host test (arkfs_fault_test.c, cradle_net_test.c,
 # law_floor_test.c). exit 0 = all PASS.
 set -u
+export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 H="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 R="$(cd "$H/../.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT

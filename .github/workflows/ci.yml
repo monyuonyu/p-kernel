@@ -6123,7 +6123,7 @@ jobs:
           timeout 260 bash tests/host/run_cell_brain.sh
       # The mind's teach receive, its files (mind.fq v1 and v2, a restart without
       # weights), the conflict ring and a peer's weight chunks: r3_incontext.c in
-      # a host unit test with ASan and UBSan. Seconds.
+      # a host unit test with ASan and UBSan. About a minute (one check pretrains).
       - name: The mind's receive paths and files ([mind-unit])
         run: bash tests/host/run_r3_mind_unit.sh
       # Shared buffers of p-fs, dead replica holders, stuck or stale answers of dtr and drpc,

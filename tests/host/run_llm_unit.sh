@@ -4,6 +4,7 @@
 # real tools/mouthd and a fake curl, student_mend_test.c). Localhost only, no API.
 # LLM_UNIT_PORT = the UDP port (default 30100, and +1). exit 0 = all PASS.
 set -u
+export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 W="$(mktemp -d)"; MP=""
 trap '[ -n "$MP" ] && kill -9 "$MP" 2>/dev/null; rm -rf "$W"' EXIT

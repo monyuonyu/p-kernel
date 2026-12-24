@@ -2,6 +2,7 @@
 # [mind-unit]: r3_incontext.c built into a small host test with ASan and UBSan
 # (r3_mind_unit_test.c). exit 0 = all PASS.
 set -u
+export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 K="$R/kernel/mtkernel3"
@@ -16,4 +17,4 @@ gcc -std=gnu11 -g -O1 -w -no-pie -fno-pie -fsanitize=address,undefined -fno-sani
     -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ -DPK_NOSW_HOSTED -DMT_RX_INJECT $D $INC \
     -o "$W/t" "$R/tests/host/r3_mind_unit_test.c" "$R/arch/common/r3_vocab.c" "$R/relay/sha256.c" \
     -Wl,--unresolved-symbols=ignore-all || { echo "r3_mind_unit_test: build FAIL"; exit 1; }
-timeout 60 "$W/t"
+timeout 300 "$W/t"

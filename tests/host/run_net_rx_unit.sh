@@ -2,6 +2,7 @@
 # [sfs-rx], [net-unit] and [kload-rx]: sfs.c, netstack.c and kloader_task.c built into small host tests with
 # ASan and UBSan (sfs_rx_test.c, netstack_unit_test.c, kload_rx_test.c). exit 0 = all PASS.
 set -u
+export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 K="$R/kernel/mtkernel3"
