@@ -94,7 +94,7 @@ arch/aarch64/pci.c	88	0d35b19d109a	2026-12-24	read	bug hunt; the fixes re-read b
 arch/aarch64/rtl8139.c	389	553dfda679d3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/aarch64/sign_entropy.c	38	59032d802be1	2026-12-23	read	bug hunt, part 15
 arch/aarch64/sio.c	171	02fe045f4d2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/aarch64/smp.c	1819	9e37994b49f1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/aarch64/smp.c	1823	28709129b345	2026-12-24	read	bug hunt; run_smp2 flake fixed
 arch/aarch64/smp_async.c	353	38cc1422d2ad	2026-12-23	read	bug hunt, part 15
 arch/aarch64/smp_deadlock.c	463	f5ae504728b5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/smp_onemind.c	237	f1e47137239f	2026-12-23	read	bug hunt, part 15
