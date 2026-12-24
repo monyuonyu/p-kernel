@@ -60,6 +60,7 @@ static TCB me;
 TCB *knl_ctxtsk = &me;
 ID user_proc_of(ID tid) { return tid; }        /* syscall.c: no child tasks here */
 KDDS_TOPIC kdds_topics[KDDS_TOPIC_MAX];
+BOOL paging_region_b_ok(void) { return 1; }            /* user_range.h; the test has one program */
 void (*kdds_drop_hook)(const char *name);
 
 /* ---- mkfs --------------------------------------------------------- */
