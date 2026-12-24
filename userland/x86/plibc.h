@@ -431,7 +431,8 @@ static inline int sys_udp_send(PK_SYS_UDP_SEND *pk)
     { return __sc(0x201, (int)(long)pk, 0, 0); }
 
 /* Receive a UDP datagram (fills pk->src_ip, src_port, data_len).
- * Returns received byte count, or negative error (E_TMOUT).  */
+ * Returns received byte count, or negative error (E_TMOUT).
+ * A socket keeps 8 unread datagrams, oldest first; more are dropped.  */
 static inline int sys_udp_recv(PK_SYS_UDP_RECV *pk)
     { return __sc(0x202, (int)(long)pk, 0, 0); }
 
