@@ -238,6 +238,20 @@ INT  ark_read_version(const char *path, U4 version, void *buf, U4 max);
 INT  ark_block_put(const void *buf, U4 len, U1 id_out[ARK_ID_LEN]);
 INT  ark_block_get(const U1 id[ARK_ID_LEN], void *buf, U4 max);
 INT  ark_block_has(const U1 id[ARK_ID_LEN]);
+
+/* ------------------------------------------------------------------ */
+/* The note (hosted, 2026-12-24): one small value that every commit     */
+/* carries behind its directory entries. p-fs keeps its name table in   */
+/* it (pfs_ark.c). Not a file: ark_compact keeps every block, so each    */
+/* version of a file rewritten at every name change would stay for good.*/
+/* In the commit it costs no sector up to 468 bytes, it is as            */
+/* atomic and as doubled as the commit, and a compaction writes only the */
+/* newest. An ARK that does not know it reads the commit as before, and  */
+/* writes commits without one; a mount takes the newest that has one.    */
+/* ------------------------------------------------------------------ */
+#define ARK_NOTE_MAX 1024
+INT  ark_note_put(const void *buf, U4 len);   /* 1..ARK_NOTE_MAX bytes, durable on ARK_OK */
+INT  ark_note_get(void *buf, U4 max);         /* its length, ARK_E_NOTFOUND = none */
 U4   ark_block_count(void);
 
 /* Force a durable, fsync'd checkpoint: append a COMMIT that promotes every

@@ -389,6 +389,28 @@ static int ark_try_compact(const char *why)
 }
 #define ark_compact_on_full() ark_try_compact("log full")
 
+/* p-fs's name table (pfs_dag.c refs_persist) in the image, as ARK's note: the
+ * newest one only: name changes take no lasting room. 0 / -1. The get returns
+ * the length, or -1: no table there (an image of an older version). */
+int pfs_ark_note_put(const void *data, unsigned len)
+{
+    if (ark_state != 1) return -1;
+    U4 span = ark_dbg_livespan();
+    if (span > ark_total / 2u && span >= ark_compact_next_span)
+        (void)ark_try_compact("log over half");
+    INT r = ark_note_put(data, (U4)len);
+    if (r == ARK_E_FULL && ark_compact_on_full())
+        r = ark_note_put(data, (U4)len);
+    return r == ARK_OK ? 0 : -1;
+}
+
+int pfs_ark_note_get(void *buf, unsigned maxlen)
+{
+    if (ark_state != 1) return -1;
+    INT n = ark_note_get(buf, (U4)maxlen);
+    return n < 0 ? -1 : (int)n;
+}
+
 int pfs_ark_put(const void *data, unsigned len)
 {
     if (ark_state != 1) return -1;

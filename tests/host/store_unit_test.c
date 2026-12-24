@@ -91,6 +91,9 @@ int pfs_dur_active(void) { return dur_on; }
 int pfs_dur_write(const char *f, const void *d, unsigned n) { (void)f; (void)d; (void)n; return dur_rc; }
 int pfs_dur_read(const char *f, void *b, unsigned n) { (void)f; (void)b; (void)n; return -1; }
 int pfs_ark_active(void) { return ark_on; }
+static U1 note[4096]; static int note_n = -1, note_rc;
+int pfs_ark_note_put(const void *d, unsigned n) { if (!note_rc) memcpy(note, d, note_n = (int)n); return note_rc; }
+int pfs_ark_note_get(void *b, unsigned n) { if (b && note_n > 0) memcpy(b, note, (unsigned)note_n < n ? (unsigned)note_n : n); return note_n; }
 #define N(s) ((const UB *)(s)), (sizeof(s) - 1)
 static char other[8]; static INT other_rc;
 static void read_b(void) { other_rc = pfs_dag_read(N("b/y"), other, sizeof other); }
@@ -174,9 +177,32 @@ static void run(void)
     check("dag: a peer's name is adopted", ref_find("peer/x", 6) != 0);
     p.name_len = 9;             memcpy(p.name, "law/floor", 9); merge_entry(&p);
     check("dag: a peer's law/floor is not", ref_find("law/floor", 9) == 0);
-    dur_on = 0; ark_on = 1; outn = 0;
+    /* the ark image alone keeps the names too */
+    dur_on = 0; ark_on = 1;
+    char c[8] = { 0 };
+    int saved = pfs_dag_save(N("a/x"), "ARK", 3) == PFS_OK;
+    memset(refs, 0, sizeof refs);                 /* a restart */
     pfs_dag_restore();
-    check("dag: the ark image alone: the boot says the names are not kept", strstr(out, "PKERNEL_PFS_DIR") != 0);
+    check("dag: the ark image alone: a name survives a restart",
+          saved && pfs_dag_read(N("a/x"), c, sizeof c) == 3 && !memcmp(c, "ARK", 3) && ref_find("peer/x", 6));
+    note_rc = -1;
+    check("dag: a table that did not reach the image is reported", pfs_dag_save(N("a/x"), "F", 1) == PFS_E_DURABLE);
+    note_rc = 0;
+    /* beside a directory: the higher seq of the two tables; an image without one */
+    r = ref_find("a/x", 3); UW hi = r ? r->e.seq : 0;
+    dur_on = 1; if (r) r->e.seq = hi + 5;
+    outn = 0; pfs_dag_restore();
+    check("dag: an image table that is behind does not put a name back", r && r->e.seq == hi + 5);
+    if (r) r->e.seq = 1;
+    pfs_dag_restore();
+    check("dag: one that is ahead does", r && r->e.seq == hi - 1);
+    note_n = -1; pfs_dag_restore();
+    check("dag: an image without a table changes nothing", r && r->e.seq == hi - 1);
+    pfs_dag_save(N("a/x"), "G", 1);
+    check("dag: and gets none beside a directory", note_n == -1);
+    if (r) r->e.seq = hi - 1;
+    dur_on = 0; note_n = 20; memset(note, 0x55, 20); pfs_dag_restore();
+    check("dag: a table that is not one is refused", r && r->e.seq == hi - 1 && strstr(out, "bad magic"));
 }
 
 #elif defined(T_REPL)

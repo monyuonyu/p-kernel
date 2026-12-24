@@ -22,6 +22,9 @@
 # Negative control: a build with -DPFS_ARK_NO_AUTOCOMPACT must be [ark-full] FAIL.
 # Also: an all-zero image is formatted, one with other data in it is refused
 # aloud and not changed (2 more lines, part of the verdict).
+# Also: a name saved 60 times into 512 sectors with the image alone (no
+# PKERNEL_PFS_DIR) is there after a restart, with its last version, after at
+# least one compaction.
 # Record only: ARK_FULL_OVER=1 also puts 60 into 64 sectors and prints how many
 # went in and that the first 5 still read back (no line judged).
 #
@@ -82,6 +85,19 @@ cp "$d/x.img" "$d/x0.img"; run "$d/x.img" "$d/x-w.log" put 1 2048
 if grep -aq '^\[pfs\] durable(ark): cannot mount image' "$d/x-w.log" \
    && cmp -s "$d/x.img" "$d/x0.img"; then echo "[ark-full] ok   an image with other data is not touched, and it says so"
 else echo "[ark-full] bad  an image with other data: no word, or it was changed"; fails=$((fails + 1)); fi
+
+# names: the table lives in the image too, and its old versions take no room
+names() {   # $1 log, then the commands
+    local log=$1; shift
+    { sleep 1; for c in "$@"; do printf '%s\n' "$c"; sleep 0.1; done; sleep 1; printf 'exit\n'; } \
+      | env -u PKERNEL_PFS_DIR PKERNEL_PFS_BACKEND=ark PKERNEL_ARK_IMG="$d/n.img" PKERNEL_ARK_SECTORS=512 \
+          timeout 60 "$BIN" 2>&1 | tr -d '\r' > "$log"
+}
+cmds=(); for i in $(seq 1 60); do cmds+=("pfs save book page-$i"); done
+names "$d/n-w.log" "${cmds[@]}"; names "$d/n-r.log" "pfs cat book" "pfs cat book @1"
+if grep -aq "cat 'book' seq=60: page-60" "$d/n-r.log" && grep -aq "cat 'book' seq=1: page-1" "$d/n-r.log" \
+   && grep -aq ', compacted (' "$d/n-w.log"; then echo "[ark-full] ok   a name and its versions survive a restart on the image alone"
+else echo "[ark-full] bad  a name on the image alone is lost at a restart"; fails=$((fails + 1)); fi
 
 if [ "${ARK_FULL_OVER:-0}" = 1 ]; then
     run "$d/o.img" "$d/o-w.log" put 60 64
