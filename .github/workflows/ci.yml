@@ -6003,12 +6003,18 @@ jobs:
           grep -aF '[ark-dom] ALL PASS' ark_dom.log
       # track D, D1 (research/generative-desktop.md 4): "open the calculator" typed into
       # the chat of a real node opens one; note and timer; questions open nothing; the
-      # tool's frame reaches neither the page nor the network. 6 falsifiers inside the
-      # script (one full build + 6 small ones).
+      # tool's frame reaches neither the page nor the network. 9 falsifiers inside the
+      # script (one full build + 7 small ones; two need the sentence table alone).
       - name: The galaxy's tools (T1-T5, headless Chromium against a real node)
         run: |
           timeout 1200 bash tests/web/run_tool_dom.sh | tee tool_dom.log
           grep -aF '[tool-dom] ALL PASS' tool_dom.log
+      # the baby's words reach the page whole and as valid UTF-8 (audit-307; 2 falsifiers
+      # inside the script). ~20 s.
+      - name: The chat's UTF-8 (225,312 byte strings against Python)
+        run: |
+          timeout 300 bash tests/host/run_ws_utf8.sh | tee ws_utf8.log
+          grep -aF '[ws-utf8] ALL PASS' ws_utf8.log
       # ark-entry.md 7.14 (audit-208, fix/galaxy-sse-slots): a closed SSE stream frees
       # its slot at once and a full table lets the oldest SSE give way; plain must be
       # ALL PASS and the falsifiers GX_NC_SSE_NO_READ / GX_NC_NO_EVICT turn S1-keep /
