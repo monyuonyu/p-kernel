@@ -1180,7 +1180,7 @@ tests/host/frontier_mouth_test.c	97	add20ae6fd9b	2026-12-24	read	bug hunt; the f
 tests/host/galaxy_live.py	122	2f24b2ed985a	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/galaxy_slots.py	133	162610fa7e06	2026-12-23	read	bug hunt, part 25
 tests/host/galaxy_unit_test.c	110	4159d9dad3f8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/host/galaxy_ws_full.py	108	cb9e785cba24	2026-12-23	read	bug hunt, part 25
+tests/host/galaxy_ws_full.py	110	6cbde8db88d0	2026-12-24	read	bug hunt; runs on the CI runner
 tests/host/gen_ark_box_vectors.py	50	b58348a6fccd	2026-12-23	read	bug hunt, part 25
 tests/host/gen_ark_crypto_vectors.py	229	b6d7e5de3b88	2026-12-23	read	bug hunt, part 25
 tests/host/gen_ark_hkdf_vectors.py	66	19875c9d76c6	2026-12-23	read	bug hunt, part 25
@@ -1362,7 +1362,7 @@ tests/host/sio_test.c	96	aa52af6a76ac	2026-12-24	read	bug hunt; the fixes re-rea
 tests/host/stop_galaxy.py	125	6a35a29c86ad	2026-12-23	read	bug hunt, part 27
 tests/host/store_unit_test.c	437	42fa6de18369	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
 tests/host/student_mend_test.c	280	a5bc656efe34	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/host/swim_indirect.py	73	7f1b9c276009	2026-12-23	read	bug hunt, part 27
+tests/host/swim_indirect.py	73	99b1f561f842	2026-12-24	read	bug hunt; runs on the CI runner
 tests/host/sxvm_ai_test.c	86	65bc2cc36f92	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_prec_sum.py	124	da49435d7b60	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_test.c	508	844ad335491f	2026-12-23	read	bug hunt, part 27
