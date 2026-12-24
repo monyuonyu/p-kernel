@@ -63,6 +63,10 @@
 
 #define ARK_REC_BLOCK  1u
 #define ARK_REC_COMMIT 2u
+/* the note (arkfs.h): hosted and the host tests only, the bare builds do not have it */
+#if defined(_TK_HOSTED_LIBC_) || defined(ARK_HOST_TEST)
+#define ARK_NOTE 1
+#endif
 
 typedef struct __attribute__((packed)) {
     U1 magic[8];        /* "ARKLOG01" */
@@ -89,7 +93,7 @@ typedef struct __attribute__((packed)) {
     U4 commit_seq;
     U4 nent;                  /* legacy flat dirent count (whole-file API)      */
     U1 mroot[ARK_ID_LEN];     /* Merkle dir-tree root id; all-zero == empty tree */
-    U4 mflags;                /* reserved (0)                                   */
+    U4 mflags;                /* length of the note behind the entries, 0 = none */
 } ark_commit_hdr;
 
 /* One Merkle directory-node entry: a single path component pointing at a child
@@ -293,6 +297,15 @@ static INT idx_add(const U1 id[ARK_ID_LEN], U4 sec)
 
 static U4 idx_count(void) { return g_idx_n; }
 
+#ifdef ARK_NOTE
+static U1 g_note[ARK_NOTE_MAX];
+static U4 g_note_n;                       /* 0 = none */
+/* The biggest directory table and the biggest note together do not fit a commit
+ * (its size is what older versions can read): what comes second is refused. */
+static INT note_fits(void)
+{ return sizeof(ark_commit_hdr) + g_live_n * sizeof(ark_dent) + g_note_n <= ARK_COMMIT_MAX; }
+#endif
+
 /* Effective index capacity for a freshly-mounted device: bounded by the static
  * pool (load-factor-limited so probe chains stay short) AND by the media (a
  * block costs >= 1 sector, so #blocks <= total_sectors). The smaller wins, so
@@ -460,6 +473,11 @@ static U4 serialize_live(U1 *out)
         ark_memcpy(p, &g_live[i], sizeof(ark_dent));
         p += sizeof(ark_dent);
     }
+#ifdef ARK_NOTE
+    ch->mflags = g_note_n;
+    ark_memcpy(p, g_note, g_note_n);
+    p += g_note_n;
+#endif
     return (U4)(p - out);
 }
 
@@ -498,6 +516,9 @@ static U4 parse_commit(const U1 *pay, U4 len, ark_dent *tbl, U4 max,
  * only the header seq differs), so whichever self-verifies is authoritative. */
 static INT commit_live_ex(INT replicate)
 {
+#ifdef ARK_NOTE
+    if (!note_fits()) return ARK_E_FULL;
+#endif
     U4 len = serialize_live(g_cbuf);
     U1 id[ARK_ID_LEN];
     sha256(g_cbuf, (size_t)len, id);
@@ -542,6 +563,9 @@ static void reset_state(void)
     ark_memset(g_idx, 0, sizeof(g_idx));
     ark_memset(g_live, 0, sizeof(g_live));
     ark_memset(g_mroot, 0, ARK_ID_LEN);
+#ifdef ARK_NOTE
+    g_note_n = 0;
+#endif
 }
 
 /* Serialize a superblock for (epoch, log_start) into g_secbuf and write it to
@@ -747,11 +771,22 @@ PK_NOSW_FN(INT, ark_mount, (ARK_BDEV *bd), (bd))
         } else if (type == ARK_REC_COMMIT && payok) {
             g_live_n = parse_commit(g_payld, len, g_live, ARK_MAX_FILES, g_mroot);
             g_seq    = seq;                      /* last accepted commit wins */
+#ifdef ARK_NOTE
+            const ark_commit_hdr *ch = (const ark_commit_hdr *)g_payld;
+            if (len > sizeof(*ch) && ch->mflags && ch->mflags <= ARK_NOTE_MAX &&
+                ch->mflags <= len - sizeof(*ch)) {
+                g_note_n = ch->mflags;           /* a commit without one keeps the last */
+                ark_memcpy(g_note, g_payld + len - g_note_n, g_note_n);
+            }
+#endif
         }
         sec += (U4)n;
         last = seq; next = sec;
     }
 
+#ifdef ARK_NOTE
+    if (!note_fits()) g_note_n = 0;   /* an older version filled the table after it */
+#endif
     g_head = head_after_commit;       /* reclaim any uncommitted tail */
     return ARK_OK;
 }
@@ -820,6 +855,31 @@ PK_NOSW_FN(INT, ark_checkpoint, (void), ())
     if (!g_bd) return ARK_E_NOTMOUNTED;
     return commit_live();
 }
+
+#ifdef ARK_NOTE
+PK_NOSW_FN(INT, ark_note_put, (const void *buf, U4 len), (buf, len))
+{
+    static U1 was[ARK_NOTE_MAX];
+    if (!g_bd) return ARK_E_NOTMOUNTED;
+    if (!buf || len == 0) return ARK_E_INVAL;
+    if (len > ARK_NOTE_MAX) return ARK_E_TOOBIG;
+    U4 was_n = g_note_n;
+    ark_memcpy(was, g_note, was_n);
+    ark_memcpy(g_note, buf, len);
+    g_note_n = len;
+    INT r = commit_live();
+    if (r != ARK_OK) { ark_memcpy(g_note, was, was_n); g_note_n = was_n; }   /* as g_undo */
+    return r;
+}
+
+PK_NOSW_FN(INT, ark_note_get, (void *buf, U4 max), (buf, max))
+{
+    if (!g_bd) return ARK_E_NOTMOUNTED;
+    if (g_note_n == 0) return ARK_E_NOTFOUND;
+    if (buf) ark_memcpy(buf, g_note, g_note_n < max ? g_note_n : max);
+    return (INT)g_note_n;
+}
+#endif
 
 /* ================================================================== */
 /* Merkle directory tree (format v3)                                   */
@@ -1250,6 +1310,9 @@ PK_NOSW_FN(INT, ark_compact, (void), ())
     /* the trailing commit's footprint */
     {
         U4 clen = (U4)sizeof(ark_commit_hdr) + g_live_n * (U4)sizeof(ark_dent);
+#ifdef ARK_NOTE
+        clen += g_note_n;
+#endif
         foot += 1u + (clen + ARK_SECTOR - 1u) / ARK_SECTOR;
     }
 

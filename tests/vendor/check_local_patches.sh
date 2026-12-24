@@ -101,6 +101,9 @@ check B-STR-d      ../tstdlib/string.c   1 'n -= (SZ)sizeof(unsigned long)'
 #     inittask.h の既定値(1KB)が黙って後勝ちで上書きする（コンパイルは警告止まりで通る —
 #     実際にmakeして確認済み。vendor-patch-inventory.md §7.6-b）。上流にはガードが無い。
 check B-INITSTK    ../../include/sys/inittask.h  1 '#ifndef INITTASK_STKSZ'
+# --- SMP-*: aarch64 の SMP 自己試験のビルドだけ（vendor-patch-inventory.md §7.29）。
+check SMP-WAKE   task.c        1 'knl_smp_wake(tcb)'
+check SMP-PERCPU ../sysdepend/aarch64_virt/cpu_status.h 1 '#define knl_ctxtsk'
 # --- B-INITTASK-EXIT（層B、2026-09-10 発見）: 初期タスクの usermain() 復帰後の挙動。
 #     上流は usermain() の復帰値に関わらず shutdown_system(fin) を呼びシステムを停止する。
 #     p-kernel は usermain() が正常復帰した場合は shutdown_system() を呼ばず、

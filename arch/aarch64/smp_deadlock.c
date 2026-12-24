@@ -347,9 +347,14 @@ EXPORT int smp_dl_test_run(void)
 
     smp_set_smpen_pub();
     g_smpcpu[0].cpu_id = 0;
+    /* No tick on CPU 0 while L holds the BKL: the tick handler takes the BKL, L
+     * lets it go only when this driver says so, and the driver would be the one
+     * that waits. From g_dl_crit_release_ok on the ticks are back; in the
+     * falsifier the next one waits for ever, the boot hangs there. */
+    UINT imask = disint();
     long on = smp_bringup_cpu(1);
     if (on != 0 && on != -4 /*ALREADY_ON*/)
-        return -5;
+        { enaint(imask); return -5; }
 
     /* Wait until L is provably INSIDE its critical section (g_dl_in_crit) AND
      * the crit counter is advancing (genuinely mid-loop, BKL held). */
@@ -362,7 +367,7 @@ EXPORT int smp_dl_test_run(void)
             if (g_dl_in_crit == 1 && g_dl_crit_counter >= ADVANCE)
                 break;                     /* L holds the BKL, mid-critical */
             if (++tries >= MAX)
-                return -6;                 /* L never entered the crit section */
+                { enaint(imask); return -6; }  /* L never entered the crit section */
             __asm__ volatile("yield" ::: "memory");
         }
     }
@@ -406,12 +411,13 @@ EXPORT int smp_dl_test_run(void)
             if (smp_sgi_taken(1) >= 1)
                 break;                     /* SGI provably delivered into CPU 1 */
             if (++tries >= MAX)
-                return -14;                /* SGI never taken (delivery failure) */
+                { enaint(imask); return -14; } /* SGI never taken (delivery failure) */
             __asm__ volatile("yield" ::: "memory");
         }
     }
     g_dl_crit_release_ok = 1;              /* now L may leave the critical section */
     __asm__ volatile("dsb ish" ::: "memory");
+    enaint(imask);
 
     /* Bounded-wait for the full PASS evidence.  In the FALSIFIER this loop
      * TIMES OUT because H DEADLOCKED waiting for L (which is suspended

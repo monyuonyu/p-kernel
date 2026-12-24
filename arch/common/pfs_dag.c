@@ -39,6 +39,8 @@ extern int pfs_dur_active(void);
 extern int pfs_ark_active(void);
 extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
 extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
+extern int pfs_ark_note_put(const void *data, unsigned len);   /* arch/linux/pfs_ark.c */
+extern int pfs_ark_note_get(void *buf, unsigned maxlen);
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -172,7 +174,8 @@ typedef struct {
 } PFSD_REF;
 static PFSD_REF refs[PFS_REF_MAX];
 
-/* G24 durable ref table on disk ("refs.tab" under $PKERNEL_PFS_DIR):
+/* G24 durable ref table on disk ("refs.tab" under $PKERNEL_PFS_DIR, and the
+ * same bytes as the ARK image's note when that is the backend):
  * a tiny header + the packed used PFSD_REF_ENT entries. Rewritten on every
  * ref mutation (atomically: pfs_dur_write does temp+rename+fsync); reloaded
  * at boot by pfs_dag_restore().
@@ -259,10 +262,12 @@ static INT ref_set(PFSD_REF *r, const char *name, UW nlen,
 #ifdef _TK_HOSTED_LIBC_
 /* scratch for the on-disk image; static (stack discipline). */
 static U1 reftab_buf[sizeof(PFSD_REFTAB_HDR) + PFS_REF_MAX * sizeof(PFSD_REF_ENT)];
+_Static_assert(sizeof reftab_buf <= 1024, "the ref table must fit the ARK image's note (ARK_NOTE_MAX)");
 
 static INT refs_persist(void)
 {
-    if (dag_loading || !pfs_dur_active()) return PFS_OK;
+    INT dur = pfs_dur_active(), ark = pfs_ark_active();
+    if (dag_loading || (!dur && !ark)) return PFS_OK;
 
     PFSD_REFTAB_HDR *h = (PFSD_REFTAB_HDR *)reftab_buf;
     h->magic = PFSD_REFTAB_MAGIC;
@@ -283,39 +288,29 @@ static INT refs_persist(void)
     UW crc_len = (UW)sizeof(h->count) + n * (UW)sizeof(PFSD_REF_ENT);
     h->crc = pd_crc32((const U1 *)&h->count, crc_len);
 
-    return pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf,
-                         (unsigned)(sizeof(PFSD_REFTAB_HDR) +
-                                    n * sizeof(PFSD_REF_ENT))) == 0
-           ? PFS_OK : PFS_E_DURABLE;
+    /* The ARK image keeps the table when there is no PKERNEL_PFS_DIR. With one,
+     * the directory does, as always; an image that has a table from a time
+     * without it is kept up to date too, else the old names would come back when
+     * the directory is left out again. One copy on a disk is enough: the restore
+     * takes the higher seq of the two. */
+    unsigned len = (unsigned)(sizeof(PFSD_REFTAB_HDR) + n * sizeof(PFSD_REF_ENT));
+    INT kept = 0;
+    if (dur && pfs_dur_write(PFSD_REFTAB_FILE, reftab_buf, len) == 0) kept = 1;
+    if (ark && (!dur || pfs_ark_note_get(0, 0) > 0) && pfs_ark_note_put(reftab_buf, len) == 0)                kept = 1;
+    return kept ? PFS_OK : PFS_E_DURABLE;
 }
-#else
-static INT refs_persist(void) { return PFS_OK; }
-#endif
 
-/* Reload the named-ref table from disk at boot. Manifest + content blocks
- * are already back (pfs_durable_restore ran first); this just restores the
- * name->head pointers so `pfs cat`/`dtr load` resolve again. No-op when
- * persistence is disabled or on bare metal. */
-void pfs_dag_restore(void)
+/* Take the table of len bytes in reftab_buf (from `src`, for the lines printed).
+ * newer_only: a name that is here already changes only for a higher seq. */
+static void refs_load(INT len, const char *src, INT newer_only)
 {
-#ifdef _TK_HOSTED_LIBC_
-    if (!pfs_dur_active()) {
-        /* the ARK image keeps blocks, not this table: say it once at boot */
-        if (pfs_ark_active())
-            pd_puts("[pfs] durable(ark): the image keeps blocks, NOT their names: set "
-                    "PKERNEL_PFS_DIR too, or no name survives a restart\r\n");
-        return;
-    }
-
-    INT len = pfs_dur_read(PFSD_REFTAB_FILE, reftab_buf,
-                           (unsigned)sizeof reftab_buf);
     if (len < (INT)sizeof(PFSD_REFTAB_HDR)) return;
 
     const PFSD_REFTAB_HDR *h = (const PFSD_REFTAB_HDR *)reftab_buf;
     if (h->magic != PFSD_REFTAB_MAGIC) {
         /* Wrong/absent magic (incl. the pre-CRC v1 format): not ours — keep
          * the current in-RAM state (started empty at boot), never adopt it. */
-        pd_puts("[pfs] durable: refs.tab bad magic — ignored\r\n");
+        pd_puts("[pfs] durable: "); pd_puts(src); pd_puts(" bad magic — ignored\r\n");
         return;
     }
 
@@ -323,11 +318,11 @@ void pfs_dag_restore(void)
      * validate it BEFORE dereferencing the entry bytes it claims. */
     UW n = h->count;
     if (n > PFS_REF_MAX) {
-        pd_puts("[pfs] durable: refs.tab count out of range — REJECTED\r\n");
+        pd_puts("[pfs] durable: "); pd_puts(src); pd_puts(" count out of range — REJECTED\r\n");
         return;
     }
     if (len < (INT)(sizeof(PFSD_REFTAB_HDR) + n * sizeof(PFSD_REF_ENT))) {
-        pd_puts("[pfs] durable: refs.tab truncated — ignored\r\n");
+        pd_puts("[pfs] durable: "); pd_puts(src); pd_puts(" truncated — ignored\r\n");
         return;
     }
 
@@ -338,7 +333,7 @@ void pfs_dag_restore(void)
         UW crc_len = (UW)sizeof(h->count) + n * (UW)sizeof(PFSD_REF_ENT);
         UW want = pd_crc32((const U1 *)&h->count, crc_len);
         if (want != h->crc) {
-            pd_puts("[pfs] durable: refs.tab CRC mismatch — REFUSED "
+            pd_puts("[pfs] durable: "); pd_puts(src); pd_puts(" CRC mismatch — REFUSED "
                     "(keeping previous good state)\r\n");
             return;
         }
@@ -352,6 +347,7 @@ void pfs_dag_restore(void)
             (const PFSD_REF_ENT *)(in + i * sizeof(PFSD_REF_ENT));
         if (e->name_len == 0 || e->name_len > PFS_NAME_MAX) continue;
         PFSD_REF *r = ref_find(e->name, e->name_len);
+        if (r && newer_only && e->seq <= r->e.seq) continue;
         if (!r) r = ref_alloc();
         if (!r) break;
         ref_set(r, e->name, e->name_len, e->head, e->seq, e->origin);
@@ -359,8 +355,26 @@ void pfs_dag_restore(void)
     }
     dag_loading = 0;
 
+    if (newer_only && !loaded) return;      /* the same table twice: one line is enough */
     pd_puts("[pfs] durable: restored "); pd_putdec(loaded);
-    pd_puts(" named ref(s) from " PFSD_REFTAB_FILE "\r\n");
+    pd_puts(" named ref(s) from "); pd_puts(src); pd_puts("\r\n");
+}
+#else
+static INT refs_persist(void) { return PFS_OK; }
+#endif
+
+/* Reload the named-ref table from disk at boot. Manifest + content blocks
+ * are already back (pfs_durable_restore ran first); this just restores the
+ * name->head pointers so `pfs cat`/`dtr load` resolve again. No-op when
+ * persistence is disabled or on bare metal. */
+void pfs_dag_restore(void)
+{
+#ifdef _TK_HOSTED_LIBC_
+    INT dur = pfs_dur_active();
+    if (dur) refs_load(pfs_dur_read(PFSD_REFTAB_FILE, reftab_buf,
+                                    (unsigned)sizeof reftab_buf), PFSD_REFTAB_FILE, 0);
+    if (pfs_ark_active())                   /* most have none: older, or always beside a directory */
+        refs_load(pfs_ark_note_get(reftab_buf, (unsigned)sizeof reftab_buf), "the ARK image", dur);
 #endif
 }
 

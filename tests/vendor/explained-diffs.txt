@@ -122,6 +122,7 @@ kernel/tkernel/mempool.h 5b7f9e364834 MPL-LP64 mplatr moved so MPLCB's queues li
 kernel/tkernel/mempool.h e357ee93e23f MPL-LP64 mplatr moved so MPLCB's queues line up with IMACB on 64-bit (fix/mpl-lp64, 2026-10-08)
 kernel/tkernel/subsystem.c OWN micro T-Kernel 2.0 subsystem (extended SVC) kept for the x86 bare target (USE_SUBSYSTEM, vendor-patch-inventory.md 7.13)
 kernel/tkernel/subsystem.h OWN micro T-Kernel 2.0 subsystem (extended SVC) kept for the x86 bare target (USE_SUBSYSTEM, vendor-patch-inventory.md 7.13)
+kernel/tkernel/task.c 918c10a3872b SMP-WAKE tell the other CPU its task is ready, SMP_SELFTEST builds only (vendor-patch-inventory.md 7.29)
 kernel/tkernel/task.c 4771a50e680f L5a every TCB's wtmeb self-linked (vendor-patch-inventory.md section 3)
 kernel/tkernel/task.c a9d6a5b6d78a L5b make_dormant cancels the wait timer (vendor-patch-inventory.md section 3)
 kernel/tkernel/task_manage.c 38f3996539a6 B-SCHED-TC round-robin fields set at task creation (vendor-patch-inventory.md 7.7)

@@ -179,6 +179,9 @@ EXPORT void knl_make_ready( TCB *tcb )
 	if ( knl_ready_queue_insert(&knl_ready_queue, tcb) ) {
 		knl_schedtsk = tcb;
 	}
+#ifdef SMP_SELFTEST
+	knl_smp_wake(tcb);	/* the CPU it belongs to (aarch64 SMP test builds only) */
+#endif
 }
 
 /**

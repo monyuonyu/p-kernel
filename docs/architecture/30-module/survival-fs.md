@@ -159,7 +159,7 @@ sha256(payload)==id）を**別々に判定**するのが ARK 復旧の肝であ�
 
 ### 2.3 REC_COMMIT のペイロード = ディレクトリ表のスナップショット
 ```c
-struct ark_commit_hdr { U4 commit_seq; U4 nent; };
+struct ark_commit_hdr { U4 commit_seq; U4 nent; U1 mroot[32]; U4 mflags; };  // 44 bytes
 struct ark_dent {            // 592 bytes（固定）
   char name[64];             // フルパス "/logs/a.txt"
   U1   is_dir; U1 pad[3];
@@ -171,6 +171,15 @@ struct ark_dent {            // 592 bytes（固定）
 ```
 commit は **その瞬間の全 live エントリ**を内包する。これにより「現在の世界」を
 1つのアトミックなレコードで確定できる。
+
+**ノート（ホスト版だけ、2026-12-24）**: エントリの後ろに最大 1024 バイトの小さな値を1つ持てる
+（長さは `mflags`、0＝無し）。p-fs の名前表（`refs.tab` と同じバイト列、最大 908）がここに入るので、
+`PKERNEL_PFS_BACKEND=ark` だけでも名前と `perm history` が再起動をまたぐ。ファイルにしなかった理由:
+`ark_compact` は block を1つも捨てないので、名前が変わるたびの古い版が永久に残る。commit に入れれば
+468 バイトまでは1セクタも増えず、commit と同じだけアトミックで、compaction は最新だけを運ぶ。
+`PKERNEL_PFS_DIR` もあるときは今までどおり `refs.tab` が持つ（イメージに表が既に在れば、そちらも更新し続ける。
+起動時は名前ごとに seq の大きいほう）。古い版の ARK はノートを読み飛ばす（その版が書く commit には付かない）。mount は「ノートを持つ最後の
+commit」のものを採る。ただし古い版が compaction をすると消える。ベアメタルの ARK も読み飛ばす。
 
 ### 2.4 ディレクトリ表現（試作）と設計上の本来形
 - **試作**: フラットなパス文字列の表。`ark_readdir(path)` は接頭辞照合で直下の

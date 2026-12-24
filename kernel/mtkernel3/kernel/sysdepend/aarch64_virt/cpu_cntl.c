@@ -26,7 +26,9 @@
  * タスク独立部（割込みハンドラ実行中）ネストカウンタ
  *	cpu_support.S の knl_timer_handler_startup が増減します。
  */
+#ifndef SMP_SELFTEST			/* そのビルドでは CPU ごと（arch/aarch64/smp.c） */
 EXPORT W knl_taskindp = 0;
+#endif
 
 /*
  * 割込みの出口での遅延ディスパッチの判定（RNG0 の AArch64 版、2026-09-29。

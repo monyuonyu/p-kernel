@@ -203,6 +203,73 @@ int main(void)
     }
     check("power cut at every write of a compaction and the write after it", ok);
 
+    /* the note (p-fs's name table): the newest wins, older ones take no room */
+    char nb[64];
+#define NOTE_IS(t) (ark_note_get(nb, sizeof nb) == (INT)strlen(t) && !memcmp(nb, t, strlen(t)))
+    fresh(N);
+    ok = ark_note_get(nb, sizeof nb) == ARK_E_NOTFOUND;
+    wf("/f", "file"); ark_note_put("one", 3); ark_note_put("two!", 4); ark_block_put(a, 600, id); ark_checkpoint();
+    ark_mount(&bd);
+    check("a note: none in a new image, the newest after a remount", ok && NOTE_IS("two!") && is("/f", "file"));
+    ark_compact(); r = (int)ark_dbg_livespan();
+    ok = NOTE_IS("two!") && is("/f", "file") && ark_block_get(id, b, sizeof b) == 600;
+    for (int i = 0; i < 300 && ok; i++) {
+        sprintf(s, "n%05d", i);
+        r3 = ark_note_put(s, 6);
+        if (r3 == ARK_E_FULL && ark_compact() == ARK_OK) r3 = ark_note_put(s, 6);
+        if (r3 != ARK_OK) ok = 0;
+        if (ark_dbg_livespan() > N / 3) ark_compact();       /* as pfs_ark.c does */
+    }
+    if (ark_compact() != ARK_OK) ok = 0;
+    r2 = (int)ark_dbg_livespan();
+    ark_mount(&bd);
+    check("300 notes with compactions: the last one is there, nothing piles up",
+          ok && r2 == r && NOTE_IS("n00299") && ark_block_count() == 2 && is("/f", "file"));
+    fresh(N);
+    ark_note_put("older", 5); r = (int)ark_dbg_livespan(); ark_note_put("newer", 5);
+    m[(1 + r + 1) * ARK_SECTOR + 45] ^= 1;        /* the newest one rots in its commit */
+    ark_mount(&bd);
+    ok = NOTE_IS("newer");                        /* the commit's second copy */
+    m[(1 + r + 3) * ARK_SECTOR + 45] ^= 1;
+    ark_mount(&bd);
+    check("a rotted note is read from the second copy, then the one before", ok && NOTE_IS("older"));
+    fresh(N);
+    fail_sync = 1; ark_note_put("no", 2); fail_sync = 0;
+    ok = ark_note_get(nb, sizeof nb) == ARK_E_NOTFOUND;
+    memset(a, 'n', sizeof a);
+    ok = ok && ark_note_put(a, ARK_NOTE_MAX + 1) == ARK_E_TOOBIG && ark_note_put(a, ARK_NOTE_MAX) == ARK_OK;
+    for (int i = 0; i < ARK_MAX_FILES; i++) { 
+        sprintf(s, "/f%d", i); r = wf(s, s);
+        if (r == ARK_E_FULL) { ark_compact(); r = wf(s, s); }
+        if (ark_dbg_livespan() > N / 3) ark_compact();
+    }
+    ark_mount(&bd);
+    check("the biggest note stays; the one file more that has no room beside it is refused",
+          ok && r == ARK_E_FULL && is("/f30", "/f30") && gone("/f31")
+          && ark_note_get(b, sizeof b) == ARK_NOTE_MAX && !memcmp(a, b, ARK_NOTE_MAX));
+    ok = 1;
+    for (U4 T = 20; T < 28; T++) {                /* a full disk */
+        int i = 0;
+        fresh(T);
+        do { sprintf(s, "v%05d", i++); r = ark_note_put(s, 6); } while (r == ARK_OK);
+        ark_mount(&bd);
+        sprintf(s, "v%05d", i - 2);
+        if (r != ARK_E_FULL || !NOTE_IS(s)) ok = 0;
+    }
+    check("a full disk refuses a note and keeps the last good one", ok);
+    ok = 1;
+    for (int cut = 0; ; cut++) {
+        fresh(N);
+        wf("/a", "A1"); ark_note_put("old", 3);
+        writes = 0; lose_after = cut;
+        ark_compact(); ark_note_put("new", 3);
+        int done = writes <= cut;
+        lose_after = -1;
+        if (ark_mount(&bd) != ARK_OK || !is("/a", "A1") || !(NOTE_IS("old") || NOTE_IS("new"))) { ok = 0; printf("  cut %d\n", cut); }
+        if (done) { if (!NOTE_IS("new")) ok = 0; break; }
+    }
+    check("power cut at every write of a compaction and a note: the old or the new one", ok);
+
     printf("[ark-fault] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;
 }
