@@ -1372,7 +1372,7 @@ tests/host/sxvm_z3_sum.py	89	1c6a4e12a6fa	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_z5_kinds.py	47	e16ca37eaa4e	2026-12-23	read	bug hunt, part 27
 tests/host/timer_unit_test.c	117	b9e09596c113	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/tool_pick_test.c	111	e86fb9159ee4	2026-12-23	read	new on master, read at the merge
-tests/host/x86_fs_test.c	359	88c15f62f16f	2026-12-24	read	bug hunt; last small fixes, each red then green
+tests/host/x86_fs_test.c	360	84c9f702e805	2026-12-24	read	bug hunt; a stub
 tests/host/x86_ide_test.c	54	b388aba1216e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/idle_cpu.sh	89	00a2cdfa15eb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/llm/b1_held_test.c	153	4092963f8b6a	2026-12-23	read	bug hunt, part 27
