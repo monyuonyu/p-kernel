@@ -95,7 +95,7 @@ echo "===== node 1 (full cell) ====="
 grep -aE "\[dtr\] (eval|trained|weights)|\[selfc\] demo source|\[genome\] published" /tmp/genome_node1.log
 echo
 echo "===== node 2 (empty plate -> full cell) ====="
-grep -aE "\[genome\]|\[guard\] dtr recover|\[dtr\] eval|\[selfc" /tmp/genome_node2.log
+grep -aE "\[genome\]|\[dtr\] eval|\[selfc" /tmp/genome_node2.log
 echo
 
 fail() { echo "[demo] FAIL — $1 (logs: /tmp/genome_node{1,2}.log /tmp/genome_relay.log)"; exit 1; }
@@ -105,7 +105,7 @@ grep -aq "\[genome\] manifest arrived" /tmp/genome_node2.log \
     || fail "manifest never arrived on node 2"
 
 # 2. the weights were restored from node 2's local p-fs replica
-grep -aq "\[guard\] dtr recover: weights restored from p-fs" /tmp/genome_node2.log \
+grep -aq "\[genome\] weights: restored through the dtr load core" /tmp/genome_node2.log \
     || fail "weights were not restored on node 2"
 
 # 3. node 2's eval == node 1's post-train eval (same blob -> same numbers),
