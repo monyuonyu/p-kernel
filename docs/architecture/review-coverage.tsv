@@ -1,5 +1,5 @@
 # path	lines	blob	date	depth	note  (written by tools/review_coverage.py)
-.github/workflows/ci.yml	6230	338f844a0682	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+.github/workflows/ci.yml	6230	3802e8165a0f	2026-12-24	read	bug hunt; a comment
 .gitignore	41	47a2ad25a3f6	2026-12-23	read	bug hunt, build files
 android/.gitignore	12	b72ea941ae32	2026-12-23	read	bug hunt, build files
 android/app/build.gradle.kts	103	4062e73bb6ae	2026-12-23	read	bug hunt, build files

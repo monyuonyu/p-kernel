@@ -188,7 +188,7 @@ jobs:
           echo "rc=$rc"; test "$rc" = 3
       # System calls of ring-3 programs (own tasks and handlers in ring 3, kernel
       # addresses refused, nothing left behind) and the stage-1 loader (disk,
-      # warm reset, netboot). Both under a minute after the build.
+      # warm reset, netboot). About 130 s and one minute after the build.
       - name: "[ring3-sys] ring-3 programs: probe and RTOS samples (bare x86)"
         run: |
           make -C boot/x86 clean >/dev/null
