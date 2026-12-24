@@ -8,7 +8,7 @@
 
 - 1 回目: **教えた台 1 だけが "smooth"**、台 2〜5 は "green"。台 1 の記録は `fact seq=1 state=RETAINED yhat=1`（＝green）のまま、`[teach-consolidated] FAIL`。台 1 は sleep で覚えた後（merge_epoch 10）、**まだ一度も sleep していない 3 台の重み（epoch 0）を Path W で平均に混ぜていた**（自分は 1/4 の重さ）。RETAINED の事実は 10/10 回の後もう sleep で教え直さないので、覚えた仲間を混ぜるまで答えが外れたまま
 - 2 回目: 台 1 は仲間 1 台だけを混ぜ、5 台とも green
-- 報告の形（teacher_agree 0）は出なかった: 1 台で 16 の鍵に "full" を教え、読めた 11 個はどれも teacher_agree 100（5 個は機体が混んで時間切れ）
+- 報告の形（teacher_agree 0）は出なかった: 1 台で 16 の鍵に "full" を教え、読めた 12 個はどれも teacher_agree 100（4 個は機体が混んで時間切れ）
 
 = 「記録は全台で正しいのに答えが違う」は、**合体の薄まり**で起きる（読み違いでなくても）。出るかどうかは合体の時機しだい。
 
