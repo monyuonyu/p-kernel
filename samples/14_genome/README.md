@@ -23,7 +23,7 @@ genome（重み＋コード＋役割）を p-fs に蒔き、完全に空の装�
 ## PASS 条件（全部、node 2 のログで）
 
 1. `[genome] manifest arrived` — DNA が gossip で届いた
-2. `[guard] dtr recover: weights restored from p-fs` — 脳の復元
+2. `[genome] weights: restored through the dtr load core` — 脳の復元
 3. `dtr eval` の 2 行が node 1 の学習後 eval と**文字単位で一致**
    （float32 blob はビット同一 → 数字も同一）
 4. `I was compiled at runtime inside the kernel` — node 1 の C コードが

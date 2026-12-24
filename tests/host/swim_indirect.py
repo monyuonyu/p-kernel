@@ -11,7 +11,7 @@ usage: swim_indirect.py <p-kernel> <workdir> <udp port>     exit 0 = PASS
 """
 import os, select, socket, subprocess, sys, time
 
-exe, work, port = os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+exe, work, port = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(sys.argv[3])
 FORM, WATCH = 10, 25
 REG, DATA, KEEP, BCAST = 1, 2, 3, 4
 

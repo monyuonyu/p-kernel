@@ -3,7 +3,7 @@
 
 It sends PINGs with a 100-byte body and reads nothing until the node's socket and
 its 4 KB out-buffer are full, then reads everything. The socket buffer must be small
-for that, so the script runs itself in a network namespace of its own (unshare -rn)
+for that, so the script runs itself in a network namespace of its own (unshare -n)
 and lowers tcp_wmem there; the host's setting is not touched. Each frame that arrives must
 be whole: a frame that does not fit is dropped, never cut (header without body).
 usage: galaxy_ws_full.py <p-kernel> <workdir> <port>     exit 0 = PASS
@@ -12,13 +12,15 @@ import base64, fcntl, os, select, socket, struct, subprocess, sys, time
 
 if os.environ.get("GX_WS_NS") != "1":
     os.environ["GX_WS_NS"] = "1"
-    os.execvp("unshare", ["unshare", "-rn", sys.executable] + sys.argv)
+    # root needs no user namespace, and in one it could not open files of other users
+    # (the CI checkout lies in a home directory of mode 750)
+    os.execvp("unshare", ["unshare", "-n" if os.geteuid() == 0 else "-rn", sys.executable] + sys.argv)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as _s:      # lo up (IFF_UP | IFF_RUNNING)
     fcntl.ioctl(_s, 0x8914, struct.pack("16sH14x", b"lo", 0x41))
 with open("/proc/sys/net/ipv4/tcp_wmem", "w") as _f:
     _f.write("4096 4096 8192")
 
-exe, work, port = os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+exe, work, port = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(sys.argv[3])
 env = dict(os.environ, PKERNEL_PFS_DIR=work, PKERNEL_GALAXY_PORT=str(port))
 log = open(os.path.join(work, "node.log"), "wb")
 node = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=log, stderr=log, cwd=work, env=env)
