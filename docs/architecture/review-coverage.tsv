@@ -73,7 +73,7 @@ android/gradlew.bat	92	16e26a11510c	2026-12-23	read	bug hunt, part 17
 android/settings.gradle.kts	25	d91fe2feead3	2026-12-23	read	bug hunt, build files
 arch/aarch64/arch_reboot.c	57	bbc8261789d6	2026-12-23	read	bug hunt, part 15
 arch/aarch64/ark_bdev.c	197	56318a9caf15	2026-12-23	read	bug hunt, part 15
-arch/aarch64/cpu_support.S	799	95b3ac3e58f6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/cpu_support.S	779	a020c080c8b4	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/fp_bare_test.c	221	d6be6262052b	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/ark_bdev.h	35	3d44838bd942	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/cpu_insn.h	92	d47696af317d	2026-12-23	read	bug hunt, part 15
@@ -82,7 +82,7 @@ arch/aarch64/include/cpu_task.h	78	7b87f7a0d82b	2026-12-23	read	bug hunt, part 1
 arch/aarch64/include/cpudef.h	44	080bbe0e170f	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/machine_depend.h	14	a747d168a363	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/mmio.h	40	7599d86a80da	2026-12-23	read	bug hunt, part 15
-arch/aarch64/include/smp_percpu.h	115	ee0f3d91c030	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/smp_percpu.h	115	d456adec78ed	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/include/sysdef_depend.h	21	fbb1c739600c	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/syslib_depend.h	44	82a0d30a64a5	2026-12-23	read	bug hunt, part 15
 arch/aarch64/include/tkdev_conf.h	54	fb4583f09614	2026-12-23	read	bug hunt, part 15
@@ -94,12 +94,12 @@ arch/aarch64/pci.c	88	0d35b19d109a	2026-12-24	read	bug hunt; the fixes re-read b
 arch/aarch64/rtl8139.c	389	553dfda679d3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/aarch64/sign_entropy.c	38	59032d802be1	2026-12-23	read	bug hunt, part 15
 arch/aarch64/sio.c	171	02fe045f4d2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/aarch64/smp.c	1832	5204f9945b5a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/smp.c	1819	9e37994b49f1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/smp_async.c	353	38cc1422d2ad	2026-12-23	read	bug hunt, part 15
-arch/aarch64/smp_deadlock.c	457	15851152c43f	2026-12-23	read	bug hunt, part 15
+arch/aarch64/smp_deadlock.c	463	f5ae504728b5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/smp_onemind.c	237	f1e47137239f	2026-12-23	read	bug hunt, part 15
 arch/aarch64/smp_prod.c	195	13bddd7ff758	2026-12-23	read	bug hunt, part 15
-arch/aarch64/smp_secwait.c	419	9df1d5317bb2	2026-12-23	read	bug hunt, part 15
+arch/aarch64/smp_secwait.c	426	97dd01dc0384	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/aarch64/start.S	356	da2d3b5746ad	2026-12-23	read	bug hunt, part 15
 arch/aarch64/usermain.c	698	66c6666b4ef9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/aarch64/vfs_stub.c	97	810fe0d50793	2026-12-23	read	bug hunt, part 15
@@ -116,10 +116,10 @@ arch/common/ark_life.c	108	ff9e3fb612c8	2026-12-23	read	bug hunt, part 03
 arch/common/ark_peer.c	383	7684ebebd8ec	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/ark_profile.c	367	3ec8c37c7af4	2026-12-23	read	bug hunt, part 03
 arch/common/ark_pub.c	176	ecbd96387c2a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/ark_rec.c	2140	5e6f6dd092a1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ark_rec.c	2167	b7594bdba68a	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/ark_reshare.c	63	cd16b374fb50	2026-12-23	read	bug hunt, part 03
 arch/common/ark_shamir.c	99	6c8e5547df77	2026-12-23	read	bug hunt, part 03
-arch/common/arkfs.c	1918	8f5275385bc1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/arkfs.c	1981	b84c8494db0f	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/chat.c	284	cf110d2f5fd0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/compat_arkfs_gap.c	242	a6efc6592a4a	2026-12-23	read	bug hunt, part 04
 arch/common/compat_ota.c	330	d5f81a64b025	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -136,10 +136,10 @@ arch/common/dtr_train.c	573	bac492c1fae1	2026-12-24	read	bug hunt; the fixes re-
 arch/common/ed25519.c	775	8e9d3465fd99	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/edf.c	267	e96dedaf8a9e	2026-12-23	read	bug hunt, part 05
 arch/common/ga.c	292	58ff14869faa	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/galaxy.c	2392	3a46e50e9d2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/galaxy.c	2399	ae951ea75cbf	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/gen_succession.c	493	0a2c03b58dfb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/genome.c	680	fa4866550e76	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/gossip_learn.c	2487	c931211abe1f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/gossip_learn.c	2505	0358cecdf5a9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/guard.c	331	56082ded766c	2026-12-23	read	bug hunt, part 05
 arch/common/gx_sha1.c	204	8f6605247396	2026-12-23	read	bug hunt, part 05
 arch/common/heal.c	326	94938f6efc10	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -156,7 +156,7 @@ arch/common/include/ark_profile.h	219	027cc573f4af	2026-12-23	read	bug hunt, par
 arch/common/include/ark_pub.h	89	19b3595c7075	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/include/ark_reshare.h	44	dd3bb543b6c8	2026-12-23	read	bug hunt, part 00
 arch/common/include/ark_shamir.h	38	619c3587c4a5	2026-12-23	read	bug hunt, part 00
-arch/common/include/arkfs.h	321	a3f764647977	2026-12-23	read	bug hunt, part 00
+arch/common/include/arkfs.h	335	4aa4d34840cb	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/include/chat.h	47	7c7278c8e7fe	2026-12-23	read	bug hunt, part 00
 arch/common/include/compat_ota.h	92	990579e1c6be	2026-12-23	read	bug hunt, part 00
 arch/common/include/conscience.h	226	42d2b903e1d9	2026-12-23	read	bug hunt, part 00
@@ -237,7 +237,7 @@ arch/common/include/vital.h	48	7f66832c58f6	2026-12-23	read	bug hunt, part 01
 arch/common/include/world.h	275	96f2692c8cb9	2026-12-23	read	bug hunt, part 01
 arch/common/interocept.c	398	8bc424b6b008	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/kdds.c	1770	b035cd41b748	2026-12-24	read	bug hunt; last small fixes, each red then green
-arch/common/kloader_task.c	511	e5793518897f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/kloader_task.c	511	32de37412bb9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/llm/cradle.c	901	93ed41fd1d93	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/llm/dev_capacity.c	236	6a44e90738f4	2026-12-23	read	bug hunt, part 01
 arch/common/llm/dev_capacity.h	141	096f1e088cf3	2026-12-23	read	bug hunt, part 01
@@ -278,7 +278,7 @@ arch/common/moe.c	1848	9ea97ab53965	2026-12-24	read	bug hunt; the fixes re-read 
 arch/common/netstack.c	1270	335b1d7a24a2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/perm.c	329	f386851a6968	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/pfs_block.c	1021	31771643f4a8	2026-12-23	read	bug hunt, part 06
-arch/common/pfs_dag.c	1060	332e0662b241	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/common/pfs_dag.c	1074	e36f9744aea4	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/pfs_repl.c	1460	79dae9f9f582	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/pipeline.c	146	57eb85fdf509	2026-12-23	read	bug hunt, part 07
 arch/common/placement.c	302	63e5d46bf92e	2026-12-23	read	bug hunt, part 07
@@ -338,7 +338,7 @@ arch/linux/aarch64/sio.c	284	b1db5aa82a7c	2026-12-24	read	bug hunt; the fixes re
 arch/linux/aarch64/supernode_autopromote.c	404	bfc50c9fc9ae	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/linux/aarch64/time.c	52	d803c0c44846	2026-12-23	read	bug hunt, part 12
 arch/linux/aarch64/trampoline.S	38	48be8d83bdcf	2026-12-23	read	bug hunt, part 12
-arch/linux/aarch64/usermain.c	1834	daff88d89505	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/usermain.c	1835	b946687f6c0b	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/linux/aarch64/vfs_stub.c	40	9545aa864a14	2026-12-23	read	bug hunt, part 12
 arch/linux/console_ring.c	50	4d6eb4a85ffe	2026-12-23	read	bug hunt, part 12
 arch/linux/include/arch_ctx.h	50	0e3c7c506f03	2026-12-23	read	bug hunt, part 12
@@ -349,10 +349,10 @@ arch/linux/include/selfc_proc.h	124	001391dc6805	2026-12-24	read	bug hunt; the f
 arch/linux/include/utk_config_depend.h	88	4c45c6630512	2026-12-23	read	bug hunt, part 12
 arch/linux/node_id.c	248	c00b8f57fc0a	2026-12-23	read	bug hunt, part 12
 arch/linux/node_ident.c	294	ce1df2629acd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/linux/pfs_ark.c	430	35743991a7f8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/pfs_ark.c	452	0043fd55e3d1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/linux/pfs_durable.c	444	ee7911859858	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/linux/pool_preempt.c	1305	6aedd70014c4	2026-12-23	read	bug hunt, part 12
-arch/linux/selfc.c	2245	f5a846f89ef4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/selfc.c	2254	e652cf43d6f5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/linux/selfc_proc.c	1011	42ec84e0232f	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/linux/sign_entropy.c	55	89f5c5fb2e83	2026-12-23	read	bug hunt, part 13
 arch/linux/test_node_id.c	88	c8e8c3d57251	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -382,7 +382,7 @@ arch/linux/x86_64/supernode_autopromote.c	404	040482b802f6	2026-12-24	read	bug h
 arch/linux/x86_64/test_net_lan.c	230	9a0ad6245d7f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/linux/x86_64/time.c	52	d803c0c44846	2026-12-23	read	bug hunt, copy of a read file
 arch/linux/x86_64/trampoline.S	51	45d5921eb4fe	2026-12-23	read	bug hunt, part 11
-arch/linux/x86_64/usermain.c	1814	6bad48412594	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/usermain.c	1815	a7af766f492e	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/linux/x86_64/vfs_stub.c	40	9545aa864a14	2026-12-23	read	bug hunt, copy of a read file
 arch/windows/x86_64/arch_reboot.c	16	bc5223e0a46c	2026-12-23	read	bug hunt, part 16
 arch/windows/x86_64/compat/arpa/inet.h	2	85edca49181a	2026-12-23	read	bug hunt, part 16
@@ -408,7 +408,7 @@ arch/x86/blk_ssy.c	90	3dbef7c31964	2026-12-23	read	bug hunt, part 13
 arch/x86/elf_loader.c	393	cda70953d1c2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/fat32.c	1253	7656e927b3d5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/fpu.c	108	902d438cbd07	2026-12-23	read	bug hunt, part 13
-arch/x86/fs_ssy.c	252	64908ed56b80	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/fs_ssy.c	263	4f807dcec621	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/gdt_user.c	240	8e29ed84ca84	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/ide.c	259	f300b8427d19	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/include/ark_bdev.h	41	73096e697d14	2026-12-23	read	bug hunt, part 13
@@ -420,7 +420,7 @@ arch/x86/include/cpu_task.h	90	a725e37e7fab	2026-12-23	read	bug hunt, part 13
 arch/x86/include/cpudef.h	43	6d4f1eba7eef	2026-12-23	read	bug hunt, part 13
 arch/x86/include/fat32.h	81	2146a96e72a0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/include/fpu.h	25	0d1bb104b4f7	2026-12-23	read	bug hunt, part 13
-arch/x86/include/fs_ssy.h	27	5697939b8ab2	2026-12-23	read	bug hunt, part 13
+arch/x86/include/fs_ssy.h	30	713cde864176	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/include/gdt_user.h	61	a00df70adda7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/include/ide.h	58	29e729d4f164	2026-12-23	read	bug hunt, part 13
 arch/x86/include/keyboard.h	23	75118185ff99	2026-12-23	read	bug hunt, part 13
@@ -428,7 +428,7 @@ arch/x86/include/machine_depend.h	15	f7a5aea6b446	2026-12-23	read	bug hunt, part
 arch/x86/include/net_ssy.h	29	3670d530a2fe	2026-12-23	read	bug hunt, part 13
 arch/x86/include/offset.h	70	6000c2d2948f	2026-12-23	read	bug hunt, part 13
 arch/x86/include/p_syscall.h	593	eddb3e9aca72	2026-12-23	read	bug hunt, part 13
-arch/x86/include/paging.h	70	633e562e4e8c	2026-12-23	read	bug hunt, part 13
+arch/x86/include/paging.h	72	2e2e88b72178	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/include/persist.h	83	f15243433f82	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/include/profile_depend.h	85	fafdded78193	2026-12-23	read	bug hunt, part 13
 arch/x86/include/stdarg.h	15	29d53f6dd1b8	2026-12-23	read	bug hunt, part 13
@@ -438,7 +438,7 @@ arch/x86/include/sysinfo_depend.h	29	3b24e0cd70a5	2026-12-23	read	bug hunt, part
 arch/x86/include/syslib_depend.h	61	900c089085f4	2026-12-23	read	bug hunt, part 13
 arch/x86/include/tkdev_conf.h	34	6223dead3564	2026-12-23	read	bug hunt, part 13
 arch/x86/include/tkdev_timer.h	92	55d356a5bb8c	2026-12-23	read	bug hunt, part 13
-arch/x86/include/user_obj.h	42	c1d25f17cc00	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/include/user_obj.h	57	95d8f2c9a5de	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/include/user_range.h	60	eff1f678c6ff	2026-12-23	read	bug hunt, part 13
 arch/x86/include/userspace.h	29	5776b261d58b	2026-12-23	read	bug hunt, part 13
 arch/x86/include/utk_config.h	22	d4542945868d	2026-12-23	read	bug hunt, part 13
@@ -446,16 +446,16 @@ arch/x86/include/utk_config_depend.h	80	eacf93949f8b	2026-12-24	read	bug hunt; t
 arch/x86/include/vga.h	34	1d51192fa767	2026-12-23	read	bug hunt, part 13
 arch/x86/keyboard.c	119	9cf780dabe01	2026-12-23	read	bug hunt, part 13
 arch/x86/kserve.c	169	adb7f69f51c3	2026-12-23	read	bug hunt, part 13
-arch/x86/net_ssy.c	315	4028a8f79c2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/x86/paging.c	238	63b3a606b5eb	2026-12-23	read	bug hunt, part 13
+arch/x86/net_ssy.c	357	8182aeb1f8ed	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/paging.c	238	f2968315a08e	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/pci.c	91	dbe3aad96bae	2026-12-23	read	bug hunt, part 13
 arch/x86/persist.c	500	364817107f7f	2026-12-24	read	bug hunt; last small fixes, each red then green
 arch/x86/rtl8139.c	438	f3a62427815a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/selftest.c	624	fd4d01dba9c9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/x86/shell.c	3187	2f7755088ea7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/shell.c	3187	2d1f9e13be23	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/sign_entropy.c	72	1d2e56af6a87	2026-12-23	read	bug hunt, part 14
 arch/x86/sio.c	88	61a1dbd4d1d3	2026-12-23	read	bug hunt, part 14
-arch/x86/syscall.c	2071	b5068cb84686	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/syscall.c	2158	51edc3bb8ff6	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/tryos/pinoc_x86/PINoC/Kernel/kernel.ls	29	19e9c72e88f3	2026-12-23	read	bug hunt, build files
 arch/x86/tryos/pinoc_x86/PINoC/Kernel/lowCall32.c	144	29ef7774bb94	2026-12-23	read	bug hunt, part 14
 arch/x86/tryos/pinoc_x86/PINoC/Kernel/lowCall32.h	40	59bd770b356c	2026-12-23	read	bug hunt, part 14
@@ -486,7 +486,7 @@ arch/x86/tryos/pinoc_x86/common/typedef.h	77	a35046059768	2026-12-23	read	bug hu
 arch/x86/tryos/pinoc_x86/lib/stdio.h	14	f2d1b72cf74f	2026-12-23	read	bug hunt, part 14
 arch/x86/tryos/pinoc_x86/lib/string.h	32	bf1deee7d85e	2026-12-23	read	bug hunt, part 14
 arch/x86/tryos/pinoc_x86/lib/typedef_c.h	32	24dd2cf5ccc2	2026-12-23	read	bug hunt, part 14
-arch/x86/user_obj.c	354	390a56b7e983	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/user_obj.c	412	1eeca8344845	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/x86/usermain.c	336	96291d0d32b7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/x86/userspace.c	79	7ca9a7b500a1	2026-12-23	read	bug hunt, part 14
 arch/x86/vfs.c	244	5e4593da1bff	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -495,7 +495,7 @@ boot/.gitignore	3	dbc2af2b81d5	2026-12-23	read	bug hunt, build files
 boot/aarch64/Makefile	788	b803bdec1547	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 boot/aarch64/linker.ld	92	902ae3c8d9b1	2026-12-23	read	bug hunt, part 16
 boot/aarch64/linker.rpi3.ld	74	2616dfb6bbb7	2026-12-23	read	bug hunt, part 16
-boot/aarch64/main_mtk3.c	468	a8070be52c86	2026-12-23	read	bug hunt, part 16
+boot/aarch64/main_mtk3.c	454	6fce261d02a7	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 boot/linux/.gitignore	5	3f18859ea061	2026-12-23	read	bug hunt, build files
 boot/linux/Makefile	500	3792d2c61474	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 boot/linux/main_mtk3.c	62	56d9191a4d0e	2026-12-23	read	bug hunt, part 16
@@ -514,7 +514,7 @@ boot/x86/idt.c	356	4886a7f2ce6b	2026-12-23	read	bug hunt, part 14
 boot/x86/idt.h	98	5e09f6eeb5b2	2026-12-23	read	bug hunt, part 14
 boot/x86/isr.S	468	0be5d94fe201	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 boot/x86/isr_complex.S	107	11227d20d9a4	2026-12-23	read	bug hunt, part 14
-boot/x86/kernel.ld	49	e0da8cd4c220	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/kernel.ld	55	6dc9fcc4f26c	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 boot/x86/kl_fat32.c	298	cb44a70f6abb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 boot/x86/kl_fat32.h	26	e9be3352f6cb	2026-12-23	read	bug hunt, part 14
 boot/x86/kl_main.c	139	00965667dfa5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -522,7 +522,7 @@ boot/x86/kl_net.c	715	36ce45181bb7	2026-12-24	read	bug hunt; the fixes re-read b
 boot/x86/kl_net.h	60	2697a9609db1	2026-12-23	read	bug hunt, part 14
 boot/x86/kloader.ld	20	90c41f636290	2026-12-23	read	bug hunt, part 14
 boot/x86/kloader_start.S	79	2a975c765a8e	2026-12-23	read	bug hunt, part 14
-boot/x86/linker.ld	39	f81c54605ad6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/linker.ld	45	617444a184bb	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 boot/x86/main_mtk3.c	103	850ce87eee72	2026-12-23	read	bug hunt, part 14
 boot/x86/memory.c	200	e4bcb0476a0f	2026-12-23	read	bug hunt, part 14
 boot/x86/memory.h	82	81b29a793190	2026-12-23	read	bug hunt, part 14
@@ -690,8 +690,8 @@ kernel/mtkernel3/kernel/knlinc/kernel.h	309	bd9b4cd4ac89	2026-12-23	read	bug hun
 kernel/mtkernel3/kernel/knlinc/limits.h	57	e390bcc267e4	2026-12-23	read	bug hunt, part 18
 kernel/mtkernel3/kernel/knlinc/longlong.h	89	03241c7370f2	2026-12-23	read	bug hunt, part 18
 kernel/mtkernel3/kernel/knlinc/tstdlib.h	45	554782517422	2026-12-23	read	bug hunt, part 18
-kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_cntl.c	108	fefca40e50f4	2026-12-23	read	bug hunt, part 18
-kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_status.h	107	32e718348c34	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_cntl.c	110	ba42864eba17	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_status.h	149	5d0212e96677	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_task.h	99	19d0cd599f58	2026-12-23	read	bug hunt, part 18
 kernel/mtkernel3/kernel/sysdepend/aarch64_virt/devinit.c	47	2251f7d3e51b	2026-12-23	read	bug hunt, part 18
 kernel/mtkernel3/kernel/sysdepend/aarch64_virt/hw_setting.c	67	a82c25876609	2026-12-23	read	bug hunt, part 18
@@ -849,7 +849,7 @@ kernel/mtkernel3/kernel/sysdepend/x86_pc/cpu_status.h	109	a3346805b634	2026-12-2
 kernel/mtkernel3/kernel/sysdepend/x86_pc/cpu_task.h	98	8eeb277a02c4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 kernel/mtkernel3/kernel/sysdepend/x86_pc/devinit.c	52	690d8d8e7abc	2026-12-23	read	bug hunt, part 20
 kernel/mtkernel3/kernel/sysdepend/x86_pc/dispatch.S	180	4ffad1f61a91	2026-12-23	read	bug hunt, part 20
-kernel/mtkernel3/kernel/sysdepend/x86_pc/hw_setting.c	66	7fcc0c8986c5	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/hw_setting.c	66	d151569cee18	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 kernel/mtkernel3/kernel/sysdepend/x86_pc/interrupt.c	49	ad1d59701d03	2026-12-23	read	bug hunt, part 20
 kernel/mtkernel3/kernel/sysdepend/x86_pc/offset.h	44	db85578ed31b	2026-12-23	read	bug hunt, part 20
 kernel/mtkernel3/kernel/sysdepend/x86_pc/power_save.c	36	58612cd68e23	2026-12-23	read	bug hunt, part 20
@@ -889,7 +889,7 @@ kernel/mtkernel3/kernel/tkernel/semaphore.h	46	c0439e94aac0	2026-12-23	read	bug 
 kernel/mtkernel3/kernel/tkernel/subsystem.c	218	212cff58ed16	2026-12-23	read	bug hunt, part 21
 kernel/mtkernel3/kernel/tkernel/subsystem.h	68	4b383dedcc88	2026-12-23	read	bug hunt, part 21
 kernel/mtkernel3/kernel/tkernel/sysmgr.h	140	c5f69020d25f	2026-12-23	read	bug hunt, part 21
-kernel/mtkernel3/kernel/tkernel/task.c	310	4e9c741cac31	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/task.c	313	f9d5dc8dfe94	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 kernel/mtkernel3/kernel/tkernel/task.h	147	6258fefadd60	2026-12-23	read	bug hunt, part 21
 kernel/mtkernel3/kernel/tkernel/task_manage.c	830	97b70530e42a	2026-12-23	read	bug hunt, part 21
 kernel/mtkernel3/kernel/tkernel/task_sync.c	371	4284278ed046	2026-12-23	read	bug hunt, part 21
@@ -1168,16 +1168,16 @@ tests/host/ark_heir_test.c	270	cd45d317dbb7	2026-12-24	read	bug hunt; the fixes 
 tests/host/ark_hkdf_vectors.h	1547	68050411bf2b	2026-12-23	read	bug hunt, part 25
 tests/host/ark_life_test.c	214	70a97ac04a55	2026-12-23	read	bug hunt, part 25
 tests/host/ark_pub_test.c	214	0cf29b5c5409	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/host/ark_rec_unit_test.c	172	cf8d150b7ebd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/ark_rec_unit_test.c	184	2e00a15b5b53	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/ark_reshare_test.c	165	e7296a2e7237	2026-12-23	read	bug hunt, part 25
 tests/host/ark_shamir_test.c	168	b65a672e100c	2026-12-23	read	bug hunt, part 25
-tests/host/arkfs_fault_test.c	208	bc72928ca2ec	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/arkfs_fault_test.c	275	2a394361918d	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/cell_unit_test.c	331	5da476fe944f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/cradle_net_test.c	155	c5c5507ed825	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/dns_e1_test.c	195	99bc85c502e5	2026-12-23	read	bug hunt, part 25
 tests/host/ed25519_ubsan.c	37	8677db3a08c3	2026-12-23	read	bug hunt, part 25
 tests/host/frontier_mouth_test.c	97	add20ae6fd9b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/host/galaxy_live.py	108	5502e3798370	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/galaxy_live.py	122	2f24b2ed985a	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/galaxy_slots.py	133	162610fa7e06	2026-12-23	read	bug hunt, part 25
 tests/host/galaxy_unit_test.c	110	4159d9dad3f8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/galaxy_ws_full.py	108	cb9e785cba24	2026-12-23	read	bug hunt, part 25
@@ -1225,7 +1225,7 @@ tests/host/run_ark_depo_live.sh	152	db01a33986cc	2026-12-23	read	bug hunt, part 
 tests/host/run_ark_e3.sh	261	22a2e40beeed	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_e5.sh	90	a74ed865d65e	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_epoch_live.sh	149	6402f6e633e9	2026-12-23	read	bug hunt, part 26
-tests/host/run_ark_full.sh	100	348915046ec0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_full.sh	116	133012fe67ff	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/run_ark_give.sh	173	69c70087b1dc	2026-12-23	read	bug hunt, part 26
 tests/host/run_ark_heir.sh	44	a4954feabbc7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_ark_heirkey.sh	130	39b5f15a978c	2026-12-23	read	bug hunt, part 26
@@ -1299,7 +1299,7 @@ tests/host/run_n5_curve.sh	200	7ff3fa079d41	2026-12-23	read	bug hunt, part 26
 tests/host/run_n5kf.sh	97	8a83d622db9a	2026-12-23	read	bug hunt, part 26
 tests/host/run_net_rx_unit.sh	21	6bb963ed3117	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_nosw.sh	183	747bcad305bb	2026-12-23	read	bug hunt, part 26
-tests/host/run_perm_stage.sh	204	bc93a0df64e2	2026-12-23	read	bug hunt, part 26
+tests/host/run_perm_stage.sh	213	96a680558f7b	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/run_pfs_burst.sh	74	c4a7c976e8bd	2026-12-23	read	bug hunt, part 26
 tests/host/run_pfs_origin_send.sh	199	5147a1264ad4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_probe_stall.sh	114	c2a12105fe90	2026-12-23	read	bug hunt, part 27
@@ -1311,7 +1311,7 @@ tests/host/run_relay_unicast.sh	26	ea0970ef037c	2026-12-23	read	bug hunt, part 2
 tests/host/run_relay_xport.sh	37	96a83eb0ccb3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/run_self_ref_local.sh	80	8a691fca7c3c	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_eval.sh	188	0c97ecdb2135	2026-12-23	read	bug hunt, part 27
-tests/host/run_selfc_proc.sh	193	f4054aca5e0a	2026-12-24	read	bug hunt; last small fixes, each red then green
+tests/host/run_selfc_proc.sh	201	88d070335470	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/run_selfc_save_run.sh	46	be7fad628418	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_split.sh	126	08642ba8f506	2026-12-23	read	bug hunt, part 27
 tests/host/run_selfc_states.sh	191	9d1b99d63a17	2026-12-23	read	bug hunt, part 27
@@ -1360,7 +1360,7 @@ tests/host/run_x86_fs.sh	32	6b29752b62a5	2026-12-24	read	bug hunt; the fixes re-
 tests/host/sfs_rx_test.c	106	7ad014849c00	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/sio_test.c	96	aa52af6a76ac	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/stop_galaxy.py	125	6a35a29c86ad	2026-12-23	read	bug hunt, part 27
-tests/host/store_unit_test.c	403	a25a2b616c35	2026-12-24	read	bug hunt; last small fixes, each red then green
+tests/host/store_unit_test.c	429	02d276d467d5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/host/student_mend_test.c	280	a5bc656efe34	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/swim_indirect.py	73	7f1b9c276009	2026-12-23	read	bug hunt, part 27
 tests/host/sxvm_ai_test.c	86	65bc2cc36f92	2026-12-23	read	bug hunt, part 27
@@ -1388,7 +1388,7 @@ tests/llm/b3_teacher_top1.c	49	7be9657c6123	2026-12-23	read	bug hunt, part 27
 tests/llm/b4_eps_check.py	121	6d3666d72cf1	2026-12-23	read	bug hunt, part 27
 tests/llm/b4_step3_check.py	248	3bd791b58b92	2026-12-23	read	bug hunt, part 27
 tests/llm/b5_adopt_check.py	135	b38e902db983	2026-12-23	read	bug hunt, part 27
-tests/llm/b5_gc_slots_test.c	411	ccb51e6ab984	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5_gc_slots_test.c	422	7c912686efc6	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/llm/b5_judge.py	161	b9fb53fb1dbe	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/llm/b5_m_round_an.py	37	2551a88371bb	2026-12-23	read	bug hunt, part 28
 tests/llm/b5_m_round_probe.sh	112	ff4f3c9851b8	2026-12-23	read	bug hunt, part 28
@@ -1466,7 +1466,7 @@ tests/llm/run_b4_math.sh	78	b0022152ac60	2026-12-23	read	bug hunt, part 29
 tests/llm/run_b4_step3.sh	61	3d96609321f0	2026-12-23	read	bug hunt, part 29
 tests/llm/run_b5_adopt.sh	45	ee9d6c1e142e	2026-12-23	read	bug hunt, part 29
 tests/llm/run_b5_d4.sh	188	fe451be405c8	2026-12-23	read	bug hunt, part 29
-tests/llm/run_b5_gc_slots.sh	105	fa11b40e5556	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_b5_gc_slots.sh	108	3332709e8087	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/llm/run_b5_outer.sh	65	8da6c7cbf097	2026-12-23	read	bug hunt, part 29
 tests/llm/run_b5_rounds.sh	83	1d7ae198cf2b	2026-12-23	read	bug hunt, part 29
 tests/llm/run_b5_shard.sh	61	0a7f8b0408c3	2026-12-23	read	bug hunt, part 29
@@ -1610,7 +1610,7 @@ tests/unbounded/run_unbounded_live.sh	26	f038b2d55363	2026-12-23	read	bug hunt, 
 tests/unbounded/sizeprobe.c	34	d18464dec109	2026-12-23	read	bug hunt, part 32
 tests/unbounded/swim_coupling.sh	82	4acd0f758aee	2026-12-23	read	bug hunt, part 32
 tests/unbounded/unbounded_test.c	201	2dc6e520e463	2026-12-23	read	bug hunt, part 32
-tests/vendor/check_local_patches.sh	170	a79d4deba7b2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/vendor/check_local_patches.sh	173	c4c68c66535e	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/web/ark_entry_dom.py	869	f0fff11ac967	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/web/consent_dom_cert.py	248	38018092b8c9	2026-12-23	read	bug hunt, part 32
 tests/web/galaxy_page_dom.py	151	810310098d26	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -1623,15 +1623,15 @@ tests/windows/fiber_fpctl.c	110	698d8f48a059	2026-12-24	read	bug hunt; the fixes
 tests/windows/sock_errno_test.c	100	42c9154455f4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/x86/kload_leak.py	80	125258596da2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/x86/kloader_boot.py	48	60b4489c8bb9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/x86/ring3_probe.c	344	b75257efe1e6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/x86/ring3_sys.py	83	fb44491d9ec8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/ring3_probe.c	467	712ca8e9e4c3	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/x86/ring3_sys.py	125	81b82bd89500	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/x86/rtl8139_rx.py	146	cd9972b3687c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/x86/run_cpu_budget.sh	60	f98bf9c25d0e	2026-12-23	read	bug hunt, part 32
 tests/x86/run_infer_print.sh	70	795bbb05e4cf	2026-12-23	read	bug hunt, part 32
 tests/x86/run_killchurn.sh	515	b08c0531dbda	2026-12-23	read	bug hunt, part 32
-tests/x86/run_kload_leak.sh	118	9c778e02db87	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_kload_leak.sh	118	f8fd04d60dc8	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/x86/run_kloader_boot.sh	19	1d2ba84297a3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-tests/x86/run_ring3_sys.sh	48	7e30dc97d58a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_ring3_sys.sh	52	a9a270e6962d	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 tests/x86/run_rng0_regression.sh	142	b8dff5c0d263	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/x86/run_rtl8139_rx.sh	18	722dda296082	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/x86/run_stop_sleep_bare.sh	104	491fdf75a2bd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
@@ -1662,6 +1662,6 @@ tools/sim/latency_twolayer_sim.py	247	fbe594e6ae9d	2026-12-23	read	bug hunt, par
 tools/sim/survival_gating_sim.py	610	1c3d9548adef	2026-12-23	read	bug hunt, part 23
 tools/vendordiff/vendordiff.py	297	6f40ce91fd77	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 userland/x86/Makefile	357	a1bc708f4cf4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-userland/x86/plibc.h	1046	636a2f5a4754	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+userland/x86/plibc.h	1047	bdc9771907b1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 userland/x86/user.ld	30	960a3584699c	2026-12-23	read	bug hunt, part 17
 userland/x86/ushim.c	109	b32f53f5c5c0	2026-12-23	read	bug hunt, part 17
