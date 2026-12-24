@@ -3873,9 +3873,11 @@ jobs:
     # bare-metal arch backends) flips .text and FAILS this gate.
     #
     # WHY RELATIVE, NOT AN ABSOLUTE PINNED HASH: the .text bytes are
-    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 edf54505…,
+    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 0f4f2114…,
+    # x86 285506e8… after the whole-tree bug hunt (PR #11, to 2d3c9f24) 2026-12-24,
+    # audit-container gcc 13.3.0; was aarch64 edf54505…/
     # x86 902d7460… after a block sent over the net keeps its owner (R-PORG)
-    # 2026-11-22, audit-container gcc 13.3.0; was aarch64 cc552398…/
+    # 2026-11-22; was aarch64 cc552398…/
     # x86 8da41f99… after Path W folds an epoch once on bare metal (R-PWBARE)
     # 2026-11-21; was aarch64 4dfac3f4…/
     # x86 cd490552… after ARK compaction keeps every block (R-ACKCROWN)

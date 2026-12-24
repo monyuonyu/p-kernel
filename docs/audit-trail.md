@@ -1875,6 +1875,36 @@ N-4 cross-host deferred to the ThinkPad).
   build_all ALL OK (incl. windows, bare x86/rpi3/aarch64, dmoe); pychecks 12/12 + parity + yaml. Limits (audit-93): a revert of the production path alone to the
   whole region is seen by no CI step (only 64 nodes show it); 64 nodes were not re-run on the merge (production
   path unchanged since 840b8baf: 2/2 ALL PASS there). Written by the run that merged.
+- CROWN RE-BLESS — the whole-tree bug hunt (PR #11) (2026-12-24): `957f5a3b` merges `claude/quirky-fermi-sy18kt`
+  37d38fb7 into master `12d92680`, and `c8b4827d` merges its two later commits up to `2d3c9f24` (kdds: a handle
+  gets its semaphore in the region that takes it); two more merges take the branch to `48cd578c` (tests and docs
+  only: two CI tests run on the runner, sprout.sh, ws_utf8_check; the tree is then the same as the PR head).
+  118 commits to 2d3c9f24, most of them marked "(moves the bare-metal
+  .text)": fixes in the mtkernel3 core, x86 ring 3 (own memory per program, CR3 switch, syscalls reach only their
+  own objects), kloader, netstack, sfs, replica, pfs, kdds, mind and more, so `.text` changes DELIBERATELY. One
+  conflict (samples/11_distributed/run_swarm_demo.sh): master's side (bef902cc, #62-2, audit-309 PASS) kept.
+  Where was read and what was closed without a fix: docs/architecture/review-coverage.md; the open rows it left
+  are in gap-ledger (TOMB-NO-EXPIRY, SHARED-SYNC-PEER-WINS, ANDROID-WAKELOCK, TEACH-CLOCK-FLOOD,
+  MIND-RW-OLD-CORRUPT). Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`, one temp
+  file per section), master `12d92680` and the merge built from `git archive`:
+    base `12d92680`  x86 .text 902d7460… 380747 B (+ .text.start 39a804b9… 436 B)   aarch64 .text edf54505… 363024 B
+      x86      .text 285506e8b35477fa4016c87ee0dec545d55247491619c9279ccee4b0db501da7  403755 B (+23008)
+      aarch64  .text 0f4f2114b482515513f21b6cd9a1bdf80e8a7ef76938e94339715fbe11b2cff5  371620 B (+8596)
+    (`957f5a3b` alone: x86 ac21b45a… 403695 B, aarch64 14dc1531… 371576 B; the kdds commit adds +60 / +44.)
+    other sections (R-CROWNRO): x86 .text.start is gone (boot/x86/kernel.ld now puts `*(.text.start)` first
+    inside .text, so _start stays at 0x100000), .rodata 16e62231… 15040 -> af16766c… 15936, .rodata.str1.1
+    -> 931d0734… 35022, .rodata.str1.4 -> 35ca3bcb… 68490, .data -> 2391e134… 1136, .cst4 unchanged;
+    aarch64 .rodata 63cd0706… 101752 -> 1819637f… 102368, .data 2f9e5ef1… 841 -> 66682f69… 857. The base
+    values are the ones the 2026-11-22 re-bless recorded (same container, same method).
+  On the merge `c8b4827d` (kernel sources the same as `48cd578c`): bare run_tk_conform.sh x86 137/0 and AArch64
+  137/0, each with all 14 broken kernels red (the suite grows from 133 to 137 checks in this PR, tk_conform.c).
+  Run one arch after the other: with x86 and AArch64 side by side (and an unrelated live run in the same
+  container, load ~14) the AArch64 plain kernel once went red on timing checks only (C10, A4, A7: a call seen
+  before its time) and both suites hit their 1 h timeout; the AArch64 plain kernel then booted 3 times,
+  alternating with master's, 137/0 each (master 133/0 each). A timing check that a loaded host can redden
+  is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
+  53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
+  not fixed; written by the run that merged (an independent re-measure is for a different run).
 - CROWN RE-BLESS — a block sent over the net keeps its owner (2026-11-22): `b1705dee` merges
   `fix/pfs-origin-on-send` 488aa2c9 (audit-202 PASS; R-PORG put to mk_pino with a recommendation
   2026-11-21T02:49, no answer past its deadline 2026-11-22T02:50, landed on it) into `audit/a210`.
