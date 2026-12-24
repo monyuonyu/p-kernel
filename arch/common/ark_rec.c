@@ -1558,7 +1558,9 @@ static void depo_check(void)
     P("[ark-depo] check alive="); pdec((UW)alive); P(" of n="); pdec((UW)depo.rec.n); P(" k="); pdec((UW)depo.rec.k);
     P(" epoch="); pdec(depo.rec.epoch); P(" need="); pdec((UW)need); P("\r\n");
     /* the heir key was replaced but its deposit failed (or `ark heir rotate` by hand and
-     * no deposit since): the heir cannot read what is written now, so split that key */
+     * no deposit since): the heir cannot read what is written now. Rotated again, not
+     * only split: heir_rotate writes the key before the records are linked to it, so a
+     * rotate that stopped in the middle left a short chain under the new key */
     INT stale = heir_key(0) == 0 && arkd_stale(&depo.rec, heir_pub);
     if (!need && !stale) return;
     UW pm[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
@@ -1585,7 +1587,7 @@ static void depo_check(void)
         if (up < 3) { P("[ark-depo] check: "); pdec((UW)up); P(" pinned peer(s) alive, need 3: not split again\r\n"); return; }
     }
 #ifndef ARK_RCK_NC_NO_ROTATE
-    if (need && heir_rotate() != 0) return;     /* only stale: the key is new already */
+    if (heir_rotate() != 0) return;
 #endif
     if (lim) { static AK_PICK q; q = pick; (void)depo_deposit_from(1, q.node, (INT)q.n); }
     else (void)depo_deposit_from(1, 0, 0);

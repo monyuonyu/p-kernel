@@ -155,6 +155,18 @@ int main(void)
     dnode_set_state(4, DNODE_ALIVE); dnode_set_state(5, DNODE_ALIVE);
     U1 hk[32]; memcpy(hk, heir_pub, 32);
     check("the next check deposits the new key", sh("heir check", "epoch=2") && depo_load() == 1 && !arkd_stale(&depo.rec, heir_pub));
-    check("without another new key", !memcmp(hk, heir_pub, 32) && !strstr(say, "rotated"));
+    check("after another rotate", memcmp(hk, heir_pub, 32) != 0 && strstr(say, "rotated"));
+
+    /* ---- a rotate that stopped in the middle: the key is new, its chain is short ---- */
+    check("three records for the heir", sh("rec vis 0 heir", "") + sh("rec vis 1 heir", "") + sh("rec vis 2 heir", "") == 3
+          && sh("heir rotate", "relinked=3") && sh("heir deposit", "deposited n=5"));
+    dnode_set_state(4, DNODE_DEAD); dnode_set_state(5, DNODE_DEAD);
+    U1 srid[PFS_ID_LEN]; gone = 0;
+    desc_load(); (void)sfind(desc.sroot, desc.depth, desc.fanout, 1, srid);
+    for (UW i = 0; i < nbl; i++) if (!memcmp(bl[i].id, srid, PFS_ID_LEN)) gone = &bl[i];
+    gone->hide = 1;
+    check("the rotate stops at record 1", sh("heir check", "record 1 does not open"));
+    gone->hide = 0; dnode_set_state(4, DNODE_ALIVE); dnode_set_state(5, DNODE_ALIVE);
+    check("the next check links all three before it deposits", sh("heir check", "relinked=3") && strstr(say, "deposited n=5"));
     return fails != 0;
 }

@@ -30,6 +30,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -78,6 +79,7 @@ class GalaxyActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE   // always the live page
             settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = WebChromeClient()       // without it confirm() and prompt() answer "no" unseen
             webViewClient = resilientClient()          // keep nav in-app + never show the raw error page
         }
         /* The waiting screen speaks human, not kernel (UX constitution):

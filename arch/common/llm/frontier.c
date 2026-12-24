@@ -61,6 +61,7 @@ extern const char *conscience_on_refuse(unsigned char site, int verdict);
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -330,6 +331,9 @@ static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = htonl(0x7F000001);           /* 127.0.0.1 — HARD-CODED  */
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return 0; }
+    /* on the socket, not only MSG_DONTWAIT: that is 0 on Windows (win_net.h), and a
+     * recv that blocks stops the whole node */
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
 
     /* CONSULT_REQ: hdr + nonce + prompt_len + prompt. */
     static uint8_t out[FR_HDR_SCRATCH];

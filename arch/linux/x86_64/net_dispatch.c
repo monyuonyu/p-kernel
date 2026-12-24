@@ -483,7 +483,10 @@ void net_xport_select_self_test(void (*pr)(const char *))
     /* save the production statics we borrow */
     int  sv_xport  = xport_now;       long sv_stable = xp_udp_stable_since;
     long sv_eval   = xp_last_eval_ms; int  sv_warm   = xp_udp_warm;
-    int  sv_tcpw   = xp_tcp_warm;
+    int  sv_tcpw   = xp_tcp_warm;     int  sv_node  = g_node;
+    int  (*sv_send)(const void *, int) = g_send;
+    int  (*sv_recv)(void *, int)       = g_recv;
+    int  (*sv_nid)(void)               = g_node_id;
 
     xp_use_mock = 1;
 
@@ -554,6 +557,7 @@ void net_xport_select_self_test(void (*pr)(const char *))
     /* restore production statics */
     xport_now = sv_xport; xp_udp_stable_since = sv_stable;
     xp_last_eval_ms = sv_eval; xp_udp_warm = sv_warm; xp_tcp_warm = sv_tcpw;
+    g_send = sv_send; g_recv = sv_recv; g_node_id = sv_nid; g_node = sv_node;
     xp_use_mock = 0;
 
     if (axp_fail) pr("[autoxport] RESULT: FAIL\r\n");
