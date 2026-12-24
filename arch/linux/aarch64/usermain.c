@@ -922,6 +922,7 @@ EXPORT INT usermain(void)
     /* 0-14 S1 (swarm-leave.md, audit-181): a node that left removes again what
      * is not its own, and keeps refusing it. Before any net (cmd_net). */
     swarm_leave_restore(print);
+    { extern void gl_gc_boot(void); gl_gc_boot(); }   /* before a peer's boot SYNC can be answered */
     /* persistence SLICE 2 (docs/architecture/30-module/persistence.md): the LEARNED
      * mind survives the reboot. If a durable weights blob exists AND its
      * header matches THIS build (version + R_NP + vocab content-id), load

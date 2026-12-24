@@ -23,10 +23,22 @@ static const BLK_OPS *g_blk = NULL;
 /* Called from vfs.c before fat32_mount() */
 void fat32_set_blkdev(const BLK_OPS *ops) { g_blk = ops; }
 
-/* Convenience macros so the rest of the code stays readable */
-#define blk_read(lba, n, buf)   (g_blk->read((lba), (n), (buf)))
-#define blk_write(lba, n, buf)  (g_blk->write((lba), (n), (buf)))
 #define blk_present()           (g_blk != NULL && g_blk->present())
+
+/* Set by the first transfer that fails, cleared at the start of each call.
+ * After a failed read the buffer holds another sector, so nothing more is
+ * written until the call has returned its error. */
+static BOOL io_err;
+
+static void blk_read(UW lba, UW n, void *buf)
+{
+    if (g_blk->read(lba, n, buf) < 0) io_err = TRUE;
+}
+
+static void blk_write(UW lba, UW n, const void *buf)
+{
+    if (io_err || g_blk->write(lba, n, buf) < 0) io_err = TRUE;
+}
 
 /* ----------------------------------------------------------------- */
 /* On-disk structures (little-endian)                                */
@@ -113,12 +125,14 @@ static UW  cluster_lba;     /* LBA of cluster 2 (data area)      */
 static UW  sectors_per_cluster;
 static UW  bytes_per_cluster;
 static UW  root_cluster;
+static UW  cluster_end;     /* first cluster number past the data area */
 static UW  bytes_per_sector; /* always 512 for QEMU               */
 
-/* I/O buffers (not re-entrant — single-threaded use only) */
+/* I/O buffers (not re-entrant: vfs.c lets one task in at a time) */
+#define MAX_SPC 8               /* sectors per cluster that fit the buffer */
 static UB  sec_buf[512 * 8];    /* FAT / scratch         */
 static UB  dir_sec_buf[512];    /* dir entry read/write  */
-static UB  clus_rw_buf[512 * 8];/* data cluster R-M-W    */
+static UB  clus_rw_buf[512 * MAX_SPC]; /* data cluster R-M-W */
 
 /* ----------------------------------------------------------------- */
 /* File descriptor table                                              */
@@ -150,19 +164,21 @@ static UW cluster_to_lba(UW cluster)
     return cluster_lba + (cluster - 2) * sectors_per_cluster;
 }
 
-/* Read FAT entry for given cluster number. */
+/* Read FAT entry for given cluster number (end of chain on a disk error). */
 static UW fat_read(UW cluster)
 {
     UW fat_sector = fat_lba + (cluster * 4) / bytes_per_sector;
     UW fat_offset = (cluster * 4) % bytes_per_sector;
     blk_read(fat_sector, 1, sec_buf);
+    if (io_err) return 0x0FFFFFFF;
     UW val = *(UW *)(sec_buf + fat_offset);
     return val & 0x0FFFFFFF;
 }
 
+/* End of chain, or a number that is no cluster of this volume. */
 static BOOL fat_end(UW cluster)
 {
-    return cluster >= 0x0FFFFFF8;
+    return cluster < 2 || cluster >= cluster_end;
 }
 
 /* Read one full cluster into buf. */
@@ -216,7 +232,9 @@ INT fat32_mount(void)
 {
     if (!blk_present()) return -1;
 
+    io_err = FALSE;
     blk_read(0, 1, sec_buf);
+    if (io_err) return -1;
     BPB *bpb = (BPB *)sec_buf;
 
     /* Validate FAT32 signature */
@@ -226,6 +244,12 @@ INT fat32_mount(void)
     }
     if (bpb->fat_size32 == 0) {
         tm_putstring((UB *)"[fat32] not FAT32\r\n");
+        return -1;
+    }
+
+    /* a cluster must fit clus_rw_buf */
+    if (bpb->sectors_per_cluster == 0 || bpb->sectors_per_cluster > MAX_SPC) {
+        tm_putstring((UB *)"[fat32] cluster size not supported (max 4 KB)\r\n");
         return -1;
     }
 
@@ -239,11 +263,89 @@ INT fat32_mount(void)
                         + (UW)bpb->num_fats * bpb->fat_size32;
     root_cluster        = bpb->root_cluster;
 
+    /* The FAT may have more entries than the data area has clusters. */
+    cluster_end = fat_size32 * (bytes_per_sector / 4);
+    UW meta = bpb->reserved_sectors + (UW)bpb->num_fats * bpb->fat_size32;
+    if (bpb->total_sectors32 > meta) {
+        UW n = 2 + (bpb->total_sectors32 - meta) / sectors_per_cluster;
+        if (n < cluster_end) cluster_end = n;
+    }
+
     for (INT i = 0; i < FAT32_MAX_FD; i++) fds[i].in_use = FALSE;
 
     fat32_mounted = TRUE;
     tm_putstring((UB *)"[fat32] mounted  root_cluster=2\r\n");
     return 0;
+}
+
+/* ----------------------------------------------------------------- */
+/* Long file names                                                    */
+/* ----------------------------------------------------------------- */
+
+#define LFN_CHARS 13            /* characters per LFN entry */
+#define LFN_MAX   19            /* entries whose name fits FAT32_MAX_NAME */
+
+/* Byte offset of each character in an LFN entry */
+static const UB lfn_off[LFN_CHARS] =
+    { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+
+/* The LFN entries read so far for the 8.3 entry that must follow them */
+typedef struct {
+    char name[FAT32_MAX_NAME];
+    INT  n;             /* entries in the run, 0 = none      */
+    INT  left;          /* entries still to come             */
+    UB   sum;           /* checksum of the 8.3 name they are for */
+} LFN;
+
+static UB lfn_checksum(const DIRENTRY *de)
+{
+    const UB *p = (const UB *)de;       /* name[8] + ext[3] */
+    UB sum = 0;
+    for (INT i = 0; i < 11; i++)
+        sum = (UB)(((sum & 1) << 7) + (sum >> 1) + p[i]);
+    return sum;
+}
+
+/* Take one LFN entry; anything out of sequence drops the whole run. */
+static void lfn_add(LFN *l, const LFNENTRY *le)
+{
+    INT seq = le->order & 0x1F;
+    if (seq < 1 || seq > LFN_MAX) { l->n = 0; return; }
+    if (le->order & 0x40) {             /* last part, stored first */
+        l->n = l->left = seq;
+        l->sum = le->checksum;
+        l->name[seq * LFN_CHARS] = '\0';
+    } else if (l->n == 0 || seq != l->left || le->checksum != l->sum) {
+        l->n = 0; return;
+    }
+    char *out = l->name + (seq - 1) * LFN_CHARS;
+    const UB *raw = (const UB *)le;
+    for (INT k = 0; k < LFN_CHARS; k++)
+        out[k] = ucs2_to_ascii((UH)(raw[lfn_off[k]] | (raw[lfn_off[k] + 1] << 8)));
+    l->left = seq - 1;
+}
+
+/* Name of `de` into l->name: the long one if a complete run belongs to it,
+ * else the 8.3 one. Returns the number of LFN entries in front of it. */
+static INT lfn_name(LFN *l, const DIRENTRY *de)
+{
+    INT n = l->n;
+    if (n == 0 || l->left != 0 || l->sum != lfn_checksum(de)) {
+        n = 0;
+        parse_83(de->name, de->ext, l->name);
+    }
+    l->n = 0;
+    return n;
+}
+
+static BOOL name_eq(const char *a, const char *b)     /* case-insensitive */
+{
+    for (;; a++, b++) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+        if (ca != cb) return FALSE;
+        if (ca == '\0') return TRUE;
+    }
 }
 
 /* ----------------------------------------------------------------- */
@@ -259,52 +361,28 @@ typedef INT (*dir_cb)(const DIRENTRY *, const char *, void *);
 
 static INT dir_iterate(UW dir_cluster, dir_cb cb, void *ud)
 {
-    char lfn[FAT32_MAX_NAME];
-    INT  lfn_pos = 0;
-    BOOL has_lfn = FALSE;
+    LFN lfn;
+    lfn.n = 0;
 
     UW cluster = dir_cluster;
     while (!fat_end(cluster)) {
         read_cluster(cluster, clus_rw_buf);
+        if (io_err) return 0;
         UW entries = bytes_per_cluster / sizeof(DIRENTRY);
         DIRENTRY *de = (DIRENTRY *)clus_rw_buf;
 
         for (UW i = 0; i < entries; i++, de++) {
             if (de->name[0] == 0x00) return 0;  /* end of directory */
-            if (de->name[0] == 0xE5) { has_lfn = FALSE; continue; } /* deleted */
-            if ((de->attr & ATTR_VOLUME_ID) && !(de->attr == ATTR_LFN)) {
-                has_lfn = FALSE; continue;
-            }
-
+            if (de->name[0] == 0xE5) { lfn.n = 0; continue; } /* deleted */
             if (de->attr == ATTR_LFN) {
-                /* LFN entry */
-                LFNENTRY *le = (LFNENTRY *)de;
-                INT seq = (le->order & 0x1F);
-                if (le->order & 0x40) {
-                    /* Last LFN entry (first in sequence) */
-                    lfn_pos = seq * 13;
-                    lfn[lfn_pos] = '\0';
-                    has_lfn = TRUE;
-                }
-                lfn_pos = (seq - 1) * 13;
-                for (INT k = 0; k < 5;  k++) lfn[lfn_pos++] = ucs2_to_ascii(le->name1[k]);
-                for (INT k = 0; k < 6;  k++) lfn[lfn_pos++] = ucs2_to_ascii(le->name2[k]);
-                for (INT k = 0; k < 2;  k++) lfn[lfn_pos++] = ucs2_to_ascii(le->name3[k]);
+                lfn_add(&lfn, (const LFNENTRY *)de);
                 continue;
             }
+            if (de->attr & ATTR_VOLUME_ID) { lfn.n = 0; continue; }
 
             /* Real directory entry */
-            char fname[FAT32_MAX_NAME];
-            if (has_lfn) {
-                INT j;
-                for (j = 0; lfn[j]; j++) fname[j] = lfn[j];
-                fname[j] = '\0';
-            } else {
-                parse_83(de->name, de->ext, fname);
-            }
-            has_lfn = FALSE;
-
-            INT r = cb(de, fname, ud);
+            lfn_name(&lfn, de);
+            INT r = cb(de, lfn.name, ud);
             if (r != 0) return r;
         }
         cluster = fat_read(cluster);
@@ -321,19 +399,14 @@ typedef struct { const char *target; UW found_cluster; UW found_size; BOOL found
 static INT find_cb(const DIRENTRY *de, const char *fname, void *ud)
 {
     FindCtx *ctx = (FindCtx *)ud;
-    /* case-insensitive compare */
-    const char *a = ctx->target, *b = fname;
-    while (*a && *b) {
-        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a+32) : *a;
-        char cb2 = (*b >= 'A' && *b <= 'Z') ? (char)(*b+32) : *b;
-        if (ca != cb2) return 0;
-        a++; b++;
-    }
-    if (*a != '\0' || *b != '\0') return 0;
+    if (!name_eq(ctx->target, fname)) return 0;
 
     ctx->found_cluster = ((UW)de->fst_clus_hi << 16) | de->fst_clus_lo;
     ctx->found_size    = de->file_size;
     ctx->found_dir     = (de->attr & ATTR_DIRECTORY) ? TRUE : FALSE;
+    /* ".." of a first-level directory holds 0, which means the root */
+    if (ctx->found_dir && ctx->found_cluster == 0)
+        ctx->found_cluster = root_cluster;
     return 1;  /* found */
 }
 
@@ -376,6 +449,7 @@ static INT resolve_path(const char *path, UW *cluster, UW *size, BOOL *is_dir)
 INT fat32_open(const char *path)
 {
     UW cluster, size; BOOL is_dir;
+    io_err = FALSE;
     if (resolve_path(path, &cluster, &size, &is_dir) < 0) return -1;
     if (is_dir) return -1;
 
@@ -387,6 +461,7 @@ INT fat32_open(const char *path)
             fds[i].offset        = 0;
             fds[i].cur_cluster   = cluster;
             fds[i].cluster_offset = 0;
+            fds[i].writable      = FALSE;   /* the slot may come from a writer */
             return i;
         }
     }
@@ -398,6 +473,7 @@ INT fat32_read(INT fd, void *buf, UW len)
     if (fd < 0 || fd >= FAT32_MAX_FD || !fds[fd].in_use) return -1;
     FD *f = &fds[fd];
 
+    io_err = FALSE;
     if (f->offset >= f->file_size) return 0;  /* EOF */
     if (len > f->file_size - f->offset) len = f->file_size - f->offset;
 
@@ -413,6 +489,7 @@ INT fat32_read(INT fd, void *buf, UW len)
 
         /* Read the cluster */
         read_cluster(f->cur_cluster, clus_rw_buf);
+        if (io_err) return -1;
         UB *src = clus_rw_buf + f->cluster_offset;
         for (UW i = 0; i < take; i++) out[i] = src[i];
 
@@ -435,6 +512,7 @@ INT fat32_seek(INT fd, UW offset)
     FD *f = &fds[fd];
 
     /* Walk cluster chain from beginning */
+    io_err = FALSE;
     f->cur_cluster    = f->first_cluster;
     f->cluster_offset = 0;
     f->offset         = 0;
@@ -445,7 +523,13 @@ INT fat32_seek(INT fd, UW offset)
     }
     f->cluster_offset = offset - f->offset;
     f->offset         = offset;
-    return 0;
+    return io_err ? -1 : 0;
+}
+
+INT fat32_tell(INT fd)
+{
+    if (fd < 0 || fd >= FAT32_MAX_FD || !fds[fd].in_use) return -1;
+    return (INT)fds[fd].offset;
 }
 
 UW fat32_fsize(INT fd)
@@ -485,6 +569,7 @@ INT fat32_dup2(INT old_fd, INT new_fd)
 INT fat32_stat_path(const char *path, UW *size, BOOL *is_dir)
 {
     UW cluster;
+    io_err = FALSE;
     return resolve_path(path, &cluster, size, is_dir);
 }
 
@@ -495,6 +580,7 @@ void fat32_close(INT fd)
 
     if (f->writable) {
         /* Flush file size and first cluster back to directory entry */
+        io_err = FALSE;
         blk_read(f->dir_lba, 1, dir_sec_buf);
         DIRENTRY *de = (DIRENTRY *)(dir_sec_buf + f->dir_off);
         de->file_size   = f->file_size;
@@ -509,13 +595,14 @@ void fat32_close(INT fd)
 /* readdir                                                            */
 /* ----------------------------------------------------------------- */
 
-typedef struct { FAT32_DIRENT *out; INT max; INT count; } ReadDirCtx;
+typedef struct { FAT32_DIRENT *out; INT max; INT count; INT skip; } ReadDirCtx;
 
 static INT readdir_cb(const DIRENTRY *de, const char *fname, void *ud)
 {
     ReadDirCtx *ctx = (ReadDirCtx *)ud;
     if (ctx->count >= ctx->max) return -1;
     if (fname[0] == '.') return 0;  /* skip . and .. */
+    if (ctx->skip > 0) { ctx->skip--; return 0; }
 
     FAT32_DIRENT *d = &ctx->out[ctx->count++];
     INT i;
@@ -528,13 +615,19 @@ static INT readdir_cb(const DIRENTRY *de, const char *fname, void *ud)
 
 INT fat32_readdir(const char *path, FAT32_DIRENT *out, INT max)
 {
+    return fat32_readdir_from(path, 0, out, max);
+}
+
+INT fat32_readdir_from(const char *path, INT skip, FAT32_DIRENT *out, INT max)
+{
     UW cluster, size; BOOL is_dir;
+    io_err = FALSE;
     if (resolve_path(path, &cluster, &size, &is_dir) < 0) return -1;
     if (!is_dir) return -1;
 
-    ReadDirCtx ctx = { out, max, 0 };
+    ReadDirCtx ctx = { out, max, 0, skip };
     dir_iterate(cluster, readdir_cb, &ctx);
-    return ctx.count;
+    return io_err ? -1 : ctx.count;
 }
 
 /* ----------------------------------------------------------------- */
@@ -559,12 +652,14 @@ static void fat_set(UW cluster, UW value)
 static UW fat_alloc(void)
 {
     UW entries_per_sector = bytes_per_sector / 4;
-    for (UW sect = 0; sect < fat_size32; sect++) {
+    for (UW sect = 0; sect * entries_per_sector < cluster_end; sect++) {
         blk_read(fat_lba + sect, 1, sec_buf);
+        if (io_err) return 0;
         UW *entries = (UW *)sec_buf;
         for (UW i = 0; i < entries_per_sector; i++) {
             UW cluster = sect * entries_per_sector + i;
             if (cluster < 2) continue;
+            if (cluster >= cluster_end) return 0;
             if ((entries[i] & 0x0FFFFFFF) == 0) {
                 entries[i] = (entries[i] & 0xF0000000) | 0x0FFFFFFF;
                 blk_write(fat_lba + sect, 1, sec_buf);
@@ -580,7 +675,7 @@ static UW fat_alloc(void)
 /* Free entire cluster chain starting at `cluster`. */
 static void fat_free_chain(UW cluster)
 {
-    while (!fat_end(cluster) && cluster >= 2) {
+    while (!fat_end(cluster)) {
         UW next = fat_read(cluster);
         fat_set(cluster, 0);
         cluster = next;
@@ -643,115 +738,248 @@ static void split_path(const char *path, char *parent, char *fname)
 }
 
 /* ----------------------------------------------------------------- */
-/* Directory entry location scanner                                   */
+/* Directory entries: find, add, erase                                */
 /* ----------------------------------------------------------------- */
 
-/*
- * Scan directory for a named entry (name != NULL) or a free slot
- * (name == NULL).  Reads sector-by-sector for precise LBA tracking.
- * Returns 0 on success, -1 on failure.
- * On success sets *out_lba/*out_off and optionally fills *out_de.
- * Free-slot search extends the directory with a new cluster if needed.
- */
-static INT dir_scan(UW dir_cluster, const char *name,
-                    UW *out_lba, UW *out_off, DIRENTRY *out_de)
+#define ENTRIES_PER_SECTOR  (512 / sizeof(DIRENTRY))
+
+/* Where an 8.3 entry is */
+typedef struct {
+    UW   lba, off;      /* sector and byte offset in it         */
+    UW   idx;           /* entry number in the directory        */
+    INT  nlfn;          /* LFN entries directly in front of it  */
+} DIRPOS;
+
+static UW entry_cluster(const DIRENTRY *de)
 {
-    char lfn[FAT32_MAX_NAME];
-    INT  lfn_pos = 0;
-    BOOL has_lfn = FALSE;
-    UW   last_cluster = dir_cluster;
-    UW   entries_per_sector = bytes_per_sector / sizeof(DIRENTRY);
+    return ((UW)de->fst_clus_hi << 16) | de->fst_clus_lo;
+}
 
-    UW cluster = dir_cluster;
-    while (!fat_end(cluster)) {
-        last_cluster = cluster;
-        UW base_lba = cluster_to_lba(cluster);
+static void entry_set_cluster(DIRENTRY *de, UW cluster)
+{
+    de->fst_clus_lo = (UH)(cluster & 0xFFFF);
+    de->fst_clus_hi = (UH)((cluster >> 16) & 0xFFFF);
+}
 
+static void entry_init(DIRENTRY *de, UB attr, UW cluster)
+{
+    for (INT k = 0; k < (INT)sizeof(DIRENTRY); k++) ((UB *)de)[k] = 0;
+    de->attr     = attr;
+    de->wrt_date = 0x4A21;
+    de->crt_date = 0x4A21;
+    entry_set_cluster(de, cluster);
+}
+
+static void entry_write(const DIRPOS *pos, const DIRENTRY *de)
+{
+    blk_read(pos->lba, 1, dir_sec_buf);
+    *(DIRENTRY *)(dir_sec_buf + pos->off) = *de;
+    blk_write(pos->lba, 1, dir_sec_buf);
+}
+
+static void zero_cluster(UW cluster)
+{
+    for (UW k = 0; k < bytes_per_cluster; k++) clus_rw_buf[k] = 0;
+    write_cluster(cluster, clus_rw_buf);
+}
+
+/* The entry at `pos` goes away: a writer still open on it must not flush its
+ * size there later, the slot may belong to another file by then. */
+static void fds_entry_gone(const DIRPOS *pos)
+{
+    for (INT i = 0; i < FAT32_MAX_FD; i++)
+        if (fds[i].in_use && fds[i].writable &&
+            fds[i].dir_lba == pos->lba && fds[i].dir_off == pos->off)
+            fds[i].writable = FALSE;
+}
+
+/* Find an entry by name. Returns 0 and fills *pos (and *out_de) or -1. */
+static INT dir_find(UW dir_cluster, const char *name,
+                    DIRPOS *pos, DIRENTRY *out_de)
+{
+    LFN lfn;
+    lfn.n = 0;
+    UW idx = 0;
+
+    for (UW cluster = dir_cluster; !fat_end(cluster); cluster = fat_read(cluster)) {
         for (UW sect = 0; sect < sectors_per_cluster; sect++) {
-            UW lba = base_lba + sect;
+            UW lba = cluster_to_lba(cluster) + sect;
             blk_read(lba, 1, dir_sec_buf);
+            if (io_err) return -1;
             DIRENTRY *de = (DIRENTRY *)dir_sec_buf;
 
-            for (UW i = 0; i < entries_per_sector; i++, de++) {
-                if (name == NULL) {
-                    if (de->name[0] == 0x00 || de->name[0] == 0xE5) {
-                        *out_lba = lba;
-                        *out_off = i * sizeof(DIRENTRY);
-                        if (out_de) *out_de = *de;
-                        return 0;
-                    }
-                    continue;
-                }
+            for (UW i = 0; i < ENTRIES_PER_SECTOR; i++, de++, idx++) {
                 if (de->name[0] == 0x00) return -1;
-                if (de->name[0] == 0xE5) { has_lfn = FALSE; continue; }
-                if ((de->attr & ATTR_VOLUME_ID) &&
-                    !(de->attr == ATTR_LFN)) { has_lfn = FALSE; continue; }
-
+                if (de->name[0] == 0xE5) { lfn.n = 0; continue; }
                 if (de->attr == ATTR_LFN) {
-                    LFNENTRY *le = (LFNENTRY *)de;
-                    INT seq = (le->order & 0x1F);
-                    if (le->order & 0x40) {
-                        lfn_pos = seq * 13;
-                        lfn[lfn_pos] = '\0';
-                        has_lfn = TRUE;
-                    }
-                    lfn_pos = (seq - 1) * 13;
-                    for (INT k = 0; k < 5; k++)
-                        lfn[lfn_pos++] = ucs2_to_ascii(le->name1[k]);
-                    for (INT k = 0; k < 6; k++)
-                        lfn[lfn_pos++] = ucs2_to_ascii(le->name2[k]);
-                    for (INT k = 0; k < 2; k++)
-                        lfn[lfn_pos++] = ucs2_to_ascii(le->name3[k]);
+                    lfn_add(&lfn, (const LFNENTRY *)de);
                     continue;
                 }
+                if (de->attr & ATTR_VOLUME_ID) { lfn.n = 0; continue; }
 
-                char fname_buf[FAT32_MAX_NAME];
-                if (has_lfn) {
-                    INT j;
-                    for (j = 0; lfn[j]; j++) fname_buf[j] = lfn[j];
-                    fname_buf[j] = '\0';
-                } else {
-                    parse_83(de->name, de->ext, fname_buf);
-                }
-                has_lfn = FALSE;
-
-                const char *a = name, *b = fname_buf;
-                while (*a && *b) {
-                    char ca  = (*a>='A'&&*a<='Z')?(char)(*a+32):*a;
-                    char cb2 = (*b>='A'&&*b<='Z')?(char)(*b+32):*b;
-                    if (ca != cb2) goto next_de;
-                    a++; b++;
-                }
-                if (*a == '\0' && *b == '\0') {
-                    *out_lba = lba;
-                    *out_off = i * sizeof(DIRENTRY);
-                    if (out_de) *out_de = *de;
-                    return 0;
-                }
-                next_de:;
+                INT nlfn = lfn_name(&lfn, de);
+                if (!name_eq(name, lfn.name)) continue;
+                pos->lba  = lba;
+                pos->off  = i * sizeof(DIRENTRY);
+                pos->idx  = idx;
+                pos->nlfn = nlfn;
+                if (out_de) *out_de = *de;
+                return 0;
             }
         }
-        cluster = fat_read(cluster);
-    }
-
-    /* Free-slot search: extend directory with a new cluster */
-    if (name == NULL) {
-        UW new_clus = fat_alloc();
-        if (new_clus == 0) return -1;
-        fat_set(last_cluster, new_clus);
-        fat_set(new_clus, 0x0FFFFFFF);
-        for (INT k = 0; k < 512; k++) dir_sec_buf[k] = 0;
-        for (UW s = 0; s < sectors_per_cluster; s++)
-            blk_write(cluster_to_lba(new_clus) + s, 1, dir_sec_buf);
-        *out_lba = cluster_to_lba(new_clus);
-        *out_off = 0;
-        if (out_de) {
-            for (INT k = 0; k < (INT)sizeof(DIRENTRY); k++)
-                ((UB *)out_de)[k] = 0;
-        }
-        return 0;
     }
     return -1;
+}
+
+/* Sector and offset of entry number `idx` of a directory. */
+static INT dir_slot(UW cluster, UW idx, UW *lba, UW *off)
+{
+    UW per_cluster = sectors_per_cluster * ENTRIES_PER_SECTOR;
+    for (; idx >= per_cluster && !fat_end(cluster); idx -= per_cluster)
+        cluster = fat_read(cluster);
+    if (fat_end(cluster)) return -1;
+    *lba = cluster_to_lba(cluster) + idx / ENTRIES_PER_SECTOR;
+    *off = (idx % ENTRIES_PER_SECTOR) * sizeof(DIRENTRY);
+    return 0;
+}
+
+/* Mark an entry deleted together with its long name: LFN entries left behind
+ * would stand in front of whatever takes the slot next. */
+static void dir_erase(UW dir_cluster, const DIRPOS *pos)
+{
+    UW lba, off;
+    for (UW i = pos->idx - (UW)pos->nlfn; i <= pos->idx; i++) {
+        if (dir_slot(dir_cluster, i, &lba, &off) < 0) return;
+        blk_read(lba, 1, dir_sec_buf);
+        dir_sec_buf[off] = 0xE5;
+        blk_write(lba, 1, dir_sec_buf);
+    }
+}
+
+/* Find `need` free entries in a row, adding clusters to the directory when
+ * there are none. Returns 0 and the number of the first one, or -1. */
+static INT dir_free_run(UW dir_cluster, UW need, UW *first)
+{
+    UW cluster = dir_cluster, idx = 0, run = 0;
+    BOOL end = FALSE;                   /* past the end mark all is free */
+
+    while (!fat_end(cluster)) {
+        for (UW sect = 0; sect < sectors_per_cluster; sect++) {
+            blk_read(cluster_to_lba(cluster) + sect, 1, dir_sec_buf);
+            if (io_err) return -1;
+            for (UW i = 0; i < ENTRIES_PER_SECTOR; i++, idx++) {
+                UB c = dir_sec_buf[i * sizeof(DIRENTRY)];
+                if (c == 0x00) end = TRUE;
+                run = (end || c == 0xE5) ? run + 1 : 0;
+                if (run == need) { *first = idx + 1 - need; return 0; }
+            }
+        }
+        UW next = fat_read(cluster);
+        if (io_err) return -1;
+        if (fat_end(next)) {
+            next = fat_alloc();
+            if (next == 0) return -1;
+            zero_cluster(next);
+            fat_set(cluster, next);
+        }
+        cluster = next;
+    }
+    return -1;
+}
+
+/* TRUE if the directory has an entry with the 8.3 name of `want`. */
+static BOOL dir_has_83(UW cluster, const DIRENTRY *want)
+{
+    for (; !fat_end(cluster); cluster = fat_read(cluster)) {
+        for (UW sect = 0; sect < sectors_per_cluster; sect++) {
+            blk_read(cluster_to_lba(cluster) + sect, 1, dir_sec_buf);
+            if (io_err) return TRUE;
+            const DIRENTRY *de = (const DIRENTRY *)dir_sec_buf;
+            for (UW i = 0; i < ENTRIES_PER_SECTOR; i++, de++) {
+                if (de->name[0] == 0x00) return FALSE;
+                if (de->name[0] == 0xE5 || de->attr == ATTR_LFN) continue;
+                INT k = 0;
+                while (k < 11 && ((const UB *)de)[k] == ((const UB *)want)[k]) k++;
+                if (k == 11) return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
+/* Give `de` a short name that no other entry has, for a name that does not
+ * fit 8.3: two characters, a hash of the whole name and ~1..~9. */
+static INT make_alias(UW dir_cluster, const char *name, DIRENTRY *de)
+{
+    UW hash = 0;
+    for (INT i = 0; name[i]; i++) hash = hash * 31 + (UB)name[i];
+
+    make_83(name, de->name, de->ext);
+    for (INT i = 0; i < 11; i++) {
+        UB *c = (UB *)de + i;
+        if (!((*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
+              (*c == ' ' && i >= 8)))
+            *c = '_';
+    }
+    for (INT i = 0; i < 4; i++)
+        de->name[2 + i] = (UB)"0123456789ABCDEF"[(hash >> (4 * i)) & 0xF];
+    de->name[6] = '~';
+    for (UB d = '1'; d <= '9'; d++) {
+        de->name[7] = d;
+        if (!dir_has_83(dir_cluster, de)) return 0;
+    }
+    return -1;
+}
+
+/* Add an entry called `name`; attributes, cluster and size come from *proto.
+ * A name that 8.3 cannot hold gets LFN entries in front of it. */
+static INT dir_add(UW dir_cluster, const char *name,
+                   const DIRENTRY *proto, DIRPOS *pos)
+{
+    DIRENTRY de = *proto;
+    char     back[13];
+    INT      len = 0, nlfn = 0;
+
+    while (name[len]) len++;
+    if (name_eq(name, ".") || name_eq(name, "..")) return -1;
+
+    make_83(name, de.name, de.ext);
+    parse_83(de.name, de.ext, back);
+    if (!name_eq(name, back)) {
+        for (INT i = 0; i < len; i++)
+            if ((UB)name[i] >= 0x80) return -1;     /* read back as '?' */
+        nlfn = (len + LFN_CHARS - 1) / LFN_CHARS;
+        if (nlfn > LFN_MAX) return -1;
+        if (make_alias(dir_cluster, name, &de) < 0) return -1;
+    }
+
+    UW first;
+    if (dir_free_run(dir_cluster, (UW)nlfn + 1, &first) < 0) return -1;
+
+    UB sum = lfn_checksum(&de);
+    for (INT seq = nlfn; seq >= 1; seq--) {
+        UW lba, off;
+        if (dir_slot(dir_cluster, first + (UW)(nlfn - seq), &lba, &off) < 0)
+            return -1;
+        blk_read(lba, 1, dir_sec_buf);
+        UB *raw = dir_sec_buf + off;
+        for (INT k = 0; k < (INT)sizeof(LFNENTRY); k++) raw[k] = 0;
+        raw[0] = (UB)(seq | (seq == nlfn ? 0x40 : 0));
+        ((LFNENTRY *)raw)->attr     = ATTR_LFN;
+        ((LFNENTRY *)raw)->checksum = sum;
+        for (INT k = 0; k < LFN_CHARS; k++) {
+            INT at = (seq - 1) * LFN_CHARS + k;
+            raw[lfn_off[k]]     = (at < len) ? (UB)name[at] : (at == len) ? 0 : 0xFF;
+            raw[lfn_off[k] + 1] = (at > len) ? 0xFF : 0;
+        }
+        blk_write(lba, 1, dir_sec_buf);
+    }
+
+    pos->idx  = first + (UW)nlfn;
+    pos->nlfn = nlfn;
+    if (dir_slot(dir_cluster, pos->idx, &pos->lba, &pos->off) < 0) return -1;
+    entry_write(pos, &de);
+    return io_err ? -1 : 0;
 }
 
 /* ----------------------------------------------------------------- */
@@ -767,69 +995,58 @@ INT fat32_create_fd(const char *path)
     split_path(path, parent_path, fname);
     if (fname[0] == '\0') return -1;
 
+    /* No free fd: fail before the old content is gone */
+    INT fd = 0;
+    while (fd < FAT32_MAX_FD && fds[fd].in_use) fd++;
+    if (fd == FAT32_MAX_FD) return -1;
+
     UW dir_cluster, dir_size; BOOL dir_is_dir;
+    io_err = FALSE;
     if (resolve_path(parent_path, &dir_cluster, &dir_size, &dir_is_dir) < 0)
         return -1;
     if (!dir_is_dir) return -1;
 
-    UW entry_lba, entry_off;
-    DIRENTRY existing_de;
+    DIRPOS   pos;
+    DIRENTRY de;
+    UW       first_clus;
 
-    if (dir_scan(dir_cluster, fname, &entry_lba, &entry_off, &existing_de) == 0) {
+    if (dir_find(dir_cluster, fname, &pos, &de) == 0) {
+        if (de.attr & ATTR_DIRECTORY) return -1;
         /* File exists: free old chain, reset size/cluster */
-        UW old_clus = ((UW)existing_de.fst_clus_hi << 16) |
-                       existing_de.fst_clus_lo;
-        if (old_clus >= 2) fat_free_chain(old_clus);
-        blk_read(entry_lba, 1, dir_sec_buf);
-        DIRENTRY *de = (DIRENTRY *)(dir_sec_buf + entry_off);
-        de->file_size   = 0;
-        de->fst_clus_lo = 0;
-        de->fst_clus_hi = 0;
-        blk_write(entry_lba, 1, dir_sec_buf);
+        fds_entry_gone(&pos);
+        UW old_clus = entry_cluster(&de);
+        de.file_size = 0;
+        entry_set_cluster(&de, 0);
+        entry_write(&pos, &de);
+        fat_free_chain(old_clus);
+        first_clus = fat_alloc();
+        if (first_clus == 0) return -1;
+        zero_cluster(first_clus);
+        entry_set_cluster(&de, first_clus);
+        entry_write(&pos, &de);
     } else {
-        /* New file: find free dir slot */
-        if (dir_scan(dir_cluster, NULL, &entry_lba, &entry_off, NULL) < 0)
+        first_clus = fat_alloc();
+        if (first_clus == 0) return -1;
+        zero_cluster(first_clus);
+        entry_init(&de, ATTR_ARCHIVE, first_clus);
+        if (dir_add(dir_cluster, fname, &de, &pos) < 0) {
+            fat_set(first_clus, 0);
             return -1;
-        blk_read(entry_lba, 1, dir_sec_buf);
-        DIRENTRY *de = (DIRENTRY *)(dir_sec_buf + entry_off);
-        for (INT k = 0; k < (INT)sizeof(DIRENTRY); k++) ((UB *)de)[k] = 0;
-        make_83(fname, de->name, de->ext);
-        de->attr     = ATTR_ARCHIVE;
-        de->wrt_date = 0x4A21;
-        de->crt_date = 0x4A21;
-        blk_write(entry_lba, 1, dir_sec_buf);
-    }
-
-    /* Allocate first cluster */
-    UW first_clus = fat_alloc();
-    if (first_clus == 0) return -1;
-    for (UW k = 0; k < bytes_per_cluster; k++) clus_rw_buf[k] = 0;
-    write_cluster(first_clus, clus_rw_buf);
-
-    /* Update dir entry with first cluster */
-    blk_read(entry_lba, 1, dir_sec_buf);
-    DIRENTRY *de = (DIRENTRY *)(dir_sec_buf + entry_off);
-    de->fst_clus_lo = (UH)(first_clus & 0xFFFF);
-    de->fst_clus_hi = (UH)((first_clus >> 16) & 0xFFFF);
-    blk_write(entry_lba, 1, dir_sec_buf);
-
-    /* Open writable fd */
-    for (INT i = 0; i < FAT32_MAX_FD; i++) {
-        if (!fds[i].in_use) {
-            fds[i].in_use         = TRUE;
-            fds[i].first_cluster  = first_clus;
-            fds[i].file_size      = 0;
-            fds[i].offset         = 0;
-            fds[i].cur_cluster    = first_clus;
-            fds[i].cluster_offset = 0;
-            fds[i].writable       = TRUE;
-            fds[i].tail_cluster   = first_clus;
-            fds[i].dir_lba        = entry_lba;
-            fds[i].dir_off        = entry_off;
-            return i;
         }
     }
-    return -1;
+    if (io_err) return -1;
+
+    fds[fd].in_use         = TRUE;
+    fds[fd].first_cluster  = first_clus;
+    fds[fd].file_size      = 0;
+    fds[fd].offset         = 0;
+    fds[fd].cur_cluster    = first_clus;
+    fds[fd].cluster_offset = 0;
+    fds[fd].writable       = TRUE;
+    fds[fd].tail_cluster   = first_clus;
+    fds[fd].dir_lba        = pos.lba;
+    fds[fd].dir_off        = pos.off;
+    return fd;
 }
 
 /* ----------------------------------------------------------------- */
@@ -843,6 +1060,19 @@ INT fat32_write(INT fd, const void *buf, UW len)
     if (!f->writable) return -1;
     if (len == 0) return 0;
 
+    /* Position past the end: fill the gap with zeros first */
+    if (f->offset > f->file_size) {
+        static const UB zeros[512];
+        UW want = f->offset;
+        if (fat32_seek(fd, f->file_size) < 0) return -1;
+        while (f->file_size < want) {
+            UW n = want - f->file_size;
+            if (n > sizeof(zeros)) n = sizeof(zeros);
+            if (fat32_write(fd, zeros, n) != (INT)n) return -1;
+        }
+    }
+    io_err = FALSE;
+
     const UB *in = (const UB *)buf;
     UW remaining = len;
 
@@ -852,8 +1082,7 @@ INT fat32_write(INT fd, const void *buf, UW len)
             if (new_clus == 0) break;
             fat_set(f->tail_cluster, new_clus);
             fat_set(new_clus, 0x0FFFFFFF);
-            for (UW k = 0; k < bytes_per_cluster; k++) clus_rw_buf[k] = 0;
-            write_cluster(new_clus, clus_rw_buf);
+            zero_cluster(new_clus);
             f->cur_cluster    = new_clus;
             f->tail_cluster   = new_clus;
             f->cluster_offset = 0;
@@ -866,6 +1095,7 @@ INT fat32_write(INT fd, const void *buf, UW len)
         for (UW k = 0; k < take; k++)
             clus_rw_buf[f->cluster_offset + k] = in[k];
         write_cluster(f->cur_cluster, clus_rw_buf);
+        if (io_err) return -1;
 
         in                += take;
         remaining         -= take;
@@ -895,24 +1125,21 @@ INT fat32_unlink(const char *path)
     char fname[FAT32_MAX_NAME];
     split_path(path, parent_path, fname);
 
+    io_err = FALSE;
     UW dir_cluster, dir_size; BOOL dir_is_dir;
     if (resolve_path(parent_path, &dir_cluster, &dir_size, &dir_is_dir) < 0)
         return -1;
     if (!dir_is_dir) return -1;
 
-    UW entry_lba, entry_off;
+    DIRPOS   pos;
     DIRENTRY de;
-    if (dir_scan(dir_cluster, fname, &entry_lba, &entry_off, &de) < 0)
-        return -1;
+    if (dir_find(dir_cluster, fname, &pos, &de) < 0) return -1;
     if (de.attr & ATTR_DIRECTORY) return -1;
 
-    UW first_clus = ((UW)de.fst_clus_hi << 16) | de.fst_clus_lo;
-    if (first_clus >= 2) fat_free_chain(first_clus);
-
-    blk_read(entry_lba, 1, dir_sec_buf);
-    dir_sec_buf[entry_off] = 0xE5;
-    blk_write(entry_lba, 1, dir_sec_buf);
-    return 0;
+    fds_entry_gone(&pos);
+    dir_erase(dir_cluster, &pos);
+    fat_free_chain(entry_cluster(&de));
+    return io_err ? -1 : 0;
 }
 
 /* ----------------------------------------------------------------- */
@@ -927,14 +1154,15 @@ INT fat32_mkdir(const char *path)
     char dname[FAT32_MAX_NAME];
     split_path(path, parent_path, dname);
     if (dname[0] == '\0') return -1;
+    io_err = FALSE;
 
     UW dir_cluster, dir_size; BOOL dir_is_dir;
     if (resolve_path(parent_path, &dir_cluster, &dir_size, &dir_is_dir) < 0)
         return -1;
     if (!dir_is_dir) return -1;
 
-    UW tmp_lba, tmp_off;
-    if (dir_scan(dir_cluster, dname, &tmp_lba, &tmp_off, NULL) == 0)
+    DIRPOS pos;
+    if (dir_find(dir_cluster, dname, &pos, NULL) == 0)
         return -1;  /* already exists */
 
     UW new_clus = fat_alloc();
@@ -956,26 +1184,17 @@ INT fat32_mkdir(const char *path)
     dot2->name[0] = '.'; dot2->name[1] = '.';
     for (INT k = 0; k < 3; k++) dot2->ext[k]  = ' ';
     dot2->attr = ATTR_DIRECTORY; dot2->wrt_date = 0x4A21;
-    dot2->fst_clus_lo = (UH)(dir_cluster & 0xFFFF);
-    dot2->fst_clus_hi = (UH)((dir_cluster >> 16) & 0xFFFF);
+    /* 0 = the root, as every other FAT32 writer stores it */
+    entry_set_cluster(dot2, dir_cluster == root_cluster ? 0 : dir_cluster);
 
     write_cluster(new_clus, clus_rw_buf);
 
-    UW entry_lba, entry_off;
-    if (dir_scan(dir_cluster, NULL, &entry_lba, &entry_off, NULL) < 0) {
+    DIRENTRY de;
+    entry_init(&de, ATTR_DIRECTORY, new_clus);
+    if (dir_add(dir_cluster, dname, &de, &pos) < 0) {
         fat_set(new_clus, 0);
         return -1;
     }
-    blk_read(entry_lba, 1, dir_sec_buf);
-    DIRENTRY *de = (DIRENTRY *)(dir_sec_buf + entry_off);
-    for (INT k = 0; k < (INT)sizeof(DIRENTRY); k++) ((UB *)de)[k] = 0;
-    make_83(dname, de->name, de->ext);
-    de->attr        = ATTR_DIRECTORY;
-    de->wrt_date    = 0x4A21;
-    de->crt_date    = 0x4A21;
-    de->fst_clus_lo = (UH)(new_clus & 0xFFFF);
-    de->fst_clus_hi = (UH)((new_clus >> 16) & 0xFFFF);
-    blk_write(entry_lba, 1, dir_sec_buf);
     return 0;
 }
 
@@ -987,10 +1206,12 @@ INT fat32_rename(const char *oldpath, const char *newpath)
 {
     if (!fat32_mounted) return -1;
 
-    char old_parent[FAT32_MAX_PATH], old_name[FAT32_MAX_NAME];
-    char new_parent[FAT32_MAX_PATH], new_name[FAT32_MAX_NAME];
+    char old_parent[FAT32_MAX_PATH], old_name[FAT32_MAX_PATH];
+    char new_parent[FAT32_MAX_PATH], new_name[FAT32_MAX_PATH];
     split_path(oldpath, old_parent, old_name);
     split_path(newpath, new_parent, new_name);
+    if (new_name[0] == '\0') return -1;
+    io_err = FALSE;
 
     UW old_dir, od_sz; BOOL od_isdir;
     UW new_dir, nd_sz; BOOL nd_isdir;
@@ -998,33 +1219,35 @@ INT fat32_rename(const char *oldpath, const char *newpath)
     if (resolve_path(new_parent, &new_dir, &nd_sz, &nd_isdir) < 0) return -1;
     if (!od_isdir || !nd_isdir) return -1;
 
-    UW src_lba, src_off;
-    DIRENTRY src_de;
-    if (dir_scan(old_dir, old_name, &src_lba, &src_off, &src_de) < 0)
-        return -1;
+    DIRPOS   src, dst, add;
+    DIRENTRY src_de, dst_de;
+    if (dir_find(old_dir, old_name, &src, &src_de) < 0) return -1;
 
-    /* Overwrite destination if it exists */
-    UW dst_lba, dst_off;
-    DIRENTRY dst_de;
-    if (dir_scan(new_dir, new_name, &dst_lba, &dst_off, &dst_de) == 0) {
-        UW dst_clus = ((UW)dst_de.fst_clus_hi << 16) | dst_de.fst_clus_lo;
-        if (dst_clus >= 2) fat_free_chain(dst_clus);
-        blk_read(dst_lba, 1, dir_sec_buf);
-        dir_sec_buf[dst_off] = 0xE5;
-        blk_write(dst_lba, 1, dir_sec_buf);
+    /* An existing destination is replaced, except when it is the source
+     * itself (same name, or only the case differs) or a directory. */
+    BOOL replace = FALSE;
+    if (dir_find(new_dir, new_name, &dst, &dst_de) == 0 &&
+        !(dst.lba == src.lba && dst.off == src.off)) {
+        if ((dst_de.attr | src_de.attr) & ATTR_DIRECTORY) return -1;
+        replace = TRUE;
     }
 
-    UW new_entry_lba, new_entry_off;
-    if (dir_scan(new_dir, NULL, &new_entry_lba, &new_entry_off, NULL) < 0)
-        return -1;
-    blk_read(new_entry_lba, 1, dir_sec_buf);
-    DIRENTRY *nde = (DIRENTRY *)(dir_sec_buf + new_entry_off);
-    *nde = src_de;
-    make_83(new_name, nde->name, nde->ext);
-    blk_write(new_entry_lba, 1, dir_sec_buf);
+    /* The new entry first: if that fails, both files are as they were. */
+    if (dir_add(new_dir, new_name, &src_de, &add) < 0) return -1;
+    if (replace) {
+        fds_entry_gone(&dst);
+        dir_erase(new_dir, &dst);
+        fat_free_chain(entry_cluster(&dst_de));
+    }
+    dir_erase(old_dir, &src);
 
-    blk_read(src_lba, 1, dir_sec_buf);
-    dir_sec_buf[src_off] = 0xE5;
-    blk_write(src_lba, 1, dir_sec_buf);
-    return 0;
+    /* A writer of the file flushes its size to the new entry */
+    for (INT i = 0; i < FAT32_MAX_FD; i++) {
+        if (fds[i].in_use && fds[i].writable &&
+            fds[i].dir_lba == src.lba && fds[i].dir_off == src.off) {
+            fds[i].dir_lba = add.lba;
+            fds[i].dir_off = add.off;
+        }
+    }
+    return io_err ? -1 : 0;
 }

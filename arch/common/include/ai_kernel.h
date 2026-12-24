@@ -92,7 +92,8 @@ typedef struct {
     AI_JOB_SPEC spec;
     W    result;        /* E_OK or negative error code               */
     ID   done_sem;      /* signalled on completion                   */
-    UB   state;         /* 0=free 1=queued 2=running 3=done         */
+    UB   state;         /* 0=free 1=queued 2=running 3=done
+                         * 4=running, deleted (the worker frees it)  */
 } AI_JOB;
 
 void ai_job_init(void);

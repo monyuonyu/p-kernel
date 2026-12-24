@@ -1,0 +1,437 @@
+/*
+ * store_unit_test.c — one section per -DT_<X>; each includes the real
+ * arch/common file whole. The calls it makes are stand-ins below; a call no
+ * test reaches stays unresolved (run_store_unit.sh links that way).
+ * "A switch" is simulated at the places where the timer can make one: inside
+ * a call into another file, or when the outermost no-switch region ends.
+ */
+#if defined(T_DAG)
+#include "../../arch/common/pfs_dag.c"
+#elif defined(T_REPL)
+#include "../../arch/common/pfs_repl.c"
+#elif defined(T_PROTECT)
+#include "../../arch/common/protect.c"
+#elif defined(T_MOE)
+#include "../../arch/common/moe.c"
+#elif defined(T_LINEAGE)
+#include "../../arch/common/lm_self.c"
+#elif defined(T_DTR)
+#include "../../arch/common/dtr.c"
+#elif defined(T_DRPC)
+#include "../../arch/common/drpc.c"
+#elif defined(T_DPROC)
+#include "../../arch/common/dproc.c"
+#elif defined(T_KLOADER)
+#include "../../arch/common/kloader_task.c"
+#elif defined(T_DMN)
+#include "../../arch/common/dmn.c"
+#endif
+#include <stdio.h>
+#include <string.h>
+#include <setjmp.h>
+
+static int fails;
+static void check(const char *what, int ok)
+{
+    printf("[store-unit] %s %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) fails++;
+}
+
+/* everything printed, for the lines a test looks for */
+static char out[65536]; static int outn;
+void sio_send_frame(const UB *b, INT n)
+{
+    if (outn + n >= (int)sizeof out) outn = 0;
+    memcpy(out + outn, b, (size_t)n); outn += n; out[outn] = 0;
+}
+INT tm_putstring(const UB *s) { sio_send_frame(s, (INT)strlen((const char *)s)); return 0; }
+static int nosw_depth;
+static void (*on_switch)(void);          /* another task, let in once */
+static void maybe_switch(void) { if (on_switch && !nosw_depth) { void (*f)(void) = on_switch; on_switch = 0; f(); } }
+void pk_nosw_enter(void) { nosw_depth++; }
+void pk_nosw_leave(void) { if (--nosw_depth == 0) maybe_switch(); }
+#if !defined(T_DRPC)
+pk_node_t drpc_my_node = 1;
+#endif
+
+/* ---- a block store: id = 8 bytes of FNV, the rest zero ---- */
+#if defined(T_DAG) || defined(T_REPL) || defined(T_LINEAGE)
+static struct { U1 id[PFS_ID_LEN]; U1 d[PFS_BLOCK_MAX]; UW n; } blk[256]; static int nblk;
+void pfs_id_compute(const void *b, UW n, U1 id[PFS_ID_LEN])
+{
+    unsigned long long h = 14695981039346656037ULL;
+    for (UW i = 0; i < n; i++) h = (h ^ ((const U1 *)b)[i]) * 1099511628211ULL;
+    memset(id, 0, PFS_ID_LEN); memcpy(id, &h, 8); id[31] = 1;
+}
+static int blk_find(const U1 *id) { for (int i = 0; i < nblk; i++) if (!memcmp(blk[i].id, id, PFS_ID_LEN)) return i; return -1; }
+static void blk_add(const void *b, UW n, U1 *id)
+{
+    pfs_id_compute(b, n, id);
+    if (blk_find(id) >= 0) return;
+    memcpy(blk[nblk].id, id, PFS_ID_LEN); memcpy(blk[nblk].d, b, n); blk[nblk++].n = n;
+}
+INT pfs_has(const U1 id[PFS_ID_LEN]) { return blk_find(id) >= 0; }
+INT pfs_get(const U1 id[PFS_ID_LEN], void *b, UW max)
+{
+    int i = blk_find(id);
+    if (i < 0) return PFS_E_NOTFOUND;
+    memcpy(b, blk[i].d, blk[i].n < max ? blk[i].n : max);
+    INT n = (INT)blk[i].n;
+    maybe_switch();
+    return n;
+}
+#endif
+
+#if defined(T_DAG)
+INT pfs_repl_put(const void *b, UW n, U1 *id) { blk_add(b, n, id); maybe_switch(); return PFS_OK; }
+void pfs_repl_want(const U1 id[PFS_ID_LEN]) { (void)id; }
+W kdds_pub(W h, const void *d, W n) { (void)h; (void)d; (void)n; return 0; }
+static int dur_on, dur_rc, ark_on;
+int pfs_dur_active(void) { return dur_on; }
+int pfs_dur_write(const char *f, const void *d, unsigned n) { (void)f; (void)d; (void)n; return dur_rc; }
+int pfs_dur_read(const char *f, void *b, unsigned n) { (void)f; (void)b; (void)n; return -1; }
+int pfs_ark_active(void) { return ark_on; }
+static U1 note[4096]; static int note_n = -1, note_rc;
+int pfs_ark_note_put(const void *d, unsigned n) { if (!note_rc) memcpy(note, d, note_n = (int)n); return note_rc; }
+int pfs_ark_note_get(void *b, unsigned n) { if (b && note_n > 0) memcpy(b, note, (unsigned)note_n < n ? (unsigned)note_n : n); return note_n; }
+#define N(s) ((const UB *)(s)), (sizeof(s) - 1)
+static char other[8]; static INT other_rc;
+static void read_b(void) { other_rc = pfs_dag_read(N("b/y"), other, sizeof other); }
+static int sw_skip;                          /* switch at the n-th place from here */
+static void sw_later(void) { if (sw_skip-- > 0) { on_switch = sw_later; return; } read_b(); }
+static int twin_skip, twin_done;
+static void twin_later(void)
+{
+    if (twin_skip-- > 0) { on_switch = twin_later; return; }
+    twin_done = 1; pfs_dag_save(N("s/n"), "twin", 4);
+}
+static void run(void)
+{
+    char t[8] = { 0 };
+    for (int i = 0; i < 5; i++) pfs_dag_save(N("b/y"), "B", 1);
+    pfs_dag_save(N("a/x"), "A1", 2); pfs_dag_save(N("a/x"), "A2", 2);
+
+    PFSD_REF *r = ref_find("a/x", 3);
+    on_switch = read_b;                           /* a reader of b/y inside a save of a/x */
+    pfs_dag_save(N("a/x"), "A3", 2);
+    check("dag: a read by another task inside a save (content put)", r->e.seq == 3 && other_rc == 1 && other[0] == 'B');
+    /* the same with the switch at each later call of the save */
+    int bad = 0;
+    for (int at = 1; at < 4; at++) {
+        sw_skip = at;
+        char c[3] = { 'C', (char)('0' + at), 0 };
+        on_switch = sw_later;
+        UW want = r->e.seq + 1;
+        pfs_dag_save(N("a/x"), c, 2);
+        if (r->e.seq != want) bad++;
+        on_switch = 0;
+    }
+    check("dag: the ref takes the seq of its own manifest", !bad);
+    bad = 0;
+    for (int at = 0; at < 3; at++) {
+        sw_skip = at;
+        on_switch = sw_later;
+        memset(t, 0, sizeof t);
+        INT n = pfs_dag_read(N("a/x"), t, sizeof t);
+        if (n != 2 || t[0] != 'C') bad++;
+        on_switch = 0;
+    }
+    check("dag: a read gives its own object's content", !bad);
+
+    /* another task saves the same name at each switch place of a save: both stay in the chain */
+    bad = 0;
+    for (int at = 0; at < 4; at++) {
+        pfs_dag_save(N("s/n"), "old", 3);
+        PFSD_REF *q = ref_find("s/n", 3);
+        UW was = q->e.seq;
+        twin_skip = at; on_switch = twin_later;
+        INT rc = pfs_dag_save(N("s/n"), "mine", 4);
+        on_switch = 0;
+        char c1[8] = { 0 }, c2[8] = { 0 };
+        INT n1 = pfs_dag_read_at(N("s/n"), was + 1, c1, sizeof c1), n2 = pfs_dag_read_at(N("s/n"), was + 2, c2, sizeof c2);
+        int twin = twin_done;
+        twin_done = 0;
+        if (twin && (rc != PFS_OK || q->e.seq != was + 2 || n1 < 0 || n2 < 0 || (c1[0] == 't') + (c2[0] == 't') != 1)) bad++;
+        if (at == 0 && !twin) bad++;
+    }
+    check("dag: two saves of one name at once are two versions", !bad);
+
+    /* a peer's ref at the end of the count: the next own save still gets through */
+    PFSD_REF_ENT far = ref_find("s/n", 3)->e;
+    UW top = far.seq;
+    far.seq = 0xFFFFFFFFu; far.head[0] ^= 1;
+    merge_entry(&far);
+    pfs_dag_save(N("s/n"), "own", 3);
+    check("dag: a peer cannot bring a name to the end of its count", ref_find("s/n", 3)->e.seq == top + 1);
+
+    /* a version further back than the walk */
+    for (int i = 0; i < 40; i++) { char c[4]; sprintf(c, "v%d", i); pfs_dag_save(N("long"), c, (UW)strlen(c)); }
+    for (int i = 40; i < 70; i++) { char c[4]; sprintf(c, "v%d", i % 40); pfs_dag_save(N("long"), c, (UW)strlen(c)); }
+    outn = 0;
+    pfs_dag_cmd(N("cat long @1"));
+    check("dag: cat @seq beyond PFSD_LOG_MAX says so, prints no other version", !strstr(out, "cat 'long'") && strstr(out, "PFSD_LOG_MAX"));
+    outn = 0;
+    pfs_dag_cmd(N("cat long @69"));
+    check("dag: cat @seq in reach still works", strstr(out, "cat 'long' seq=69: v28") != 0);
+    /* the durable name table */
+    dur_on = 1; dur_rc = -1;
+    check("dag: a ref table that did not reach the disk is reported", pfs_dag_save(N("a/x"), "D", 1) == PFS_E_DURABLE);
+    dur_rc = 0;
+    check("dag: and a good write is PFS_OK", pfs_dag_save(N("a/x"), "E", 1) == PFS_OK);
+
+    /* a peer's beacon: its names are adopted, but not its rules (law/floor) */
+    PFSD_REF_ENT p = refs[0].e;
+    p.seq = 9; p.name_len = 6;  memcpy(p.name, "peer/x", 6);    merge_entry(&p);
+    check("dag: a peer's name is adopted", ref_find("peer/x", 6) != 0);
+    p.name_len = 9;             memcpy(p.name, "law/floor", 9); merge_entry(&p);
+    check("dag: a peer's law/floor is not", ref_find("law/floor", 9) == 0);
+    /* the ark image alone keeps the names too */
+    dur_on = 0; ark_on = 1;
+    char c[8] = { 0 };
+    int saved = pfs_dag_save(N("a/x"), "ARK", 3) == PFS_OK;
+    memset(refs, 0, sizeof refs);                 /* a restart */
+    pfs_dag_restore();
+    check("dag: the ark image alone: a name survives a restart",
+          saved && pfs_dag_read(N("a/x"), c, sizeof c) == 3 && !memcmp(c, "ARK", 3) && ref_find("peer/x", 6));
+    note_rc = -1;
+    check("dag: a table that did not reach the image is reported", pfs_dag_save(N("a/x"), "F", 1) == PFS_E_DURABLE);
+    note_rc = 0;
+    /* beside a directory: the higher seq of the two tables; an image without one */
+    r = ref_find("a/x", 3); UW hi = r ? r->e.seq : 0;
+    dur_on = 1; if (r) r->e.seq = hi + 5;
+    outn = 0; pfs_dag_restore();
+    check("dag: an image table that is behind does not put a name back", r && r->e.seq == hi + 5);
+    if (r) r->e.seq = 1;
+    pfs_dag_restore();
+    check("dag: one that is ahead does", r && r->e.seq == hi - 1);
+    note_n = -1; pfs_dag_restore();
+    check("dag: an image without a table changes nothing", r && r->e.seq == hi - 1);
+    pfs_dag_save(N("a/x"), "G", 1);
+    check("dag: and gets none beside a directory", note_n == -1);
+    if (r) r->e.seq = hi - 1;
+    dur_on = 0; note_n = 20; memset(note, 0x55, 20); pfs_dag_restore();
+    check("dag: a table that is not one is refused", r && r->e.seq == hi - 1 && strstr(out, "bad magic"));
+}
+
+#elif defined(T_REPL)
+static U1 a[PFS_BLOCK_MAX], b[PFS_BLOCK_MAX], ida[PFS_ID_LEN], idb[PFS_ID_LEN];
+static int mixed, sent_a, sent_b;
+INT pfs_slot_info(UW i, U1 *id, UW *n, pk_node_t *o) { (void)i; (void)id; (void)n; (void)o; return 0; }
+int pfs_dur_origin_of(const U1 *id) { (void)id; return -1; }
+W pmesh_send(pk_node_t d, UH port, const UB *p, UH n)
+{
+    const PFSR_BLK_PKT *k = (const PFSR_BLK_PKT *)p; (void)port; (void)n;
+    int isa = !memcmp(k->id, ida, PFS_ID_LEN);
+    if (k->data[0] != (isa ? 0xAA : 0xBB) || (d == 2) != isa) mixed++;
+    if (isa) sent_a++; else sent_b++;
+    pk_nosw_enter(); pk_nosw_leave();              /* as pmesh.c: a switch may come here */
+    return 0;
+}
+static void send_b(void) { send_block_to(3, idb); }
+static void after_first(void) { if (!sent_a) { on_switch = after_first; return; } send_b(); }
+static void run(void)
+{
+    memset(a, 0xAA, sizeof a); memset(b, 0xBB, sizeof b);
+    blk_add(a, sizeof a, ida); blk_add(b, sizeof b, idb);
+    on_switch = after_first;                       /* after the first chunk is out */
+    send_block_to(2, ida);
+    check("repl: two senders do not mix their chunks", !mixed && sent_a == sent_b && sent_a > 1);
+}
+
+#elif defined(T_PROTECT)
+DNODE_TABLE_DEFINE
+int pk_node_row(pk_node_t id) { return id < DNODE_ROWS ? (int)id : -1; }
+int pk_node_row_find(pk_node_t id) { return pk_node_row(id); }
+pk_node_t pk_node_of_row(int r) { return (pk_node_t)r; }
+int pk_node_row_on_reuse(pk_node_row_clear_fn f) { (void)f; return 0; }
+UB region_size(void) { return 4; }
+void region_recompute(void) { }
+BOOL region_is_member(pk_node_t n) { return n < 4; }
+INT swim_wide_alive(pk_node_t *o, INT m) { (void)o; (void)m; return 0; }
+BOOL swim_peer_reads_v2(pk_node_t n) { (void)n; return FALSE; }
+void pfs_repl_set_announce_hook(PFSR_ANN_HOOK f) { (void)f; }
+void pfs_repl_set_sync_filter(PFSR_SYNC_FILTER f) { (void)f; }
+void pfs_repl_set_announce_suppress(INT on) { (void)on; }
+void pfs_repl_reannounce(const U1 *id) { (void)id; }
+static int pushed_to[8];
+void pfs_repl_push(const U1 *id, pk_node_t n) { (void)id; pushed_to[n]++; }
+INT pfs_has(const U1 *id) { (void)id; return 1; }
+void pfs_id_compute(const void *b, UW n, U1 *id) { memset(id, 0, PFS_ID_LEN); memcpy(id, b, n < 32 ? n : 32); }
+ER tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
+static void cmd(const char *s) { protect_cmd((const UB *)s, (UW)strlen(s)); }
+static void run(void)
+{
+    U1 id[PFS_ID_LEN] = { 7 };
+    protect_init();
+    for (int n = 0; n < 4; n++) dnode_set_state(n, DNODE_ALIVE);
+    protect_declare(id, 10, 2);
+    protect_note_holder(2, id); protect_note_holder(3, id);
+    protect_tick(200);
+    check("protect: two live holders are enough", protect_threat_level() == 0 && find_obj(id)->holder_count == 2);
+    dnode_set_state(3, DNODE_SUSPECT); protect_tick(200);
+    check("protect: a SUSPECT holder still counts", protect_threat_level() == 0);
+    dnode_set_state(3, DNODE_DEAD); protect_tick(200);
+    check("protect: a DEAD holder is not a replica", protect_threat_level() > 0 && find_obj(id)->holder_count == 1);
+    for (int i = 0; i < 40; i++) protect_tick(200);
+    check("protect: the unit is driven to a live neighbour again", pushed_to[0] > 0 && !pushed_to[3]);
+    protect_note_holder(0, id);
+    check("protect: and is safe again", protect_threat_level() == 0);
+    cmd("off");  check("protect off", !actuator_enabled);
+    cmd("on  "); check("protect on", actuator_enabled);
+    UW d = st_declared; cmd("office notes");
+    check("protect: `office notes` is a text, not `off`", actuator_enabled && st_declared == d + 1);
+    cmd("off"); d = st_declared; cmd("only this text");
+    check("protect: `only this text` is a text, not `on`", !actuator_enabled && st_declared == d + 1);
+}
+
+#elif defined(T_MOE)
+static MOE_SCORE pub; static int pubs;
+W kdds_pub(W h, const void *d, W n) { (void)h; memcpy(&pub, d, (size_t)n); pubs++; return 0; }
+static void run(void)
+{
+    moe_init();
+    h_score_pub = 3; h_score_sub[2] = 4;
+    my_total = 5; update_my_accuracy(); broadcast_score();
+    check("moe: a node with no feedback does not advertise 0 %", pub.accuracy[0] == 50 && pub.accuracy[2] == 50);
+    for (int i = 0; i < 98; i++) for (UB c = 0; c < 3; c++) moe_feedback(c, c);
+    for (int i = 0; i < 98; i++) moe_feedback(2, 0);
+    my_total += 392; update_my_accuracy();
+    check("moe: three classes always right are not held at 33 %", my_accuracy[0] >= 95 && my_accuracy[1] >= 95);
+    check("moe: half right is 50 %", my_accuracy[2] >= 49 && my_accuracy[2] <= 51);
+    pubs = 0; (void)st_test_seam(); broadcast_score();
+    check("moe: the self-test leaves the score topics open", pubs == 1 && h_score_sub[2] == 4);
+}
+
+#elif defined(T_LINEAGE)
+static U1 head[PFS_ID_LEN];
+INT pfs_dag_read(const UB *n, UW l, void *b, UW max) { (void)n; (void)l; return pfs_get(head, b, max); }
+static void append(U4 kind, U4 seq, int v1)
+{
+    LM_SELF_ENTRY e; memset(&e, 0, sizeof e);
+    e.magic = LM_SELF_MAGIC; e.version = v1 ? 1 : LM_SELF_VER; e.seq = seq;
+    e.age_ms = kind << 28; memcpy(e.prev_entry, head, PFS_ID_LEN);
+    blk_add(&e, v1 ? LM_SELF_ENTRY_V1_SIZE : (UW)sizeof e, head);
+}
+static void run(void)
+{
+    INT g, r, b, ok;
+    append(LM_UNIT_EV_GERM, 1, 1);                       /* an old v1 entry */
+    for (U4 s = 2; s <= 40; s++) append(s == 20 ? LM_UNIT_EV_REAP : 5, s, 0);
+    append(LM_UNIT_EV_GERM, 41, 0);
+    INT rc = lm_self_unit_lineage_check(&g, &r, &b, &ok);
+    check("lineage: a chain of 41 entries verifies", rc == 1 && ok == 1);
+    check("lineage: its events are counted, the v1 one too", g == 2 && r == 1 && b == 0);
+    blk[10].d[20] ^= 1;
+    rc = lm_self_unit_lineage_check(&g, &r, &b, &ok);
+    check("lineage: a changed entry breaks it", rc == 0 && ok == 0 && g == 0);
+}
+
+#elif defined(T_DTR)
+static jmp_buf stop; static int subs, dlys, sigs; static DTR_RESULT latched; static W llen;
+W kdds_open(const char *n, W q) { (void)n; (void)q; return 1; }
+W kdds_sub(W h, void *b, W n, W t)
+{
+    (void)h; (void)t;
+    if (++subs > 100) longjmp(stop, 1);
+    memcpy(b, &latched, (size_t)(llen < n ? llen : n)); return llen < n ? llen : n;
+}
+ER tk_dly_tsk(RELTIM t) { (void)t; dlys++; return E_OK; }
+ER tk_sig_sem(ID s, INT n) { (void)s; (void)n; sigs++; return E_OK; }
+static void one(void) { subs = dlys = sigs = 0; if (!setjmp(stop)) dtr_task(0, 0); }
+static void run(void)
+{
+    drpc_my_node = 2;
+    llen = 1; one();
+    check("dtr: a short dtr/result does not make the task spin", dlys >= 99 && !sigs);
+    llen = sizeof latched; latched.magic = 0x1234; one();
+    check("dtr: nor does one with a wrong magic", dlys >= 99 && !sigs);
+    latched.magic = DTR_RESULT_MAGIC; latched.req_id = 9; one();
+    check("dtr: a result is taken once, then the task sleeps", dlys >= 98 && sigs == 1 && dtr_last_result.req_id == 9);
+}
+
+#elif defined(T_DRPC)
+static UW now_ms; static int sems;
+ER tk_get_otm(SYSTIM *t) { memset(t, 0, sizeof *t); t->lo = now_ms; return E_OK; }
+ER tk_sig_sem(ID s, INT n) { (void)s; (void)n; sems++; return E_OK; }
+INT udp_send(UW ip, UH s, UH d, const UB *p, UH n) { (void)ip; (void)s; (void)d; (void)p; (void)n; return 0; }
+static void req(UH seq, UH call, UW obj)
+{
+    DRPC_PKT p; memset(&p, 0, sizeof p);
+    p.magic = DRPC_MAGIC; p.version = DRPC_VERSION; p.type = DRPC_REQ;
+    p.seq = seq; p.src_node = 2; p.dst_node = 1; p.call_id = call; p.obj_id = obj; p.arg[0] = 1;
+    drpc_rx(0, 0, (const UB *)&p, sizeof p);
+}
+static void run(void)
+{
+    drpc_my_node = 1; now_ms = 0xFFFFFF00u;              /* across the wrap */
+    req(1, DRPC_CALL_SIG_SEM, 5);
+    now_ms += 2000; req(1, DRPC_CALL_SIG_SEM, 5);
+    check("drpc: a retransmitted call runs once", sems == 1);
+    req(1, DRPC_CALL_SIG_SEM, 6);
+    check("drpc: the same seq for another object is another call", sems == 2);
+    now_ms += 20000; req(1, DRPC_CALL_SIG_SEM, 5);
+    check("drpc: seq 1 again after the caller's reboot is executed", sems == 3);
+}
+
+#elif defined(T_DPROC)
+KDDS_TOPIC kdds_topics[KDDS_TOPIC_MAX];
+BOOL vfs_ready = TRUE;
+static UW now_ms = 100; static int ended[8], nended;
+W kdds_open(const char *n, W q)
+{
+    static int k; (void)q;
+    strcpy(kdds_topics[k].name, n); kdds_topics[k].open = 1; return k++;
+}
+W kdds_pub(W h, const void *d, W n) { memcpy(kdds_topics[h].data, d, (size_t)n); kdds_topics[h].data_len = (UH)n; return 0; }
+ER tk_get_otm(SYSTIM *t) { memset(t, 0, sizeof *t); t->lo = now_ms++; return E_OK; }
+ER tk_ter_tsk(ID t) { ended[nended++ & 7] = t; return E_OK; }
+ER tk_del_tsk(ID t) { (void)t; return E_OK; }
+void user_proc_teardown(ID t) { (void)t; }
+static void run(void)
+{
+    dproc_init();
+    dproc_register("/a.elf", 11);
+    DPROC_ENTRY e; memcpy(&e, kdds_topics[0].data, sizeof e);
+    dproc_reap_killed(); check("dproc: a running process is left alone", !nended);
+    drpc_my_node = 2; dproc_kill_by_name("a.elf");       /* the other node's `kill` */
+    check("dproc: the killing node ends no task of its own", !nended);
+    drpc_my_node = 1; dproc_reap_killed();
+    check("dproc: the owner ends the process another node killed", nended == 1 && ended[0] == 11);
+    dproc_reap_killed(); check("dproc: once", nended == 1);
+    dproc_register("/b.elf", 12); dproc_kill_by_name("b.elf"); dproc_reap_killed();
+    check("dproc: a local kill ends it once", nended == 2);
+    dproc_register("/c.elf", 11);                        /* the tid is used again */
+    e.state = DPROC_KILLED; kdds_pub(0, &e, sizeof e);   /* an old row arrives late */
+    dproc_reap_killed(); check("dproc: an old row does not end a new task", nended == 2);
+}
+
+#elif defined(T_KLOADER)
+static int npush; static void push(UW ip) { (void)ip; npush++; }
+static void run(void)
+{
+    KL_BEACON_PKT b = { KLOAD_MAGIC, KLOAD_VERSION, KLOAD_BEACON, 0, 0, 0 };
+    kloader_set_auto_push(1);
+    for (UW ip = 1; ip <= 5; ip++) kloader_beacon_rx(ip, 0, (const UB *)&b, sizeof b);
+    kloader_beacon_drain(push);
+    check("kloader: more beacons than the queue holds do not empty it", npush == BEACON_QUEUE_MAX - 1);
+}
+
+#elif defined(T_DMN)
+static UB sn = 100;
+UB intero_scalar(void) { return sn; }
+static void run(void)
+{
+    UW e0 = dmn_effective_idle_threshold();
+    dmn_set_idle_threshold(200);
+    UW e1 = dmn_effective_idle_threshold();
+    check("dmn: `dmn set idle` counts under a steady S_n", e1 == dmn_thresh_for_sn(200, 100) && e1 != e0);
+    sn = 105;
+    check("dmn: a small S_n move still does not", dmn_effective_idle_threshold() == e1);
+}
+#endif
+
+int main(void)
+{
+    run();
+    return fails != 0;
+}

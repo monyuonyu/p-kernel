@@ -251,10 +251,11 @@ for n in 1 2; do
 done
 # audit-134: the cases above fail only the payload sector and only by an error.
 # "hdr": the header sector's read error (N=1 both passes, N=2 the write pass);
-# "rot": no error, the write pass's read alone returns a flipped byte (N=2), so
+# "rot": no error, the write pass's read alone returns a flipped byte (N=3: the
+# scan for an unused epoch reads every sector once between the two passes), so
 # the dry pass counted the block and the write pass skips it as rot: only the
 # count check (nemit != nkeep) keeps it from being dropped behind rc 0.
-for c in "1 hdr" "2 hdr" "2 rot"; do
+for c in "1 hdr" "2 hdr" "3 rot"; do
   n="${c% *}"; m="${c#* }"
   for b in "$BIN" "$WORK/arkfs_skip_unread"; do
     IMGR="$WORK/arkh.img"

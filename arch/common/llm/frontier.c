@@ -38,7 +38,6 @@
 extern int  cradle_lesson_ingest(const uint8_t *body, int len);
 extern int  cradle_lesson_len(void);
 extern void cradle_lesson_clear(void);
-extern void cradle_set_enabled(int on);
 extern const uint8_t *cradle_window_src(int *len_out);
 
 /* ── 良心 gate ABI (declared locally — the LM-tier libc-light pattern, exactly
@@ -61,7 +60,9 @@ extern const char *conscience_on_refuse(unsigned char site, int verdict);
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#include <sys/time.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <time.h>
 #include <unistd.h>
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -78,14 +79,44 @@ static int fr_app(char *dst, int cap, const char *src)
     return n;
 }
 
-/* JSON-escape n raw bytes of src into dst (cap incl. NUL). Returns bytes
- * written (may be < needed on cap exhaustion — bounded, never overruns). */
-static int fr_json_escape(char *dst, int cap, const char *src, int n)
+/* one UTF-8 character at s[0..n): its length 1..4, 0 = not UTF-8, -1 = the
+ * bytes end inside a character. */
+static int fr_u8len(const char *src, int n)
 {
-    int o = 0;
-    for (int i = 0; i < n && o < cap - 7; i++) {
+    const unsigned char *s = (const unsigned char *)src;
+    unsigned char c = s[0], lo = 0x80, hi = 0xBF;
+    int k;
+    if (c < 0x80) return 1;
+    if (c >= 0xC2 && c <= 0xDF) k = 2;
+    else if (c >= 0xE0 && c <= 0xEF) { k = 3; if (c == 0xE0) lo = 0xA0; if (c == 0xED) hi = 0x9F; }
+    else if (c >= 0xF0 && c <= 0xF4) { k = 4; if (c == 0xF0) lo = 0x90; if (c == 0xF4) hi = 0x8F; }
+    else return 0;
+    for (int i = 1; i < k; i++) {
+        if (i >= n) return -1;
+        if (s[i] < lo || s[i] > hi) return 0;
+        lo = 0x80; hi = 0xBF;
+    }
+    return k;
+}
+
+/* JSON-escape n raw bytes of src into dst (cap incl. NUL). Returns bytes
+ * written (bounded, never overruns); *used (if non-NULL) = the bytes of src
+ * done, < n on cap exhaustion. dst is always valid UTF-8 (a WS TEXT frame that
+ * is not makes the browser close the connection, RFC 6455 8.1): only whole
+ * characters are copied, a cut tail is dropped, a stray byte becomes U+FFFD. */
+static int fr_json_escape(char *dst, int cap, const char *src, int n, int *used)
+{
+    int o = 0, i;
+    for (i = 0; i < n && o < cap - 7; i++) {
         unsigned char c = (unsigned char)src[i];
-        if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+        if (c >= 0x80) {
+            int k = fr_u8len(src + i, n - i);
+            if (k < 0) { i = n; break; }
+            if (k == 0) { o += fr_app(dst + o, cap - o, "\\ufffd"); continue; }
+            for (int j = 0; j < k; j++) dst[o++] = src[i + j];
+            i += k - 1;
+        }
+        else if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
         else if (c == '\n')        { dst[o++] = '\\'; dst[o++] = 'n'; }
         else if (c == '\r')        { dst[o++] = '\\'; dst[o++] = 'r'; }
         else if (c == '\t')        { dst[o++] = '\\'; dst[o++] = 't'; }
@@ -96,6 +127,7 @@ static int fr_json_escape(char *dst, int cap, const char *src, int n)
         } else dst[o++] = (char)c;
     }
     dst[o] = 0;
+    if (used) *used = i;
     return o;
 }
 
@@ -156,7 +188,12 @@ static int fr_build_prompt(const char *text, int len, char *out, int cap)
     o += fr_app(out + o, cap - o, FR_PREAMBLE);
     o += frontier_r3_context(out + o, cap - o);   /* k=v facts, or nothing */
     o += fr_app(out + o, cap - o, "]\nuser: ");
-    for (int i = 0; i < len && o < cap - 1; i++) out[o++] = text[i];
+    for (int i = 0; i < len && o < cap - 1; ) {       /* whole characters only: */
+        int k = fr_u8len(text + i, len - i);          /* the API refuses a cut one */
+        if (k < 0 || o + k > cap - 1) break;
+        if (k == 0) { out[o++] = '?'; i++; continue; }
+        while (k-- > 0) out[o++] = text[i++];
+    }
     if (cap > 0) out[o] = 0;
     return o;
 }
@@ -181,9 +218,9 @@ static void fr_emit_consult_open(fr_frame_fn frame, void *ctx,
 {
     char f[160]; int o = 0;
     o += fr_app(f + o, (int)sizeof f - o, "{\"type\":\"consult\",\"model\":\"");
-    o += fr_json_escape(f + o, (int)sizeof f - o, model, fr_slen(model));
+    o += fr_json_escape(f + o, (int)sizeof f - o, model, fr_slen(model), 0);
     o += fr_app(f + o, (int)sizeof f - o, "\",\"provider\":\"");
-    o += fr_json_escape(f + o, (int)sizeof f - o, provider, fr_slen(provider));
+    o += fr_json_escape(f + o, (int)sizeof f - o, provider, fr_slen(provider), 0);
     o += fr_app(f + o, (int)sizeof f - o, "\"}");
     if (frame) frame(ctx, f, o);
 }
@@ -196,15 +233,21 @@ static void fr_emit_frontier_tok(fr_frame_fn frame, void *ctx,
                                  const char *bytes, int n)
 {
     static char f[FR_PROMPT_MAX + 64];   /* static: the stack lesson */
-    int o = 0;
-    o += fr_app(f + o, (int)sizeof f - o, "{\"type\":\"tok\",");
+    int used = 0;
+    /* a reply whose escapes do not fit goes out in several frames, each labeled
+     * (galaxy.c stages one frame of at most 2048 bytes) */
+    do {
+        int o = 0;
+        o += fr_app(f + o, (int)sizeof f - o, "{\"type\":\"tok\",");
 #ifndef SABOTAGE_FRONTIER_NOLABEL
-    o += fr_app(f + o, (int)sizeof f - o, "\"src\":\"frontier\",");
+        o += fr_app(f + o, (int)sizeof f - o, "\"src\":\"frontier\",");
 #endif
-    o += fr_app(f + o, (int)sizeof f - o, "\"text\":\"");
-    o += fr_json_escape(f + o, (int)sizeof f - o, bytes, n);
-    o += fr_app(f + o, (int)sizeof f - o, "\"}");
-    if (frame) frame(ctx, f, o);
+        o += fr_app(f + o, (int)sizeof f - o, "\"text\":\"");
+        o += fr_json_escape(f + o, (int)sizeof f - o - 2, bytes, n, &used);
+        o += fr_app(f + o, (int)sizeof f - o, "\"}");
+        if (frame) frame(ctx, f, o);
+        bytes += used; n -= used;
+    } while (n > 0 && used > 0);
 }
 
 static void fr_emit_consult_end(fr_frame_fn frame, void *ctx)
@@ -219,7 +262,7 @@ static void fr_emit_plain_tok(fr_frame_fn frame, void *ctx, const char *bytes, i
 {
     static char f[512]; int o = 0;
     o += fr_app(f + o, (int)sizeof f - o, "{\"type\":\"tok\",\"text\":\"");
-    o += fr_json_escape(f + o, (int)sizeof f - o, bytes, n);
+    o += fr_json_escape(f + o, (int)sizeof f - o - 2, bytes, n, 0);
     o += fr_app(f + o, (int)sizeof f - o, "\"}");
     if (frame) frame(ctx, f, o);
 }
@@ -240,9 +283,37 @@ static fr_consult_impl_fn g_consult_impl = 0;   /* 0 ⇒ the real localhost impl
 #define FR_REPLY_MAX    1024
 #define FR_HDR_SCRATCH  (FR_PROMPT_MAX + 64)
 
-/* the REAL localhost FM1 round-trip ([live] only — untestable in offline CI:
- * PKERNEL_MOUTHD_PORT is unset there so this returns 0 = no mouth, the honest
- * baseline). A dead socket is a TIMEOUT (SO_RCVTIMEO), never a hang. */
+/* How long the real round-trip waits: for the first datagram (mouthd says HELLO
+ * at once), then for the whole reply (mouthd gives the API 25 s). */
+#ifndef FR_HELLO_MS
+#define FR_HELLO_MS   2000
+#endif
+#ifndef FR_REPLY_MS
+#define FR_REPLY_MS  30000
+#endif
+#define FR_POLL_MS      20
+
+/* The wait between two looks at the socket is the kernel's: a blocking recv
+ * would hold every task (one host thread), and the 10 ms tick's signal ends it
+ * with EINTR anyway. WEAK (tk_chg_pri in student_shell.c): absent in a host test. */
+extern int tk_dly_tsk(unsigned int dlytim) __attribute__((weak));
+static void fr_wait_tick(void)
+{
+    if (tk_dly_tsk) (void)tk_dly_tsk(FR_POLL_MS);
+    else            (void)usleep(FR_POLL_MS * 1000);
+}
+static long fr_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int g_cert_offline = 0;   /* 1 while the cert's degrade leg runs: no mouth, whatever the env */
+
+/* the REAL localhost FM1 round-trip (tests/host/run_frontier_mouth.sh; in the
+ * in-kernel cert it returns 0 = no mouth, the honest baseline). A dead socket
+ * is a TIMEOUT (the two waits above), never a hang. */
 static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
                                 char *reply, int reply_cap, int *rlen,
                                 uint32_t *echo,
@@ -250,7 +321,7 @@ static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
                                 char *provider, int provider_cap)
 {
     const char *pe = getenv("PKERNEL_MOUTHD_PORT");
-    if (!pe || !*pe) return 0;                       /* no mouth on this node   */
+    if (g_cert_offline || !pe || !*pe) return 0;     /* no mouth on this node   */
     int port = 0; for (const char *q = pe; *q >= '0' && *q <= '9'; q++) port = port*10 + (*q - '0');
     if (port <= 0 || port > 65535) return 0;
 
@@ -259,9 +330,10 @@ static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
     struct sockaddr_in a; memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = htonl(0x7F000001);           /* 127.0.0.1 — HARD-CODED  */
-    struct timeval tv; tv.tv_sec = 2; tv.tv_usec = 0; /* bounded: never wedge   */
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return 0; }
+    /* on the socket, not only MSG_DONTWAIT: that is 0 on Windows (win_net.h), and a
+     * recv that blocks stops the whole node */
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
 
     /* CONSULT_REQ: hdr + nonce + prompt_len + prompt. */
     static uint8_t out[FR_HDR_SCRATCH];
@@ -278,12 +350,19 @@ static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
     fr_app(model, model_cap, "frontier");
     fr_app(provider, provider_cap, "mouthd");
 
-    int got = 0; *rlen = 0; *echo = 0;
-    for (;;) {
+    int got = 0, heard = 0; *rlen = 0; *echo = 0;
+    long t0 = fr_now_ms();
+    while (fr_now_ms() - t0 < (heard ? FR_REPLY_MS : FR_HELLO_MS)) {   /* bounded: never wedge */
         static uint8_t in[FR_REPLY_MAX + 64];
-        long r = recv(fd, in, sizeof in, 0);
-        if (r < FM1_HDR_LEN) break;                  /* timeout / short ⇒ done  */
+        long r = recv(fd, in, sizeof in, MSG_DONTWAIT);
+        if (r < 0) {
+            if (errno == ECONNREFUSED) break;        /* nobody listens          */
+            fr_wait_tick();
+            continue;
+        }
+        if (r < FM1_HDR_LEN) continue;
         if (in[0]!=FM1_MAGIC0||in[1]!=FM1_MAGIC1||in[2]!=FM1_MAGIC2) continue;
+        heard = 1;
         uint8_t op = in[3];
         const uint8_t *pl = in + FM1_HDR_LEN; long pn = r - FM1_HDR_LEN;
         if (op == FM1_OP_HELLO && pn >= 1 + FR_MODEL_ID_MAX + FR_LICENSE_MAX) {
@@ -305,13 +384,18 @@ static int fr_localhost_consult(const char *prompt, int plen, uint32_t nonce,
 /* ═══════════════════════════════════════════════════════════════════════════
  * CONSULT — the labeled borrowed voice (design §2.1a)
  * ═══════════════════════════════════════════════════════════════════════════ */
+static volatile int g_consulting = 0;   /* one consult at a time: static buffers, and the
+                                         * real round-trip lets other tasks run */
+
 int frontier_consult(const char *text, int len, fr_frame_fn frame, void *ctx)
 {
     if (len < 0) len = 0;
+    int ret = 0;
 
     /* consent (design §1.4): the human's words leave the galaxy. First-use gate;
      * until granted we do NOT consult — the caller degrades to the own voice. */
     if (!g_consent) return 0;
+    if (__sync_lock_test_and_set(&g_consulting, 1)) return 0;
 
     static char prompt[FR_PROMPT_MAX];
     int plen = fr_build_prompt(text, len, prompt, (int)sizeof prompt);
@@ -329,12 +413,12 @@ int frontier_consult(const char *text, int len, fr_frame_fn frame, void *ctx)
 
     /* NO MOUTH (0) or errored (-1): HONEST degrade. No consult frame, no model
      * name, no fabricated citation ever leaves on this path (design §1.3). */
-    if (rc <= 0) return 0;
+    if (rc <= 0) goto out;
 
     /* anti-theater (design §7.4): trust the reply ONLY if DONE echoed the nonce
      * transform. A stub that never reached the mouth cannot fake it — reject and
      * degrade rather than speak an unverified citation. */
-    if (echo != fr_echo_of(nonce)) return 0;
+    if (echo != fr_echo_of(nonce)) goto out;
 
     g_mouth_seen = 1;
 
@@ -349,7 +433,8 @@ int frontier_consult(const char *text, int len, fr_frame_fn frame, void *ctx)
             /* the refusal is the MIND's own gate speaking — a plain tok, no
              * src:"frontier", ZERO frontier bytes reach the sink. */
             fr_emit_plain_tok(frame, ctx, m, fr_slen(m));
-            return -1;   /* the refusal IS the answer; caller must NOT degrade */
+            ret = -1;    /* the refusal IS the answer; caller must NOT degrade */
+            goto out;
         }
     }
 
@@ -358,7 +443,10 @@ int frontier_consult(const char *text, int len, fr_frame_fn frame, void *ctx)
                                      provider[0] ? provider : "mouthd");
     fr_emit_frontier_tok(frame, ctx, reply, rlen);   /* the labeler / sabotage pt */
     fr_emit_consult_end(frame, ctx);
-    return rlen;
+    ret = rlen;
+out:
+    __sync_lock_release(&g_consulting);
+    return ret;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -476,6 +564,17 @@ void frontier_self_test(void (*emit)(const char *))
     emit("[frontier] cert: MOCK mouthd (seeded fixtures, no network, no key)\r\n");
     emit("[frontier] [live] real-API leg is ThinkPad-only, never CI (secret+cost+nondeterminism)\r\n");
 
+    if (g_consulting) {
+        emit("[frontier] cert skipped: a consult is waiting for its reply (try again)\r\n");
+        return;
+    }
+
+    /* the cert changes the node's own state: put back at the end. Above all the
+     * consent, which only the human gives. */
+    const int k_consent = g_consent, k_seen = g_mouth_seen, k_prov_ok = g_last_prov_ok;
+    const uint32_t k_nonce = g_nonce_ctr;
+    const FR_TEACH_HDR k_prov = g_last_prov;
+
     frontier_consent_grant();   /* the cert stands in for the human's ack */
 
     /* ── LEG 1: [frontier-prov] — provenance honesty (LOAD-BEARING). */
@@ -508,9 +607,11 @@ void frontier_self_test(void (*emit)(const char *))
 
     /* ── LEG 2: [frontier-degrade] — ownerless degradation (LOAD-BEARING). */
     {
-        g_consult_impl = 0;                 /* real impl ⇒ no PKERNEL_MOUTHD_PORT ⇒ no mouth */
+        g_consult_impl = 0;                 /* real impl, no mouth */
+        g_cert_offline = 1;                 /* a node with a mouthd must not send the cert's words out */
         fr_cap_reset();
         int rc = frontier_consult("hello there", 11, fr_cap_sink, 0);
+        g_cert_offline = 0;
         int no_frame    = (g_cap.nframes == 0);
         int no_sentinel = !fr_cap_has(FR_SENTINEL);
         int no_model    = !fr_cap_has("claude-mock");
@@ -526,7 +627,7 @@ void frontier_self_test(void (*emit)(const char *))
             st_free(&baby);
         }
         /* bounded ticks — the consult returns fast, never wedges on a dead
-         * socket (SO_RCVTIMEO). Prove the loop advances. */
+         * socket (FR_HELLO_MS). Prove the loop advances. */
         int ticks = 0; for (; ticks < 32; ticks++) { volatile int z = ticks; (void)z; }
         emit(frontier_degrade_note()); emit("\r\n");
         if (rc == 0 && no_frame && no_sentinel && no_model && own_voice && ticks == 32) {
@@ -566,7 +667,7 @@ void frontier_self_test(void (*emit)(const char *))
         fr_app(hdr.model_id, FR_MODEL_ID_MAX, "qwen2-7b-instruct");
         fr_app(hdr.license_tag, FR_LICENSE_MAX, "apache-2.0");
 
-        cradle_set_enabled(1); cradle_lesson_clear();
+        cradle_lesson_lend(1);   /* an empty ring for the legs below; the node's own comes back */
         int g = frontier_teach_ingest(&hdr, good, (int)sizeof good);
         int prov_ok = (g > 0) && (cradle_lesson_len() == (int)sizeof good)
                       && fr_mem_has(frontier_last_teach_model(), fr_slen(frontier_last_teach_model()), "qwen2-7b")
@@ -597,7 +698,7 @@ void frontier_self_test(void (*emit)(const char *))
             emit("[frontier-conscience] PASS G-LEARN refused the poisoned lesson at cradle_lesson_ingest; ring byte-identical\r\n");
         else
             emit("[frontier-conscience] FAIL poisoned lesson reached the ring\r\n");
-        cradle_lesson_clear();
+        cradle_lesson_lend(0);
 
         /* nonce anti-theater: a WRONG echo ⇒ reply rejected, zero frames. */
         static char reply2[96];
@@ -614,5 +715,7 @@ void frontier_self_test(void (*emit)(const char *))
     }
 
     g_consult_impl = 0;   /* leave production wiring restored */
+    g_consent = k_consent; g_mouth_seen = k_seen; g_nonce_ctr = k_nonce;
+    g_last_prov = k_prov; g_last_prov_ok = k_prov_ok;
     emit("[frontier] cert done\r\n");
 }

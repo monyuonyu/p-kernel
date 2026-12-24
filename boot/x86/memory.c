@@ -70,6 +70,11 @@ void memory_init(void) {
         return;
     }
     
+    /* 古い kloader は 0 を渡す（0 番地の IVT を情報として読まない） */
+    if (multiboot_info_ptr == 0) {
+        print("WARNING: No multiboot info\r\n");
+        return;
+    }
     mbi = (struct multiboot_info *)multiboot_info_ptr;
     
     /* 基本メモリ情報の取得 */
@@ -193,6 +198,17 @@ struct memory_info* get_memory_info(void) {
 /* 利用可能メモリサイズの取得 */
 uint64_t get_available_memory_size(void) {
     return (uint64_t)mem_info.available_memory_kb * 1024;
+}
+
+/* [base, base+length) が使える RAM か（ユーザープログラムの枠、paging.c） */
+int memory_usable(uint32_t base, uint32_t length) {
+    if (mem_info.region_count == 0) return -1;
+    for (uint32_t i = 0; i < mem_info.region_count; i++) {
+        struct memory_region *r = &mem_info.regions[i];
+        if (r->type == MULTIBOOT_MEMORY_AVAILABLE && r->base <= base &&
+            (uint64_t)base + length <= r->base + r->length) return 1;
+    }
+    return 0;
 }
 
 /* 総メモリサイズの取得 */

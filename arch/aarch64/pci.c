@@ -66,6 +66,11 @@ void pci_write16(UB bus, UB dev, UB func, UB off, UH val)
 INT pci_find_device(UH vendor, UH device,
                     UB *bus_out, UB *dev_out, UB *func_out)
 {
+#ifdef BOARD_RPI3
+    /* No PCIe on this SoC: a read at ECAM_BASE is an external abort. */
+    (void)vendor; (void)device; (void)bus_out; (void)dev_out; (void)func_out;
+    return 0;
+#endif
     for (UW bus = 0; bus < ECAM_MAX_BUS; bus++) {
         for (UW dev = 0; dev < 32; dev++) {
             UW id = pci_read32((UB)bus, (UB)dev, 0, PCI_VENDOR_ID);

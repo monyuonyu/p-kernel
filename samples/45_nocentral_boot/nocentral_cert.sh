@@ -60,11 +60,19 @@ fail() { echo "[nocentral-boot] FAIL — $1"; echo "[nocentral-boot] FAIL"; exit
 [ -f "$X86" ]  || fail "missing $X86"
 [ -f "$AA64" ] || fail "missing $AA64"
 
+# The code without its comments: the comments name world_task / raft_init too, and
+# a spawn that is only left in a comment must not count as one.
+strip_c() { python3 -c 'import re, sys; sys.stdout.write(re.sub(r"/\*.*?\*/|//[^\n]*", "", open(sys.argv[1], encoding="utf-8").read(), flags=re.S))' "$1" || echo "strip_c failed"; }
+WORK="$(mktemp -d /tmp/nocentral.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
+strip_c "$X86" > "$WORK/x86.c"; strip_c "$AA64" > "$WORK/aa64.c"; strip_c "$SHELL_X86" > "$WORK/shell.c"
+SPAWN='(create_task|try_task)[[:space:]]*\('
+X86="$WORK/x86.c"; AA64="$WORK/aa64.c"; SHELL_X86="$WORK/shell.c"
+
 # x86: whole-file check is correct (verb is in shell.c, not here). Anchor to
 # statement position so the explanatory comment that mentions raft_task /
 # raft_init() does not trip the gate.
-if grep -nE '^[[:space:]]*(create_task|try_task)[^;]*raft_task' "$X86" >/dev/null; then
-    echo "  offending lines in $X86:"; grep -nE '^[[:space:]]*(create_task|try_task)[^;]*raft_task' "$X86"
+if grep -nE "$SPAWN[^;]*raft_task" "$X86" >/dev/null; then
+    echo "  offending lines in $X86:"; grep -nE "$SPAWN[^;]*raft_task" "$X86"
     fail "x86 boot path still spawns raft_task"
 fi
 if grep -nE '^[[:space:]]*raft_init[[:space:]]*\(' "$X86" >/dev/null; then
@@ -77,9 +85,9 @@ fi
 # that closes it at column 0 ('}').
 AA64_BOOT="$(awk '/^static void distributed_init\(/{c=1} c{print} c&&/^}/{exit}' "$AA64")"
 [ -n "$AA64_BOOT" ] || fail "could not isolate aarch64 distributed_init() body"
-if printf '%s\n' "$AA64_BOOT" | grep -E '^[[:space:]]*(create_task|try_task)[^;]*raft_task' >/dev/null; then
+if printf '%s\n' "$AA64_BOOT" | grep -E "$SPAWN[^;]*raft_task" >/dev/null; then
     echo "  offending lines in aarch64 distributed_init():"
-    printf '%s\n' "$AA64_BOOT" | grep -nE '^[[:space:]]*(create_task|try_task)[^;]*raft_task'
+    printf '%s\n' "$AA64_BOOT" | grep -nE "$SPAWN[^;]*raft_task"
     fail "aarch64 boot path (distributed_init) still spawns raft_task"
 fi
 # Match a raft_init() CALL statement (first non-space token), not a mention
@@ -95,9 +103,9 @@ echo "  (a) OK — no raft leader spawned/inited in the boot path (x86 + aarch64
 # (b) The decentralized stack IS up at boot on bare metal.
 #     x86 boots the world task; aarch64 boots swim + world.
 # ---------------------------------------------------------------------------
-grep -qE 'world_task' "$X86"  || fail "x86 boot path lost the world task"
-grep -qE 'swim_task'  "$AA64" || fail "aarch64 boot path lost the swim task"
-grep -qE 'world_task' "$AA64" || fail "aarch64 boot path lost the world task"
+grep -qE "$SPAWN[^;]*world_task" "$X86"  || fail "x86 boot path lost the world task"
+grep -qE "$SPAWN[^;]*swim_task"  "$AA64" || fail "aarch64 boot path lost the swim task"
+grep -qE "$SPAWN[^;]*world_task" "$AA64" || fail "aarch64 boot path lost the world task"
 echo "  (b) OK — decentralized swim/world stack still wired at boot"
 
 # ---------------------------------------------------------------------------
@@ -105,9 +113,9 @@ echo "  (b) OK — decentralized swim/world stack still wired at boot"
 #     The x86 shell verb must lazily init raft (capability demoted, not gone).
 # ---------------------------------------------------------------------------
 grep -qE 'cmd_raft' "$SHELL_X86" || fail "x86 shell lost the raft verb"
-grep -qE 'raft_init' "$SHELL_X86" || fail "x86 raft verb no longer lazily inits raft"
+grep -qE '^[[:space:]]*raft_init[[:space:]]*\(' "$SHELL_X86" || fail "x86 raft verb no longer lazily inits raft"
 # aarch64 usermain hosts its own on-demand raft verb.
-grep -qE 'raft_init' "$AA64" || fail "aarch64 raft verb no longer lazily inits raft"
+grep -qE '^[[:space:]]*raft_init[[:space:]]*\(' "$AA64" || fail "aarch64 raft verb no longer lazily inits raft"
 echo "  (c) OK — raft is opt-in on-demand (lazy init in the shell verb)"
 
 # ---------------------------------------------------------------------------

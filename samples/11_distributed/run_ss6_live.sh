@@ -103,8 +103,10 @@ if [ "$SINGLE" = "MISSING" ] || [ "$LIVE" = "MISSING" ]; then
     echo "[ss6-live] OPEN: cert did not produce both hashes (see /tmp/ss6l_node1.log)"
     exit 1
 fi
-if [ "$SINGLE" = "$LIVE" ] && [ "$WIRE" -ge 1 ]; then
-    echo "[ss6-live] PASS  byte-identical LIVE cross-node forward over $WIRE wire calls"
+# wire_sent counts REQUESTS: an unanswered one is recomputed locally with the same
+# hash, so only remote_fired (an answer came back) shows a peer computed anything.
+if [ "$SINGLE" = "$LIVE" ] && [ "$FIRED" -ge 1 ]; then
+    echo "[ss6-live] PASS  byte-identical LIVE cross-node forward, $FIRED expert(s) answered over $WIRE wire calls"
     echo "           (==single-node hash; >=1 expert computed on a PEER over ./relay)"
     exit 0
 elif [ "$SINGLE" = "$LIVE" ] && [ "$WIRE" -eq 0 ]; then
@@ -112,6 +114,10 @@ elif [ "$SINGLE" = "$LIVE" ] && [ "$WIRE" -eq 0 ]; then
     echo "           The forward stayed local — the gate did not fire a peer-owned"
     echo "           wide expert (check degrade==FULL + region>=2 + HRW placement)."
     echo "           Byte-identity is then only the single-node path, not a LIVE proof."
+    exit 1
+elif [ "$SINGLE" = "$LIVE" ]; then
+    echo "[ss6-live] FAIL: $WIRE request(s) went out and NO peer answered (remote_fired=0, fallback=$FALLBACK):"
+    echo "           every expert was recomputed locally, the hash is only the single-node one."
     exit 1
 else
     echo "[ss6-live] DIVERGENCE: live hash != single hash."

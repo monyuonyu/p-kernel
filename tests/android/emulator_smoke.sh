@@ -107,18 +107,22 @@ echo "[emulator-smoke] polling 127.0.0.1:{$PORT_LO..$PORT_HI}/console.txt for th
 FOUND_PORT=""
 CONSOLE=""
 DEADLINE=$((SECONDS + BOOT_TIMEOUT_S))
-while [ "$SECONDS" -lt "$DEADLINE" ] && [ -z "$FOUND_PORT" ]; do
+while [ "$SECONDS" -lt "$DEADLINE" ]; do
     # ark-entry.md 7.2 6: /console.txt wants this boot's pass, which the app
     # keeps in its private files dir (the debug APK lets run-as read it)
     TK="$(adb exec-out run-as "$PKG" cat files/ark/galaxy.token 2>/dev/null | tr -d '\r\n')"
     for p in $(seq "$PORT_LO" "$PORT_HI"); do
-        C="$(curl -s --max-time 1 -H "X-Galaxy-Token: $TK" "http://127.0.0.1:$p/console.txt" 2>/dev/null)"
+        # -f: a 401 body ("this route wants the pass") is not the console. The kernel can
+        # write the pass after TK was read above; the next round reads it again.
+        C="$(curl -sf --max-time 1 -H "X-Galaxy-Token: $TK" "http://127.0.0.1:$p/console.txt" 2>/dev/null)"
         if [ -n "$C" ]; then
-            FOUND_PORT="$p"; CONSOLE="$C"
+            FOUND_PORT="$p"; CONSOLE="$CONSOLE$C"
+            PORT_LO="$p"; PORT_HI="$p"            # only this port from here on
             break
         fi
     done
-    [ -n "$FOUND_PORT" ] && break
+    # the node can answer while it still boots: go on until both lines were seen
+    case "$CONSOLE" in *"$BOOT_MARKER"*) case "$CONSOLE" in *"$SHELL_PROMPT"*) break ;; esac ;; esac
     sleep 2
 done
 

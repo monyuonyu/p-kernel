@@ -371,7 +371,7 @@ edited for this purpose). → COMMANDER DECISION P4.
 | Endpoint | Method | Returns / does |
 |---|---|---|
 | `/manifesto` | GET | the embedded README bytes + `X-Manifesto-Id:` header (hex content-id). text/plain; the page renders it |
-| `/profile` | POST | body: `ack=1&mid=<hex64>[&handle=...][&name=...][&msg=...]` (URL-encoded, bounded: total ≤ 2 KB — galaxy's dumb fixed parser, raised limit for this one route). Validates `mid == manifesto_id` (else `409` + current id), builds `ARK_PROFILE` (seq = head.seq+1), `pfs_dag_save("self/prof")`, appends the `self/lin` v2 entry (§4.2), returns `{ok, seq, id:<hex>}` |
+| `/profile` | POST | body: `ack=1&mid=<hex64>[&handle=...][&name=...][&msg=...]` (URL-encoded, bounded: total ≤ 3416 B, the three fields full with 3 bytes per encoded byte — galaxy's dumb fixed parser, raised limit for this one route). Validates `mid == manifesto_id` (else `409` + current id), builds `ARK_PROFILE` (seq = head.seq+1), `pfs_dag_save("self/prof")`, appends the `self/lin` v2 entry (§4.2), returns `{ok, seq, id:<hex>}` |
 | `/profile.json` | GET | the head profile: `{seq, handle, name, msg, consent:{acked, manifesto_id}, node, history_len}` — empty/`404`-equivalent JSON `{none:true}` if no profile yet (the page's first-run trigger) |
 | `/self.json` | GET | (existing, `galaxy.md` §3.4) — now each v2 entry includes `human_ref` hex; the panel shows the human chapter **iff the person chose to be named** (handle_len>0); a consent-only profile renders as 「名もなき同意」 |
 | `/teach`, `/ask` | POST | existing — `/teach` now passes the consent gate first (§7.3) |

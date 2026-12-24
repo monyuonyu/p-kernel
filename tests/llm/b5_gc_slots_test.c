@@ -21,6 +21,8 @@
  *                   generation of the same peer starts to be fetched
  *    [gcs-holds]    2b: a kept generation is held for the boot SYNC (pfs_repl.c
  *                   does not stream it), a dropped one is not
+ *    [gcs-boot]     the same right after a restart (gl_gc_boot), before any round
+ *    [gcs-fetch]    a generation being fetched is held once its index is here
  *    [gcs-lost]     a kept generation whose index was lost (a power loss) is
  *                   forgotten and the cleanup goes on (before: "cannot be
  *                   read; nothing dropped" for every cleanup after)
@@ -54,6 +56,10 @@ extern int  pfs_get(const unsigned char id[32], void *buf, unsigned int maxlen);
 extern int  gl_student_publish(node_t node, const void *blob, unsigned int len);
 extern int  pfs_durable_restore(void (*emit)(const char *));
 extern int  pfs_durable_active(void);
+extern int  gl_student_fetch(node_t node, void *out, unsigned int cap);
+extern int  pfs_put(const void *buf, unsigned int len, unsigned char id[32]);
+extern int  pfs_dag_save(const unsigned char *name, unsigned nlen, const void *buf, unsigned len);
+extern int  pfs_dag_read(const unsigned char *name, unsigned nlen, void *buf, unsigned maxlen);
 extern void pfs_repl_init(void);
 extern int  pfs_drop(const unsigned char id[32]);
 extern int  pfs_has(const unsigned char id[32]);
@@ -70,6 +76,7 @@ extern void gl_gc_test_count(const unsigned char root[32], unsigned depth, unsig
                              unsigned *present, unsigned *seen);
 extern void gl_gc_test_desc(unsigned char root[32], unsigned *depth, unsigned *nchunk);
 extern int  gl_gc_holds(const unsigned char id[32]);
+extern void gl_gc_boot(void);
 
 static int g_pass, g_fail;
 #define CHECK(cond, msg) do { \
@@ -114,6 +121,19 @@ static int whole(const gen_t *g)
     unsigned p = 0, s = 0;
     gl_gc_test_count(g->root, g->depth, g->nchunk, &p, &s);
     return s == NCH + 1u && p == s && here(g) == NCH + 1u;
+}
+
+/* what peer `node` publishes: st/<node> -> an index -> [the id of body]; the body
+ * itself is not put here */
+static void peer_gen(int node, const void *body, unsigned len)
+{
+    struct { unsigned magic, level, count, pad; unsigned char id[32]; } x = { 0x58494C47u, 0, 1, 0, { 0 } };
+    struct { unsigned magic, version, tier, total_len, nchunk, depth; unsigned char root[32]; } d
+        = { 0x44534C47u /* GLSD */, 1, 0, len, 1, 1, { 0 } };
+    char nm[8]; int nl = snprintf(nm, sizeof nm, "st/%d", node);
+    pfs_id_compute(body, len, x.id);
+    pfs_put(&x, sizeof x, d.root);
+    pfs_dag_save((const unsigned char *)nm, (unsigned)nl, &d, sizeof d);
 }
 
 int main(void)
@@ -202,6 +222,13 @@ int main(void)
     hk += gl_gc_holds(cur[8].root) == 1; hd += gl_gc_holds(old7.root) == 1;
     printf("[gcs] held for the boot SYNC: a kept generation %d of %u ids, a dropped one %d\n", hk, NCH + 1u, hd);
     CHECK(hk == (int)NCH + 1 && hd == 0, "[gcs-holds] a kept generation is held (not streamed by a boot SYNC), a dropped one is not");
+
+    gl_gc_test_restart();
+    gl_gc_boot();                         /* as usermain does */
+    int hz = gl_gc_holds(cur[8].root) == 1;
+    for (unsigned c = 0; c < NCH; c++) hz += gl_gc_holds(cur[8].cid[c]) == 1;
+    printf("[gcs] held right after a restart: %d of %u ids\n", hz, NCH + 1u);
+    CHECK(hz == (int)NCH + 1, "[gcs-boot] a restarted node knows its kept generations before it answers a boot SYNC");
 
     /* audit-232 (test first, red on ad94eb1f): a kill after the note's
      * gl.gcref write and before its drop. Live: run_b5_gc.sh B5GC_PHASE=h3q,
@@ -360,6 +387,35 @@ int main(void)
     CHECK(cdepth == 2 && cn == BIG_NCH && rl == 16 + 3 * 32 && magic == 0x58494C47u && rot_here && !rot_has
           && ends == 0 && mid == 127u && !rot_after && !croot_here && shn == 1u && whole(&n15),
           "[gcs-vic5] a leaf here but unreadable (a rotten file) is dropped with the rest of the walk; only its own chunks stay");
+
+    /* the ids in a peer's index are the peer's choice. Peer 3 lists the block of
+     * this node's own "ark/rec"; the cleanup of that generation must leave it.
+     * Then a chunk that was not here when the fetch asked for it (the first try
+     * gives up, the second has it): that one does go with its generation. */
+    static const char mine[] = "this node's own record";
+    unsigned char got[64], cid[32];
+    pfs_dag_save((const unsigned char *)"ark/rec", 7, mine, sizeof mine);
+    peer_gen(3, mine, sizeof mine);
+    int f1 = gl_student_fetch(3, got, sizeof got);
+    peer_gen(3, "gen two", 8);
+    int f2 = gl_student_fetch(3, got, sizeof got);
+    pfs_put("gen two", 8, cid);
+    CHECK(f2 < 0 && gl_gc_holds(cid) == 1, "[gcs-fetch] a chunk of a generation still being fetched is held");
+    int f3 = gl_student_fetch(3, got, sizeof got);
+    int own1 = pfs_dag_read((const unsigned char *)"ark/rec", 7, got, sizeof got);
+    pfs_put("gen three", 10, 0);
+    peer_gen(3, "gen three", 10);
+    int f4 = gl_student_fetch(3, got, sizeof got);
+    gl_gc_test_restart();
+    pfs_put("gen four", 9, 0);
+    peer_gen(3, "gen four", 9);
+    int f5 = gl_student_fetch(3, got, sizeof got);
+    int own2 = pfs_dag_read((const unsigned char *)"ark/rec", 7, got, sizeof got);
+    printf("[gcs] peer 3 lists this node's own block: fetches %d %d %d %d %d, the object reads %d, after a restart %d; its own chunk here %d\n",
+           f1, f2, f3, f4, f5, own1, own2, pfs_has(cid));
+    CHECK(f1 == (int)sizeof mine && f2 < 0 && f3 == 8 && f4 == 10 && f5 == 9 && own1 == (int)sizeof mine
+          && own2 == (int)sizeof mine && !pfs_has(cid),
+          "[gcs-own] a block this node had before a peer's index named it is never dropped; a fetched one is");
 
     printf("[gcs] %d pass, %d fail\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

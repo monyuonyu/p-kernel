@@ -56,6 +56,7 @@ IMPORT void sio_send_frame(const UB *buf, INT size);
 /* stdin relay API (syscall.c) — forwards serial chars to user ELF stdin */
 IMPORT void stdin_activate(void);
 IMPORT void stdin_deactivate(void);
+IMPORT void stdin_attach(ID tid);
 IMPORT void stdin_feed(UB c);
 IMPORT ID   stdin_get_exit_sem(void);
 IMPORT void sio_recv_frame(UB *buf, INT size);
@@ -1133,7 +1134,7 @@ static void cmd_ls(const char *arg)
         return;
     }
 
-    VFS_DIRENT entries[32];
+    static VFS_DIRENT entries[32];      /* 8 KB, as much as the shell stack */
     INT n = vfs_readdir(path, entries, 32);
     if (n < 0) {
         vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
@@ -1239,8 +1240,11 @@ static void cmd_exec(const char *arg)
         return;
     }
 
+    stdin_attach(tid);
+
     /* Phase 9 (dproc): RUNNING として全クラスタに通知 */
-    dproc_register(arg, tid);
+    /* パスだけを登録する: フェイルオーバーは e.path をそのまま開く */
+    dproc_register(pathbuf, tid);
 
     /* stdin relay loop: forward serial chars to user ELF stdin.
      * Exits when the ELF calls SYS_EXIT (which signals stdin_exit_sem).
@@ -1266,9 +1270,8 @@ static void cmd_exec(const char *arg)
         }
     }
 
-    /* ELF 終了 — EXITED として全クラスタへ通知 (フェイルオーバーしない) */
+    /* ELF 終了 — EXITED の通知は終了処理 (user_proc_unwind) が済ませた */
     stdin_deactivate();
-    dproc_exit_by_tid(tid);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1427,6 +1430,7 @@ static ER r3_run_elf(const char *path, const char *cmdline)
         stdin_deactivate();
         return (ER)tid;
     }
+    stdin_attach(tid);
     ER er = tk_wai_sem(stdin_get_exit_sem(), 1, 15000);
     stdin_deactivate();
     return er;
@@ -1442,12 +1446,11 @@ static void ring3_test(void)
         return;
     }
 
-    /* ---- quiesce the single user address space (CDN-4a) ----------
-     * All user ELFs share USER_CODE_BASE 0x400000; a resident daemon
-     * (init.rc: `guard /infer_d.elf`) would be clobbered by our execs
-     * and fault at an unpredictable time, poisoning the reaped==1
-     * exact check.  Pause the watchdog and kill the daemon; resumed
-     * at the end (heal then revives it). */
+    /* ---- quiesce -------------------------------------------------
+     * Pause the watchdog and kill the resident daemon (init.rc: `guard
+     * /infer_d.elf`): programs have their own memory, but the exact
+     * checks below count every reaped fault and every kernel inference.
+     * Resumed at the end (heal then revives it). */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -1579,7 +1582,7 @@ static void ring3_mind(void)
         return;
     }
 
-    /* ---- quiesce — Wave B preamble verbatim (CDN-4a single space) -- */
+    /* ---- quiesce — Wave B preamble verbatim ------------------------ */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -1762,8 +1765,8 @@ static void iso_userptr_test(void)
 
     int ok = 1;
 
-    /* iso_kernel_sentinel links into LOW kernel BSS (≈0x18A000, below
-     * USER_RA_LO) — a genuine kernel-range address, outside both user
+    /* iso_kernel_sentinel links into kernel BSS (at or above USER_RA_HI,
+     * see linker.ld) — a genuine kernel-range address, outside both user
      * regions, that we own and may safely poison/verify.  The valid-user
      * buffer uses Region B (0x08000000+), which is entirely ABOVE all
      * kernel data and the kernel heap (SYSTEMAREA_END=0x04000000) — free
@@ -1855,7 +1858,7 @@ static void dproc_test(void)
         return;
     }
 
-    /* quiesce — same preamble as the ring3 gates (single user space) */
+    /* quiesce — same preamble as the ring3 gates: the pool count is exact */
     heal_elf_pause(TRUE);
     dproc_kill_by_name("infer_d.elf");   /* ignore result if absent */
     tk_dly_tsk(100);
@@ -2467,6 +2470,7 @@ static void run_initrc(void)
                 sout("[init.rc] exec failed\r\n");
                 continue;
             }
+            stdin_attach(tid);
             ID esem = stdin_get_exit_sem();
             tk_wai_sem(esem, 1, 30000);
             stdin_deactivate();
@@ -3028,7 +3032,8 @@ static void execute(const char *cmd)
         { cmd_cat(cmd + 3); return; }
     if (cmd[0]=='e' && cmd[1]=='x' && cmd[2]=='e' && cmd[3]=='c')
         { cmd_exec(cmd + 4); return; }
-    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n')
+    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n' &&
+        (cmd[5]==' ' || cmd[5]=='\0'))   /* spawn-stat は下 */
         { cmd_spawn(cmd + 5); return; }
     if (cmd[0]=='g' && cmd[1]=='u' && cmd[2]=='a' && cmd[3]=='r' && cmd[4]=='d')
         { cmd_guard(cmd + 5); return; }
@@ -3107,10 +3112,6 @@ static void execute(const char *cmd)
         { dkva_stat(); return; }
     if (str_eq(cmd, "world") || str_eq(cmd, "map"))
         { world_print(); return; }
-    if (cmd[0]=='s' && cmd[1]=='p' && cmd[2]=='a' && cmd[3]=='w' && cmd[4]=='n'
-        && cmd[5]==' ')
-        { /* spawn <file> handled below */ }
-
     if      (str_eq(cmd, "status")) cmd_status();
     else if (str_eq(cmd, "spawn-stat")) { spawn_stat(); return; }
     else if (str_eq(cmd, "help"))   cmd_help();

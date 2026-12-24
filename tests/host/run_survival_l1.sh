@@ -37,7 +37,8 @@
 # A falsifier that does NOT go RED = toothless = FAIL.
 #
 # CROWN GATE (load-bearing): rebuild BOTH bare crowns and assert the .text is
-# byte-identical to the canonical dev crown (gate A), the hosted L0/L1 symbols
+# byte-identical to the base commit's, built here with the same toolchain
+# (gate A; tests/ci/crown_base.sh), the hosted L0/L1 symbols
 # are ABSENT from the bare ELFs (gate B), and gate C (bare `moe test` unchanged)
 # is IMPLIED by gate A (byte-identical .text => identical test output). Needs the
 # bare cross-toolchains; SKIP (not a failure) where they are absent (e.g. the
@@ -57,11 +58,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 FAIL=0
 RAN=0
-
-# canonical dev crown (.text sha256), anchored to the sandbox gcc 15.2.0 — same
-# anchor as docs/audit-trail.md and the crown-text-identity CI job.
-A_CANON="755a20fae2d9b7415045193ea8287623dbeb906963609a63dce8a19c8a130513"
-X_CANON="4064d8a95e68950eee263a1bd6f131518f655f002bf2eccc1e824b4d87ee0413"
 
 host_arch() {  # normalise uname -m (arm64 -> aarch64)
     case "$(uname -m)" in arm64) echo aarch64 ;; *) uname -m ;; esac
@@ -151,7 +147,7 @@ one_arch() {  # $1 = boot dir, $2 = human label, $3 = target arch (aarch64|x86_6
     make -C "$boot" clean >/dev/null 2>&1
 }
 
-crown_gate() {  # gate A (.text == canonical) + gate B (nm absence); gate C implied by A
+crown_gate() {  # gate A (.text == base commit) + gate B (nm absence); gate C implied by A
     for t in aarch64-linux-gnu-gcc aarch64-linux-gnu-objcopy \
              i686-linux-gnu-gcc i686-linux-gnu-objcopy; do
         command -v "$t" >/dev/null 2>&1 || { echo "[crown] SKIP (bare toolchain $t absent — crown-text-identity job enforces on CI)"; return; }
@@ -164,23 +160,26 @@ crown_gate() {  # gate A (.text == canonical) + gate B (nm absence); gate C impl
     i686-linux-gnu-objcopy    -O binary -j .text "$ROOT/boot/x86/kernel.elf"     /tmp/l1crown_x.bin
     local AH XH; AH=$(sha256sum /tmp/l1crown_a.bin | cut -d' ' -f1); XH=$(sha256sum /tmp/l1crown_x.bin | cut -d' ' -f1)
 
-    # gate A — absolute .text hash vs the canonical sandbox crown.
-    if [ "$AH" = "$A_CANON" ] && [ "$XH" = "$X_CANON" ]; then
-        echo "[crown] gate A PASS (.text byte-identical to canonical — aarch64 + x86)"
-    elif [ "$AH" = "$A_CANON" ] || [ "$XH" = "$X_CANON" ]; then
-        # exactly one matches => the canonical toolchain, but one crown MOVED => a
-        # hosted gate leaked into bare-metal .text. Real drift -> FAIL.
-        echo "[crown] gate A FAIL — canonical toolchain but a crown MOVED (hosted gate leaked!)"
-        echo "[crown]   aarch64 $AH (canon $A_CANON)"
-        echo "[crown]   x86     $XH (canon $X_CANON)"
-        FAIL=1
-    else
-        # both differ => a non-canonical toolchain (pure gcc difference, not drift).
-        # Defer to gate B + the relative crown-text-identity job.
-        echo "[crown] gate A SKIP (non-canonical toolchain; both crowns differ from canonical)"
-        echo "[crown]   aarch64 $AH"
-        echo "[crown]   x86     $XH"
+    # gate A — .text vs the base commit's, same toolchain.
+    local gateA=PASS a rc
+    for a in aarch64 x86; do
+        "$ROOT/tests/ci/crown_base.sh" "$a" "/tmp/l1crown_base_$a.bin"; rc=$?
+        [ "$rc" = 0 ] || { [ "$rc" = 3 ] && gateA=SKIP || gateA=FAIL; break; }
+    done
+    if [ "$gateA" = PASS ] && { ! cmp -s /tmp/l1crown_a.bin /tmp/l1crown_base_aarch64.bin \
+                                || ! cmp -s /tmp/l1crown_x.bin /tmp/l1crown_base_x86.bin; }; then
+        gateA=FAIL
     fi
+    case "$gateA" in
+        PASS) echo "[crown] gate A PASS (.text byte-identical to the base commit — aarch64 + x86)" ;;
+        SKIP) echo "[crown] gate A SKIP (no base commit in this clone — crown-text-identity job enforces on CI)" ;;
+        *)  # an intended bare-metal change is red here too, as in crown-text-identity;
+            # CROWN_BASE=<ref> names another base
+            echo "[crown] gate A FAIL — bare-metal .text MOVED against the base commit (hosted gate leaked, or an intended change)"
+            echo "[crown]   aarch64 $AH"
+            echo "[crown]   x86     $XH"
+            FAIL=1 ;;
+    esac
 
     # gate B — the hosted L0/L1 symbols must be ABSENT from both bare ELFs.
     local leak=0 elf
@@ -194,7 +193,11 @@ crown_gate() {  # gate A (.text == canonical) + gate B (nm absence); gate C impl
     else
         FAIL=1
     fi
-    echo "[crown] gate C implied by gate A (byte-identical .text => bare 'moe test' unchanged)"
+    if [ "$gateA" = PASS ]; then
+        echo "[crown] gate C implied by gate A (byte-identical .text => bare 'moe test' unchanged)"
+    else
+        echo "[crown] gate C not shown (gate A $gateA)"
+    fi
     make -C "$ROOT/boot/aarch64" clean >/dev/null 2>&1
     make -C "$ROOT/boot/x86"     clean >/dev/null 2>&1
 }

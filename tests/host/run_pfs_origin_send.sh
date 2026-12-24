@@ -117,6 +117,10 @@ suite() {  # <tag> <cflags> [o4only]
     exec 11>&- 12>&-
     wait 2>/dev/null
     PIDS=""
+    # O2 and O3 read the files and the log as they are now, so they count against now:
+    # a block of the WANT retry can still arrive after the last count of the loop above
+    held=0
+    while read -r id; do [ -e "$W/d2/$id" ] && held=$((held + 1)); done < "$W/ids.txt"
     first=0
     head -16 "$W/ids.txt" > "$W/first16.txt"
     while read -r id; do [ -e "$W/d2/$id" ] && first=$((first + 1)); done < "$W/first16.txt"
@@ -146,7 +150,7 @@ suite() {  # <tag> <cflags> [o4only]
         else got=$((got + 1)); fi
     done < "$W/ids.txt"
     echo "[pfs-origin] $tag node 2 .org: node 1 ($OWN) $want, self $self, other/none $got"
-    [ "$want" = "$fetched" ] && [ "$fetched" -gt 0 ] && r O2 PASS || r O2 FAIL
+    [ "$want" = "$held" ] && [ "$held" -gt 0 ] && r O2 PASS || r O2 FAIL
     # O3: the receive lines for these ids (the log prints the first 16 hex)
     want=0; self=0
     while read -r id; do
@@ -154,7 +158,7 @@ suite() {  # <tag> <cflags> [o4only]
         if [ "$org" = "$OWN" ]; then want=$((want + 1)); elif [ "$org" = 255 ]; then self=$((self + 1)); fi
     done < "$W/ids.txt"
     echo "[pfs-origin] $tag node 2 receive lines: origin=n$OWN $want, origin=n255 $self"
-    [ "$self" = 0 ] && [ "$want" = "$fetched" ] && [ "$fetched" -gt 0 ] && r O3 PASS || r O3 FAIL
+    [ "$self" = 0 ] && [ "$want" = "$held" ] && [ "$held" -gt 0 ] && r O3 PASS || r O3 FAIL
     # O5 (added 2026-11-22 before its first run): the premise of O1-O3. Each of
     # the first 16 was first sent by node 1 after its last put (so out of its
     # 64-slot table when sent): 16 of 16. Read from n1.log line order.

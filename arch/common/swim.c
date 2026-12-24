@@ -136,8 +136,29 @@ static UB my_incarnation        = 0;
  * pk_node_incarn_note: the test restores my_incarnation, but a write to
  * node.incarn would stay (nodes test 3 -> 258). Bare: no note, no counter. */
 static INT sw_selftest_depth = 0;
-#define SW_SELFTEST_ENTER() (sw_selftest_depth++)
-#define SW_SELFTEST_LEAVE() (sw_selftest_depth--)
+/* The gossip queue is put back too, entries and count: a self-test leaves its
+ * crafted rumours in gq[], and with only gq_cnt restored a live node sent them
+ * to its real peers (audit-147 had fixed that in v2cap and n4cap alone). */
+static GOSSIP_QUEUED sw_selftest_gq[GOSSIP_Q_MAX];
+static INT           sw_selftest_gq_cnt;
+static void sw_selftest_enter(void)
+{
+    if (sw_selftest_depth++ != 0) return;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) sw_selftest_gq[i] = gq[i];
+    sw_selftest_gq_cnt = gq_cnt;
+    PK_NOSW_LEAVE();
+}
+static void sw_selftest_leave(void)
+{
+    if (--sw_selftest_depth != 0) return;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < GOSSIP_Q_MAX; i++) gq[i] = sw_selftest_gq[i];
+    gq_cnt = sw_selftest_gq_cnt;
+    PK_NOSW_LEAVE();
+}
+#define SW_SELFTEST_ENTER() sw_selftest_enter()
+#define SW_SELFTEST_LEAVE() sw_selftest_leave()
 #else
 #define SW_SELFTEST_ENTER() ((void)0)
 #define SW_SELFTEST_LEAVE() ((void)0)
@@ -934,6 +955,9 @@ static void gossip_apply(const SWIM_PKT *pkt)
         pk_node_t nid    = pkt->gossip[i].node_id;
         UB st     = pkt->gossip[i].state;
         UB inc_in = pkt->gossip[i].incarnation;
+        /* any other value would sit in the row for good: no timer moves a state
+         * that is not one of these on, and the node itself does not refute it */
+        if (st != DNODE_ALIVE && st != DNODE_SUSPECT && st != DNODE_DEAD) continue;
         /* N-2b / T-fix-a: SELF-AUTHORITATIVE capability bits — meaningful only
          * when this entry is node `nid`'s own rumor about itself; we relay them
          * verbatim and never originate a peer's capability here.
@@ -1136,6 +1160,12 @@ static void gossip_apply(const SWIM_PKT *pkt)
 static ID probe_sem          = -1;     /* signalled by swim_rx on ACK    */
 static UH probe_seq          = 1;
 static pk_node_t probe_waiting_node = 0xFF;   /* node currently being probed    */
+
+/* Helper side of SWIM_PING_REQ: whom to pass the target's ACK on to.
+ * seq 0 = free; the oldest entry is overwritten (its asker has timed out). */
+#define SWIM_FWD_MAX 8
+static struct { UW asker_ip; UH seq; pk_node_t target; } swim_fwd[SWIM_FWD_MAX];
+static UB swim_fwd_next;
 #if defined(_TK_HOSTED_LIBC_)
 static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer);   /* WIDE-RTT trace, below */
 #endif
@@ -1460,19 +1490,37 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
 #endif
             tk_sig_sem(probe_sem, 1);
         }
+        /* The target answered a PING we sent for someone else: pass it on */
+        for (INT i = 0; pkt->seq != 0 && i < SWIM_FWD_MAX; i++) {
+            if (swim_fwd[i].seq != pkt->seq || swim_fwd[i].target != pkt->probe_target
+                || pkt->src_node != pkt->probe_target) continue;
+            SWIM_PKT ack = { 0 };
+            ack.magic        = SWIM_MAGIC;
+            ack.version      = SWIM_VERSION;
+            ack.type         = SWIM_ACK;
+            ack.seq          = pkt->seq;
+            ack.src_node     = pk_node_v1(drpc_my_node);
+            ack.probe_target = pkt->probe_target;
+            swim_fwd[i].seq  = 0;
+            swim_send(swim_fwd[i].asker_ip, &ack);
+        }
         break;
     }
 
     case SWIM_PING_REQ: {
         /*
          * Helper role: probe probe_target on behalf of src_node.
-         * Forward SWIM_PING with original seq so the target's ACK
-         * (sent back to us) can be forwarded to the original prober.
-         * Simplification: we forward the PING; if the target is alive
-         * it will send ACK to us, and we forward it to the requester.
+         * Send it a SWIM_PING with the original seq. If the target is alive
+         * its ACK comes back to us, and the SWIM_ACK case above passes it on
+         * to the asker remembered here.
          */
         pk_node_t target = pkt->probe_target;
-        if (target >= DNODE_MAX || target == drpc_my_node) break;
+        if (target >= DNODE_MAX || target == drpc_my_node || pkt->seq == 0) break;
+
+        swim_fwd[swim_fwd_next].asker_ip = src_ip;
+        swim_fwd[swim_fwd_next].seq      = pkt->seq;
+        swim_fwd[swim_fwd_next].target   = target;
+        swim_fwd_next = (UB)((swim_fwd_next + 1) % SWIM_FWD_MAX);
 
         /* Ping the target */
         SWIM_PKT fwd = { 0 };
@@ -1483,14 +1531,6 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
         fwd.src_node     = pk_node_v1(drpc_my_node);
         fwd.probe_target = pk_node_v1(target);
         swim_send(swim_node_ip(target), &fwd);
-
-        /*
-         * Note: target's SWIM_ACK comes back to us (we sent the PING).
-         * swim_rx will receive the ACK → if seq matches probe_seq and
-         * probe_waiting_node matches, it wakes the original prober's sem.
-         * This works because the original prober keeps probe_waiting_node
-         * set while waiting on probe_sem.
-         */
         break;
     }
     }
@@ -1614,6 +1654,16 @@ void swim_task(INT stacd, void *exinf)
 #endif
         if (drpc_my_node == 0xFF) continue;
 
+        /* A DEAD learned by gossip must reach heal too: only the heir restarts
+         * the guarded tasks, and it need not be the node whose timers saw the
+         * death. Done here, not in gossip_apply (net_task has too little stack
+         * to start an ELF). heal fires once per death. */
+#if defined(_TK_HOSTED_LIBC_)
+        if (sw_selftest_depth == 0)      /* a self-test's pretend DEAD rows */
+#endif
+        for (pk_node_t n = 0; n < DNODE_MAX; n++)
+            if (n != drpc_my_node && DROW(n).state == DNODE_DEAD) heal_on_node_dead(n);
+
         /* NET-DISCOVERY-STAR (wave-discovery-mesh): broadcast membership beacon.
          *
          * The defect: a peer left UNKNOWN until a DIRECT packet arrived, and the
@@ -1673,6 +1723,9 @@ void swim_task(INT stacd, void *exinf)
         probe_waiting_node = target;
         probe_seq++;
         if (probe_seq == 0) probe_seq = 1;
+        /* Drop a wakeup left by the last round's late or second ACK: it would
+         * count as an answer from this target. */
+        while (tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK) ;
 
         SWIM_PKT ping = { 0 };
         ping.magic        = SWIM_MAGIC;

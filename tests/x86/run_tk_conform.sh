@@ -19,7 +19,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-EXPECT=133
+EXPECT=137
 BOOT_TIMEOUT="${TKC_BOOT_TIMEOUT:-60}"
 QEMU="${QEMU:-qemu-system-x86_64}"
 command -v "$QEMU" >/dev/null 2>&1 || { echo "[tk-conform-x86] FAIL: $QEMU not found"; exit 1; }
@@ -53,6 +53,10 @@ EOF
     f=$(tr -d '\r' < "$log" | grep -ac '^\[tkc\] FAIL ')
     echo "  pass=$p fail=$f (expect $EXPECT/0 for GREEN)"
     if [ "$p" -eq "$EXPECT" ] && [ "$f" -eq 0 ]; then v=GREEN; else v=RED; fi
+    # RED needs a check that failed: a kernel that never boots has no FAIL line of one
+    if [ "$5" = RED ] && [ "$v" = RED ] && ! tr -d '\r' < "$log" | grep -a '^\[tkc\] FAIL ' | grep -aqv '^\[tkc\] FAIL setup'; then
+        v="RED-without-a-failed-check"
+    fi
     if [ "$v" = "$5" ]; then echo "[result] $1 $v (expected)"
     else echo "[result] $1 $v (UNEXPECTED)"; rc_all=1; fi
     echo ""

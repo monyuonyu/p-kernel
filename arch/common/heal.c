@@ -13,6 +13,7 @@
 #include "dproc.h"
 #include "elf_loader.h"
 #include "kernel.h"
+#include "pk_nosw.h"
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 IMPORT BOOL vfs_ready;
@@ -100,16 +101,24 @@ void heal_register(const char *name, UH func_id, pk_node_t home_node, W priority
 }
 
 /* ------------------------------------------------------------------ */
-/* DEAD 検出時のコールバック                                           */
+/* ALIVE / DEAD 検出時のコールバック                                   */
 /* ------------------------------------------------------------------ */
+
+void heal_on_node_alive(pk_node_t node)
+{
+    if (node < DNODE_MAX) heal_triggered[node] = FALSE;   /* 次の死でまた発火する */
+}
 
 void heal_on_node_dead(pk_node_t dead_node)
 {
     if (dead_node >= DNODE_MAX) return;
 
-    /* 二重発火防止 */
-    if (heal_triggered[dead_node]) return;
+    /* 二重発火防止 (drpc と swim の両タスクから呼ばれる) */
+    PK_NOSW_ENTER();
+    BOOL again = heal_triggered[dead_node];
     heal_triggered[dead_node] = TRUE;
+    PK_NOSW_LEAVE();
+    if (again) return;
 
     /* 後継ノード選択: ALIVE で最小 ID (自分自身も候補) */
     UB heir = 0xFF;
@@ -131,8 +140,14 @@ void heal_on_node_dead(pk_node_t dead_node)
     hl_putdec(heir);
     hl_puts(heir == drpc_my_node ? " (me)\r\n" : "\r\n");
 
-    /* 自分が後継でなければ何もしない */
-    if (heir != drpc_my_node) return;
+    /* 自分が後継でなければ、誰が引き継いだかだけを記録する。
+     * 記録しないと、その後継ノードが次に死んだとき連鎖継承できない */
+    if (heir != drpc_my_node) {
+        for (INT i = 0; i < HEAL_GUARD_MAX; i++)
+            if (guards[i].active && guards[i].current_node == dead_node)
+                guards[i].current_node = heir;
+        return;
+    }
 
     /* Phase 9: ユーザープロセスのフェイルオーバー
      * RUNNING だったプロセスのみ再起動。KILLED/EXITED は再起動しない。 */
@@ -285,7 +300,14 @@ void heal_elf_task(INT stacd, void *exinf)
                 hl_puts("[heal] ELF dead: "); hl_puts(elf_guards[i].path);
                 hl_puts("  restarting...\r\n");
 
+                /* 死んだ tid の行を閉じる (残すと再起動のたびに 1 行ずつ埋まる) */
+                ID old_tid = elf_guards[i].tid;
+                dproc_exit_by_tid(old_tid);
+
                 tk_dly_tsk(500);   /* 短い冷却時間 */
+
+                /* 待つ間に pause されたか、別の者が起動し直した: 次の周で見る */
+                if (elf_guard_paused || elf_guards[i].tid != old_tid) continue;
 
                 ID new_tid = elf_exec(elf_guards[i].path, elf_guards[i].path);
                 if (new_tid >= E_OK) {
@@ -298,6 +320,7 @@ void heal_elf_task(INT stacd, void *exinf)
                 }
             }
         }
+        dproc_reap_killed();
         tk_dly_tsk(HEAL_WATCH_INTERVAL);
     }
 }

@@ -15,6 +15,8 @@
  *	μT-Kernel 3.0 の TCB レイアウトに合わせたものです。ベアメタル
  *	固有のフックも維持します:
  *	  - eager FPU 退避/復帰（arch/x86/fpu.c の side-table 方式）
+ *	  - ユーザープログラムのアドレス空間（CR3）と FS/GS の切替え
+ *	    （arch/x86/paging.c）
  *	  - 毎ディスパッチの TSS.RSP0 更新（ring3 タスクのカーネル
  *	    スタック切替。gdt_set_kernel_stack）
  *	  - ディスパッチ直前の TCB poison チェック（解放済み TCB への
@@ -79,6 +81,9 @@ knl_dispatch_entry:
     pushl   %eax
     call    knl_fpu_save_ctx
     addl    $4, %esp
+    pushl   (knl_ctxtsk)
+    call    knl_user_save_ctx       /* FS/GS（call で %eax は壊れている） */
+    addl    $4, %esp
 .Lno_save:
     movl    $0, (knl_ctxtsk)
 
@@ -105,6 +110,13 @@ knl_dispatch_entry:
     /* eager FPU 復帰（初回はクリーンテンプレート） */
     pushl   %eax
     call    knl_fpu_restore_ctx
+    addl    $4, %esp
+
+    /* 入場タスクのプログラムの CR3 と FS/GS。切替え経路はすべてここを
+     * 通る（割込みの出口の knl_irq_exit_dispatch も）。カーネルの番地は
+     * どの CR3 でも同じなので、スタックの切替えの後でよい。 */
+    pushl   (knl_ctxtsk)
+    call    knl_user_restore_ctx
     addl    $4, %esp
 
     /* TSS.RSP0 を入場タスクのカーネルスタックトップへ毎回更新。

@@ -305,7 +305,7 @@ static int run_sanity(void)
             double diff = fabs((double)m.logits[v] - rl[v]);
             double rel = diff / (1e-6 + fabs((double)rl[v]));
             if (rel > worst) worst = rel;
-            if (rel > 1e-3 && diff > 1e-4) allmatch = 0;
+            if (!(rel <= 1e-3 || diff <= 1e-4)) allmatch = 0;   /* a NaN is red too */
         }
         if (lm_argmax(&m) != ref_argmax(rl, TV)) argmatch = 0;
         printf("    step %d: DUT logits [% .5f % .5f % .5f]  ref [% .5f % .5f % .5f]  argmax DUT=%d ref=%d\n",

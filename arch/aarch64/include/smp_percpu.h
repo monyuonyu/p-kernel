@@ -101,9 +101,9 @@ extern unsigned long  smp_this_cpu(void);
  *  the `a != b` clause (arch/aarch64/usermain.c:260) into a tautology and
  *  the cert would pass while proving nothing.
  *
- *  Only CUR_CTXTSK is defined: CUR_SCHEDTSK / CUR_DISPATCH_DISABLED have
- *  ZERO uses in the current build (the μT3.0 core drives dispatch off its
- *  own globals), so defining them would be dead weight.
+ *  (In these builds sysdepend/aarch64_virt/cpu_status.h makes knl_ctxtsk itself
+ *  a name for this slot, 2026-12-24, so the core and the certs read the same.)
+ *  Only CUR_CTXTSK is defined: the others have no use here.
  *
  *  The whole block is inside #ifdef SMP_SELFTEST, so the DEFAULT build sees
  *  no new tokens at all and its .text stays byte-identical (§0 crown).

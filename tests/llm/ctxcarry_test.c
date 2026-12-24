@@ -142,12 +142,16 @@ static int gen_eval_tok(uint32_t *rng, char *out)
  * seq[]. Returns total length n. Reports:
  *   *ans_start = index of the FIRST answer <V> byte,   *ans_len = |V|
  *   *fact_start = 0,  *fact_len = length of "fact: <K> is <V>. " (the ablatable
- *   fact SENTENCE). Filler is neutral lowercase+space (never 'Q'; never V).     */
+ *   fact SENTENCE). Filler is neutral lowercase+space (never 'Q'; never V).
+ * A probe longer than ST_MAXSEQ (the size of every caller's seq[]) is not written:
+ * only its length is returned, and the caller skips it.                        */
 static int build_probe(uint8_t *seq, const char *K, int klen, const char *V, int vlen,
                        int d, uint32_t *fill_rng,
                        int *ans_start, int *ans_len, int *fact_start, int *fact_len)
 {
     int n = 0;
+    int need = 40 + d + 2 * (klen + vlen);         /* 6+4+2+18+10 template bytes   */
+    if (need > ST_MAXSEQ) return need;
     #define PUT(s,l) do { const char *p_=(s); for (int i_=0;i_<(l);i_++) seq[n++]=(uint8_t)p_[i_]; } while(0)
     PUT("fact: ", 6);
     PUT(K, klen);
@@ -264,6 +268,7 @@ static uint64_t train_ctx_bytes(st_model *m, uint64_t target_bytes, uint32_t see
 }
 
 /* ---- measure the A(d) curve (full + clamped) over `nprobe` seeded probes ---- */
+static int g_an;          /* probes that fitted in the last measure_A (d=192: only short K, V) */
 static float measure_A(st_model *m, int d, int nprobe, uint32_t seed, int clampwin)
 {
     uint32_t rng = seed;
@@ -286,6 +291,7 @@ static float measure_A(st_model *m, int d, int nprobe, uint32_t seed, int clampw
         asum += (double)(ce_a - ce_i);
         cnt++;
     }
+    g_an = cnt;
     return cnt ? (float)(asum / cnt) : 0.0f;
 }
 
@@ -818,7 +824,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < 6; i++) {
             float af = measure_A(&m, dfull[i], 64, 0xE7A1u + (uint32_t)i * 101u, 0);
             float ac = measure_A(&m, dfull[i], 64, 0xE7A1u + (uint32_t)i * 101u, 64);
-            printf("   %-4d  %+9.5f    %+9.5f\n", dfull[i], af, ac);
+            printf("   %-4d  %+9.5f    %+9.5f    (%d of 64 probes fit in %d bytes)\n", dfull[i], af, ac, g_an, ST_MAXSEQ);
         }
         const char *save = getenv("C2_SAVE");      /* rote-vs-copy.md stage B */
         if (save)
@@ -903,7 +909,7 @@ int main(int argc, char **argv)
         Aclamp[i] = measure_A(&m, dsweep[i], nprobe, 0xE7A1u + (uint32_t)i * 101u, 64);
         const char *note = (dsweep[i] >= 96) ? "fact >=96B back: full window only" :
                            (dsweep[i] >= 64) ? "fact >64B back" : "fact within a 64 window";
-        printf("   %-4d  %+9.5f    %+9.5f    %s\n", dsweep[i], Afull[i], Aclamp[i], note);
+        printf("   %-4d  %+9.5f    %+9.5f    %s (n %d)\n", dsweep[i], Afull[i], Aclamp[i], note, g_an);
     }
 
     /* ---- [ctx-carry-clamp] the window-clamp collapse at large d (a CONTROL) */

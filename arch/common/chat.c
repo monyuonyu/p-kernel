@@ -116,6 +116,8 @@ static INT api_request(const char *prompt, const char *context,
 
     /* /user/prompt.txt に書き込む */
     vfs_mkdir("/user");
+    /* 前の質問がタイムアウトした後に届いた応答を、今回の答えとして読まない */
+    vfs_unlink(CHAT_RESPONSE_PATH);
     INT fd = vfs_create(CHAT_PROMPT_PATH);
     if (fd < 0) return 0;
 
@@ -160,9 +162,6 @@ void chat_turn(CHAT_SESSION *sess, const char *input, char *response_out, INT re
     stat_turns++;
     sess->turn_count++;
 
-    /* 入力を記憶に追加 */
-    mem_store_add(sess->user_id, MEM_TYPE_TEXT, input);
-
     /* 埋め込み + 類似記憶検索 */
     float q_emb[MEM_EMBED_DIM];
     mem_embed(input, q_emb);
@@ -204,7 +203,9 @@ void chat_turn(CHAT_SESSION *sess, const char *input, char *response_out, INT re
 
     ch_puts(response_out); ch_puts("\r\n");
 
-    /* 応答も記憶に追加 */
+    /* 入力と応答を記憶に追加。検索の後: 先に入れると入力自身が必ず最良の
+     * 一致になる。matches はリングを指すので、応答を作り終えてから足す */
+    mem_store_add(sess->user_id, MEM_TYPE_TEXT, input);
     mem_store_add(sess->user_id, MEM_TYPE_TEXT, response_out);
 }
 

@@ -10,9 +10,7 @@
 #include "swim.h"     /* swim_rtt_ms() */
 #include "pk_node_row.h"  /* N2b: tables by row */
 #include "kernel.h"
-#ifdef _TK_HOSTED_LIBC_
-#include "pk_nosw.h"      /* N3 4b: the rowclr self-test, no switch while the marks are set */
-#endif
+#include "pk_nosw.h"      /* region_recompute, and the rowclr self-test */
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
 
@@ -154,7 +152,18 @@ static UB rl_pick(UB s, pk_node_t rl)
 }
 #endif
 
+/* member[] / member_cnt / coord are rebuilt in place by whichever task asks
+ * (region_size, region_supernode, kdds_pub): one no-switch region, else a
+ * second task counts on top of a half-built table */
+static void region_rebuild(void);
 void region_recompute(void)
+{
+    PK_NOSW_ENTER();
+    region_rebuild();
+    PK_NOSW_LEAVE();
+}
+
+static void region_rebuild(void)
 {
     for (pk_node_t n = 0; n < DNODE_ROWS; n++) member[n] = 0;
     member_cnt = 0;
@@ -613,6 +622,17 @@ void region_supernode_test(void)
 {
     super_fail = 0;
     rg_puts("[region-super] supernode selection cert (N-2 slice 1)\r\n");
+
+#ifdef _TK_HOSTED_LIBC_
+    {   /* a full row ring gives no row (-1): nothing to put the views in */
+        static const pk_node_t id[] = { 1, 2, 3, 5, 7 };
+        for (INT i = 0; i < 5; i++)
+            if (RG_T_IX(id[i]) < 0) {
+                rg_puts("[region-super] FAIL: no row left for the test ids (row ring full)\r\n");
+                return;
+            }
+    }
+#endif
 
     /* Synthetic converged view A:
      *   members  = {1,2,5,7}        (node 1 present)

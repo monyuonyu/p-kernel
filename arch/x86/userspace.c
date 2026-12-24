@@ -20,7 +20,6 @@
 #include "task.h"
 #include "userspace.h"
 #include "gdt_user.h"
-#include "paging.h"
 #include <tmonitor.h>
 
 void user_exec(UW entry, UW ustack_top, UW gs_sel)
@@ -34,8 +33,8 @@ void user_exec(UW entry, UW ustack_top, UW gs_sel)
      */
     gdt_set_kernel_stack((UW)knl_ctxtsk->isstack);
 
-    /* Switch to the process page tables before entering ring-3 */
-    paging_switch(paging_get_task_cr3(knl_ctxtsk->tskid));
+    /* The dispatcher has loaded the process page tables when it started this
+     * task: its CR3 is registered before tk_sta_tsk(). */
 
     /*
      * Transition to ring-3:
@@ -52,6 +51,9 @@ void user_exec(UW entry, UW ustack_top, UW gs_sel)
      *   %3 = entry (user EIP)
      */
     asm volatile(
+        /* An interrupt from here on would return with the kernel's DS/ES;
+         * IRET sets IF again. */
+        "cli                    \n"
         /* Load user data selectors (segment regs require 16-bit source) */
         "movl %0, %%eax         \n"
         "movw %%ax, %%ds        \n"

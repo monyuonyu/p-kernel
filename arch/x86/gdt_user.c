@@ -2,9 +2,9 @@
  *  gdt_user.c (x86)
  *  Runtime GDT extension for ring-3 user space (IA-32e mode)
  *
- *  The bootloader (start.S) loads a minimal GDT with 8 placeholder slots:
+ *  The bootloader (start.S) loads a minimal GDT with 9 slots:
  *    [0] null  [1] kern code  [2] kern data  [3] 64-bit code
- *    [4..7]    reserved (will be overwritten here at C runtime)
+ *    [4..8]    reserved (will be overwritten here at C runtime)
  *
  *  We extend it here (at C runtime) by:
  *    [4] ring3 code  (0x20, DPL=3)

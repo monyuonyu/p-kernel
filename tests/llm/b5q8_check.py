@@ -18,6 +18,7 @@ ARM = re.compile(r'^\[b5w\] arm=(\S+) last=(\S+) kept=(\S+) at (\d+)')
 MARGIN = 0.03
 GAIN = 0.10
 NEED = 7
+SEEDS = list(range(261, 269))        # the judgement seeds (fixed in the design)
 
 
 def parse(text, want=('alone', 'region4', 'region4-garb1', 'region4-q8', 'region4-garb1-q8', 'region4-garb2-q8')):
@@ -47,7 +48,7 @@ def q3b(p):
     return p['region4-garb2-q8'] == p['alone']
 
 
-def judge(plain, nc, seeds, say=print):
+def judge(plain, nc, seeds, say=print, full=None):
     n1 = n2 = n3a = n3b = nn = 0
     ok_all = True
     for s in seeds:
@@ -68,6 +69,10 @@ def judge(plain, nc, seeds, say=print):
         f'Q3 {n3a}/{k} and {n3b}/{k} {"PASS" if g3 else "FAIL"}; '
         f'NC Q2 red {k - nn}/{k} {"RED (as it must)" if gn else "NOT RED (the falsifier failed)"}')
     ok = ok_all and g1 and g2 and g3 and gn
+    if full is not None and sorted(seeds) != full:
+        # test-holes H13 (as b5_step7_check.py): another seed set is a reading, never PASS
+        say(f'[result] PARTIAL  b5-q8 (not the {len(full)} judgement seeds: a reading, not the judgement)')
+        return False
     say(f'[result] {"PASS" if ok else "FAIL"}  b5-q8 judgement')
     return ok
 
@@ -101,6 +106,10 @@ def self_test():
     assert judge(q1one, nc_like, seeds, quiet); cases += 1          # Q1 7 of 8
     miss = dict(goods); del miss[3]
     assert not judge(miss, nc_like, seeds, quiet); cases += 1
+    j = {s: good for s in SEEDS}
+    jn = {s: nc_like[0] for s in SEEDS}
+    assert judge(j, jn, SEEDS, quiet, SEEDS); cases += 1
+    assert not judge(j, jn, SEEDS[:7], quiet, SEEDS); cases += 1    # H13: 7 seeds are PARTIAL
     for i in range(cases):
         print(f'  case {i} ok ')
     return 0
@@ -121,7 +130,7 @@ def main(argv):
                     tab[s] = parse(f.read()) if w is None else parse(f.read(), w)
             except OSError:
                 tab[s] = None
-    return 0 if judge(plain, nc, seeds) else 1
+    return 0 if judge(plain, nc, seeds, full=SEEDS) else 1
 
 
 if __name__ == '__main__':

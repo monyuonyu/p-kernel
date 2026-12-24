@@ -2,9 +2,13 @@
  *  elf_loader.c (x86)
  *  ELF32 static executable loader
  *
- *  Parses an ELF32 binary from the VFS, copies PT_LOAD segments to their
- *  physical (= virtual, flat-mapped) addresses, then creates a ring-3
+ *  Parses an ELF32 binary from the VFS, gives it an address space of its
+ *  own (paging.h), copies the PT_LOAD segments there, then creates a ring-3
  *  T-Kernel task that IRETs into the loaded code.
+ *
+ *  The loader runs in the caller's (kernel) address space and writes the new
+ *  program's memory through paging_proc_kaddr(); so it does not matter who
+ *  else runs while the disk is read, another elf_exec() included.
  *
  *  Supported:  ET_EXEC, EM_386, PT_LOAD segments, static linking.
  *  Not supported: dynamic linking, shared libraries, ASLR.
@@ -16,7 +20,6 @@
 #include "gdt_user.h"
 #include "paging.h"
 #include "userspace.h"
-#include "paging.h"
 #include "user_range.h"   /* ISO-USERPTR — validate segment placement */
 #include <tmonitor.h>
 
@@ -73,14 +76,16 @@ typedef struct __attribute__((packed)) {
 /* Task launcher                                                     */
 /* ----------------------------------------------------------------- */
 
-/* Passed from elf_exec() to the launcher task via exinf. */
+/* Passed from elf_exec() to the launcher task (stacd = its ID). */
 typedef struct {
     UW entry;
     UW stack_top;
     UW gs_sel;    /* GS selector: USER_DS or USER_TLS_SEL */
 } UserStartArg;
 
-static UserStartArg _uarg;   /* single user task (no re-entrancy) */
+/* One per task ID: the launcher reads it when it first runs, and by then
+ * another elf_exec() may have started a program too. */
+static UserStartArg _uarg[CFN_MAX_TSKID + 1];
 
 /*
  * Ring-0 T-Kernel task that immediately IRETs into ring-3 user code.
@@ -88,8 +93,8 @@ static UserStartArg _uarg;   /* single user task (no re-entrancy) */
  */
 static void user_launcher(INT stacd, void *exinf)
 {
-    (void)stacd;
-    const UserStartArg *a = (const UserStartArg *)exinf;
+    (void)exinf;
+    const UserStartArg *a = &_uarg[stacd];
     user_exec(a->entry, a->stack_top, a->gs_sel);  /* does not return */
     tk_ext_tsk();
 }
@@ -121,6 +126,9 @@ static void print_hex(UW v)
 #define ARGV_MAX     32
 #define ARGV_STRBUF  512   /* total string storage on stack */
 
+/* A word on the new program's stack */
+#define USTK(va)  (*(UW *)paging_proc_kaddr(cr3, (va)))
+
 /*
  * Parse cmdline into tokens and lay out a Linux-style initial stack
  * frame.  Returns the new ESP (pointing to argc).
@@ -134,10 +142,9 @@ static void print_hex(UW v)
  *   [esp+4*(argc+4)]   0     (AT_NULL value)
  *   ... (strings stored above, high addresses)
  */
-static UW build_argv_stack(const char *cmdline, UW stack_top)
+static UW build_argv_stack(UW cr3, const char *cmdline, UW stack_top)
 {
     /* ---- tokenise cmdline ---- */
-    static char strbuf[ARGV_STRBUF];
     const char *toks[ARGV_MAX];
     UB  tlen[ARGV_MAX];
     INT argc = 0;
@@ -152,9 +159,7 @@ static UW build_argv_stack(const char *cmdline, UW stack_top)
         INT l = (INT)(p - start);
         if (l > 127) l = 127;
         if (spos + l + 1 > ARGV_STRBUF) break;
-        for (INT k = 0; k < l; k++) strbuf[spos + k] = start[k];
-        strbuf[spos + l] = '\0';
-        toks[argc] = strbuf + spos;
+        toks[argc] = start;
         tlen[argc] = (UB)l;
         argc++;
         spos += l + 1;
@@ -169,28 +174,29 @@ static UW build_argv_stack(const char *cmdline, UW stack_top)
         INT l = tlen[i] + 1;           /* include NUL */
         sp -= (UW)l;
         sp &= ~3UL;                     /* 4-byte align */
-        UB *dst = (UB *)sp;
-        for (INT k = 0; k <= tlen[i]; k++) dst[k] = (UB)toks[i][k];
+        UB *dst = (UB *)paging_proc_kaddr(cr3, sp);
+        for (INT k = 0; k < tlen[i]; k++) dst[k] = (UB)toks[i][k];
+        dst[tlen[i]] = '\0';
         str_addrs[i] = sp;
     }
     sp &= ~15UL;    /* 16-byte align before pointer array */
 
     /* ---- auxv AT_NULL (2 × UW = 8 bytes) ---- */
-    sp -= 4; *(UW *)sp = 0;  /* AT_NULL value */
-    sp -= 4; *(UW *)sp = 0;  /* AT_NULL type  */
+    sp -= 4; USTK(sp) = 0;  /* AT_NULL value */
+    sp -= 4; USTK(sp) = 0;  /* AT_NULL type  */
 
     /* ---- envp NULL terminator ---- */
-    sp -= 4; *(UW *)sp = 0;
+    sp -= 4; USTK(sp) = 0;
 
     /* ---- argv pointers (NULL terminator then pointers, reversed) ---- */
-    sp -= 4; *(UW *)sp = 0;             /* argv[argc] = NULL */
+    sp -= 4; USTK(sp) = 0;             /* argv[argc] = NULL */
     for (INT i = argc - 1; i >= 0; i--) {
         sp -= 4;
-        *(UW *)sp = str_addrs[i];
+        USTK(sp) = str_addrs[i];
     }
 
     /* ---- argc ---- */
-    sp -= 4; *(UW *)sp = (UW)argc;
+    sp -= 4; USTK(sp) = (UW)argc;
 
     return sp;  /* new ESP */
 }
@@ -239,6 +245,18 @@ ID elf_exec(const char *path, const char *cmdline)
         return (ID)-1;
     }
 
+    /* ---- The program's memory and page tables --------------------- */
+    /* refused here when there is no room, before anything is written */
+    BOOL linux_abi = ehdr.e_entry >= USER_RB_LO;
+    UW proc_cr3 = paging_proc_create(linux_abi);
+    if (!proc_cr3) {
+        vfs_close(fd);
+        tm_putstring((UB *)"[elf] cannot run '");
+        tm_putstring((UB *)path);
+        tm_putstring((UB *)"' now\r\n");
+        return (ID)E_NOMEM;
+    }
+
     /* ---- Load PT_LOAD segments ------------------------------------ */
     UW brk_start = 0;   /* track highest loaded address for brk init */
     for (Elf32_Half i = 0; i < ehdr.e_phnum; i++) {
@@ -249,6 +267,7 @@ ID elf_exec(const char *path, const char *cmdline)
             vfs_read(fd, &phdr, sizeof(phdr)) != (INT)sizeof(phdr))
         {
             vfs_close(fd);
+            paging_proc_destroy(proc_cr3);
             tm_putstring((UB *)"[elf] phdr read failed\r\n");
             return (ID)-1;
         }
@@ -262,14 +281,14 @@ ID elf_exec(const char *path, const char *cmdline)
          * a ring-3-accessible region before writing.  (p_filesz <= p_memsz
          * is enforced too, so the file-copy span is covered by the memsz
          * check.) */
-        if (phdr.p_filesz > phdr.p_memsz ||
+        UB *dest = (UB *)paging_proc_kaddr(proc_cr3, phdr.p_vaddr);
+        if (phdr.p_filesz > phdr.p_memsz || !dest ||
             !user_range_ok((const void *)(UW)phdr.p_vaddr, phdr.p_memsz)) {
             vfs_close(fd);
+            paging_proc_destroy(proc_cr3);
             tm_putstring((UB *)"[elf] segment out of user range (rejected)\r\n");
             return (ID)-1;
         }
-
-        UB *dest = (UB *)(UW)phdr.p_vaddr;
 
         /* Copy file data (p_filesz bytes) */
         if (phdr.p_filesz > 0) {
@@ -277,17 +296,13 @@ ID elf_exec(const char *path, const char *cmdline)
                 vfs_read(fd, dest, phdr.p_filesz) != (INT)phdr.p_filesz)
             {
                 vfs_close(fd);
+                paging_proc_destroy(proc_cr3);
                 tm_putstring((UB *)"[elf] segment load failed\r\n");
                 return (ID)-1;
             }
         }
 
-        /* Zero-fill BSS (p_memsz - p_filesz bytes) */
-        if (phdr.p_memsz > phdr.p_filesz) {
-            UB  *bss  = dest + phdr.p_filesz;
-            UW   blen = phdr.p_memsz - phdr.p_filesz;
-            for (UW j = 0; j < blen; j++) bss[j] = 0;
-        }
+        /* BSS (p_memsz - p_filesz bytes): the memory is new and zero */
 
         /* Track highest address for initial brk */
         UW seg_end = phdr.p_vaddr + phdr.p_memsz;
@@ -302,29 +317,30 @@ ID elf_exec(const char *path, const char *cmdline)
     print_hex(ehdr.e_entry);
     tm_putstring((UB *)"\r\n");
 
-    /* ---- Allocate per-process page tables ------------------------- */
-    UW proc_cr3 = paging_proc_create();
-    if (!proc_cr3) {
-        tm_putstring((UB *)"[elf] paging_proc_create failed\r\n");
-        return (ID)-1;
-    }
-
     /* ---- Prepare user stack --------------------------------------- */
     /* Linux-standard ELFs load at 0x08048000; use a high stack area.
      * p-kernel native ELFs load at 0x400000; use USER_STACK_TOP.    */
     UW stack_top;
-    if (ehdr.e_entry >= 0x08000000UL) {
+    if (linux_abi) {
         /* Linux-compatible binary (musl/glibc).
          * Build a proper Linux initial stack: argc, argv[], envp[], auxv.
          * Strings and pointers are stored just below stack top (0x0FFF000).
          * build_argv_stack() returns the new ESP (= address of argc). */
-        stack_top = build_argv_stack(cmdline, 0x0FFF000UL);
+        stack_top = build_argv_stack(proc_cr3, cmdline, 0x0FFF000UL);
 
         /* Set up minimal TLS block for musl (gs:0 = self-pointer).
-         * Placed at 0x08060000 (PD[64], mapped for ring-3).
+         * Placed right behind the loaded image, the heap starts after it (a
+         * fixed address would lie inside a larger image).
          * musl overwrites this via set_thread_area once it allocates TLS. */
-        UW tls_addr = 0x08060000UL;
-        UW *tls = (UW *)tls_addr;
+        UW tls_addr = (brk_start + 15UL) & ~15UL;
+        if (tls_addr < USER_RB_LO ||
+            !user_range_ok((const void *)tls_addr, 4 * sizeof(UW))) {
+            paging_proc_destroy(proc_cr3);
+            tm_putstring((UB *)"[elf] no room for the TLS block\r\n");
+            return (ID)-1;
+        }
+        brk_start = tls_addr + 4 * sizeof(UW);
+        UW *tls = (UW *)paging_proc_kaddr(proc_cr3, tls_addr);
         tls[0] = tls_addr;   /* gs:0 = self-pointer (pthread_self) */
         tls[1] = 0;
         tls[2] = 0;
@@ -336,17 +352,12 @@ ID elf_exec(const char *path, const char *cmdline)
          * (-poison / -crash) by argv.  Existing native samples' _start
          * never reads the stack, so they are unaffected (ESP just starts
          * a few words lower, with the frame above it). */
-        stack_top = build_argv_stack(cmdline, USER_STACK_TOP);
+        stack_top = build_argv_stack(proc_cr3, cmdline, USER_STACK_TOP);
     }
 
     /* ---- Create ring-0 launcher task ------------------------------ */
-    _uarg.entry     = ehdr.e_entry;
-    _uarg.stack_top = stack_top;
-    _uarg.gs_sel    = (ehdr.e_entry >= 0x08000000UL)
-                      ? USER_TLS_SEL : (UW)USER_DS;
-
     T_CTSK ct;
-    ct.exinf   = (void *)&_uarg;
+    ct.exinf   = NULL;
     ct.tskatr  = TA_HLNG | TA_RNG0;   /* starts ring0, IRETs to ring3 */
     ct.task    = user_launcher;
     ct.itskpri = 8;                    /* lower than shell (priority 2) */
@@ -359,14 +370,17 @@ ID elf_exec(const char *path, const char *cmdline)
         return tid;
     }
 
+    _uarg[tid].entry     = ehdr.e_entry;
+    _uarg[tid].stack_top = stack_top;
+    _uarg[tid].gs_sel    = linux_abi ? USER_TLS_SEL : (UW)USER_DS;
+
     /* Register process CR3 and initial brk before starting the task */
     paging_set_task_cr3(tid, proc_cr3);
     /* Align brk to 4KB boundary */
     paging_set_task_brk(tid, (brk_start + 0xFFFUL) & ~0xFFFUL);
 
-    ER er = tk_sta_tsk(tid, 0);
+    ER er = tk_sta_tsk(tid, tid);
     if (er < E_OK) {
-        paging_set_task_cr3(tid, 0);
         paging_proc_destroy(proc_cr3);
         tm_putstring((UB *)"[elf] tk_sta_tsk failed\r\n");
         tk_del_tsk(tid);

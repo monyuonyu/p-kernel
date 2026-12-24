@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "quant.h"
 #include "pk_parallel.h"
@@ -147,6 +148,17 @@ static double now_wall_sec(void)
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
+/* pk_effective_nw caps a count at the online cores: say so, or a 4-core host prints
+ * "NW=8" for a second NW=4 run and a 1-core host compares serial with serial. */
+static const char *nw_capped(int nw)
+{
+    static char b[64];
+    long on = sysconf(_SC_NPROCESSORS_ONLN);
+    if (on < 1 || nw <= on) return "";
+    snprintf(b, sizeof b, "  (not run at %d: %ld core(s) online)", nw, on);
+    return b;
+}
+
 static double now_cpu_sec(void)
 {
     struct timespec ts; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
@@ -186,7 +198,7 @@ static int cmd_equiv(void)
             f32_matmul_gated(w, in, out, x, yp);
             int bm = (memcmp(ys, yp, out*sizeof(float)) == 0);
             int hm = (fnv1a(yp, out) == hs);
-            printf("      NW=%d memcmp=%s %s\n", NWS[k], bm?"EQUAL":"DIFFER", (bm&&hm)?"OK":"FAIL");
+            printf("      NW=%d memcmp=%s %s%s\n", NWS[k], bm?"EQUAL":"DIFFER", (bm&&hm)?"OK":"FAIL", nw_capped(NWS[k]));
             if (!bm || !hm) fails++;
         }
         free(w); free(x); free(ys); free(yp);
@@ -207,7 +219,7 @@ static int cmd_equiv(void)
             qz_matmul_q4_0(w, in, out, x, yp);
             int bm = (memcmp(ys, yp, out*sizeof(float)) == 0);
             int hm = (fnv1a(yp, out) == hs);
-            printf("      NW=%d memcmp=%s %s\n", NWS[k], bm?"EQUAL":"DIFFER", (bm&&hm)?"OK":"FAIL");
+            printf("      NW=%d memcmp=%s %s%s\n", NWS[k], bm?"EQUAL":"DIFFER", (bm&&hm)?"OK":"FAIL", nw_capped(NWS[k]));
             if (!bm || !hm) fails++;
         }
         free(w); free(x); free(ys); free(yp);

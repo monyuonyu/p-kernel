@@ -152,10 +152,17 @@ class LogActivity : AppCompatActivity() {
     /**
      * Persist the fleet/relay fields to the "ump" prefs and (re)start the
      * service with them — the SAME intent-extra plumbing the friendly layer
-     * used before these fields moved here. Does NOT touch the power gate.
+     * used before these fields moved here. A running node restarts (its whole
+     * process, this page included). Does NOT touch the power gate: a dark node
+     * still waits for it, and a lit one is lit again after the restart.
      */
     private fun saveAndRelight() {
-        val nodeId = nodeIdField.text.toString().toIntOrNull() ?: 1
+        val nodeId = nodeIdField.text.toString().toIntOrNull() ?: 0
+        if (!BootParams.nodeIdOk(nodeId)) {
+            nodeIdField.error = "1–${BootParams.NODE_ID_MAX}"
+            nodeIdField.requestFocus()
+            return
+        }
         val host   = relayHostField.text.toString().trim()
         val port   = relayPortField.text.toString().toIntOrNull() ?: 7400
         val key    = relayKeyField.text.toString().trim()
@@ -173,6 +180,7 @@ class LogActivity : AppCompatActivity() {
             putExtra(PKernelService.EXTRA_RELAY_PORT, port)
             putExtra(PKernelService.EXTRA_RELAY_KEY,  key)
             putExtra(PKernelService.EXTRA_LAN_ON,     lanOn)
+            if (PKernelService.snapRunning) putExtra(PKernelService.EXTRA_USER_EXPLICIT, true)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
         else startService(intent)

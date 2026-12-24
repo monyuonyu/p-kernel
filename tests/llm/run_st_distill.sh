@@ -65,7 +65,10 @@ while IFS= read -r line; do
         echo "[result] plain UNEXPECTED FAIL: $line"; nf=$((nf + 1))
     fi
 done < <(grep '^  FAIL' "$WORK/plain.log" 2>/dev/null)
-if [ "$nf" -eq 0 ] && grep -q '^  PASS' "$WORK/plain.log" 2>/dev/null; then
+# the closing line too: a run that died midway leaves only the PASS lines before it
+if ! grep -qE '^\[d5c\] [0-9]+ PASS / [0-9]+ FAIL' "$WORK/plain.log" 2>/dev/null; then
+    echo "[result] plain RED (the run did not reach its end)"; rc_all=1
+elif [ "$nf" -eq 0 ] && grep -q '^  PASS' "$WORK/plain.log" 2>/dev/null; then
     echo "[result] plain GREEN except $nk known red line(s)"
 else
     echo "[result] plain RED ($nf unexpected FAIL)"; rc_all=1

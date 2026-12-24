@@ -1,0 +1,1668 @@
+# path	lines	blob	date	depth	note  (written by tools/review_coverage.py)
+.github/workflows/ci.yml	6230	3802e8165a0f	2026-12-24	read	bug hunt; a comment
+.gitignore	41	47a2ad25a3f6	2026-12-23	read	bug hunt, build files
+android/.gitignore	12	b72ea941ae32	2026-12-23	read	bug hunt, build files
+android/app/build.gradle.kts	103	4062e73bb6ae	2026-12-23	read	bug hunt, build files
+android/app/proguard-rules.pro	4	2c659b1b4489	2026-12-23	read	bug hunt, build files
+android/app/src/main/AndroidManifest.xml	111	2e3450d38e29	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/cpp/CMakeLists.txt	561	88f280ef29f0	2026-12-24	read	bug hunt; one line added since
+android/app/src/main/cpp/gpu/embed_spv.cmake	47	61c41de417ff	2026-12-23	read	bug hunt, part 16
+android/app/src/main/cpp/gpu/gpu_compute.h	148	7f243516c32a	2026-12-23	read	bug hunt, part 16
+android/app/src/main/cpp/gpu/gpu_test.c	253	ca310abd7f2a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/cpp/gpu/gpu_vk.c	918	9c0a7475e7e9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/cpp/gpu/shaders/matmul_f32.comp	118	3be5a1f35da4	2026-12-23	read	bug hunt, part 16
+android/app/src/main/cpp/gpu_jni.c	72	d06a10e02ba8	2026-12-23	read	bug hunt, part 16
+android/app/src/main/cpp/pkernel_jni.c	252	894093dfbf90	2026-12-23	read	bug hunt, part 16
+android/app/src/main/java/io/pkernel/BootReceiver.kt	61	7eaca07a3b6e	2026-12-23	read	bug hunt, part 16
+android/app/src/main/java/io/pkernel/GalaxyActivity.kt	443	8599d7da94f7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/LogActivity.kt	460	81b0736b2a7a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/LogRing.kt	66	9454a5c2c299	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/MainActivity.kt	359	45c39bda4eb1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/PKernel.java	135	bf9c23b2ee0a	2026-12-23	read	bug hunt, part 17
+android/app/src/main/java/io/pkernel/PKernelService.kt	643	cab7fd9e86bb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/ResumeJobService.kt	83	e7dcc0d5c485	2026-12-23	read	bug hunt, part 17
+android/app/src/main/java/io/pkernel/RunGate.kt	93	122c6a406a2c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/java/io/pkernel/StarfieldView.kt	133	b917900e99f3	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/drawable/bg_hero.xml	9	74db87c92a33	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/layout/activity_log.xml	322	1cd715f5061e	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/layout/activity_main.xml	279	f42603218381	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml	6	f7258f46017d	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml	6	f7258f46017d	2026-12-23	read	bug hunt, copy of a read file
+android/app/src/main/res/values-ar/strings.xml	30	cce59d2f48be	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-b+zh+Hans/strings.xml	30	1ed255b99dcc	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-b+zh+Hant/strings.xml	30	81fe1842b094	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-bn/strings.xml	30	de161fd2d6ea	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-de/strings.xml	30	5360b3f51990	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-es/strings.xml	30	0ef8ec1cb402	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-fa/strings.xml	30	707b5a663ed8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-fil/strings.xml	30	9bf3389ff982	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-fr/strings.xml	30	6a6feaa3ba3e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-gu/strings.xml	30	7d45792d1354	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-hi/strings.xml	30	260ee1800847	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-id/strings.xml	30	5fc2d4dcdacd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-it/strings.xml	30	bd9310ad5436	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ja/strings.xml	45	16b07463a108	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/values-ko/strings.xml	30	e1b4af4f25ef	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-mr/strings.xml	30	ff8e4e406e39	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ms/strings.xml	30	7ebc1bc00ab6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-nl/strings.xml	30	3314005f6de4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-pa/strings.xml	30	0ff290d74b94	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-pl/strings.xml	30	37666d5dddae	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-pt/strings.xml	30	c2e6863f87ea	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ro/strings.xml	30	b2b1025c56e7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ru/strings.xml	30	1ad7489233fe	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-sw/strings.xml	30	cc39632c85f0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ta/strings.xml	30	66514f50e14f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-te/strings.xml	30	fd8911128e40	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-th/strings.xml	30	b0b114fa3c93	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-tl/strings.xml	30	9bf3389ff982	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-tr/strings.xml	30	0642c11086a3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-uk/strings.xml	30	f2cdbd06b45e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-ur/strings.xml	30	1242aa12e619	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values-vi/strings.xml	30	400b15e167d1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+android/app/src/main/res/values/colors.xml	15	62facd951061	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/values/ic_launcher_background.xml	4	3153d2cb5034	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/values/strings.xml	116	11a8736547a0	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/values/themes.xml	6	73237468b599	2026-12-23	read	bug hunt, part 17
+android/app/src/main/res/xml/network_security_config.xml	23	786751707b4f	2026-12-23	read	bug hunt, part 17
+android/build.gradle.kts	10	dd5309fd1c32	2026-12-23	read	bug hunt, build files
+android/gradle.properties	20	6bc280c6f13d	2026-12-23	read	bug hunt, build files
+android/gradle/wrapper/gradle-wrapper.properties	7	b82aa23a4f05	2026-12-23	read	bug hunt, build files
+android/gradlew	249	97de990bb40f	2026-12-23	read	bug hunt, build files
+android/gradlew.bat	92	16e26a11510c	2026-12-23	read	bug hunt, part 17
+android/settings.gradle.kts	25	d91fe2feead3	2026-12-23	read	bug hunt, build files
+arch/aarch64/arch_reboot.c	57	bbc8261789d6	2026-12-23	read	bug hunt, part 15
+arch/aarch64/ark_bdev.c	197	56318a9caf15	2026-12-23	read	bug hunt, part 15
+arch/aarch64/cpu_support.S	779	a020c080c8b4	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/aarch64/fp_bare_test.c	221	d6be6262052b	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/ark_bdev.h	35	3d44838bd942	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/cpu_insn.h	92	d47696af317d	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/cpu_status.h	128	0dfb08268f04	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/cpu_task.h	78	7b87f7a0d82b	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/cpudef.h	44	080bbe0e170f	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/machine_depend.h	14	a747d168a363	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/mmio.h	40	7599d86a80da	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/smp_percpu.h	115	d456adec78ed	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/aarch64/include/sysdef_depend.h	21	fbb1c739600c	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/syslib_depend.h	44	82a0d30a64a5	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/tkdev_conf.h	54	fb4583f09614	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/tkdev_timer.h	74	e80e3d0b82de	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/utk_config_depend.h	76	c125672d51f3	2026-12-23	read	bug hunt, part 15
+arch/aarch64/include/virtio_blk.h	45	8fec164a1d1a	2026-12-23	read	bug hunt, part 15
+arch/aarch64/mc2_smp.c	1018	124a713f7806	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/pci.c	88	0d35b19d109a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/rtl8139.c	389	553dfda679d3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/sign_entropy.c	38	59032d802be1	2026-12-23	read	bug hunt, part 15
+arch/aarch64/sio.c	171	02fe045f4d2f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/smp.c	1823	28709129b345	2026-12-24	read	bug hunt; run_smp2 flake fixed
+arch/aarch64/smp_async.c	353	38cc1422d2ad	2026-12-23	read	bug hunt, part 15
+arch/aarch64/smp_deadlock.c	463	f5ae504728b5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/aarch64/smp_onemind.c	237	f1e47137239f	2026-12-23	read	bug hunt, part 15
+arch/aarch64/smp_prod.c	195	13bddd7ff758	2026-12-23	read	bug hunt, part 15
+arch/aarch64/smp_secwait.c	426	97dd01dc0384	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/aarch64/start.S	356	da2d3b5746ad	2026-12-23	read	bug hunt, part 15
+arch/aarch64/usermain.c	698	66c6666b4ef9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/aarch64/vfs_stub.c	97	810fe0d50793	2026-12-23	read	bug hunt, part 15
+arch/aarch64/virtio_blk.c	406	84374d360447	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ai_job.c	366	c6c90a74f893	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ai_stats.c	54	46a13e59dd27	2026-12-23	read	bug hunt, part 03
+arch/common/ark_claim.c	126	4f19c5b22da5	2026-12-23	read	bug hunt, part 03
+arch/common/ark_crypto.c	438	90a6dd12d7ae	2026-12-23	read	bug hunt, part 03
+arch/common/ark_crypto_selftest.c	101	ba8e64dd2dac	2026-12-23	read	bug hunt, part 03
+arch/common/ark_cust.c	476	5de14de6b885	2026-12-23	read	bug hunt, part 03
+arch/common/ark_depo.c	152	98087b1fe0f3	2026-12-23	read	bug hunt, part 03
+arch/common/ark_heir.c	157	1b79aa8f6f0f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ark_life.c	108	ff9e3fb612c8	2026-12-23	read	bug hunt, part 03
+arch/common/ark_peer.c	383	7684ebebd8ec	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ark_profile.c	367	3ec8c37c7af4	2026-12-23	read	bug hunt, part 03
+arch/common/ark_pub.c	176	ecbd96387c2a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ark_rec.c	2167	b7594bdba68a	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/ark_reshare.c	63	cd16b374fb50	2026-12-23	read	bug hunt, part 03
+arch/common/ark_shamir.c	99	6c8e5547df77	2026-12-23	read	bug hunt, part 03
+arch/common/arkfs.c	1981	b84c8494db0f	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/chat.c	284	cf110d2f5fd0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/compat_arkfs_gap.c	242	a6efc6592a4a	2026-12-23	read	bug hunt, part 04
+arch/common/compat_ota.c	330	d5f81a64b025	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/conscience.c	682	25aff00a6911	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/cradle_net.c	460	f8486d300204	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/degrade.c	349	ba11e5954012	2026-12-23	read	bug hunt, part 04
+arch/common/demo_kdds.c	143	c7d4be13b632	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/dkva.c	1809	565a24c3a73a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/dmn.c	716	44be3c63b743	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/dproc.c	440	939ddfc9a22c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/drpc.c	1254	b410cbd7d434	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/dtr.c	1643	2307c85d0d72	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/dtr_train.c	573	bac492c1fae1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ed25519.c	775	8e9d3465fd99	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/edf.c	267	e96dedaf8a9e	2026-12-23	read	bug hunt, part 05
+arch/common/ga.c	292	58ff14869faa	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/galaxy.c	2399	ae951ea75cbf	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/gen_succession.c	493	0a2c03b58dfb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/genome.c	680	fa4866550e76	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/gossip_learn.c	2505	0358cecdf5a9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/guard.c	331	56082ded766c	2026-12-23	read	bug hunt, part 05
+arch/common/gx_sha1.c	204	8f6605247396	2026-12-23	read	bug hunt, part 05
+arch/common/heal.c	326	94938f6efc10	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/ai_kernel.h	234	88a2f602b9e9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/arch_reboot.h	13	04effbe7a4c9	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_claim.h	64	9feb4e0a70eb	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_crypto.h	60	d2b241175582	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_cust.h	50	6c1bdc935638	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_depo.h	65	19250c24ead1	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_heir.h	68	a65b5a0acef7	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_life.h	77	21031c395163	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_peer.h	50	4db12e277ea5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/ark_profile.h	219	027cc573f4af	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_pub.h	89	19b3595c7075	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/ark_reshare.h	44	dd3bb543b6c8	2026-12-23	read	bug hunt, part 00
+arch/common/include/ark_shamir.h	38	619c3587c4a5	2026-12-23	read	bug hunt, part 00
+arch/common/include/arkfs.h	335	4aa4d34840cb	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/include/chat.h	47	7c7278c8e7fe	2026-12-23	read	bug hunt, part 00
+arch/common/include/compat_ota.h	92	990579e1c6be	2026-12-23	read	bug hunt, part 00
+arch/common/include/conscience.h	226	42d2b903e1d9	2026-12-23	read	bug hunt, part 00
+arch/common/include/degrade.h	101	bfa99860f662	2026-12-23	read	bug hunt, part 00
+arch/common/include/demo_kdds.h	19	2fa2f4284b50	2026-12-23	read	bug hunt, part 00
+arch/common/include/dkva.h	249	4bf4cb609af4	2026-12-23	read	bug hunt, part 00
+arch/common/include/dmn.h	124	3db4592f937d	2026-12-23	read	bug hunt, part 00
+arch/common/include/dproc.h	90	f48bf20618a4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/drpc.h	295	91eef4551a8e	2026-12-23	read	bug hunt, part 00
+arch/common/include/dtr.h	670	fac43a590d26	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/ed25519.h	89	30c8125b2de0	2026-12-23	read	bug hunt, part 00
+arch/common/include/edf.h	74	39478211ac97	2026-12-23	read	bug hunt, part 00
+arch/common/include/elf_loader.h	34	e7f49c66d7ad	2026-12-23	read	bug hunt, part 00
+arch/common/include/fed_id.h	106	83f0dba40e9e	2026-12-23	read	bug hunt, part 00
+arch/common/include/ga.h	76	d306df26513d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/galaxy.h	144	b6898b9ecf3c	2026-12-23	read	bug hunt, part 00
+arch/common/include/gen_succession.h	164	535e09a228f5	2026-12-23	read	bug hunt, part 00
+arch/common/include/genome.h	136	b75fb65359f0	2026-12-23	read	bug hunt, part 00
+arch/common/include/gossip_learn.h	251	362fc4790383	2026-12-23	read	bug hunt, part 00
+arch/common/include/guard.h	79	c2e9764795ad	2026-12-23	read	bug hunt, part 00
+arch/common/include/gx_sha1.h	44	9d51c02d5395	2026-12-23	read	bug hunt, part 00
+arch/common/include/heal.h	96	24bc22e6ed33	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/interocept.h	96	948be6e9459e	2026-12-23	read	bug hunt, part 00
+arch/common/include/kdds.h	319	999acdf56ef4	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/common/include/kloader_task.h	69	f464c1d8af40	2026-12-23	read	bug hunt, part 00
+arch/common/include/lm_consolidate.h	66	fe07a17d9a23	2026-12-23	read	bug hunt, part 00
+arch/common/include/lm_self.h	213	eac0f4347106	2026-12-23	read	bug hunt, part 00
+arch/common/include/lookup.h	118	5e3427ca3a9a	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/cpu_conf.h	10	dfb0078e613c	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/offset.h	92	4cd5ae119f0c	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/profile_depend.h	84	b1f6d7633471	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/stdarg.h	22	9a0518165705	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/str_align_depend.h	14	d5cea3d8b97c	2026-12-23	read	bug hunt, part 00
+arch/common/include/lp64/sysinfo_depend.h	26	b7d97c27cfe0	2026-12-23	read	bug hunt, part 00
+arch/common/include/mem_store.h	104	ef2e67d7fdae	2026-12-23	read	bug hunt, part 00
+arch/common/include/mind_snap.h	86	0f30c6eccfca	2026-12-23	read	bug hunt, part 00
+arch/common/include/modver.h	60	66313b080816	2026-12-23	read	bug hunt, part 00
+arch/common/include/moe.h	252	c7d2004f8e45	2026-12-23	read	bug hunt, part 00
+arch/common/include/netstack.h	219	ea62a3af1f3f	2026-12-23	read	bug hunt, part 00
+arch/common/include/nodemap.h	79	3ce1bbd6f5b9	2026-12-23	read	bug hunt, part 00
+arch/common/include/pci.h	35	995ef6f3ac98	2026-12-23	read	bug hunt, part 00
+arch/common/include/perm.h	38	20f67f855bfd	2026-12-23	read	bug hunt, part 00
+arch/common/include/pfs_block.h	161	f25b61251643	2026-12-23	read	bug hunt, part 00
+arch/common/include/pfs_dag.h	185	b0a19183eb3b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/pfs_repl.h	236	5191652f0f82	2026-12-23	read	bug hunt, part 00
+arch/common/include/pk_node.h	75	43910bfc6bd9	2026-12-23	read	bug hunt, part 00
+arch/common/include/pk_node_row.h	105	64688ba66ece	2026-12-23	read	bug hunt, part 00
+arch/common/include/pk_nosw.h	72	22989f98ff79	2026-12-23	read	bug hunt, part 00
+arch/common/include/placement.h	95	86c2c8872140	2026-12-23	read	bug hunt, part 00
+arch/common/include/pmesh.h	167	8200cc382c1f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/protect.h	154	3a3e9d30a9e8	2026-12-23	read	bug hunt, part 00
+arch/common/include/r3_vocab.h	67	1139d7a45194	2026-12-23	read	bug hunt, part 00
+arch/common/include/raft.h	100	e5b49f129c5a	2026-12-23	read	bug hunt, part 00
+arch/common/include/reflex.h	247	1fae8e1c4799	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/region.h	127	fc9e896be85f	2026-12-23	read	bug hunt, part 00
+arch/common/include/relay_misdeliver.h	60	6cd5a0e1063c	2026-12-23	read	bug hunt, part 00
+arch/common/include/replica.h	166	4596da194dda	2026-12-23	read	bug hunt, part 00
+arch/common/include/retrieval.h	106	5f850c6ba0d4	2026-12-23	read	bug hunt, part 00
+arch/common/include/rtl8139.h	29	bddf184ae782	2026-12-23	read	bug hunt, part 00
+arch/common/include/scaling_cert.h	30	2d16457ce004	2026-12-23	read	bug hunt, part 00
+arch/common/include/self_access.h	104	27be6b6ffebd	2026-12-23	read	bug hunt, part 00
+arch/common/include/sfs.h	113	4f17e7eb2c42	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/sign.h	131	50a0e023e4a2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/spawn.h	75	d2a698a1f0be	2026-12-23	read	bug hunt, part 00
+arch/common/include/spec.h	41	d4392dbcfa9f	2026-12-23	read	bug hunt, part 00
+arch/common/include/ss6_live.h	80	c44460c6f1c2	2026-12-23	read	bug hunt, part 00
+arch/common/include/supernode.h	222	c986cfd81014	2026-12-23	read	bug hunt, part 00
+arch/common/include/swarm_leave.h	22	1aea8c59aed4	2026-12-23	read	bug hunt, part 00
+arch/common/include/swarm_stop.h	55	33616a762199	2026-12-23	read	bug hunt, part 01
+arch/common/include/swim.h	301	76fa7a34ddf7	2026-12-23	read	bug hunt, part 01
+arch/common/include/sxvm.h	101	0733752c8ddf	2026-12-23	read	bug hunt, part 01
+arch/common/include/sxvm_unit.h	56	777b948a1778	2026-12-23	read	bug hunt, part 01
+arch/common/include/tk_conform.h	12	64f728a40e5d	2026-12-23	read	bug hunt, part 01
+arch/common/include/tool_pick.h	17	b1ddb24d5a87	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/ui_api.h	91	d8cf9a6ba771	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/vfs.h	124	d7d503f82174	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/include/vital.h	48	7f66832c58f6	2026-12-23	read	bug hunt, part 01
+arch/common/include/world.h	275	96f2692c8cb9	2026-12-23	read	bug hunt, part 01
+arch/common/interocept.c	398	8bc424b6b008	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/kdds.c	1770	b035cd41b748	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/common/kloader_task.c	511	32de37412bb9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/common/llm/cradle.c	901	93ed41fd1d93	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/dev_capacity.c	236	6a44e90738f4	2026-12-23	read	bug hunt, part 01
+arch/common/llm/dev_capacity.h	141	096f1e088cf3	2026-12-23	read	bug hunt, part 01
+arch/common/llm/dlb.c	372	87cdb6da9aa9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/dlb.h	220	f8c5eae4719d	2026-12-23	read	bug hunt, part 01
+arch/common/llm/dmoe_bank.c	361	f8128b508b97	2026-12-23	read	bug hunt, part 01
+arch/common/llm/dmoe_bank.h	181	2b76a8afed92	2026-12-23	read	bug hunt, part 01
+arch/common/llm/forward.c	523	e526d8ccb28a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/forward.h	159	1b6b701a4d17	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/frontier.c	721	5f25178242c6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/frontier.h	139	58d07416d0d9	2026-12-23	read	bug hunt, part 01
+arch/common/llm/frontier_stub.c	71	6cb6bb99626d	2026-12-23	read	bug hunt, part 01
+arch/common/llm/gguf.c	439	ecfb5ffd8350	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/gguf.h	176	eff1208b3230	2026-12-23	read	bug hunt, part 01
+arch/common/llm/held_indep.c	152	1df2b1a39c33	2026-12-23	read	bug hunt, part 01
+arch/common/llm/held_indep.h	103	8a545780300a	2026-12-23	read	bug hunt, part 01
+arch/common/llm/llm_shell.c	359	98e67bc164ec	2026-12-23	read	bug hunt, part 01
+arch/common/llm/pk_parallel.c	283	b3e347517c14	2026-12-23	read	bug hunt, part 01
+arch/common/llm/pk_parallel.h	120	461a0a6cafb4	2026-12-23	read	bug hunt, part 01
+arch/common/llm/quant.c	164	d6507e1600d8	2026-12-23	read	bug hunt, part 01
+arch/common/llm/quant.h	65	48f557d7f632	2026-12-23	read	bug hunt, part 01
+arch/common/llm/sample.c	224	246c92df856b	2026-12-23	read	bug hunt, part 01
+arch/common/llm/student.c	5297	7c8d0274ed21	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/student.h	1234	41242fb6a59d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/student_shell.c	3423	b9efe4a89b08	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/llm/student_stub.c	104	be50796392b0	2026-12-23	read	bug hunt, part 03
+arch/common/llm/teacher_fixture.h	70	5d05608b0ded	2026-12-23	read	bug hunt, part 03
+arch/common/llm/tok_unicode_data.h	236	81f799614bf8	2026-12-23	read	bug hunt, part 03
+arch/common/llm/tokenizer.c	757	d5c970b37883	2026-12-23	read	bug hunt, part 03
+arch/common/llm/tokenizer.h	117	f1c07e8d09d2	2026-12-23	read	bug hunt, part 03
+arch/common/lm_consolidate.c	897	f24d3f6d63b8	2026-12-23	read	bug hunt, part 06
+arch/common/lm_self.c	1321	4c56b37cd93f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/lookup.c	538	193a6a945ed4	2026-12-23	read	bug hunt, part 06
+arch/common/mem_store.c	398	4e3766a28f45	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/mind_snap.c	308	5726716e938d	2026-12-23	read	bug hunt, part 06
+arch/common/modver.c	149	02d8eba72eed	2026-12-23	read	bug hunt, part 06
+arch/common/moe.c	1848	9ea97ab53965	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/netstack.c	1270	335b1d7a24a2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/perm.c	329	f386851a6968	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/pfs_block.c	1021	31771643f4a8	2026-12-23	read	bug hunt, part 06
+arch/common/pfs_dag.c	1077	ba220c9da14c	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/common/pfs_repl.c	1460	79dae9f9f582	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/pipeline.c	146	57eb85fdf509	2026-12-23	read	bug hunt, part 07
+arch/common/placement.c	302	63e5d46bf92e	2026-12-23	read	bug hunt, part 07
+arch/common/pmesh.c	765	ac091ae689d1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/protect.c	996	94e93a34f59f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/r3_incontext.c	10901	1b1e62c0f941	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/common/r3_vocab.c	140	9f35da2e1b1e	2026-12-23	read	bug hunt, part 09
+arch/common/raft.c	454	8f8334783499	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/common/reflex.c	1040	ce2cbeaa234e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/region.c	769	f672e1cb672c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/replica.c	507	9db0327e8cc8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/retrieval.c	280	ea45dfeb9d7f	2026-12-23	read	bug hunt, part 09
+arch/common/rx_bounds_test.c	254	a7da762ba920	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/scaling_cert.c	910	2d14fb9fffb9	2026-12-23	read	bug hunt, part 09
+arch/common/self_access.c	309	b75e4f5204ac	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/sfs.c	566	56d1dbb8276e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/sign.c	535	1309b5edc225	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/spawn.c	283	ad60f8586556	2026-12-23	read	bug hunt, part 09
+arch/common/spec.c	522	01ea8a075a77	2026-12-23	read	bug hunt, part 09
+arch/common/ss6_live.c	349	b849be7ac7b1	2026-12-23	read	bug hunt, part 09
+arch/common/supernode.c	1274	949d20b3a2cf	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/swarm_leave.c	244	9b9532b24757	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/swarm_stop.c	772	323f909584a7	2026-12-23	read	bug hunt, part 09
+arch/common/swim.c	4725	65cde125f7e1	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/sxvm.c	488	f1ffcef61dbb	2026-12-23	read	bug hunt, part 10
+arch/common/sxvm_unit.c	112	348f7fc81db2	2026-12-23	read	bug hunt, part 10
+arch/common/tcb_churn.c	190	6f665780438f	2026-12-23	read	bug hunt, part 10
+arch/common/tensor.c	185	8a251df7d67a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/tk_conform.c	1203	f33056a1d5e7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/tool_pick.c	388	1b6a191e97d9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/ui_api.c	276	fb535598c861	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/vital.c	149	69955cc8cd74	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/web/galaxy.html	3189	1cc1286929b3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/common/web/manifesto_langs.mk	68	a1acf69bee08	2026-12-23	read	bug hunt, part 03
+arch/common/world.c	1135	a9e139c7c763	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/.gitignore	6	c67dc16cfaad	2026-12-23	read	bug hunt, build files
+arch/linux/aarch64/.gitignore	3	b1228b9fd8f9	2026-12-23	read	bug hunt, build files
+arch/linux/aarch64/arch_reboot.c	16	c8fed3f8c570	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/ctx_switch.S	58	6ba38598603a	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/fault.c	83	a55d2b9bc523	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/galaxy_posix.c	145	5466a7a4324e	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/include/cpu_insn.h	84	faa5f18fe649	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/include/cpu_status.h	70	6b60b2a559f8	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/include/syslib_depend.h	49	1ddcfb8f5e85	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/include/tkdev_timer.h	33	895a4799a411	2026-12-23	read	bug hunt, part 11
+arch/linux/aarch64/net_dispatch.c	737	4ce580846388	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/net_lan.c	594	2c0138ff1bb6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/net_relay.c	1609	99345b55e7d3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/net_relay_tcp.c	865	894d775f137b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/net_unix.c	115	a9caa3cc2c83	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/pci.c	22	152cda84d50e	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/pk_text_begin.c	14	7a25f782f1c2	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/pk_text_end.c	9	ed2d74dd9179	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/preempt.c	497	35dabddc05ee	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/rtl8139.c	90	640ff5b714dd	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/sio.c	284	b1db5aa82a7c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/supernode_autopromote.c	404	bfc50c9fc9ae	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/aarch64/time.c	52	d803c0c44846	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/trampoline.S	38	48be8d83bdcf	2026-12-23	read	bug hunt, part 12
+arch/linux/aarch64/usermain.c	1835	b946687f6c0b	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/linux/aarch64/vfs_stub.c	40	9545aa864a14	2026-12-23	read	bug hunt, part 12
+arch/linux/console_ring.c	50	4d6eb4a85ffe	2026-12-23	read	bug hunt, part 12
+arch/linux/include/arch_ctx.h	50	0e3c7c506f03	2026-12-23	read	bug hunt, part 12
+arch/linux/include/arch_preempt.h	59	23e6308925c7	2026-12-23	read	bug hunt, part 12
+arch/linux/include/arch_time.h	37	9c7e1dd7fae9	2026-12-23	read	bug hunt, part 12
+arch/linux/include/selfc.h	51	adb1f2de6673	2026-12-23	read	bug hunt, part 12
+arch/linux/include/selfc_proc.h	124	001391dc6805	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/include/utk_config_depend.h	88	4c45c6630512	2026-12-23	read	bug hunt, part 12
+arch/linux/node_id.c	248	c00b8f57fc0a	2026-12-23	read	bug hunt, part 12
+arch/linux/node_ident.c	294	ce1df2629acd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/pfs_ark.c	452	0043fd55e3d1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/linux/pfs_durable.c	444	ee7911859858	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/pool_preempt.c	1305	6aedd70014c4	2026-12-23	read	bug hunt, part 12
+arch/linux/selfc.c	2254	e652cf43d6f5	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/linux/selfc_proc.c	1011	42ec84e0232f	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/linux/sign_entropy.c	55	89f5c5fb2e83	2026-12-23	read	bug hunt, part 13
+arch/linux/test_node_id.c	88	c8e8c3d57251	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/arch_reboot.c	16	c8fed3f8c570	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/ctx_switch.S	55	c4f4e3eaf283	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/fault.c	74	a15a9c82be6b	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/galaxy_posix.c	145	5466a7a4324e	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/include/cpu_insn.h	82	099cf068c6f8	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/cpu_status.h	65	6a9cdb723ce2	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/cpu_task.h	78	3ebedd0cdd8c	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/machine_depend.h	20	a33aac16cdcd	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/sysdef_depend.h	20	fd6d92869dbb	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/syslib_depend.h	47	110920baae44	2026-12-23	read	bug hunt, part 10
+arch/linux/x86_64/include/tkdev_timer.h	33	895a4799a411	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/net_dispatch.c	737	a89d8ca02151	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/net_lan.c	594	c16e90f8838c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/net_relay.c	1609	c92ea86ecd0d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/net_relay_tcp.c	865	0a65e0ea646a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/net_unix.c	115	a9caa3cc2c83	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/pci.c	22	152cda84d50e	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/pk_text_begin.c	17	b10001059b04	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/pk_text_end.c	9	c203df37f67f	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/preempt.c	471	89c03e8b0982	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/rtl8139.c	137	9d603a00df43	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/sio.c	273	26fdf7f936dc	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/supernode_autopromote.c	404	040482b802f6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/test_net_lan.c	230	9a0ad6245d7f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/linux/x86_64/time.c	52	d803c0c44846	2026-12-23	read	bug hunt, copy of a read file
+arch/linux/x86_64/trampoline.S	51	45d5921eb4fe	2026-12-23	read	bug hunt, part 11
+arch/linux/x86_64/usermain.c	1815	a7af766f492e	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/linux/x86_64/vfs_stub.c	40	9545aa864a14	2026-12-23	read	bug hunt, copy of a read file
+arch/windows/x86_64/arch_reboot.c	16	bc5223e0a46c	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/arpa/inet.h	2	85edca49181a	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/netdb.h	3	564b228875e2	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/netinet/in.h	2	427ad361183f	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/poll.h	3	becb06913e28	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/sys/mman.h	30	a5d39fd6c2fd	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/sys/socket.h	3	9678b8886efb	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/compat/win_net.h	127	f3e292599fbf	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/windows/x86_64/fault.c	42	09a0062af72b	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/net_win.c	49	0ca131406e06	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/pool_preempt_stub.c	27	492acffcd710	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/selfc_stub.c	42	60e58573e504	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/sio.c	194	431d3a178d50	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/time.c	43	c731b94278ab	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/win_mmap.c	65	4a98959c8928	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/win_predef.h	32	67f213d103c4	2026-12-23	read	bug hunt, part 16
+arch/windows/x86_64/win_prim.c	100	feb2c65d00ee	2026-12-23	read	bug hunt, part 16
+arch/x86/.gitignore	3	6bea844b3130	2026-12-23	read	bug hunt, build files
+arch/x86/arch_reboot.c	17	cbe330b35d0d	2026-12-23	read	bug hunt, part 13
+arch/x86/ark_bdev.c	208	06cd03211b3c	2026-12-23	read	bug hunt, part 13
+arch/x86/blk_ssy.c	90	3dbef7c31964	2026-12-23	read	bug hunt, part 13
+arch/x86/elf_loader.c	400	7f11f7d99354	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/fat32.c	1253	7656e927b3d5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/fpu.c	108	902d438cbd07	2026-12-23	read	bug hunt, part 13
+arch/x86/fs_ssy.c	263	4f807dcec621	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/gdt_user.c	240	8e29ed84ca84	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/ide.c	259	f300b8427d19	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/include/ark_bdev.h	41	73096e697d14	2026-12-23	read	bug hunt, part 13
+arch/x86/include/blk_ssy.h	48	6b8e71ded0e5	2026-12-23	read	bug hunt, part 13
+arch/x86/include/cpu_conf.h	16	a3aa2a87ddc3	2026-12-23	read	bug hunt, part 13
+arch/x86/include/cpu_insn.h	108	3891a1c3e7d8	2026-12-23	read	bug hunt, part 13
+arch/x86/include/cpu_status.h	82	a675207fe775	2026-12-23	read	bug hunt, part 13
+arch/x86/include/cpu_task.h	90	a725e37e7fab	2026-12-23	read	bug hunt, part 13
+arch/x86/include/cpudef.h	43	6d4f1eba7eef	2026-12-23	read	bug hunt, part 13
+arch/x86/include/fat32.h	81	2146a96e72a0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/include/fpu.h	25	0d1bb104b4f7	2026-12-23	read	bug hunt, part 13
+arch/x86/include/fs_ssy.h	30	713cde864176	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/include/gdt_user.h	62	3abe08acde56	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/include/ide.h	58	29e729d4f164	2026-12-23	read	bug hunt, part 13
+arch/x86/include/keyboard.h	23	75118185ff99	2026-12-23	read	bug hunt, part 13
+arch/x86/include/machine_depend.h	15	f7a5aea6b446	2026-12-23	read	bug hunt, part 13
+arch/x86/include/net_ssy.h	29	3670d530a2fe	2026-12-23	read	bug hunt, part 13
+arch/x86/include/offset.h	70	6000c2d2948f	2026-12-23	read	bug hunt, part 13
+arch/x86/include/p_syscall.h	593	eddb3e9aca72	2026-12-23	read	bug hunt, part 13
+arch/x86/include/paging.h	88	89de9e18ccfb	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/include/persist.h	83	f15243433f82	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/include/profile_depend.h	85	fafdded78193	2026-12-23	read	bug hunt, part 13
+arch/x86/include/stdarg.h	15	29d53f6dd1b8	2026-12-23	read	bug hunt, part 13
+arch/x86/include/str_align_depend.h	16	11d0616bbb81	2026-12-23	read	bug hunt, part 13
+arch/x86/include/sysdef_depend.h	39	fddca81a9825	2026-12-23	read	bug hunt, part 13
+arch/x86/include/sysinfo_depend.h	29	3b24e0cd70a5	2026-12-23	read	bug hunt, part 13
+arch/x86/include/syslib_depend.h	61	900c089085f4	2026-12-23	read	bug hunt, part 13
+arch/x86/include/tkdev_conf.h	34	6223dead3564	2026-12-23	read	bug hunt, part 13
+arch/x86/include/tkdev_timer.h	92	55d356a5bb8c	2026-12-23	read	bug hunt, part 13
+arch/x86/include/user_obj.h	57	95d8f2c9a5de	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/include/user_range.h	63	837af119110f	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/include/userspace.h	29	5776b261d58b	2026-12-23	read	bug hunt, part 13
+arch/x86/include/utk_config.h	22	d4542945868d	2026-12-23	read	bug hunt, part 13
+arch/x86/include/utk_config_depend.h	80	eacf93949f8b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/include/vga.h	34	1d51192fa767	2026-12-23	read	bug hunt, part 13
+arch/x86/keyboard.c	119	9cf780dabe01	2026-12-23	read	bug hunt, part 13
+arch/x86/kserve.c	169	adb7f69f51c3	2026-12-23	read	bug hunt, part 13
+arch/x86/net_ssy.c	357	8182aeb1f8ed	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/paging.c	371	2ef25cf2d08f	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/pci.c	91	dbe3aad96bae	2026-12-23	read	bug hunt, part 13
+arch/x86/persist.c	500	364817107f7f	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/x86/rtl8139.c	438	f3a62427815a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/selftest.c	624	fd4d01dba9c9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/shell.c	3191	122693c588fd	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/sign_entropy.c	72	1d2e56af6a87	2026-12-23	read	bug hunt, part 14
+arch/x86/sio.c	88	61a1dbd4d1d3	2026-12-23	read	bug hunt, part 14
+arch/x86/syscall.c	2168	745acf7ccdcf	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/kernel.ls	29	19e9c72e88f3	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/lowCall32.c	144	29ef7774bb94	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/lowCall32.h	40	59bd770b356c	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/lowCall32.s	364	1bfcf28c01b1	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/main.c	240	6b68c4f7cff7	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/main.s	288	2e54e022a734	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/makefile	16	326beb86fc47	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/protectmode.h	6	fbf19a1497d1	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/vector.c	241	5bcc49b48472	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/Kernel/vector.h	13	99fb61594752	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/32mode.c	66	9983081d4818	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/32mode.h	12	7c265f0c3a73	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/SEGLS.ls	9	48fd755e1f37	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/PINoC/boot/biosCall16.c	83	e109ae3462c6	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/biosCall16.h	9	c68529e3368b	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/bootld.c	113	e3734b01f9f9	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/bootld.s	47	9215d43b0ff5	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/bootsct.c	38	556631fa61aa	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/bootsct.s	32	72325ad929fc	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/lowCall16.c	241	9e4651b35a70	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/lowCall16.h	11	4642c6bb3599	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/makefile	54	aeac1f0669d5	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/PINoC/boot/realmode.h	6	f6de7a35fce1	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/PINoC/boot/tmp	200	a926c3e85f41	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/common/SEGLS.ls	9	48fd755e1f37	2026-12-23	read	bug hunt, build files
+arch/x86/tryos/pinoc_x86/common/global.h	69	05a62ad5106d	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/common/typedef.h	77	a35046059768	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/lib/stdio.h	14	f2d1b72cf74f	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/lib/string.h	32	bf1deee7d85e	2026-12-23	read	bug hunt, part 14
+arch/x86/tryos/pinoc_x86/lib/typedef_c.h	32	24dd2cf5ccc2	2026-12-23	read	bug hunt, part 14
+arch/x86/user_obj.c	412	1eeca8344845	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+arch/x86/usermain.c	336	96291d0d32b7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/userspace.c	81	1468a7b27e5c	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+arch/x86/vfs.c	244	5e4593da1bff	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+arch/x86/vga.c	114	48e5009862ae	2026-12-23	read	bug hunt, part 14
+boot/.gitignore	3	dbc2af2b81d5	2026-12-23	read	bug hunt, build files
+boot/aarch64/Makefile	788	b803bdec1547	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/aarch64/linker.ld	92	902ae3c8d9b1	2026-12-23	read	bug hunt, part 16
+boot/aarch64/linker.rpi3.ld	74	2616dfb6bbb7	2026-12-23	read	bug hunt, part 16
+boot/aarch64/main_mtk3.c	454	6fce261d02a7	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+boot/linux/.gitignore	5	3f18859ea061	2026-12-23	read	bug hunt, build files
+boot/linux/Makefile	500	3792d2c61474	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/linux/main_mtk3.c	62	56d9191a4d0e	2026-12-23	read	bug hunt, part 16
+boot/linux/so_node.c	49	04f12caac443	2026-12-23	read	bug hunt, part 16
+boot/linux/test_so_load.c	70	05a0eb2391b7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/linux/test_so_load_relay.c	112	b71b49d33119	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/linux_x86_64/Makefile	391	a97146f6e040	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/linux_x86_64/main_mtk3.c	59	05cf89f9fb45	2026-12-23	read	bug hunt, part 16
+boot/windows/.gitignore	6	1a1e5381d47b	2026-12-23	read	bug hunt, build files
+boot/windows/x86_64/Makefile	355	1ad4f4cea40d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/windows/x86_64/main_win.c	56	264d133a547e	2026-12-23	read	bug hunt, part 16
+boot/x86/.gdbinit	34	2af1f65c206d	2026-12-23	read	bug hunt, build files
+boot/x86/.gitignore	10	27023b5aefa6	2026-12-23	read	bug hunt, build files
+boot/x86/Makefile	581	ad77151308da	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/idt.c	356	4886a7f2ce6b	2026-12-23	read	bug hunt, part 14
+boot/x86/idt.h	98	5e09f6eeb5b2	2026-12-23	read	bug hunt, part 14
+boot/x86/isr.S	468	0be5d94fe201	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/isr_complex.S	107	11227d20d9a4	2026-12-23	read	bug hunt, part 14
+boot/x86/kernel.ld	55	6dc9fcc4f26c	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+boot/x86/kl_fat32.c	298	cb44a70f6abb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/kl_fat32.h	26	e9be3352f6cb	2026-12-23	read	bug hunt, part 14
+boot/x86/kl_main.c	165	512d882ee7eb	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+boot/x86/kl_net.c	715	36ce45181bb7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/kl_net.h	60	2697a9609db1	2026-12-23	read	bug hunt, part 14
+boot/x86/kloader.ld	20	90c41f636290	2026-12-23	read	bug hunt, part 14
+boot/x86/kloader_start.S	80	7f62a5c7e821	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+boot/x86/linker.ld	45	617444a184bb	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+boot/x86/main_mtk3.c	103	850ce87eee72	2026-12-23	read	bug hunt, part 14
+boot/x86/memory.c	216	530ba9559a75	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+boot/x86/memory.h	84	274bf0d54680	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+boot/x86/pic.c	61	abb7ee878c6a	2026-12-23	read	bug hunt, part 14
+boot/x86/pic.h	37	c1fbf1bb1282	2026-12-23	read	bug hunt, part 14
+boot/x86/start.S	334	d521a3255c10	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+boot/x86/start_failed64.S	331	7480e02d2fd4	2026-12-23	read	bug hunt, part 14
+boot/x86/start_old.S	170	aa3806e35cc8	2026-12-23	read	bug hunt, part 14
+boot/x86/start_old_full64.S	315	9590fa4f579b	2026-12-23	read	bug hunt, part 14
+boot/x86/test_all.exp	218	0c3ce222077c	2026-12-23	read	bug hunt, build files
+boot/x86/test_raft.exp	157	317b64fbbbb6	2026-12-23	read	bug hunt, build files
+boot/x86/timer.c	26	8bbdb79b1b80	2026-12-23	read	bug hunt, part 15
+boot/x86/timer.h	13	a7dc5b38390d	2026-12-23	read	bug hunt, part 15
+boot/x86/user_hello/demo.c	196	ffb0b0e972e1	2026-12-23	read	bug hunt, part 15
+boot/x86/user_hello/hello.c	75	b2ee120b98ac	2026-12-23	read	bug hunt, part 15
+boot/x86/user_hello/test_all.c	715	56bf53d27448	2026-12-23	read	bug hunt, part 15
+docs/_config.yml	5	b822a4c51ab1	2026-12-23	read	bug hunt, part 33
+docs/index.html	1237	8825f965ee62	2026-12-24	read	bug hunt; last small fixes
+docs/sitemap.xml	15	b0590579914b	2026-12-23	read	bug hunt, part 33
+include/kernel/pinok/interrupt.h	43	e1e3583b9b71	2026-12-23	read	bug hunt, part 22
+include/kernel/pinok/intr.h	27	472b3f0e6d93	2026-12-23	read	bug hunt, part 22
+include/lib/libc/ctype.h	19	f01f8308028c	2026-12-23	read	bug hunt, part 22
+include/lib/libc/errno.h	40	6b770875e2fa	2026-12-23	read	bug hunt, part 22
+include/lib/libc/float.h	36	130a909d1af1	2026-12-23	read	bug hunt, part 22
+include/lib/libc/limits.h	40	f5bfc62d4eb3	2026-12-23	read	bug hunt, part 22
+include/lib/libc/locale.h	34	08cb9879973c	2026-12-23	read	bug hunt, part 22
+include/lib/libc/math.h	50	56c02f85b9c8	2026-12-23	read	bug hunt, part 22
+include/lib/libc/setjmp.h	10	4074b42844db	2026-12-23	read	bug hunt, part 22
+include/lib/libc/signal.h	25	1ccf6d813e00	2026-12-23	read	bug hunt, part 22
+include/lib/libc/stdarg.h	11	bec97d86ef97	2026-12-23	read	bug hunt, part 22
+include/lib/libc/stddef.h	47	eb3bf7283ffa	2026-12-23	read	bug hunt, part 22
+include/lib/libc/stdio.h	5	892b04ffd443	2026-12-23	read	bug hunt, part 22
+include/lib/libc/stdlib.h	44	8b42f6dafcbe	2026-12-23	read	bug hunt, part 22
+include/lib/libc/string.h	29	047e3e93b602	2026-12-23	read	bug hunt, part 22
+include/lib/libc/time.h	33	d2b9ba8478f0	2026-12-23	read	bug hunt, part 22
+include/lib/libfunc/func.h	9	b24073189abc	2026-12-23	read	bug hunt, part 22
+include/stddef.h	17	a453164dabde	2026-12-23	read	bug hunt, part 22
+include/stdint.h	13	f7a554374b90	2026-12-23	read	bug hunt, part 22
+include/typedef.h	120	78456eb5e84a	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/config/config.h	301	2dd644d60706	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/config/config_device.h	33	4d92a255713a	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/config/config_func.h	158	aaa28b8d16ad	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/config/config_tm.h	40	1d0a8894c67e	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/etc/linker/iote_m367/tkernel_map.ld	72	a30282f54bbd	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/etc/linker/iote_rx231/tkernel_map.ld	139	b09d1f8d3ba6	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/etc/linker/iote_rza2m/tkernel_map.ld	107	2657c0ff7540	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/etc/linker/iote_rza2m/tkernel_rom_map.ld	115	61b047838892	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/etc/linker/iote_stm32l4/tkernel_map.ld	69	ce7e7ab5830a	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/compat/stdtype.h	26	d0182679cb71	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/compat/syscall.h	22	b8c46c40f828	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/compat/typedef.h	33	10f746b7f13e	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/inittask.h	57	ff087dde896b	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/knldef.h	240	9ae10ec59364	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/machine.h	110	de06ca58c092	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/profile.h	114	3b9e6c15168a	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/queue.h	135	d1b8e1dc18fd	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdef.h	31	7a64502ffc68	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/aarch64_virt/machine.h	51	1cec989000c8	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/aarch64_virt/profile.h	61	ca99b7d2bada	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/aarch64_virt/sysdef.h	70	87a6c06af1fa	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7a/machine.h	40	7461adeebb23	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7a/profile.h	70	53e8b9a19251	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7a/sysdef.h	227	7d231b1fb19e	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7m/machine.h	39	16708f5fb5e3	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7m/profile.h	77	e7347940bdb2	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/armv7m/sysdef.h	167	fcbdcda8cb8e	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/rxv2/machine.h	39	2975d49ad3eb	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/rxv2/profile.h	82	cfb9f5f8a199	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/core/rxv2/sysdef.h	93	2e8a66f0fd5d	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx231/machine.h	36	6595ac6d12e3	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx231/profile.h	50	508e8ec13048	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx231/sysdef.h	372	c58d23443817	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx65n/machine.h	36	37a7c3a9122c	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx65n/profile.h	48	521da4e63dbc	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rx65n/sysdef.h	507	cb7218f6eba0	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rza2m/machine.h	36	afe20f348d44	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rza2m/profile.h	46	edd946d5caaf	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/rza2m/sysdef.h	408	9360784b1f0e	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32h7/machine.h	36	d2889782d1d6	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32h7/profile.h	49	64bc121b6d4d	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32h7/sysdef.h	494	f6a68453c1ef	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32l4/machine.h	36	abf9d3b101a2	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32l4/profile.h	49	03859405a395	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/stm32l4/sysdef.h	505	a89d204695a5	2026-12-23	read	bug hunt, part 17
+kernel/mtkernel3/include/sys/sysdepend/cpu/tx03_m367/machine.h	36	6c7616018080	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/cpu/tx03_m367/profile.h	49	3f99f87ff79d	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/cpu/tx03_m367/sysdef.h	258	371b185142e7	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_m367/machine.h	45	d6fb75e6e6c7	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_m367/profile.h	39	7cd23cfba65d	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_m367/sysdef.h	35	59c4a26cd698	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rx231/machine.h	44	de8a01c856de	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rx231/profile.h	39	87b22710a774	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rx231/sysdef.h	35	b964af60244c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rza2m/machine.h	45	b9c93a7736d9	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rza2m/profile.h	39	d04ce6d9c0e0	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_rza2m/sysdef.h	35	0f149b629b0a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_stm32l4/machine.h	46	511fda8aab3b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_stm32l4/profile.h	39	c77cf37333a2	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/iote_stm32l4/sysdef.h	58	e42b044597fd	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_aarch64/machine.h	63	7f8ebbc66aca	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_aarch64/profile.h	61	e4b57848e678	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_aarch64/sysdef.h	69	3788ddbdd8d5	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_x86_64/machine.h	62	e2dbae5a6952	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_x86_64/profile.h	61	ec4d8ee6404e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/linux_x86_64/sysdef.h	69	a8cfebe0af50	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/windows_x86_64/machine.h	67	fefcf18516e9	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/windows_x86_64/profile.h	60	603bdffdba9e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/windows_x86_64/sysdef.h	68	92977ca28f5c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/x86_pc/machine.h	75	641273d6723f	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/x86_pc/profile.h	61	92b16305c38b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/sys/sysdepend/x86_pc/sysdef.h	67	c42ca0a1e31c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/cpudef.h	29	288eb0bf790d	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/dbgspt.h	297	93c5226fd6ac	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/device.h	29	46d56c7dcddd	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/errno.h	112	b82eaf678325	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/syscall.h	824	fe068226ecc0	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/aarch64_virt/cpudef.h	47	cb28fd992dd4	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/aarch64_virt/dbgspt.h	25	634d52c58a49	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/aarch64_virt/syslib.h	59	51fda5566b2e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7a/cpudef.h	71	3b8453b541b1	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7a/dbgspt.h	31	572e3c0cf6da	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7a/syslib.h	41	123285a90b92	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7m/cpudef.h	71	bfc9dbdf2db2	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7m/dbgspt.h	31	46d919e69d80	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/armv7m/syslib.h	66	c36792313777	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/rxv2/cpudef.h	95	2b6f673952ad	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/rxv2/dbgspt.h	30	ac0d62d23e15	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/core/rxv2/syslib.h	51	e62fa7744766	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/rx231/syslib.h	68	4ca7cc46c5c8	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/rx65n/syslib.h	88	b40b4fe66537	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/rza2m/syslib.h	97	4d6505744da2	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/stm32h7/syslib.h	78	c881f26e7f2a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/stm32l4/syslib.h	78	bc2fc461bc9b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/cpu/tx03_m367/syslib.h	88	fc0cae463afb	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_m367/cpudef.h	24	75438787b458	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_m367/dbgspt.h	25	f079cfa3a13c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_m367/syslib.h	25	168f32ab3b7b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rx231/cpudef.h	25	41725785bb47	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rx231/dbgspt.h	25	318bfd99bc1a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rx231/syslib.h	25	1da22e535972	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rza2m/cpudef.h	25	ce6976a9e02a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rza2m/dbgspt.h	25	c392cb8d3330	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_rza2m/syslib.h	25	ec25218d0670	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_stm32l4/cpudef.h	25	ea6ff9ef2c40	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_stm32l4/dbgspt.h	25	2e5d17192631	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/iote_stm32l4/syslib.h	25	6120204716b8	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_aarch64/cpudef.h	47	43741e27c32a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_aarch64/dbgspt.h	25	500896405831	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_aarch64/syslib.h	58	765dfe50d8a0	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_x86_64/cpudef.h	47	92bff133ba77	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_x86_64/dbgspt.h	25	7711b93049d6	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/linux_x86_64/syslib.h	58	92c5e24f5d04	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/windows_x86_64/cpudef.h	47	f25aa15f57c8	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/windows_x86_64/dbgspt.h	25	b44988aecea7	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/windows_x86_64/syslib.h	58	a8501a594004	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/x86_pc/cpudef.h	46	83f7e92dddd3	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/x86_pc/dbgspt.h	25	b66232796c5e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/sysdepend/x86_pc/syslib.h	56	b26dc7a44698	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/syslib.h	189	933aa1968054	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/tkernel.h	60	164ff60837a6	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tk/typedef.h	133	9fb4d93b88e2	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/include/tm/tmonitor.h	41	3f67e5add18e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/inittask/inittask.c	169	f730a4d5b71d	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/knlinc/kernel.h	309	bd9b4cd4ac89	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/knlinc/limits.h	57	e390bcc267e4	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/knlinc/longlong.h	89	03241c7370f2	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/knlinc/tstdlib.h	45	554782517422	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_cntl.c	110	ba42864eba17	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_status.h	149	5d0212e96677	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/cpu_task.h	99	19d0cd599f58	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/devinit.c	47	2251f7d3e51b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/hw_setting.c	67	a82c25876609	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/interrupt.c	117	bec608df4916	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/offset.h	37	b2062144731a	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/power_save.c	36	2615e5796016	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/sys_timer.h	105	2aab42eed96e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/sysdepend/aarch64_virt/sysdepend.h	51	9bf4a3366d3c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/cpu_cntl.c	183	eb956b44bb93	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/cpu_status.h	139	0ffbcf018e00	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/cpu_task.h	107	75ebd6d7c93c	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/dispatch.S	148	f45684dfe398	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/exc_entry.S	324	84ac807c71d4	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/exc_hdl.c	98	5e43027662af	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/int_asm.S	130	9856900276cb	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/interrupt.c	142	0207a79956cd	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/offset.h	40	ecdc55604053	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/reset_hdl.S	216	3e5868672f13	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/reset_main.c	96	23c2d0df443b	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/sys_timer.h	95	206e782a4d2e	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/sysdepend.h	65	053d82c2aa74	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7a/vector_tbl.S	49	012423bccd90	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/cpu_cntl.c	197	75a1a630b0ef	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/cpu_status.h	118	93f4a70aa848	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/cpu_task.h	116	cbd747f8e1a4	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/dispatch.S	169	5913f0ee41ec	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/exc_hdr.c	134	b2935104fab5	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/interrupt.c	113	38bd6ac1b564	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/offset.h	33	89b92619717d	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/reset_hdl.c	119	03fe0e539447	2026-12-23	read	bug hunt, part 18
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/sys_timer.h	108	aaf0e6b3e8b5	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/armv7m/sysdepend.h	87	09e365f1f66a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/cpu_cntl.c	201	556b59f67c2f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/cpu_status.h	119	2c4666148a49	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/cpu_task.h	99	664430ab54b2	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/dispatch.S	174	7dd5137d698b	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/exc_hdr.c	91	b021ab13f55a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/int_asm.S	132	998d6986cca7	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/interrupt.c	98	e7902986481f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/offset.h	34	ce31ce3ffc6b	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/reset_hdl.S	52	70b9fa59113a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/reset_main.c	112	823e1244fccc	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/sys_timer.h	109	384d03cf6cb1	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/sysdepend.h	71	16eecc5ebdad	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/core/rxv2/vector_tbl.c	75	49016349b821	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/cpu_status.h	23	8d5a5418e8bb	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/cpu_task.h	24	2c87eec7ee4a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/hllint_ent.S	298	f87f2f5c64a8	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/hllint_ent.h	287	9404deaa23f9	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/hllint_tbl.c	289	909adb4ee573	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/intvect_tbl.c	291	fb7c867893f8	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/sys_timer.h	23	7963da20faa2	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx231/sysdepend.h	35	9c6fe865bb6a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/cpu_status.h	23	a927cc74578a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/cpu_task.h	24	552a002e7a8c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/group_int.c	94	9416212a747a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/hllint_ent.S	298	63160b4b830c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/hllint_ent.h	287	dc42e97bd451	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/hllint_tbl.c	289	391163f08b7e	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/intvect_tbl.c	291	1842305280db	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/sys_timer.h	23	81b89f0e3d4e	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rx65n/sysdepend.h	50	d1672f18abe4	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/cpu_status.h	23	8d5ef2eda818	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/cpu_task.h	24	d2c900b1e260	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/sf_boot.S	125	b9fede85d416	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/sys_timer.h	23	c2881e2439f9	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/sysdepend.h	23	86bc937b5673	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/rza2m/ttb_ini.c	48	5f07ffeb6dad	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32h7/cpu_status.h	23	61f600af758a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32h7/cpu_task.h	24	9a0b2066ea09	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32h7/sys_timer.h	23	679d9bc0e8e1	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32h7/sysdepend.h	23	7f3b35febc1f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32h7/vector_tbl.c	243	48cdb54775d1	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32l4/cpu_status.h	23	ffa6e08dc208	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32l4/cpu_task.h	24	6f6c207a9255	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32l4/sys_timer.h	23	01f7e84fa10a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32l4/sysdepend.h	23	f87adcf04c62	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/stm32l4/vector_tbl.c	134	a78e7f831bac	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/tx03_m367/cpu_status.h	23	24079b35ce9a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/tx03_m367/cpu_task.h	24	013c95d8db1c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/tx03_m367/sys_timer.h	23	9cd0fc370cfb	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/tx03_m367/sysdepend.h	29	717c47ab2136	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu/tx03_m367/vector_tbl.c	181	a85d8fdd9e56	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu_status.h	27	6e7967d6736f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/cpu_task.h	27	5d9e13df7fa9	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/cpu_clock.c	100	9fc6abcb1efe	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/cpu_status.h	23	b290e4dd614c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/cpu_task.h	23	1fcff2c1a56f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/devinit.c	90	a218f7a726a1	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/hw_setting.c	152	713081c06514	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/power_save.c	41	8fe95b697d2c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/sys_timer.h	23	c43342ed7d9f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_m367/sysdepend.h	24	26d47c2c830d	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/cpu_clock.c	67	9dce00315dd6	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/cpu_status.h	23	2b31bf0765f3	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/cpu_task.h	23	1d89c088ff11	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/devinit.c	87	d5c1d6fa1d0a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/hw_setting.c	167	138402f8b506	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/power_save.c	41	2d6d757d6d3f	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/sys_timer.h	23	46cb4e6cf289	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rx231/sysdepend.h	29	0de286a42112	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/cpu_clock.c	52	26ec28162684	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/cpu_status.h	23	c072cbe740d5	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/cpu_task.h	23	30a9c445a218	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/devinit.c	87	f13f36a3fa54	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/hw_setting.c	192	aa2d0384c880	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/power_save.c	42	3d3a2b051f68	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/sys_timer.h	23	7590e6d39318	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_rza2m/sysdepend.h	30	2fe4b9592833	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/cpu_clock.c	98	9801b88e1e44	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/cpu_status.h	23	2ddc71e44e7c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/cpu_task.h	23	03c757e1529c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/devinit.c	88	e731014ded27	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/hw_setting.c	190	a122aa95baf3	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/power_save.c	42	96feccfccbb4	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/sys_timer.h	23	8993b51b3840	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/iote_stm32l4/sysdepend.h	46	f9e349ade422	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/cpu_cntl.c	94	4c09f9cb35fd	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/cpu_status.h	112	25f84a49f3c0	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/cpu_task.h	101	26598dae29b3	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/devinit.c	47	50aea2af2a51	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/dispatch.S	283	f2f7322ec7c9	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/hw_setting.c	90	179ed4fc167e	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/interrupt.c	56	e19432aa0d98	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/offset.h	43	bf6a3f8d0214	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/power_save.c	36	0ed858fec2af	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/sys_timer.h	75	0aa07b3b9f8e	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_aarch64/sysdepend.h	51	0b03fedefdbc	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/cpu_cntl.c	93	aca1802e3313	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/cpu_status.h	112	044872c6d92b	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/cpu_task.h	102	8fa2206563ad	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/devinit.c	47	4047c76dcc91	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/dispatch.S	245	e255838a5fd6	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/hw_setting.c	90	09dd1d22025a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/interrupt.c	56	5fafd4bd4bde	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/offset.h	44	d38c66d98ef5	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/power_save.c	36	d44a69ca382c	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/sys_timer.h	75	296ce51934a9	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/linux_x86_64/sysdepend.h	51	7aa7c5099d55	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/sys_msg.h	30	ec68b31dcbeb	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/sys_timer.h	29	11112456b48a	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/sysdepend.h	27	05c1ed5228ee	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/cpu_cntl.c	30	d0d1332aa7c1	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/cpu_status.h	107	095fbeaac6c6	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/cpu_task.h	75	26493c4c1858	2026-12-23	read	bug hunt, part 19
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/devinit.c	38	0ba35f4c8280	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/dispatch.c	336	cdceae3e8fd5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/hw_setting.c	75	49dc7fd5494e	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/interrupt.c	45	1ccd5d7ea3a4	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/power_save.c	30	d9ea25fd45f0	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/sys_timer.h	55	5aabab3aeab7	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/windows_x86_64/sysdepend.h	58	26bac6268bd0	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/cpu_cntl.c	210	5531d097dcee	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/cpu_status.h	109	a3346805b634	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/cpu_task.h	98	8eeb277a02c4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/sysdepend/x86_pc/devinit.c	52	690d8d8e7abc	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/dispatch.S	192	b9f22d8fd496	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+kernel/mtkernel3/kernel/sysdepend/x86_pc/hw_setting.c	66	d151569cee18	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+kernel/mtkernel3/kernel/sysdepend/x86_pc/interrupt.c	49	ad1d59701d03	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/offset.h	44	db85578ed31b	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/power_save.c	36	58612cd68e23	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysdepend/x86_pc/sys_timer.h	110	b75488d5c3d8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/sysdepend/x86_pc/sysdepend.h	42	4eb2780e5e10	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/sysinit/sysinit.c	139	29aa94e20760	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/check.h	252	4f130277059c	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/cpuctl.c	341	45b87dd46d30	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/device.c	710	5845baaf7272	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/device.h	129	8c2356ae216d	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/deviceio.c	1288	3947329c4a73	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/eventflag.c	547	6d171d9d6674	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/eventflag.h	68	09215fdd92e2	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/int.c	78	36719eff46f9	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/klock.c	102	db009681adae	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/klock.h	55	148b8cefae88	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mailbox.c	490	3ae5bb19fff8	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mailbox.h	85	78dc0b52d2ce	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/memory.c	393	a11c43ea1029	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/memory.h	134	f1fc66b115ae	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mempfix.c	570	cae63682f6f2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/mempfix.h	72	6e2c854e5393	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mempool.c	810	b4770d2ffc4e	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mempool.h	83	ad741fda9b8a	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/messagebuf.c	817	0e9f07b39530	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/messagebuf.h	96	37a9f5da5ddf	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/misc_calls.c	140	ff9867f4852f	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mutex.c	774	fb539bf79bb9	2026-12-23	read	bug hunt, part 20
+kernel/mtkernel3/kernel/tkernel/mutex.h	67	df97540409f2	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/objname.c	220	ef8e8fc59e01	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/power.c	84	dc4dc413bb78	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/ready_queue.h	292	27fdde38a387	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/rendezvous.c	832	a5ebc403da7d	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/rendezvous.h	105	192d93dcfdc6	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/semaphore.c	549	81c701f71ddc	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/semaphore.h	46	c0439e94aac0	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/subsystem.c	218	212cff58ed16	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/subsystem.h	68	4b383dedcc88	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/sysmgr.h	140	c5f69020d25f	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/task.c	313	f9d5dc8dfe94	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+kernel/mtkernel3/kernel/tkernel/task.h	147	6258fefadd60	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/task_manage.c	830	97b70530e42a	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/task_sync.c	371	4284278ed046	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/time_calls.c	1128	81566d3a90cd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/time_calls.h	133	13f40d1f00df	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/timer.c	273	ddc260985c9f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/timer.h	140	98ce2c3cd5ff	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+kernel/mtkernel3/kernel/tkernel/tkinit.c	85	60d5cd53f49f	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/wait.c	324	5a59c51c3b57	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/wait.h	184	d8a80e5f1654	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tkernel/winfo.h	149	0c1550fe0031	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tstdlib/bitop.c	152	86e7c3f009c2	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/tstdlib/string.c	242	f2027a59b125	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/kernel/usermain/usermain.c	47	6142aadd6c53	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/fastlock.c	106	21f62c5fd02c	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/fastmlock.c	168	a385b89841db	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/kmalloc.c	59	0066cece86d5	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/armv7a/int_armv7a.c	205	633d64647bd4	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/armv7a/wusec_armv7a.c	71	344f5701a71e	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/armv7m/int_armv7m.c	113	b92ca76c21e7	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/armv7m/int_armv7m.h	57	a221fd0785c5	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/armv7m/wusec_armv7m.c	65	670ce4830a93	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/rxv2/int_rxv2.c	240	9c417bc875ce	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/core/rxv2/wusec_rvx2.c	65	87107de25843	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx231/int_rx231.c	25	caac1a40e52a	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx231/ipr_rx231.c	207	e8edbdce4a6f	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx231/ptimer_rx231.c	219	827329c0fd76	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx65n/int_rx65n.c	203	6b0b98fb2100	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx65n/ipr_rx65n.c	258	6c414a2d24f5	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rx65n/ptimer_rx65n.c	219	92b07335f631	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/rza2m/ptimer_rza2m.c	178	464e1abe3a43	2026-12-23	read	bug hunt, part 21
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/stm32h7/int_stm32h7.c	177	e36500e4eb90	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/stm32h7/ptimer_stm32h7.c	200	8cca929c2d8d	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/stm32l4/int_stm32l4.c	166	c48314da5f85	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/stm32l4/ptimer_stm32l4.c	200	c19543e0d513	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/tx03_m367/int_m367.c	146	03bda55fa338	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtk/sysdepend/cpu/tx03_m367/ptimer_m367.c	235	040c2950a6d9	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/libtm.c	133	372941fcb7c4	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/libtm.h	32	596887ad97a4	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/libtm_printf.c	395	ae3299d5850b	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/aarch64_virt/tm_com.c	54	14b2f11714d9	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/iote_m367/tm_com.c	95	67c2de70fd35	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/iote_rx231/tm_com.c	94	b41db643a51c	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/iote_rza2m/tm_com.c	117	def62ef67b26	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/iote_stm32l4/tm_com.c	88	d038413ebc20	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/linux_aarch64/tm_com.c	64	223aa98e6f74	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/linux_x86_64/tm_com.c	64	3099cd250180	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/no_device/tm_com.c	41	83af557e8bd5	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/windows_x86_64/tm_com.c	58	2038321e518a	2026-12-23	read	bug hunt, part 22
+kernel/mtkernel3/lib/libtm/sysdepend/x86_pc/tm_com.c	54	87629d3486a6	2026-12-23	read	bug hunt, part 22
+lib/libc/.gitignore	127	72ca68057dfa	2026-12-23	read	bug hunt, build files
+lib/libc/Makefile	66	de1144c52b0a	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isalnum.c	19	60380140daff	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isalpha.c	20	9df053d46881	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/iscntrl.c	20	214eed4a4f7c	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isdigit.c	20	e333ce92a229	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isgraph.c	20	b5f183ca8fd6	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/islower.c	20	f4d7ff618a56	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isprint.c	20	2092355cebc4	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/ispunct.c	20	9d997cabfef0	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isspace.c	20	932d93ed0724	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isupper.c	20	f2e766f6efa8	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/isxdigit.c	20	b5690deb9afb	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/toascii.c	20	ab1e517f83de	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/tolower.c	9	8c32aa870c6b	2026-12-23	read	bug hunt, part 22
+lib/libc/ctype/toupper.c	24	7923cd25f0ba	2026-12-23	read	bug hunt, part 22
+lib/libc/errno/errno.c	15	136d628dbc78	2026-12-23	read	bug hunt, part 22
+lib/libc/math/exponential.c	189	566b35fb452c	2026-12-23	read	bug hunt, part 22
+lib/libc/math/fabs.c	28	12a521e82ca1	2026-12-23	read	bug hunt, part 22
+lib/libc/math/floor_ceil.c	68	5c94a667654b	2026-12-23	read	bug hunt, part 22
+lib/libc/math/fmod.c	36	5fa41b3e8a43	2026-12-23	read	bug hunt, part 22
+lib/libc/math/hyperbolic.c	45	5468840fa416	2026-12-23	read	bug hunt, part 22
+lib/libc/math/sqrt.c	58	52c92b801d46	2026-12-23	read	bug hunt, part 22
+lib/libc/math/trigonometry.c	158	6a97e62cbb4d	2026-12-23	read	bug hunt, part 22
+lib/libc/stdio/printf.c	184	a20097469fe2	2026-12-23	read	bug hunt, part 22
+lib/libc/stdio/serial.c	30	f02e0787a228	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/abort.c	21	2026b98b2cc0	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/abs.c	20	0d8041301113	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/atof.c	78	726a401e821b	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/atoi.c	44	89da758a8fc5	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/atol.c	41	9b0f2e8db5d9	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/bsearch.c	42	74c90c555fcc	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/div.c	26	c67649ade113	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/exit.c	24	638890deba47	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/labs.c	20	1925fca28cc7	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/ldiv.c	26	f8d25912fb26	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/malloc.c	138	6a81a3043669	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/qsort.c	86	e1125adc7e44	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/rand.c	35	e9fce5ba9e6c	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/strtod.c	103	32e966f27e6b	2026-12-23	read	bug hunt, part 22
+lib/libc/stdlib/strtoul.c	81	fe5b12510d7d	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memccpy.c	32	158ee8478d56	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memchr.c	30	0bfcf0087a71	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memcmp.c	36	d0d744d6295c	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memcpy.c	29	34ceae5deadb	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memmove.c	37	63bec1d6e4fb	2026-12-23	read	bug hunt, part 22
+lib/libc/string/memset.c	32	fe3741902d81	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strcat.c	31	c9d57f615217	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strchr.c	31	f8a5d2091e8d	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strcmp.c	29	e40999c17a2d	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strcoll.c	21	88e910597210	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strcpy.c	27	f0b45241e557	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strcspn.c	34	6e10ec5d15a1	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strerror.c	64	a2efb0510df6	2026-12-23	read	bug hunt, part 22
+lib/libc/string/string.c	374	d020fcf283bc	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strlen.c	25	ac65a65fa5ad	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strncat.c	31	88afe3f61907	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strncmp.c	33	930f239973d4	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strncpy.c	10	1bf407e398a3	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strpbrk.c	15	c6674c7903e8	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strrchr.c	16	85c7f8258649	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strspn.c	18	e80306d001a8	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strstr.c	16	ec885fd9f0b2	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strtok.c	31	3f93d2c30d42	2026-12-23	read	bug hunt, part 22
+lib/libc/string/strxfrm.c	16	c879afedd654	2026-12-23	read	bug hunt, part 22
+lib/libc/time/mktime.c	45	17003745fae3	2026-12-23	read	bug hunt, part 22
+lib/libc/time/time.c	21	6b4f2bf62b14	2026-12-23	read	bug hunt, part 22
+relay/.env.example	6	e88f7271a189	2026-12-23	read	bug hunt, build files
+relay/.gitignore	4	49ebbd7c3a33	2026-12-23	read	bug hunt, build files
+relay/Dockerfile	28	e73fa62f8134	2026-12-23	read	bug hunt, build files
+relay/Makefile	34	6404f65b5184	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+relay/docker-compose.yml	32	f95e0ff165ab	2026-12-23	read	bug hunt, part 16
+relay/relay.c	1306	9ba4fd8ceb5e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+relay/sha256.c	212	c01485c7e887	2026-12-23	read	bug hunt, part 16
+relay/sha256.h	45	8143be80cfba	2026-12-23	read	bug hunt, part 16
+relay/tcp_frame.h	90	1a781ea7a1d2	2026-12-23	read	bug hunt, part 16
+relay/test_relay.c	1156	a171d33145ba	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/01_posix/01_hello/hello.c	89	3ea52f661fc7	2026-12-23	read	bug hunt, part 23
+samples/01_posix/02_posix_io/posix_io.c	197	77ad0af46b13	2026-12-23	read	bug hunt, part 23
+samples/01_posix/03_stdin_echo/stdin_echo.c	74	b25a8757c909	2026-12-23	read	bug hunt, part 23
+samples/01_posix/04_readdir/readdir.c	121	b389bd38a048	2026-12-23	read	bug hunt, part 23
+samples/01_posix/05_posix2/posix2.c	127	afd633ee2abf	2026-12-23	read	bug hunt, part 23
+samples/01_posix/06_kdds/kdds_demo.c	122	e13d983f88ef	2026-12-23	read	bug hunt, part 23
+samples/02_rtos/01_rtos_task/rtos_task.c	330	63af28686f66	2026-12-23	read	bug hunt, part 23
+samples/02_rtos/02_rtos_sync/rtos_sync.c	272	2c13af0e9a60	2026-12-23	read	bug hunt, part 23
+samples/02_rtos/03_mutex/mutex.c	111	07d39eb2222c	2026-12-23	read	bug hunt, part 23
+samples/02_rtos/04_task_ext/task_ext.c	173	3ca815b14c57	2026-12-23	read	bug hunt, part 23
+samples/03_ipc/01_mailbox/mailbox.c	110	1a5d9d799449	2026-12-23	read	bug hunt, part 23
+samples/03_ipc/02_msgbuf/msgbuf.c	119	b1017fcb1ae7	2026-12-23	read	bug hunt, part 23
+samples/03_ipc/03_rendezvous/rendezvous.c	116	b8d65e2fe632	2026-12-23	read	bug hunt, part 23
+samples/04_memory/01_mempool/mempool.c	124	c6d3653d574a	2026-12-23	read	bug hunt, part 23
+samples/05_time/01_time/time.c	61	2b023cc8ad18	2026-12-23	read	bug hunt, part 23
+samples/05_time/02_cyc_alm/cyc_alm.c	119	13bcd29949cf	2026-12-23	read	bug hunt, part 23
+samples/06_system/01_ref/ref.c	198	eb241268ac62	2026-12-23	read	bug hunt, part 23
+samples/06_system/02_misc/misc.c	189	b714dfe6b0f0	2026-12-23	read	bug hunt, part 23
+samples/07_network/01_net_infer/net_infer.c	275	2d9510f8c0e4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/07_network/02_http_get/http_get.c	100	031dd1046a43	2026-12-23	read	bug hunt, part 23
+samples/07_network/03_multicast/multicast.c	137	72ba9ce31197	2026-12-23	read	bug hunt, part 23
+samples/07_network/04_edf_infer/edf_infer.c	71	4d1664e56a29	2026-12-23	read	bug hunt, part 23
+samples/08_system/01_kloader_d/kloader_d.c	356	fded7bf0a652	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/08_system/init.rc	12	85c994f91f70	2026-12-23	read	bug hunt, build files
+samples/09_ai/01_infer_d/infer_d.c	141	766347ea5985	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/10_ai/01_claude_bridge/claude_bridge.c	326	cedd594cbbe5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/10_ai/01_claude_bridge/claude_proxy.py	282	f7706efec33f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_ai/01_persist_demo/persist_demo.c	98	59628575fa92	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_ai/02_cluster_stat/cluster_stat.c	166	37a8e307bb04	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_distributed/forge_inject.py	86	b87bca564c84	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/replay_inject.py	104	1021d0e56914	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_2node_reduced.sh	65	da5c471abdd0	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_2node_train_propagate.sh	85	7873244a7ba6	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_3node_full.sh	74	fcf221dc94c5	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_3node_pfs.sh	57	3388c873399b	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_3node_pfs_dag.sh	66	40dcdd84ed84	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_4node_regions.sh	362	d43d3a6219c9	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_Nnode_scale.sh	222	25d6665e4c0d	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_coord_crash.sh	282	60a9a21bcd47	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_cradle_live.sh	820	38902a102d88	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_crash_recovery.sh	133	606fb75e82ed	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_memory_thought.sh	116	3b893e7f452d	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_mesh_discovery.sh	92	99bfaaa24b57	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_region_relay_so.sh	76	e93dd63021e1	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_relay_autofallback_live.sh	205	c49d5204e29c	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_relay_failover.sh	222	fb88eafe8433	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_relay_forgery.sh	56	f2f4043b9057	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_relay_tcp_live.sh	179	1963c4882fbb	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_replay_reject.sh	89	6979b8e1d936	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_resolve_crash.sh	115	387f636c7fdb	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_selfc_isolation.sh	106	17cd8c86663e	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_selfc_propagate.sh	75	adc2fcdd1d16	2026-12-23	read	bug hunt, part 23
+samples/11_distributed/run_ss6_live.sh	127	c1595e4f4cf9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_distributed/run_ss6_live_fallback.sh	88	4fc98275ef8d	2026-12-23	read	bug hunt, part 24
+samples/11_distributed/run_supernode_autopromote_live.sh	151	e35508ac012a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/11_distributed/run_supernode_fwd.sh	275	3dd8ab0fa91a	2026-12-23	read	bug hunt, part 24
+samples/11_distributed/run_survival_bench.sh	499	a0e59ebe400c	2026-12-23	read	bug hunt, part 24
+samples/11_distributed/run_swarm_demo.sh	231	cd229b859fbf	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/12_ring3/01_core_moe/core_moe.c	44	fda6a14cc2f1	2026-12-23	read	bug hunt, part 24
+samples/12_ring3/02_core_crash/core_crash.c	40	0109b654cdda	2026-12-23	read	bug hunt, part 24
+samples/12_ring3/03_core_mind/core_mind.c	163	ab3bb2937ac9	2026-12-23	read	bug hunt, part 24
+samples/13_survival_loop/concurrent_infer.sh	230	fd8579bd3e2e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/13_survival_loop/kill_one.sh	234	bfcb0464c478	2026-12-23	read	bug hunt, part 24
+samples/14_genome/sprout.sh	131	75ccc0e84740	2026-12-23	read	bug hunt, part 24
+samples/15_reflex/reflex_demo.sh	140	10f4203407b9	2026-12-23	read	bug hunt, part 24
+samples/18_breathing/breathe.sh	115	57f589e9ccad	2026-12-23	read	bug hunt, part 24
+samples/19_dynamic_id/dynamic_id_test.py	196	9acae639c1bb	2026-12-23	read	bug hunt, part 24
+samples/19_dynamic_id/run_dynamic_id.sh	21	d6b1960a70b5	2026-12-23	read	bug hunt, part 24
+samples/20_closed_loop/loop.sh	154	dc764b2c9b47	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/21_honest_degraded/honest_degraded.sh	241	98dd23e3fc02	2026-12-23	read	bug hunt, part 24
+samples/22_composite/survive_think_concurrent.sh	461	cd087805bbd4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/23_durable/persist.sh	222	a436167026a8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/24_locality/measure_locality.sh	245	080933770e02	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/25_survival_fs/allpoints.sh	112	1356e8a27a19	2026-12-23	read	bug hunt, part 24
+samples/25_survival_fs/arkfs_test.c	351	0c8fd1d8fab0	2026-12-23	read	bug hunt, part 24
+samples/25_survival_fs/run.sh	314	1617892506d7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/26_ark_backend/run.sh	224	6a4ea3a245af	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/27_protect/run.sh	325	464866644e52	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/28_plural_protect/run.sh	408	627be5ac4cc1	2026-12-23	read	bug hunt, part 24
+samples/29_latency/.gitignore	1	1847bb765fed	2026-12-23	read	bug hunt, build files
+samples/29_latency/latency_client.c	294	75772d70f8f0	2026-12-23	read	bug hunt, part 24
+samples/29_latency/run.sh	76	146caaca17bd	2026-12-23	read	bug hunt, part 24
+samples/30_ark_crash/fuzz.py	390	b93dfc1d388a	2026-12-23	read	bug hunt, part 24
+samples/30_ark_crash/run.sh	55	bbfc0e46370c	2026-12-23	read	bug hunt, part 24
+samples/31_ark_baremetal/run.sh	122	763348ed4172	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/32_collective_learn/run.sh	320	95286b93ee41	2026-12-23	read	bug hunt, part 24
+samples/33_ark_aarch64/run.sh	127	0e17f2e11213	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/34_twolayer/run.sh	217	0a1d01d84ede	2026-12-23	read	bug hunt, part 24
+samples/35_parallel_infer/run.sh	318	e3464f379c48	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/36_relay_measure/.gitignore	1	d07a83753991	2026-12-23	read	bug hunt, build files
+samples/36_relay_measure/measure.c	452	abfb27578efc	2026-12-23	read	bug hunt, part 24
+samples/36_relay_measure/run.sh	114	84568d9bde88	2026-12-23	read	bug hunt, part 24
+samples/37_ark_merkle/merkle_test.c	191	ba60a99e4663	2026-12-23	read	bug hunt, part 24
+samples/37_ark_merkle/run.sh	147	01e905ae2898	2026-12-23	read	bug hunt, part 24
+samples/38_galaxy/galaxy_cert.sh	276	4b1643b6c119	2026-12-23	read	bug hunt, part 24
+samples/39_ark_profile/profile_cert.sh	273	4693a7162037	2026-12-23	read	bug hunt, part 24
+samples/40_i18n_manifesto/i18n_cert.sh	121	d233ba43b658	2026-12-23	read	bug hunt, part 24
+samples/41_shared_mind/run.sh	465	f57b09794d94	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/42_one_mind/run.sh	298	3217c6a54865	2026-12-23	read	bug hunt, part 25
+samples/43_dur_honest/dur_cert.sh	87	6dfd3d9ad80c	2026-12-23	read	bug hunt, part 25
+samples/44_persist/persist_cert.sh	147	1eaf25711c2e	2026-12-23	read	bug hunt, part 25
+samples/45_nocentral_boot/nocentral_cert.sh	130	efc118f40ec7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/46_belief_revision/run.sh	348	3473b0e04fae	2026-12-23	read	bug hunt, part 25
+samples/47_pull_teach/run.sh	407	7da4fe81ea88	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+samples/lib/http_retry.sh	85	f7721079039f	2026-12-23	read	bug hunt, part 25
+tests/aarch64/run_fp_bare.sh	40	4bdca95f480a	2026-12-23	read	bug hunt, part 31
+tests/aarch64/run_mc2_boot.sh	109	46d6f828c76b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_mc2_equiv.sh	161	543e658fad73	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_mc2_slice.sh	119	0745e0515b72	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_rng0_regression.sh	53	2a1b3d4c84b0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_rpi3_boot.sh	23	efd7b6ea4fd0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp0.sh	205	aaba1b811d61	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp1.sh	130	51111d38b217	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp2.sh	119	5ae0fc2418fd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp3.sh	219	7cedceaf03a3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp4.sh	170	5022ae84059d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_smp5.sh	174	6662c43f8418	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/aarch64/run_tk_conform.sh	77	5337ea9cc199	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/android/emulator_smoke.sh	209	1b1bbb488451	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/android/run_gate_unit.sh	65	bf4f70002eba	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/android/rungate/RunGateTest.kt	149	5bd978f9e2d4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/ci/apt_install.sh	37	ac6f0dd838c8	2026-12-23	read	bug hunt, part 31
+tests/ci/apt_update.sh	32	add3442dbc2e	2026-12-23	read	bug hunt, part 31
+tests/ci/build_all.sh	156	59832379b473	2026-12-23	read	bug hunt, part 31
+tests/ci/check_callsites.py	180	d47cb44124b8	2026-12-23	read	bug hunt, part 31
+tests/ci/check_ci_exceptions.py	77	59f69698a1a6	2026-12-23	read	bug hunt, part 31
+tests/ci/check_ci_negations.py	105	70888c28c5c6	2026-12-23	read	bug hunt, part 31
+tests/ci/check_llm_falsifiers.py	180	79fcd5a591b4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/ci/check_readme_counts.py	56	e80a6ba3704b	2026-12-23	read	bug hunt, part 31
+tests/ci/check_readme_translations.py	53	2578b244aa06	2026-12-23	read	bug hunt, part 31
+tests/ci/check_runner_guard.py	123	6924c50846ab	2026-12-23	read	bug hunt, part 31
+tests/ci/check_script_modes.py	51	9cab25c6b194	2026-12-23	read	bug hunt, part 31
+tests/ci/check_vmodel.py	419	307b632b5871	2026-12-23	read	bug hunt, part 31
+tests/ci/crown_base.sh	29	6e4ac17a0ccd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/ci/link_only_cc.sh	29	e5cd70f2fd28	2026-12-23	read	bug hunt, part 31
+tests/ci/shell_links.sh	76	dc4ab7af4d03	2026-12-23	read	bug hunt, part 31
+tests/ci/test_apt_update.sh	172	6c6b4be2a777	2026-12-23	read	bug hunt, part 31
+tests/ci/test_build_all_list.py	135	3e4d2ccf5dfb	2026-12-23	read	bug hunt, part 31
+tests/ci/test_check_readme_counts.py	46	c4dcb85bfeee	2026-12-23	read	bug hunt, part 31
+tests/ci/test_check_readme_translations.py	63	709d13bc131b	2026-12-23	read	bug hunt, part 31
+tests/host/ai_job_unit_test.c	81	e8e26382818c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/ark_app.py	587	1c6b4dfe314e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/ark_box_vectors.h	52	6be86279b659	2026-12-23	read	bug hunt, part 25
+tests/host/ark_claim_test.c	244	ef1c3cab6b4d	2026-12-23	read	bug hunt, part 25
+tests/host/ark_crypto_test.c	276	40ec194e9bb6	2026-12-23	read	bug hunt, part 25
+tests/host/ark_crypto_vectors.h	624	149760179fa5	2026-12-23	read	bug hunt, part 25
+tests/host/ark_depo_test.c	235	9fd068891a55	2026-12-23	read	bug hunt, part 25
+tests/host/ark_heir_test.c	270	cd45d317dbb7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/ark_hkdf_vectors.h	1547	68050411bf2b	2026-12-23	read	bug hunt, part 25
+tests/host/ark_life_test.c	214	70a97ac04a55	2026-12-23	read	bug hunt, part 25
+tests/host/ark_pub_test.c	214	0cf29b5c5409	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/ark_rec_unit_test.c	184	2e00a15b5b53	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/ark_reshare_test.c	165	e7296a2e7237	2026-12-23	read	bug hunt, part 25
+tests/host/ark_shamir_test.c	168	b65a672e100c	2026-12-23	read	bug hunt, part 25
+tests/host/arkfs_fault_test.c	275	2a394361918d	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/cell_unit_test.c	331	5da476fe944f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/cradle_net_test.c	155	c5c5507ed825	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/dns_e1_test.c	195	99bc85c502e5	2026-12-23	read	bug hunt, part 25
+tests/host/ed25519_ubsan.c	37	8677db3a08c3	2026-12-23	read	bug hunt, part 25
+tests/host/frontier_mouth_test.c	97	add20ae6fd9b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/galaxy_live.py	122	2f24b2ed985a	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/galaxy_slots.py	133	162610fa7e06	2026-12-23	read	bug hunt, part 25
+tests/host/galaxy_unit_test.c	110	4159d9dad3f8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/galaxy_ws_full.py	108	cb9e785cba24	2026-12-23	read	bug hunt, part 25
+tests/host/gen_ark_box_vectors.py	50	b58348a6fccd	2026-12-23	read	bug hunt, part 25
+tests/host/gen_ark_crypto_vectors.py	229	b6d7e5de3b88	2026-12-23	read	bug hunt, part 25
+tests/host/gen_ark_hkdf_vectors.py	66	19875c9d76c6	2026-12-23	read	bug hunt, part 25
+tests/host/gguf_hostile_test.c	93	05a624fd5f30	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/kload_rx_test.c	67	2b8928ac8ed6	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/law_floor_test.c	73	bd55532eb461	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/mesh_unit_test.c	414	b94b135211db	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/host/moment_page.py	79	8556017b5fc2	2026-12-23	read	bug hunt, part 25
+tests/host/n2_narrow_nc.c	18	3c81a3ca1edf	2026-12-23	read	bug hunt, part 25
+tests/host/n5_collect.py	212	2831a94294c1	2026-12-23	read	bug hunt, part 25
+tests/host/n5_collect_kdds_test.py	94	fc757d6394cc	2026-12-23	read	bug hunt, part 25
+tests/host/n5_collect_topic_test.py	92	94bf0dce6a60	2026-12-23	read	bug hunt, part 25
+tests/host/n5_curve_check.py	226	55ced643b58a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/n5_curve_selftest.py	217	910efcf22c8f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/n5_fixtures/curve1220/n5c.sh	41	deefb861a6d4	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/curve1220/topics.py	15	3dff31468bda	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/curve1223/diag.sh	64	b7882b103f36	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/diag2.sh	64	d44aa9d548cd	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/measure2.sh	63	3223fc6d0d3e	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/retake.sh	58	41af4a4d9ef1	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/s1flap.py	28	eb8efb82a58c	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/tops.py	33	005aae803c61	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/curve1223/wsum.py	24	303508ee7566	2026-12-23	read	new on master, read at the merge
+tests/host/n5_fixtures/kdds1220/n5k-run.sh	32	d8a474d5f5be	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/kdds1220/n5k-run2.sh	25	9fd5c855137d	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/swimwide1220/n5w.sh	65	c3b826024de3	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/swimwide1220/n5w2.sh	53	bbe769d2c789	2026-12-23	read	bug hunt, part 25
+tests/host/n5_fixtures/swimwide1220/wsum.py	24	303508ee7566	2026-12-23	read	bug hunt, part 25
+tests/host/n5_kdds_check.py	211	91a1617a3ed3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/n5kf_check.py	315	682bd9cecf4c	2026-12-23	read	bug hunt, part 25
+tests/host/netstack_unit_test.c	171	0c80a2cd7f43	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/r3_mind_unit_test.c	308	470ad81b559c	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/host/relay_unicast_test.c	183	94dffa39fefd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/relay_xport_test.c	419	1a8e80f4f124	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_app.sh	112	5df29298c7ae	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_claim.sh	44	f4ab777f7312	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_claim_live.sh	229	8624f3999459	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_crypto.sh	56	1224e7c76566	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_cust_live.sh	124	ec79b68359bf	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_depo.sh	43	8e52c45f7d66	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_depo_live.sh	152	db01a33986cc	2026-12-23	read	bug hunt, part 25
+tests/host/run_ark_e3.sh	261	22a2e40beeed	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_e5.sh	90	a74ed865d65e	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_epoch_live.sh	149	6402f6e633e9	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_full.sh	116	133012fe67ff	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/run_ark_give.sh	173	69c70087b1dc	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_heir.sh	44	a4954feabbc7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_heirkey.sh	130	39b5f15a978c	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_life.sh	43	301a9ab8f32c	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_mix.sh	94	e22756a6a17d	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_name.sh	160	0a4834b6d02e	2026-12-23	read	new on master, read at the merge
+tests/host/run_ark_peer.sh	144	7b7ff21a04f3	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_pub.sh	42	f158d394c3d9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_rec.sh	193	b8a4f4be0238	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_recheck.sh	224	7c69480c7286	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_ark_reshare.sh	42	608924c0f1ad	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_rotate.sh	143	57b6b979422b	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_shamir.sh	41	a5015e26ae14	2026-12-23	read	bug hunt, part 26
+tests/host/run_ark_unit.sh	31	28bc117463ec	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_b5_gate.sh	68	72de37287beb	2026-12-23	read	bug hunt, part 26
+tests/host/run_b5_gc.sh	190	c3d390828b53	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_b6s6_shelf.sh	92	bb9678cdecc5	2026-12-23	read	bug hunt, part 26
+tests/host/run_cell_brain.sh	41	448bde45ae19	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_cell_unit.sh	25	0ef492c61834	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_cradle_clrmid.sh	41	5b0a093e5566	2026-12-23	read	bug hunt, part 26
+tests/host/run_dkva_fold_order.sh	93	50be0f1cef36	2026-12-23	read	bug hunt, part 26
+tests/host/run_dkva_resp_to.sh	83	44a0370c4c83	2026-12-23	read	bug hunt, part 26
+tests/host/run_dmn_netstall.sh	88	334956e45cde	2026-12-23	read	bug hunt, part 26
+tests/host/run_dmn_pause.sh	179	70bd3782d14d	2026-12-23	read	bug hunt, part 26
+tests/host/run_dns_e1.sh	54	a83c085396d1	2026-12-23	read	bug hunt, part 26
+tests/host/run_ed25519_ubsan.sh	43	951c89471e86	2026-12-23	read	bug hunt, part 26
+tests/host/run_federation_f1.sh	153	e148287e4059	2026-12-23	read	bug hunt, part 26
+tests/host/run_fleet_live.sh	197	6a37b7d8e258	2026-12-23	read	bug hunt, part 26
+tests/host/run_galaxy_slots.sh	59	287e150cc5bd	2026-12-23	read	bug hunt, part 26
+tests/host/run_galaxy_unit.sh	29	fce7db84f22d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_gl_cap.sh	119	f5c3fe21b04c	2026-12-23	read	bug hunt, part 26
+tests/host/run_idle_freed_stack.sh	72	02055ef6645a	2026-12-23	read	bug hunt, part 26
+tests/host/run_idle_freed_stack_a64.sh	86	81bff5810589	2026-12-23	read	bug hunt, part 26
+tests/host/run_ip4_ubsan.sh	65	91952367f555	2026-12-23	read	bug hunt, part 26
+tests/host/run_knowledge_survival.sh	220	426075bff1e6	2026-12-23	read	bug hunt, part 26
+tests/host/run_llm_unit.sh	77	e66c33aa4bf9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mesh_unit.sh	30	7dc96a0b639a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mind_conflicts.sh	207	ca6b5a521055	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_conflicts_misread.sh	155	6db994e7a126	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_dup_stamp.sh	134	c9cc89e94b67	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_explain.sh	48	b6b95a9ab8cc	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_fq_survive.sh	128	e303248a08e0	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mind_gen0_a.sh	146	7657981aaa45	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_gen0_b.sh	245	67a8a5930535	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mind_have.sh	110	4a37dc02381f	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_hist_order.sh	101	27147f9207e7	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_history.sh	128	4576d808fa5c	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_history_ring.sh	87	202bc84c65b8	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_pause.sh	172	de676490962b	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_provenance.sh	45	221551a29c6a	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_record.sh	99	b460c901c08a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mind_record_pull.sh	105	f8fc33913d70	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_mind_repeat.sh	115	9c24f204b565	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_snapshot.sh	158	8a211aeedcec	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_snapshot_nc.sh	57	757a1e230ce5	2026-12-23	read	bug hunt, part 26
+tests/host/run_mind_stale.sh	141	09460557a39e	2026-12-23	read	bug hunt, part 26
+tests/host/run_moment.sh	279	23dadadac52e	2026-12-23	read	bug hunt, part 26
+tests/host/run_moment_badfile.sh	126	71a5ea269340	2026-12-23	read	bug hunt, part 26
+tests/host/run_moment_evicted.sh	160	f269b0f2fec7	2026-12-23	read	bug hunt, part 26
+tests/host/run_moment_twoway.sh	168	0c6b21f80742	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2_alive.sh	139	2dd8bd1950a1	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2_lan.sh	113	5d9cebd541ca	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2_mix.sh	444	fbc79cf9aa62	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2_narrow.sh	53	63400a39cabd	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2_tcp.sh	159	0afd07add868	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2c_identity.sh	174	95ddebe97a3f	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2c_life.sh	232	f2bf99048d30	2026-12-23	read	bug hunt, part 26
+tests/host/run_n2c_wide.sh	256	a2ac4ae96007	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_n3_swim_cap.sh	307	a6bd5b32a538	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_n5_curve.sh	200	7ff3fa079d41	2026-12-23	read	bug hunt, part 26
+tests/host/run_n5kf.sh	97	8a83d622db9a	2026-12-23	read	bug hunt, part 26
+tests/host/run_net_rx_unit.sh	21	6bb963ed3117	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_nosw.sh	183	747bcad305bb	2026-12-23	read	bug hunt, part 26
+tests/host/run_perm_stage.sh	213	96a680558f7b	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/run_pfs_burst.sh	74	c4a7c976e8bd	2026-12-23	read	bug hunt, part 26
+tests/host/run_pfs_origin_send.sh	199	5147a1264ad4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_probe_stall.sh	114	c2a12105fe90	2026-12-23	read	bug hunt, part 27
+tests/host/run_pull_while_redriving.sh	75	dcebd2bfdbb8	2026-12-23	read	bug hunt, part 27
+tests/host/run_r3_epoch_restart.sh	112	ba827cb62063	2026-12-23	read	bug hunt, part 27
+tests/host/run_r3_mind_unit.sh	20	de2d5d4bacbc	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_region_tau_env.sh	106	2c7793efe360	2026-12-23	read	bug hunt, part 27
+tests/host/run_relay_unicast.sh	26	ea0970ef037c	2026-12-23	read	bug hunt, part 27
+tests/host/run_relay_xport.sh	37	96a83eb0ccb3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_self_ref_local.sh	80	8a691fca7c3c	2026-12-23	read	bug hunt, part 27
+tests/host/run_selfc_eval.sh	188	0c97ecdb2135	2026-12-23	read	bug hunt, part 27
+tests/host/run_selfc_proc.sh	201	88d070335470	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/host/run_selfc_save_run.sh	46	be7fad628418	2026-12-23	read	bug hunt, part 27
+tests/host/run_selfc_split.sh	126	08642ba8f506	2026-12-23	read	bug hunt, part 27
+tests/host/run_selfc_states.sh	191	9d1b99d63a17	2026-12-23	read	bug hunt, part 27
+tests/host/run_ss6_arm.sh	137	1b3e005b111e	2026-12-23	read	bug hunt, part 27
+tests/host/run_ss6_lazy.sh	143	1356de9cbd94	2026-12-23	read	bug hunt, part 27
+tests/host/run_st_replay_live.sh	82	5c0b109d4bfd	2026-12-23	read	bug hunt, part 27
+tests/host/run_st_replay_persist.sh	114	d70a043ed44e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_stop_chat_enq.sh	83	9cc77c4d2cf2	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_console.sh	139	bfa55d25e3c6	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_cradle.sh	95	daa0427820b8	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_galaxy.sh	94	499de45beacf	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_live.sh	255	5834c0baa3db	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_stop_net_teach.sh	97	41220274c8cb	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_outgoing.sh	134	7d5f936977f5	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_pathw.sh	115	574e397457f3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_stop_persist.sh	162	9fe7c4ca4ab4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_stop_sleep.sh	93	db03e762c4e8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_stop_student.sh	125	298204783936	2026-12-23	read	bug hunt, part 27
+tests/host/run_stop_trickle.sh	141	8ef1bd323677	2026-12-23	read	bug hunt, part 27
+tests/host/run_store_unit.sh	24	d2968251cdb2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_survival4.sh	114	17b99e54467a	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_badfile.sh	75	1f1d3e7d3fc4	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_forget.sh	113	dc2e32a096f2	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_forget_badfile.sh	68	21db439e9bdc	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_hist.sh	103	768791f9a9b8	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_net.sh	100	d03b230761f4	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_part.sh	110	7138955deb5a	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_undo.sh	115	941f130e8c6f	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival4_undo_net.sh	99	d84e728ff64e	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival_l0.sh	147	32f72ce11762	2026-12-23	read	bug hunt, part 27
+tests/host/run_survival_l1.sh	213	fc6cbd0737c7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_survival_l2.sh	228	1326b8d58007	2026-12-23	read	bug hunt, part 27
+tests/host/run_swarm_leave.sh	152	a280ba50818d	2026-12-23	read	bug hunt, part 27
+tests/host/run_swim_env_rounds.sh	107	6261dbc560ae	2026-12-23	read	bug hunt, part 27
+tests/host/run_swim_selfsuspect.sh	132	e415bfd278e3	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm.sh	66	a3461f0f5f57	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_ai.sh	34	d36f7bb4a301	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_indneg.sh	95	f06d096de23b	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_prec.sh	48	534b97ffb3e3	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_unit.sh	39	bda7427c9f9e	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_useful.sh	51	f863c512a6a7	2026-12-23	read	bug hunt, part 27
+tests/host/run_sxvm_z3.sh	48	fc0f213d139d	2026-12-23	read	bug hunt, part 27
+tests/host/run_timer_unit.sh	17	a7e6388c5b5e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_tk_conform.sh	108	7ff37c029c47	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/run_x86_fs.sh	32	6b29752b62a5	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/sfs_rx_test.c	106	7ad014849c00	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/sio_test.c	96	aa52af6a76ac	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/stop_galaxy.py	125	6a35a29c86ad	2026-12-23	read	bug hunt, part 27
+tests/host/store_unit_test.c	437	42fa6de18369	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/host/student_mend_test.c	280	a5bc656efe34	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/swim_indirect.py	73	7f1b9c276009	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_ai_test.c	86	65bc2cc36f92	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_prec_sum.py	124	da49435d7b60	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_test.c	508	844ad335491f	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_unit_test.c	118	673c9cb2aec9	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_z3.py	309	57d58edf1425	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_z3_sum.py	89	1c6a4e12a6fa	2026-12-23	read	bug hunt, part 27
+tests/host/sxvm_z5_kinds.py	47	e16ca37eaa4e	2026-12-23	read	bug hunt, part 27
+tests/host/timer_unit_test.c	117	b9e09596c113	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/tool_pick_test.c	111	e86fb9159ee4	2026-12-23	read	new on master, read at the merge
+tests/host/x86_fs_test.c	360	84c9f702e805	2026-12-24	read	bug hunt; a stub
+tests/host/x86_ide_test.c	54	b388aba1216e	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/idle_cpu.sh	89	00a2cdfa15eb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b1_held_test.c	153	4092963f8b6a	2026-12-23	read	bug hunt, part 27
+tests/llm/b2_curve_check.py	192	7f149f9fde8e	2026-12-23	read	bug hunt, part 27
+tests/llm/b2_curve_test.c	165	7fa659fb23dd	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_curve_check.py	232	95d02738cae8	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_curve_test.c	184	5c494195e387	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_filter.py	187	3756282dfbde	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_gen.py	148	bfcb6673d8e6	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_prep.py	44	034585f9a03a	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_selftest.py	237	0f99b4025783	2026-12-23	read	bug hunt, part 27
+tests/llm/b3_teacher_top1.c	49	7be9657c6123	2026-12-23	read	bug hunt, part 27
+tests/llm/b4_eps_check.py	121	6d3666d72cf1	2026-12-23	read	bug hunt, part 27
+tests/llm/b4_step3_check.py	248	3bd791b58b92	2026-12-23	read	bug hunt, part 27
+tests/llm/b5_adopt_check.py	135	b38e902db983	2026-12-23	read	bug hunt, part 27
+tests/llm/b5_gc_slots_test.c	422	7c912686efc6	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/llm/b5_judge.py	161	b9fb53fb1dbe	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5_m_round_an.py	37	2551a88371bb	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_m_round_probe.sh	112	ff4f3c9851b8	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_outer_check.py	184	5e09958d22e2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5_shard_check.py	134	402dc18d918a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5_step10_check.py	472	8ebb618778b2	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step4_check.py	269	8a1679cd669e	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step5_check.py	272	28cf62ddebad	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step6_check.py	305	63394ac28c39	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step7_check.py	341	f2c8564d95e2	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step8_check.py	361	1b5f7a353a7f	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_step9_check.py	388	1d20707c75f2	2026-12-23	read	bug hunt, part 28
+tests/llm/b5_wire2_check.py	162	6983051cd6ee	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5_wire_check.py	130	bc6d86633ef9	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b5q8_check.py	137	46f84b5dde73	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/b6_curve_check.py	328	21f5f8d95ad9	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_curve_test.c	179	250b62c041e4	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_fixtures/pilot900-1220/b6s900.sh	16	b37a9e2fb3ba	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_pair_check.py	295	d665d4fe0674	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_pair_selftest.py	183	e54b15a5bd9b	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_pair_test.c	269	b1fda16927d3	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_quad_check.py	377	9a9c07d82c74	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_quad_selftest.py	229	0d08ee5d6a70	2026-12-23	read	bug hunt, part 28
+tests/llm/b6_selftest.py	222	7c0f84759277	2026-12-23	read	bug hunt, part 28
+tests/llm/b6l_check.py	214	3c25c327399e	2026-12-23	read	bug hunt, part 28
+tests/llm/b6l_mkshelf.py	57	a8707522278a	2026-12-23	read	bug hunt, part 28
+tests/llm/b6l_selftest.py	213	0b0c62cb4f30	2026-12-23	read	bug hunt, part 28
+tests/llm/canary_binding_test.c	314	edb93f338df4	2026-12-23	read	bug hunt, part 28
+tests/llm/canary_exposure_test.c	320	e40065ad5922	2026-12-23	read	bug hunt, part 28
+tests/llm/canary_xsum.py	28	c8380db56514	2026-12-23	read	bug hunt, part 28
+tests/llm/check_held_split.sh	26	67031bce1710	2026-12-23	read	bug hunt, part 28
+tests/llm/cradle_live_teach_proof.c	75	54d177c8e8a6	2026-12-23	read	bug hunt, part 28
+tests/llm/cradle_teach_proof.c	84	2a2ad980bcce	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/ctxcarry_test.c	967	19725cb2f09a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/d5c9_judge.py	172	5bacd67437a8	2026-12-23	read	bug hunt, part 28
+tests/llm/d5c9_selftest.py	162	81520a431f50	2026-12-23	read	bug hunt, part 28
+tests/llm/d5c_parent_probe.c	90	3a08a7a02460	2026-12-23	read	bug hunt, part 28
+tests/llm/depth_compound_test.c	421	8dc5b946fda5	2026-12-23	read	bug hunt, part 28
+tests/llm/depth_test.c	485	11f977ad3dd2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/distill_proof.c	133	df0fb1c768ee	2026-12-23	read	bug hunt, part 28
+tests/llm/dmoe_test.c	818	ba3fbb8db891	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/forward_test.c	424	8993cea31646	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/gguf_test.c	366	b75ba0acedde	2026-12-23	read	bug hunt, part 29
+tests/llm/gptq_probe.c	384	efa59156b894	2026-12-23	read	bug hunt, part 29
+tests/llm/h36_sync_order_test.c	131	49f6a68b1c1c	2026-12-23	read	bug hunt, part 29
+tests/llm/held_indep_test.c	237	00d716904e68	2026-12-23	read	bug hunt, part 29
+tests/llm/held_seen_stubs.c	6	cab6a81f1522	2026-12-23	read	bug hunt, part 29
+tests/llm/lr_sched_probe.c	199	af2f4ef82e33	2026-12-23	read	bug hunt, part 29
+tests/llm/mc0_test.c	312	f9b732549e5b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/mc1_hash.c	91	dc620afa24e2	2026-12-23	read	bug hunt, part 29
+tests/llm/mc1_test.c	410	78777dc562b4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/merge_e3_check.py	221	282238547c36	2026-12-23	read	bug hunt, part 29
+tests/llm/oracle_llama.c	95	a6908c2768e3	2026-12-23	read	bug hunt, part 29
+tests/llm/oracle_tok.c	86	408d00fdac48	2026-12-23	read	bug hunt, part 29
+tests/llm/organ_check.py	187	a8f3abfd09bb	2026-12-23	read	bug hunt, part 29
+tests/llm/organ_fake_test.py	131	949ca2400caf	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/organ_live.py	220	4225ff9e9cae	2026-12-23	read	bug hunt, part 29
+tests/llm/placement_stub.c	28	afe6d4968e5b	2026-12-23	read	bug hunt, part 29
+tests/llm/placement_test.c	175	7e22d58b382f	2026-12-23	read	bug hunt, part 29
+tests/llm/qalloc_el_probe.c	125	acbcad8416b4	2026-12-23	read	bug hunt, part 29
+tests/llm/qmatmul_oracle.py	224	8b70eb06d4a7	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/qmatmul_test.c	374	ec49f2267c39	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/round2_check.py	167	e1ef66a68cb1	2026-12-23	read	bug hunt, part 29
+tests/llm/round2_fixtures/S/r2s_stats.py	43	bef467efde07	2026-12-23	read	bug hunt, part 29
+tests/llm/round2_selftest.py	129	ae3f0ec4f15f	2026-12-23	read	bug hunt, part 29
+tests/llm/round_curve_test.c	108	bc4db40c0747	2026-12-23	read	bug hunt, part 29
+tests/llm/round_robust_check.py	204	4ee578a1874e	2026-12-23	read	bug hunt, part 29
+tests/llm/run.sh	44	ba8fb3487702	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b1_held.sh	61	2883cda63cc4	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b2_curve.sh	63	0eb97e15a3e9	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b3_data.sh	67	99d8a62c66cd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_b3_teacher.sh	49	e8a457c74c2b	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b4_eps.sh	54	2b146625cbb5	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b4_math.sh	78	b0022152ac60	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b4_step3.sh	61	3d96609321f0	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_adopt.sh	45	ee9d6c1e142e	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_d4.sh	188	fe451be405c8	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_gc_slots.sh	108	3332709e8087	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/llm/run_b5_outer.sh	65	8da6c7cbf097	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_rounds.sh	83	1d7ae198cf2b	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_shard.sh	61	0a7f8b0408c3	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step10.sh	67	8a78bcebd348	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step4.sh	43	e601b619ce82	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step5.sh	58	177d2c331c85	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step6.sh	59	2246de002fe2	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step7.sh	58	8adcf4857bd2	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step8.sh	58	9c42a9c2d040	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_step9.sh	54	47365baded00	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_wire.sh	193	afe428b10982	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b5_wire_live.sh	176	122fa730f807	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_b6_data.sh	70	a3b24030b515	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_b6_pair.sh	62	abfe6146bef5	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b6_quad.sh	72	80c6b2fa8b00	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b6l_seed.sh	71	050accd663b9	2026-12-23	read	bug hunt, part 29
+tests/llm/run_b6s6_live.sh	139	0f67d9c1aafb	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_canary_binding.sh	56	274c6f68bdb8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_canary_crowd.sh	67	cbcd287bbf72	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_canary_exposure.sh	77	4d1dde2ea376	2026-12-23	read	bug hunt, part 29
+tests/llm/run_canary_rewrite.sh	76	59290376b73d	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_cradle_teach.sh	73	6b9b224ec2a5	2026-12-23	read	bug hunt, part 29
+tests/llm/run_ctxcarry.sh	78	6ee60a03d394	2026-12-23	read	bug hunt, part 29
+tests/llm/run_depth.sh	99	ece7c75fd46b	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_depth_compound.sh	132	7b41eebf88d0	2026-12-23	read	bug hunt, part 29
+tests/llm/run_devfit.sh	117	522fc2e55f5d	2026-12-23	read	bug hunt, part 29
+tests/llm/run_diverse_proof.sh	76	5b7fd737f4fb	2026-12-23	read	bug hunt, part 29
+tests/llm/run_dlb_live.sh	220	f5d558e84254	2026-12-23	read	bug hunt, part 29
+tests/llm/run_dmoe.sh	154	1dd298e067bc	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_dq_ef.sh	48	4bf3aeb19ffe	2026-12-23	read	bug hunt, part 29
+tests/llm/run_ema.sh	69	107e44319d3b	2026-12-23	read	bug hunt, part 29
+tests/llm/run_forward.sh	163	bf375b305f4f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_h36_sync_order.sh	112	1ef0e7ffdc3f	2026-12-23	read	bug hunt, part 29
+tests/llm/run_held_indep.sh	47	d13fc9807d9f	2026-12-23	read	bug hunt, part 29
+tests/llm/run_kv.sh	74	5df94b83c333	2026-12-23	read	bug hunt, part 29
+tests/llm/run_mc0.sh	41	7d0e171fedfd	2026-12-23	read	bug hunt, part 29
+tests/llm/run_mc1.sh	101	9c891ad6ab86	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_merge_e3.sh	50	bf06c7885706	2026-12-23	read	bug hunt, part 29
+tests/llm/run_organ.sh	28	3e2266235816	2026-12-23	read	bug hunt, part 29
+tests/llm/run_qmatmul.sh	66	ac93f4c121c5	2026-12-23	read	bug hunt, part 29
+tests/llm/run_restore.sh	104	322648e3bfdb	2026-12-23	read	bug hunt, part 29
+tests/llm/run_rg_fetch_tie.sh	98	30e91ce95f1f	2026-12-23	read	bug hunt, part 29
+tests/llm/run_round2.sh	63	7c9b4671e7e5	2026-12-23	read	bug hunt, part 29
+tests/llm/run_round_robust.sh	57	b7d36dc5c8f8	2026-12-23	read	bug hunt, part 30
+tests/llm/run_shellmerge.sh	48	f5c1dc9a93f9	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss1.sh	77	c46b0fd53fa8	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_ss2.sh	149	6c5dd0aacb2d	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss3.sh	97	6b3fdc0827c0	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss3_blob.sh	151	5c1ebf169855	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss3m.sh	68	98321b314d15	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss4.sh	112	f7566b14242e	2026-12-23	read	bug hunt, part 30
+tests/llm/run_ss5.sh	146	80120454ff80	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_ss6.sh	117	472b07b4a1a2	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_delta.sh	43	ed295afab82f	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_distill.sh	96	0b6972ee812c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_st_distill_keep.sh	158	f87c9f347dfa	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_distill_parents.sh	67	4f97df482b8a	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_distill_sel.sh	194	7eb27da4ee99	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_st_distill_swa.sh	168	0eebeffe7f29	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/run_st_gptq.sh	71	6309d5649bba	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_merge.sh	52	43d255114921	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_nan.sh	125	1513b493f3e8	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_qalloc.sh	102	81b6be63c6fb	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_qalloc_cal.sh	95	23c79f0ad6fd	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_qalloc_el.sh	27	c5b93c494ce7	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_qalloc_src.sh	149	87e63e820c53	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_qmix.sh	66	6b28d2828357	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_quant.sh	62	bca8c9e21981	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_replay.sh	59	56d28547cdb3	2026-12-23	read	bug hunt, part 30
+tests/llm/run_st_replay_shift.sh	51	daf9044d6506	2026-12-23	read	bug hunt, part 30
+tests/llm/run_student.sh	74	a149ea700290	2026-12-23	read	bug hunt, part 30
+tests/llm/run_tokenizer.sh	126	1c0b05f656df	2026-12-23	read	bug hunt, part 30
+tests/llm/run_yield.sh	99	19eaaf6f9312	2026-12-23	read	bug hunt, part 30
+tests/llm/ss3m_check.py	134	33b9f1438ad6	2026-12-23	read	bug hunt, part 30
+tests/llm/st_replay_check.py	148	d61fe30cbb39	2026-12-23	read	bug hunt, part 30
+tests/llm/st_replay_shift_check.py	166	45c941d1f16f	2026-12-23	read	bug hunt, part 30
+tests/llm/student_adaptive_test.c	369	963eb6812a2a	2026-12-23	read	bug hunt, part 30
+tests/llm/student_adopt_test.c	1646	e70eb3e70376	2026-12-23	read	bug hunt, part 30
+tests/llm/student_blob_solo_shim.c	45	000b33566aac	2026-12-23	read	bug hunt, part 30
+tests/llm/student_blob_test.c	258	4114213e792e	2026-12-23	read	bug hunt, part 30
+tests/llm/student_cohort_test.c	274	a9d5f7529577	2026-12-23	read	bug hunt, part 30
+tests/llm/student_delta_test.c	228	3a2e275917c5	2026-12-23	read	bug hunt, part 30
+tests/llm/student_devfit_falsify.c	43	30037ccabae0	2026-12-23	read	bug hunt, part 30
+tests/llm/student_devfit_test.c	317	2d1fe49bb0b8	2026-12-23	read	bug hunt, part 30
+tests/llm/student_distill_merge_test.c	677	78f437f63406	2026-12-23	read	bug hunt, part 30
+tests/llm/student_diverse_proof.c	215	609c667a3f8e	2026-12-23	read	bug hunt, part 30
+tests/llm/student_ema_test.c	206	3068aee5b41c	2026-12-23	read	bug hunt, part 30
+tests/llm/student_gptq_test.c	231	808db5efb5c7	2026-12-23	read	bug hunt, part 30
+tests/llm/student_growth_test.c	245	8a378b1e7b01	2026-12-23	read	bug hunt, part 30
+tests/llm/student_harvest.c	165	aa5c5fc0b2dd	2026-12-23	read	bug hunt, part 30
+tests/llm/student_harvest_diverse.c	219	e1cb7e96649e	2026-12-23	read	bug hunt, part 30
+tests/llm/student_kv_test.c	230	24827a6a3fc2	2026-12-23	read	bug hunt, part 30
+tests/llm/student_math_test.c	174	e8c0320a6d4a	2026-12-23	read	bug hunt, part 30
+tests/llm/student_merge_e3_test.c	121	53f64e46b110	2026-12-23	read	bug hunt, part 30
+tests/llm/student_merge_lr_probe.c	126	f87c4f0619da	2026-12-23	read	bug hunt, part 30
+tests/llm/student_merge_test.c	168	193156695149	2026-12-23	read	bug hunt, part 30
+tests/llm/student_nan_test.c	649	e133330af68d	2026-12-23	read	bug hunt, part 30
+tests/llm/student_outer_test.c	324	c466d1537823	2026-12-23	read	bug hunt, part 31
+tests/llm/student_qalloc_test.c	524	970e56e11588	2026-12-23	read	bug hunt, part 31
+tests/llm/student_qmix_test.c	263	a1023d87e477	2026-12-23	read	bug hunt, part 31
+tests/llm/student_quant_test.c	246	e2f042d42c3f	2026-12-23	read	bug hunt, part 31
+tests/llm/student_region_test.c	857	31daa65fcae8	2026-12-23	read	bug hunt, part 31
+tests/llm/student_replay_shift.c	138	87cb33c11f08	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/llm/student_replay_test.c	215	1912aa7c9ee5	2026-12-23	read	bug hunt, part 31
+tests/llm/student_restore_test.c	460	ed351b9df895	2026-12-23	read	bug hunt, part 31
+tests/llm/student_round_test.c	273	6662770dc139	2026-12-23	read	bug hunt, part 31
+tests/llm/student_seen_test.c	128	21afc950ed5c	2026-12-23	read	bug hunt, part 31
+tests/llm/student_shard_test.c	153	bad8cba7b10f	2026-12-23	read	bug hunt, part 31
+tests/llm/student_shellmerge_test.c	101	fc8039580449	2026-12-23	read	bug hunt, part 31
+tests/llm/student_ss3m_test.c	314	aff4040fa727	2026-12-23	read	bug hunt, part 31
+tests/llm/student_ss6_test.c	279	cac6d85a1957	2026-12-23	read	bug hunt, part 31
+tests/llm/student_test.c	279	58a18087efe4	2026-12-23	read	bug hunt, part 31
+tests/llm/student_tier_test.c	209	8f360da327da	2026-12-23	read	bug hunt, part 31
+tests/llm/student_yield_test.c	433	099112e09a94	2026-12-23	read	bug hunt, part 31
+tests/llm/tokenizer_test.c	275	a307c2786b69	2026-12-23	read	bug hunt, part 31
+tests/llm/yield_pull_hook.c	23	3dfa661600dd	2026-12-23	read	bug hunt, part 31
+tests/model/mind_rule/MindRule.tla	279	8c44808280f4	2026-12-23	read	bug hunt, build files
+tests/model/mind_rule/run_tlc.py	229	43375d6e8599	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/model/mind_rule/summ_trace.py	22	3139d9a9d496	2026-12-23	read	bug hunt, part 32
+tests/modver/run_modver.sh	118	2ad8b460c317	2026-12-23	read	bug hunt, part 32
+tests/run_autofallback.sh	82	16758c2e2c84	2026-12-23	read	bug hunt, part 32
+tests/run_autopromote.sh	85	30eeb23f0d91	2026-12-23	read	bug hunt, part 32
+tests/run_heartbeat.sh	80	4f5cd12fbafb	2026-12-23	read	bug hunt, part 32
+tests/run_nosw_bare.sh	108	a531ec7724a9	2026-12-23	read	bug hunt, part 32
+tests/unbounded/.gitignore	1	69fa449dd96e	2026-12-23	read	bug hunt, build files
+tests/unbounded/Makefile	124	9439d5ff1522	2026-12-23	read	bug hunt, part 32
+tests/unbounded/cagg_origin_probe.c	71	b73499cd62fd	2026-12-23	read	bug hunt, part 32
+tests/unbounded/coupling_check.sh	43	d9b60a4e7ccd	2026-12-23	read	bug hunt, part 32
+tests/unbounded/disease.c	36	f5002ddf2e68	2026-12-23	read	bug hunt, part 32
+tests/unbounded/dnode_coupling.sh	144	87114a398dc7	2026-12-23	read	bug hunt, part 32
+tests/unbounded/fleet_tables.sh	61	4cb604d93ec3	2026-12-23	read	bug hunt, part 32
+tests/unbounded/gl_coupling.sh	57	51f72e455947	2026-12-23	read	bug hunt, part 32
+tests/unbounded/row_coupling.sh	112	2bf4aae79b54	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_n3_rowclear.sh	88	274b840f09c1	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_n3_rowfull.sh	174	b66dbc2c73f6	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_n3_rowpush.sh	29	65d93febfb17	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_n3_rowshift.sh	100	212b2147c36a	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_n4_hier.sh	200	83a05ac5758a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/unbounded/run_unbounded.sh	43	7e8d57f3f97d	2026-12-23	read	bug hunt, part 32
+tests/unbounded/run_unbounded_live.sh	26	f038b2d55363	2026-12-23	read	bug hunt, part 32
+tests/unbounded/sizeprobe.c	34	d18464dec109	2026-12-23	read	bug hunt, part 32
+tests/unbounded/swim_coupling.sh	82	4acd0f758aee	2026-12-23	read	bug hunt, part 32
+tests/unbounded/unbounded_test.c	201	2dc6e520e463	2026-12-23	read	bug hunt, part 32
+tests/vendor/check_local_patches.sh	173	c4c68c66535e	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/web/ark_entry_dom.py	869	f0fff11ac967	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/web/consent_dom_cert.py	248	38018092b8c9	2026-12-23	read	bug hunt, part 32
+tests/web/galaxy_page_dom.py	151	810310098d26	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/web/run_ark_entry_dom.sh	200	35e7b3194c56	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/web/run_consent_dom.sh	43	d6e852ad1001	2026-12-23	read	bug hunt, part 32
+tests/web/run_tool_dom.sh	122	ec3ebcdf0776	2026-12-23	read	new on master, read at the merge
+tests/web/tool_dom.py	281	a971f13a7592	2026-12-23	read	new on master, read at the merge
+tests/windows/dur_overwrite_test.c	63	1dbba8961867	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/windows/fiber_fpctl.c	110	698d8f48a059	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/windows/sock_errno_test.c	100	42c9154455f4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/kload_leak.py	80	125258596da2	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/kloader_boot.py	49	4c05263222a5	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/x86/ring3_probe.c	586	e356628794f6	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/x86/ring3_spaces.py	145	c94046e69378	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/x86/ring3_sys.py	127	33bed9377e23	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/x86/rtl8139_rx.py	146	cd9972b3687c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_cpu_budget.sh	60	f98bf9c25d0e	2026-12-23	read	bug hunt, part 32
+tests/x86/run_infer_print.sh	70	795bbb05e4cf	2026-12-23	read	bug hunt, part 32
+tests/x86/run_killchurn.sh	515	b08c0531dbda	2026-12-23	read	bug hunt, part 32
+tests/x86/run_kload_leak.sh	118	f8fd04d60dc8	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+tests/x86/run_kloader_boot.sh	19	1d2ba84297a3	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_ring3_sys.sh	63	9a7ce42854fb	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tests/x86/run_rng0_regression.sh	142	b8dff5c0d263	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_rtl8139_rx.sh	18	722dda296082	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_stop_sleep_bare.sh	104	491fdf75a2bd	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/run_tk_conform.sh	81	8e628d16c4e4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/x86/x86vm.py	90	7fac463ca335	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+tools/android/check_parity.sh	252	8f05d8b3e269	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/android/gen_strings.py	179	1d65fc20a53f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/android/run_gpu_test.sh	55	afcacd52e7cf	2026-12-23	read	bug hunt, part 22
+tools/cimetrics/jobs_for_change.py	179	ee34cc50df61	2026-12-23	read	bug hunt, part 22
+tools/cimetrics/promote_reds.py	105	26195b1fc1f7	2026-12-23	read	bug hunt, part 22
+tools/cimetrics/selfhosted_busy.py	77	b8b88af498f1	2026-12-23	read	bug hunt, part 22
+tools/cmdmatrix/gen.py	186	f4c805a53cd7	2026-12-23	read	bug hunt, part 22
+tools/cmdmatrix/test_gen.py	80	410164b608de	2026-12-23	read	bug hunt, part 22
+tools/galaxy/build_i18n.py	70	54bd130c076c	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/galaxy/gen_manifestos.py	61	d5a08d0728ad	2026-12-23	read	bug hunt, part 22
+tools/galaxy/gen_page.py	30	ce019de7d10d	2026-12-23	read	bug hunt, part 22
+tools/galaxy/i18n_data.py	1348	82dfb434b096	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/mouthd/Makefile	27	80bee7d4eb6d	2026-12-23	read	bug hunt, part 22
+tools/mouthd/mouthd.c	267	132adb1c2b7a	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/n2scan/check_types.py	186	01e5dc912452	2026-12-23	read	bug hunt, part 22
+tools/n2scan/inventory.py	100	fb8232d2dbc1	2026-12-23	read	bug hunt, part 22
+tools/n2scan/rename_n2a.py	61	cadd81e22b1d	2026-12-23	read	bug hunt, part 22
+tools/n5_port_bytes.py	22	403ae60eeec5	2026-12-23	read	bug hunt, part 22
+tools/permcheck/permcheck.py	280	2a3b19dac2aa	2026-12-23	read	bug hunt, part 22
+tools/review_coverage.py	90	b00a80ecabaa	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tools/sim/.gitignore	2	be7c0895effe	2026-12-23	read	bug hunt, build files
+tools/sim/latency_twolayer_sim.py	247	fbe594e6ae9d	2026-12-23	read	bug hunt, part 23
+tools/sim/survival_gating_sim.py	610	1c3d9548adef	2026-12-23	read	bug hunt, part 23
+tools/vendordiff/vendordiff.py	297	6f40ce91fd77	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+userland/x86/Makefile	357	a1bc708f4cf4	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+userland/x86/plibc.h	1047	bdc9771907b1	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
+userland/x86/user.ld	29	65df1ddbc39c	2026-12-24	read	bug hunt; memory per x86 program and clock limits, product diff read by a second reader
+userland/x86/ushim.c	109	b32f53f5c5c0	2026-12-23	read	bug hunt, part 17

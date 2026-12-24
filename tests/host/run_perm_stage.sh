@@ -21,7 +21,9 @@
 #   PERM-ARK-TEST (PERM-MEMONLY keeps history only where it outlives the process):
 #   p6 ark       an ARK image alone (PKERNEL_PFS_BACKEND=ark, no PKERNEL_PFS_DIR):
 #                boot, `stop now`, `perm history` lists 2 records, boot and stop,
-#                without the memory-only note, and the image file is there
+#                without the memory-only note, and the image file is there;
+#                p6 restart: a second life on that image lists those 2 first,
+#                then its own (the stop itself is kept in PKERNEL_PFS_DIR only)
 #   p7 memory    no PKERNEL_PFS_DIR, no ARK: the same steps list 0 records and say
 #                "memory-only p-fs: no history is kept"
 # Negative controls: -DPERM_NC_NO_HIST (nothing appended) -> p4, p5 red;
@@ -191,6 +193,13 @@ h6=$(hist_of "$L6")
 if [ "$h6" = "2|boot stop|0" ] && [ -s "$IMG" ]; then
     res p6-ark PASS "ARK image only: 2 records (boot stop)"
 else res p6-ark FAIL "ARK image only: [$h6] (want [2|boot stop|0] = records|causes|memory-only note), image $( [ -s "$IMG" ] && echo there || echo missing)"; fi
+
+L6B="$LOGDIR/ark2.log"
+kind_life "$L6B" PKERNEL_PFS_BACKEND=ark PKERNEL_ARK_IMG="$IMG"
+h6b=$(hist_of "$L6B")
+if [ "$h6b" = "4|boot stop boot stop|0" ]; then
+    res p6-ark-restart PASS "a restart on the same image: the 2 records are there, 2 more follow"
+else res p6-ark-restart FAIL "after a restart: [$h6b] (want [4|boot stop boot stop|0])"; fi
 
 L7="$LOGDIR/mem.log"
 kind_life "$L7"

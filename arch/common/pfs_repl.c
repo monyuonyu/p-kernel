@@ -672,15 +672,37 @@ INT pfs_repl_origin_self_test(void (*emit)(const char *))
 }
 #endif
 
+/* tx_block and tx_pkt take one sender at a time (pk_nosw.h): the repl task
+ * (WANT, SYNC), the net task (UWANT) and the protect task (push) all send, and
+ * without the region the next one could come in between two chunks. Returns
+ * the number of chunks, 0 = not sent. */
+static UW send_chunks(pk_node_t dst_node, const U1 id[PFS_ID_LEN], INT *len_out);
+
 static void send_block_to(pk_node_t dst_node, const U1 id[PFS_ID_LEN])
 {
+    INT blen = 0;
+    PK_NOSW_ENTER();
+    UW chunks = send_chunks(dst_node, id, &blen);
+    PK_NOSW_LEAVE();
+    if (!chunks) return;
+
+    stat_blocks_tx++;
+    pr_puts("[pfs] sent block id="); pr_put_id(id);
+    pr_puts("  len="); pr_putdec((UW)blen);
+    pr_puts("  to node "); pr_putdec(dst_node);
+    pr_puts("  chunks="); pr_putdec(chunks);
+    pr_puts("\r\n");
+}
+
+static UW send_chunks(pk_node_t dst_node, const U1 id[PFS_ID_LEN], INT *len_out)
+{
     INT blen = pfs_get(id, tx_block, PFS_BLOCK_MAX);
-    if (blen < 0 || blen > (INT)PFS_BLOCK_MAX) return;
+    if (blen < 0 || blen > (INT)PFS_BLOCK_MAX) return 0;
 #if defined(_TK_HOSTED_LIBC_) && !defined(ARK_REC_SHARED)
     /* ark-entry.md 2.5 (2026-11-09): the ark's records ("AKR" + R/F/I/D, ark_rec.c)
      * do not leave the node in the clear - not to a WANT, a boot SYNC or a push -
      * until they are sealed first (E3). ark_rec.c also mutes their announce. */
-    if (blen >= 4 && tx_block[0] == 'A' && tx_block[1] == 'K' && tx_block[2] == 'R') return;
+    if (blen >= 4 && tx_block[0] == 'A' && tx_block[1] == 'K' && tx_block[2] == 'R') return 0;
 #endif
 
     /* recover the origin tag so it survives the hop */
@@ -718,13 +740,8 @@ static void send_block_to(pk_node_t dst_node, const U1 id[PFS_ID_LEN])
         off += n;
         idx++;
     } while (off < (UW)blen);
-
-    stat_blocks_tx++;
-    pr_puts("[pfs] sent block id="); pr_put_id(id);
-    pr_puts("  len="); pr_putdec((UW)blen);
-    pr_puts("  to node "); pr_putdec(dst_node);
-    pr_puts("  chunks="); pr_putdec(idx);
-    pr_puts("\r\n");
+    *len_out = blen;
+    return idx;
 }
 
 /* ------------------------------------------------------------------ */

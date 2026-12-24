@@ -697,7 +697,7 @@
     This page was first written on 2026-06-08. The scorecard further down is from that day and has
     <span class="text-bright">not been re-graded</span> — read its percentages as a June snapshot.
     What changed since, each with the strength of its evidence
-    (<em>CI</em> = checked on every push, 49 jobs; <em>live</em> = several real processes, with kills;
+    (<em>CI</em> = checked before a change reaches master, 54 jobs; <em>live</em> = several real processes, with kills;
     <em>in-proc</em> = the real code, driven inside one process):
   </p>
   <p>
@@ -707,11 +707,11 @@
     Windows x86_64 (CI builds it; CI does not boot it).
   </p>
   <p>
-    <span class="text-bright">A contract suite.</span> 133 checks of the <code>tk_*</code> promises the upper layers rely on
+    <span class="text-bright">A contract suite.</span> 137 checks of the <code>tk_*</code> promises the upper layers rely on
     (tasks, semaphores, event flags, mutexes, message buffers, mailboxes, fixed- and variable-size pools, cyclic handlers, alarm handlers, time, dispatch disabling — including error codes), with expectations checked
     against the μT-Kernel 3.0 specification text, and fourteen negative controls that each break one line of
-    the kernel and must turn red. Runs on Linux x86_64, bare x86 and bare AArch64 (CI). Not yet on
-    Linux aarch64 or Windows.
+    the kernel and must turn red. Runs on Linux x86_64 and aarch64, bare x86 and bare AArch64 (CI). Not yet on
+    Windows.
   </p>
   <p>
     <span class="text-bright">A mind that sleeps.</span> The R3 substrate (about 21,568 parameters, word-to-word
@@ -747,10 +747,9 @@
     635-parameter classifier, not the language brain.
   </p>
   <p>
-    <span class="text-bright">Still broken, said out loud.</span> The open-gap ledger has 3 rows again (it was 0 in July):
-    no guard yet against a vendored-code swap deleting local patches (a July swap had silently deleted an
-    old crash fix), a second ring-0 page fault, and a reproducible whole-system hang on bare-metal x86 when
-    a ring-0 task spins without calling the kernel (not fixed; CI only watches it). There is no Play Store
+    <span class="text-bright">Still broken, said out loud.</span> The open-gap ledger
+    is not empty: <a href="https://github.com/monyuonyu/p-kernel/blob/master/docs/architecture/gap-ledger.md">read the rows</a>.
+    The Android app has not been checked on many phones, and the Raspberry Pi 3 image only in an emulator. There is no Play Store
     release yet.
   </p>
   <p class="big">

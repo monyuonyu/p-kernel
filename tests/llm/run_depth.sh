@@ -69,7 +69,7 @@ fi
 # ---- structural [hard-gate]: production distill refuses unverified traces ------
 echo ""
 echo "[grep] [hard-gate] — dlb_compound_distill has the require_verified skip (§3.4 gate)"
-GATE="$(grep -nE 'require_verified && !t->verified' "$SRC_DLB" || true)"
+GATE="$(grep -nE 'require_verified && !t->verified|!require_verified \|\| t->verified' "$SRC_DLB" || true)"
 if [ -n "$GATE" ]; then
     echo "  PASS  [hard-gate] the HARD GATE (verified-only distill) is present in dlb.c"; HG_RC=0
 else

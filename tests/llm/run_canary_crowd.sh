@@ -47,6 +47,7 @@ done
 # shellcheck disable=SC2086
 wait $PIDS
 
+NS=$(echo "$SEEDS" | wc -w)      # a run that died early has fewer SUMMARY lines
 FAIL=0
 for sp in $SPLITS; do
     nb=${sp%x*}
@@ -57,10 +58,10 @@ for sp in $SPLITS; do
     lim=0.25; [ "$nb" -le 4 ] && lim=0.5
     n=$(grep -c '^\[bind\] SUMMARY' "$OUT/$sp-shufw.log")
     bad=$(grep '^\[bind\] SUMMARY' "$OUT/$sp-shufw.log" | awk -v lim="$lim" '{ split($5, a, "="); split(a[2], b, "/"); if (b[1] / b[2] > lim) n++ } END { print n + 0 }')
-    if [ "$n" -gt 0 ] && [ "$bad" = 0 ]; then
+    if [ "$n" = "$NS" ] && [ "$bad" = 0 ]; then
         echo "[crowd] PASS negative control $sp: CB_SHUFFLE_W P1 fraction <= $lim ($n seeds)"
     else
-        echo "[crowd] FAIL negative control $sp: CB_SHUFFLE_W P1 fraction > $lim on $bad of $n seeds"; FAIL=1
+        echo "[crowd] FAIL negative control $sp: CB_SHUFFLE_W P1 fraction > $lim on $bad of $n seeds (want $NS seeds)"; FAIL=1
     fi
 done
 exit "$FAIL"

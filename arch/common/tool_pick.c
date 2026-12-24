@@ -92,7 +92,7 @@ static int normalise(const char *t, int len, char *o)
 static int number_at(const char *s, int i, long *v100)
 {
     static const char *const kan[] = { "〇","一","二","三","四","五","六","七","八","九", 0 };
-    const long cap = 100000000L;
+    const long cap = 1000000L;           /* over a day in any unit; x100 fits a 32-bit long (Windows) */
     int j = i;
     long v = 0;
     if (i > 0 && ((s[i - 1] >= '0' && s[i - 1] <= '9') || s[i - 1] == '.')) return 0;

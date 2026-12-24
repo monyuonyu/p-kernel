@@ -135,19 +135,23 @@ scenario_A() {
     local L3=/tmp/ci13_A_node3.log
 
     # --- baselines (sequential, clean): same Q -> stable fp per origin ---
-    send 1 "dkva infer 50 20 90 5"; sleep 2     # node1 (internal 0) req 9000001
-    send 2 "dkva infer 50 20 90 5"; sleep 2     # node2 (internal 1) req 9010001
+    # Each origin asks its OWN question: Q is built from the arguments alone, so
+    # with one shared question a Q overwritten by another origin's looks the same.
+    local Q1="50 20 90 5" Q2="10 80 30 60" Q3="120 5 0 90"
+    send 1 "dkva infer $Q1"; sleep 2     # node1 (internal 0) req 9000001
+    send 2 "dkva infer $Q2"; sleep 2     # node2 (internal 1) req 9010001
     local FB1 FB2
     FB1=$(get_fp "$L1" 9000001)
     FB2=$(get_fp "$L2" 9010001)
     log "baseline fp: node1($FB1)  node2($FB2)"
     [ -n "$FB1" ] || fail "A: node1 baseline produced no fp"
     [ -n "$FB2" ] || fail "A: node2 baseline produced no fp"
+    [ "$FB1" != "$FB2" ] || fail "A: the two questions have one fp ($FB1): cross-talk could not be seen"
 
     # --- the moment of truth: both ask in the SAME frame ---
     log "issuing node1 + node2 inferences in the same frame (concurrent)"
-    send 1 "dkva infer 50 20 90 5"   # node1 (internal 0) req 9000002
-    send 2 "dkva infer 50 20 90 5"   # node2 (internal 1) req 9010002
+    send 1 "dkva infer $Q1"   # node1 (internal 0) req 9000002
+    send 2 "dkva infer $Q2"   # node2 (internal 1) req 9010002
     sleep 3
 
     expect_grep "$L1" "=> OK  req=9000002 " "A: node1 concurrent inference completes"
@@ -169,14 +173,12 @@ scenario_A() {
     else
         fail "A: node2 concurrent fp '$FC2' != baseline '$FB2' (cross-talk / degraded under concurrency)"
     fi
-    # distinct req namespaces, no mixing
-    if [ "9000002" != "9010002" ]; then log "ok  : A: req_id namespaces are origin-distinct"; fi
 
     # --- bonus: three origins at once ---
     log "issuing node1 + node2 + node3 inferences in the same frame (3 concurrent)"
-    send 1 "dkva infer 50 20 90 5"   # node1 req 9000003
-    send 2 "dkva infer 50 20 90 5"   # node2 req 9010003
-    send 3 "dkva infer 50 20 90 5"   # node3 (internal 2) req 9020001
+    send 1 "dkva infer $Q1"   # node1 req 9000003
+    send 2 "dkva infer $Q2"   # node2 req 9010003
+    send 3 "dkva infer $Q3"   # node3 (internal 2) req 9020001
     sleep 3
     expect_grep "$L1" "=> OK  req=9000003 " "A: node1 completes under 3-way concurrency"
     expect_grep "$L2" "=> OK  req=9010003 " "A: node2 completes under 3-way concurrency"

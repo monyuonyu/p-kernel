@@ -94,9 +94,10 @@ else
 fi
 cp "$L" /tmp/stop_bare.log 2>/dev/null
 if [ "$MODE" = nc ]; then
+    # B3 alone: a kernel that never boots has B0..B4 red
     case "$REDS" in
-        *B3-no-sleep*) echo "[stop-bare] NC RED as expected:$REDS"; exit 0 ;;
-        *) echo "[stop-bare] NC FAIL: the falsifier stayed green ($REDS)"; exit 1 ;;
+        " B3-no-sleep") echo "[stop-bare] NC RED as expected:$REDS"; exit 0 ;;
+        *) echo "[stop-bare] NC FAIL: want B3-no-sleep red and only it (red:${REDS:- none})"; exit 1 ;;
     esac
 fi
 if [ -z "$REDS" ]; then echo "[stop-bare] ALL PASS"; exit 0; fi

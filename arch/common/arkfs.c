@@ -63,6 +63,10 @@
 
 #define ARK_REC_BLOCK  1u
 #define ARK_REC_COMMIT 2u
+/* the note (arkfs.h): hosted and the host tests only, the bare builds do not have it */
+#if defined(_TK_HOSTED_LIBC_) || defined(ARK_HOST_TEST)
+#define ARK_NOTE 1
+#endif
 
 typedef struct __attribute__((packed)) {
     U1 magic[8];        /* "ARKLOG01" */
@@ -89,7 +93,7 @@ typedef struct __attribute__((packed)) {
     U4 commit_seq;
     U4 nent;                  /* legacy flat dirent count (whole-file API)      */
     U1 mroot[ARK_ID_LEN];     /* Merkle dir-tree root id; all-zero == empty tree */
-    U4 mflags;                /* reserved (0)                                   */
+    U4 mflags;                /* length of the note behind the entries, 0 = none */
 } ark_commit_hdr;
 
 /* One Merkle directory-node entry: a single path component pointing at a child
@@ -293,6 +297,15 @@ static INT idx_add(const U1 id[ARK_ID_LEN], U4 sec)
 
 static U4 idx_count(void) { return g_idx_n; }
 
+#ifdef ARK_NOTE
+static U1 g_note[ARK_NOTE_MAX];
+static U4 g_note_n;                       /* 0 = none */
+/* The biggest directory table and the biggest note together do not fit a commit
+ * (its size is what older versions can read): what comes second is refused. */
+static INT note_fits(void)
+{ return sizeof(ark_commit_hdr) + g_live_n * sizeof(ark_dent) + g_note_n <= ARK_COMMIT_MAX; }
+#endif
+
 /* Effective index capacity for a freshly-mounted device: bounded by the static
  * pool (load-factor-limited so probe chains stay short) AND by the media (a
  * block costs >= 1 sector, so #blocks <= total_sectors). The smaller wins, so
@@ -315,8 +328,10 @@ static INT dev_read(U4 lba, U4 n, void *buf)
 static INT dev_write(U4 lba, U4 n, const void *buf)
 { if (!g_bd) return ARK_E_NODEV; return g_bd->write(g_bd->ctx, lba, n, buf); }
 
-static void dev_sync(void)
-{ if (g_bd && g_bd->sync) g_bd->sync(g_bd->ctx); }
+/* A failed flush means the writes before it may not be on the medium: the caller
+ * must not report them as durable. */
+static INT dev_sync(void)
+{ return (g_bd && g_bd->sync && g_bd->sync(g_bd->ctx) < 0) ? ARK_E_IO : ARK_OK; }
 
 /* The log lives in [log_start, usable_end). The LAST sector is reserved for
  * the superblock replica (format v2), so the log never grows into it. */
@@ -458,6 +473,11 @@ static U4 serialize_live(U1 *out)
         ark_memcpy(p, &g_live[i], sizeof(ark_dent));
         p += sizeof(ark_dent);
     }
+#ifdef ARK_NOTE
+    ch->mflags = g_note_n;
+    ark_memcpy(p, g_note, g_note_n);
+    p += g_note_n;
+#endif
     return (U4)(p - out);
 }
 
@@ -496,6 +516,9 @@ static U4 parse_commit(const U1 *pay, U4 len, ark_dent *tbl, U4 max,
  * only the header seq differs), so whichever self-verifies is authoritative. */
 static INT commit_live_ex(INT replicate)
 {
+#ifdef ARK_NOTE
+    if (!note_fits()) return ARK_E_FULL;
+#endif
     U4 len = serialize_live(g_cbuf);
     U1 id[ARK_ID_LEN];
     sha256(g_cbuf, (size_t)len, id);
@@ -503,8 +526,7 @@ static INT commit_live_ex(INT replicate)
     if (r != ARK_OK) return r;
     if (replicate)
         emit_record(ARK_REC_COMMIT, g_cbuf, len, id, 0);   /* replica; ENOSPC ok */
-    dev_sync();                            /* make the commit durable */
-    return ARK_OK;
+    return dev_sync();                     /* make the commit durable */
 }
 
 /* Data-bearing commits are replicated (rot-insurance, see above). The initial
@@ -512,6 +534,10 @@ static INT commit_live_ex(INT replicate)
  * single — which also keeps the first written file's first block at the same
  * on-disk sector as format v1 (a property the samples/25 harness relies on). */
 static INT commit_live(void) { return commit_live_ex(1); }
+
+/* The live entry an operation is about to change: put back when its commit
+ * fails, or reads would show (and the next commit would store) a refused change. */
+static ark_dent g_undo;
 
 /* ------------------------------------------------------------------ */
 /* live-table lookup                                                   */
@@ -537,6 +563,9 @@ static void reset_state(void)
     ark_memset(g_idx, 0, sizeof(g_idx));
     ark_memset(g_live, 0, sizeof(g_live));
     ark_memset(g_mroot, 0, ARK_ID_LEN);
+#ifdef ARK_NOTE
+    g_note_n = 0;
+#endif
 }
 
 /* Serialize a superblock for (epoch, log_start) into g_secbuf and write it to
@@ -563,8 +592,7 @@ static INT write_super_both(U4 epoch, U4 log_start)
     if (write_super(0, epoch, log_start) < 0) return ARK_E_IO;
     if (write_super(g_bd->total_sectors - 1u, epoch, log_start) < 0)
         return ARK_E_IO;
-    dev_sync();
-    return ARK_OK;
+    return dev_sync();
 }
 
 /* Validate the superblock currently in g_secbuf. Returns 1 if it is a sound
@@ -588,6 +616,32 @@ static INT super_valid(void)
     return 1;
 }
 
+/* The first epoch from `want` on that no record header on the device carries.
+ * Mount steps sector by sector past the end of the log, through old logs and the
+ * payloads of old blocks. Such a payload can hold a well-formed commit header (a
+ * p-fs block comes from a peer, the epoch is a small counter and the crc is no
+ * secret), so "old epoch + 1" alone does not keep it out of a new log. */
+#define ARK_EPOCH_WIN 1024u              /* epochs checked in one device scan */
+static U1 g_epoch_used[ARK_EPOCH_WIN / 8u];
+static U4 fresh_epoch(U4 want)
+{
+    for (;;) {
+        ark_memset(g_epoch_used, 0, sizeof(g_epoch_used));
+        for (U4 sec = 1; sec < g_bd->total_sectors; sec++) {
+            if (dev_read(sec, 1, g_secbuf) < 0) continue;
+            const ark_rec_hdr *h = (const ark_rec_hdr *)g_secbuf;
+            if (!ark_memeq(h->magic, ARK_REC_MAGIC, 4)) continue;
+            U4 d = h->epoch - want;
+            if (d < ARK_EPOCH_WIN &&
+                ark_crc32(h, (U4)((const U1 *)&h->hdr_crc - (const U1 *)h)) == h->hdr_crc)
+                g_epoch_used[d / 8u] |= (U1)(1u << (d % 8u));
+        }
+        for (U4 d = 0; d < ARK_EPOCH_WIN; d++)
+            if (!(g_epoch_used[d / 8u] & (1u << (d % 8u)))) return want + d;
+        want += ARK_EPOCH_WIN;
+    }
+}
+
 PK_NOSW_FN(INT, ark_format, (ARK_BDEV *bd), (bd))
 {
     if (!bd || bd->sector_size != ARK_SECTOR) return ARK_E_INVAL;
@@ -597,7 +651,8 @@ PK_NOSW_FN(INT, ark_format, (ARK_BDEV *bd), (bd))
 
     /* Bump the epoch past any prior format so that stale-but-valid records
      * from a previous life of this device can never be replayed as ours
-     * (crash-recovery correctness; survival-fs.md §5). */
+     * (crash-recovery correctness; survival-fs.md §5). The superblock may be
+     * unreadable here (that is why one formats), so the records are asked too. */
     U4 prev_epoch = 0;
     if (dev_read(0, 1, g_secbuf) == 0) {
         ark_super *old = (ark_super *)g_secbuf;
@@ -605,7 +660,7 @@ PK_NOSW_FN(INT, ark_format, (ARK_BDEV *bd), (bd))
             ark_crc32(old, (U4)((U1 *)&old->crc - (U1 *)old)) == old->crc)
             prev_epoch = old->epoch;
     }
-    g_epoch = prev_epoch + 1;
+    g_epoch = fresh_epoch(prev_epoch + 1);
     reset_state();
     idx_set_cap(bd->total_sectors);
 
@@ -615,11 +670,15 @@ PK_NOSW_FN(INT, ark_format, (ARK_BDEV *bd), (bd))
 
     /* initial empty commit so a fresh image mounts cleanly (single — nothing
      * to protect yet, and keeps the first file's block at the v1 layout). */
-    INT r = commit_live_ex(0);
-    if (r != ARK_OK) return r;
-    dev_sync();
-    return ARK_OK;
+    return commit_live_ex(0);
 }
+
+/* May a header found after skipping `gap` sectors be the log's next record? Seqs
+ * grow by one per record and a record takes at least one sector, so its seq must
+ * lie in last+1 .. last+1+gap. Asked only after a skip: a log without a bad
+ * header reads the same as before. */
+static INT resync_seq_ok(U4 seq, U4 last, U4 gap)
+{ return gap == 0 || (seq > last && seq - last - 1u <= gap); }
 
 PK_NOSW_FN(INT, ark_mount, (ARK_BDEV *bd), (bd))
 {
@@ -651,7 +710,9 @@ PK_NOSW_FN(INT, ark_mount, (ARK_BDEV *bd), (bd))
      * sector that holds no valid record header (clean zero / torn header / a
      * stale-epoch leftover) does not STOP the scan — we advance by ONE sector
      * and RESYNC on the next valid "ARKR" header (hdr_crc + epoch verified, so
-     * a false resync onto payload bytes is a ~2^-32 event). Append-only layout
+     * a false resync onto random payload bytes is a ~2^-32 event; a payload made
+     * to look like a header is kept out by fresh_epoch, and by resync_seq_ok
+     * when it was written after the epoch was chosen). Append-only layout
      * means the only thing past the last real record is the crash-torn tail and
      * zero/garbage free space, which resync simply skips to the usable end.
      *
@@ -671,11 +732,14 @@ PK_NOSW_FN(INT, ark_mount, (ARK_BDEV *bd), (bd))
     U4 end = ark_usable_end();
     U4 sec = g_log_start;
     U4 head_after_commit = g_log_start;
+    U4 last = 0, next = g_log_start;             /* seq and end of the last record */
     while (sec < end) {
         U4 type, seq, len; INT payok;
         INT n = read_record(sec, g_payld, ARK_COMMIT_MAX,
                             &type, &seq, &len, 0, &payok);
-        if (n <= 0) { sec += 1u; continue; }     /* resync past a bad header */
+        if (n <= 0 || !resync_seq_ok(seq, last, sec - next)) {
+            sec += 1u; continue;                 /* resync past a bad header */
+        }
 #ifdef ARK_FAULT_TRUST_COMMIT_HEADER
         /* ROADMAP 0-8 NEGATIVE CONTROL ONLY (samples/25_survival_fs/
          * allpoints.sh): believe a commit whose header is valid even when its
@@ -685,26 +749,44 @@ PK_NOSW_FN(INT, ark_mount, (ARK_BDEV *bd), (bd))
         if (type == ARK_REC_COMMIT && payok)
             head_after_commit = sec + (U4)n;
         sec += (U4)n;
+        last = seq; next = sec;
     }
 
-    sec = g_log_start;
+    sec = next = g_log_start;
+    last = 0;
     while (sec < head_after_commit) {
         U4 type, seq, len; U1 id[ARK_ID_LEN]; INT payok;
         INT n = read_record(sec, g_payld, ARK_COMMIT_MAX,
                             &type, &seq, &len, id, &payok);
-        if (n <= 0) { sec += 1u; continue; }     /* resync past a bad header */
+        if (n <= 0 || !resync_seq_ok(seq, last, sec - next)) {
+            sec += 1u; continue;                 /* resync past a bad header */
+        }
 #ifdef ARK_FAULT_TRUST_COMMIT_HEADER
         payok = 1;                               /* negative control, see above */
 #endif
         if (type == ARK_REC_BLOCK) {
-            idx_add(id, sec);                    /* committed; rot-tolerant   */
+            INT s = payok ? idx_find(id) : -1;
+            if (s >= 0) g_idx[s].sec = sec;      /* stored again: maybe after rot */
+            else        idx_add(id, sec);        /* committed; rot-tolerant   */
         } else if (type == ARK_REC_COMMIT && payok) {
             g_live_n = parse_commit(g_payld, len, g_live, ARK_MAX_FILES, g_mroot);
             g_seq    = seq;                      /* last accepted commit wins */
+#ifdef ARK_NOTE
+            const ark_commit_hdr *ch = (const ark_commit_hdr *)g_payld;
+            if (len > sizeof(*ch) && ch->mflags && ch->mflags <= ARK_NOTE_MAX &&
+                ch->mflags <= len - sizeof(*ch)) {
+                g_note_n = ch->mflags;           /* a commit without one keeps the last */
+                ark_memcpy(g_note, g_payld + len - g_note_n, g_note_n);
+            }
+#endif
         }
         sec += (U4)n;
+        last = seq; next = sec;
     }
 
+#ifdef ARK_NOTE
+    if (!note_fits()) g_note_n = 0;   /* an older version filled the table after it */
+#endif
     g_head = head_after_commit;       /* reclaim any uncommitted tail */
     return ARK_OK;
 }
@@ -725,7 +807,14 @@ PK_NOSW_FN(INT, ark_block_put, (const void *buf, U4 len, U1 id_out[ARK_ID_LEN]),
     sha256(buf ? buf : (const void *)"", (size_t)len, id);
     if (id_out) ark_memcpy(id_out, id, ARK_ID_LEN);
 
-    if (idx_find(id) >= 0) return ARK_OK;          /* dedup */
+    INT at = idx_find(id);
+    if (at >= 0) {                                 /* dedup, if the copy is intact */
+        U4 t, sq, ln; INT pk;
+        INT n = read_record(g_idx[at].sec, g_payld, ARK_COMMIT_MAX,
+                            &t, &sq, &ln, 0, &pk);
+        if (n > 0 && t == ARK_REC_BLOCK && pk) return ARK_OK;
+        /* rotted: "stored" would be a lie, append a good copy */
+    }
 
     /* copy into padded scratch and append */
     ark_memset(g_blkbuf, 0, ARK_BLOCK_MAX);
@@ -733,6 +822,7 @@ PK_NOSW_FN(INT, ark_block_put, (const void *buf, U4 len, U1 id_out[ARK_ID_LEN]),
     U4 start;
     INT r = emit_record(ARK_REC_BLOCK, g_blkbuf, len, id, &start);
     if (r != ARK_OK) return r;
+    if (at >= 0) { g_idx[at].sec = start; return ARK_OK; }
     return idx_add(id, start);
 }
 
@@ -765,6 +855,31 @@ PK_NOSW_FN(INT, ark_checkpoint, (void), ())
     if (!g_bd) return ARK_E_NOTMOUNTED;
     return commit_live();
 }
+
+#ifdef ARK_NOTE
+PK_NOSW_FN(INT, ark_note_put, (const void *buf, U4 len), (buf, len))
+{
+    static U1 was[ARK_NOTE_MAX];
+    if (!g_bd) return ARK_E_NOTMOUNTED;
+    if (!buf || len == 0) return ARK_E_INVAL;
+    if (len > ARK_NOTE_MAX) return ARK_E_TOOBIG;
+    U4 was_n = g_note_n;
+    ark_memcpy(was, g_note, was_n);
+    ark_memcpy(g_note, buf, len);
+    g_note_n = len;
+    INT r = commit_live();
+    if (r != ARK_OK) { ark_memcpy(g_note, was, was_n); g_note_n = was_n; }   /* as g_undo */
+    return r;
+}
+
+PK_NOSW_FN(INT, ark_note_get, (void *buf, U4 max), (buf, max))
+{
+    if (!g_bd) return ARK_E_NOTMOUNTED;
+    if (g_note_n == 0) return ARK_E_NOTFOUND;
+    if (buf) ark_memcpy(buf, g_note, g_note_n < max ? g_note_n : max);
+    return (INT)g_note_n;
+}
+#endif
 
 /* ================================================================== */
 /* Merkle directory tree (format v3)                                   */
@@ -943,8 +1058,11 @@ PK_NOSW_FN(INT, ark_mtree_put, (const char *path, const void *buf, U4 len), (pat
     /* 5. publish the new root and commit atomically. A torn commit fails crc on
      *    replay -> the prior root stands; the new (uncommitted) nodes are tail
      *    garbage reclaimed on remount. Identical crash-safety to ark_write_file. */
+    ark_memcpy(cur, g_mroot, ARK_ID_LEN);
     ark_memcpy(g_mroot, newid, ARK_ID_LEN);
-    return commit_live();
+    r = commit_live();
+    if (r != ARK_OK) ark_memcpy(g_mroot, cur, ARK_ID_LEN);
+    return r;
 }
 
 PK_NOSW_FN(INT, ark_mtree_get, (const char *path, void *buf, U4 max), (path, buf, max))
@@ -1192,6 +1310,9 @@ PK_NOSW_FN(INT, ark_compact, (void), ())
     /* the trailing commit's footprint */
     {
         U4 clen = (U4)sizeof(ark_commit_hdr) + g_live_n * (U4)sizeof(ark_dent);
+#ifdef ARK_NOTE
+        clen += g_note_n;
+#endif
         foot += 1u + (clen + ARK_SECTOR - 1u) / ARK_SECTOR;
     }
 
@@ -1211,7 +1332,7 @@ PK_NOSW_FN(INT, ark_compact, (void), ())
     /* ---- write pass: re-emit live blocks then one commit, NEW epoch ---- */
     U4 save_epoch = g_epoch, save_head = g_head, save_seq = g_seq,
        save_log_start = g_log_start;
-    U4 new_epoch = save_epoch + 1u;
+    U4 new_epoch = fresh_epoch(save_epoch + 1u);   /* no old block's payload carries it */
 
     g_log_end_override = limit;
     g_head = S;
@@ -1278,9 +1399,14 @@ PK_NOSW_FN(INT, ark_compact, (void), ())
     /* ---- atomic switch: rewrite the superblock(s) to the new log ---- */
     g_log_end_override = 0;
     INT sr = write_super_both(new_epoch, S);
-    if (sr != ARK_OK) {
+    if (sr != ARK_OK &&
+        !(dev_read(0, 1, g_secbuf) == 0 && super_valid() &&
+          ((ark_super *)g_secbuf)->epoch == new_epoch)) {
         /* SB unchanged-or-torn: the old SB still points at the intact old log
-         * (and the replica recovers a torn primary). Restore and report. */
+         * (and the replica recovers a torn primary). Restore and report. With the
+         * new primary on the device (only the replica failed) the switch HAS
+         * happened: the next mount reads the new log, and going on with the old
+         * one would append over it. */
         g_epoch = save_epoch; g_head = save_head;
         g_seq = save_seq; g_log_start = save_log_start;
         return sr;
@@ -1313,13 +1439,15 @@ PK_NOSW_FN(INT, ark_write_file, (const char *path, const void *buf, U4 len), (pa
 
     /* 2. build the new live snapshot (does not touch disk yet). */
     INT e = live_find(path);
-    if (e < 0) {
+    INT fresh = (e < 0);
+    if (fresh) {
         if (g_live_n >= ARK_MAX_FILES) return ARK_E_FULL;
         e = (INT)g_live_n++;
         ark_memset(&g_live[e], 0, sizeof(ark_dent));
         ark_strncpy(g_live[e].name, path, ARK_NAME_MAX);
         g_live[e].version = 1;
     } else {
+        g_undo = g_live[e];
         g_live[e].version += 1;            /* old version survives in the log */
     }
     g_live[e].is_dir = 0;
@@ -1329,7 +1457,9 @@ PK_NOSW_FN(INT, ark_write_file, (const char *path, const void *buf, U4 len), (pa
         ark_memcpy(g_live[e].blk[i], ids[i], ARK_ID_LEN);
 
     /* 3. ATOMIC COMMIT: the new version is live iff this record lands valid. */
-    return commit_live();
+    INT r = commit_live();
+    if (r != ARK_OK) { if (fresh) g_live_n--; else g_live[e] = g_undo; }
+    return r;
 }
 
 /* Read every block of a directory entry into buf (whole-file). Returns the
@@ -1398,7 +1528,9 @@ PK_NOSW_FN(INT, ark_mkdir, (const char *path), (path))
     ark_strncpy(g_live[e].name, path, ARK_NAME_MAX);
     g_live[e].is_dir  = 1;
     g_live[e].version = 1;
-    return commit_live();
+    INT r = commit_live();
+    if (r != ARK_OK) g_live_n--;
+    return r;
 }
 
 PK_NOSW_FN(INT, ark_unlink, (const char *path), (path))
@@ -1407,9 +1539,15 @@ PK_NOSW_FN(INT, ark_unlink, (const char *path), (path))
     INT e = live_find(path);
     if (e < 0) return ARK_E_NOTFOUND;
     /* remove from live table (history of past versions stays in the log) */
+    g_undo = g_live[e];
     for (U4 i = (U4)e; i + 1 < g_live_n; i++) g_live[i] = g_live[i + 1];
     g_live_n--;
-    return commit_live();
+    INT r = commit_live();
+    if (r != ARK_OK) {                     /* not removed: put it back in its place */
+        for (U4 i = g_live_n++; i > (U4)e; i--) g_live[i] = g_live[i - 1];
+        g_live[e] = g_undo;
+    }
+    return r;
 }
 
 /* readdir: entries whose name is an immediate child of `path` ("/" lists
@@ -1491,11 +1629,15 @@ PK_NOSW_FN(INT, ark_history, (const char *path, ARK_HIST *out, INT max), (path, 
 }
 
 /* Read the bytes of a specific historical version (blocks are immutable and
- * still in the log). Returns length or negative. */
+ * still in the log). Returns length or negative. Version numbers start at 1
+ * again when a deleted file is created anew: the newest commit with the number
+ * is meant, not the deleted file's. */
 PK_NOSW_FN(INT, ark_read_version, (const char *path, U4 version, void *buf, U4 max), (path, version, buf, max))
 {
     if (!g_bd) return ARK_E_NOTMOUNTED;
     static ark_dent tbl[ARK_MAX_FILES];
+    static ark_dent hit;
+    INT have = 0;
     U4 sec = g_log_start;
 
     while (sec < g_head) {
@@ -1505,13 +1647,14 @@ PK_NOSW_FN(INT, ark_read_version, (const char *path, U4 version, void *buf, U4 m
         if (type == ARK_REC_COMMIT && payok) {
             U4 ntb = parse_commit(g_payld, len, tbl, ARK_MAX_FILES, 0);
             for (U4 i = 0; i < ntb; i++) {
-                if (ark_streq(tbl[i].name, path) && tbl[i].version == version)
-                    return read_dent_blocks(&tbl[i], buf, max);
+                if (ark_streq(tbl[i].name, path) && tbl[i].version == version) {
+                    hit = tbl[i]; have = 1;
+                }
             }
         }
         sec += (U4)n;
     }
-    return ARK_E_NOTFOUND;
+    return have ? read_dent_blocks(&hit, buf, max) : ARK_E_NOTFOUND;
 }
 
 /* ------------------------------------------------------------------ */

@@ -20,7 +20,7 @@
     <string name="star_dark">તમારો તારો અત્યારે સૂતો છે</string>
     <string name="btn_sleep">સૂવા દો</string>
     <string name="btn_copy">કૉપિ</string>
-    <string name="pref_battery_safe">બૅટરી-સુરક્ષિત (30%થી નીચે અટકો)</string>
+    <string name="pref_battery_safe">બૅટરી-સુરક્ષિત</string>
     <string name="pref_floor_label">%1$d%%થી નીચે અટકો</string>
     <string name="pref_wifi_only">ફક્ત Wi-Fi (ડેટા-મર્યાદા વગર)</string>
     <string name="pref_start_on_boot">ફોન ચાલુ થાય ત્યારે શરૂ કરો</string>

@@ -258,10 +258,13 @@ SM1=$(mark 1); SM2=$(mark 2); SM4=$(mark 4)
 
 log "storm begins: node1 + node2 infer in the same frame x$STORM; node4 thinks"
 log "with memory mid-storm; node3 (non-origin) is SIGKILLed inside the window"
+# Two different questions: Q is built from the arguments alone, so with one shared
+# question a Q overwritten by the other origin's would give the same fp.
+Q1="50 20 90 5"; Q2="10 80 30 60"
 EVAL_FIRED=0
 for k in $(seq 1 "$STORM"); do
-    send 1 "dkva infer 50 20 90 5"     # origin node1 (internal 0) req 900000X
-    send 2 "dkva infer 50 20 90 5"     # origin node2 (internal 1) req 901000X
+    send 1 "dkva infer $Q1"            # origin node1 (internal 0) req 900000X
+    send 2 "dkva infer $Q2"            # origin node2 (internal 1) req 901000X
     if [ "$k" -eq 2 ]; then
         sleep 0.3
         log "SIGKILL node3 (pid ${NODE_PID[3]}) — NON-origin responder, mid-storm"
@@ -298,6 +301,14 @@ else fail "P2: no 'degraded (k/n)' line after killing node3 — silent loss?"; f
 # --- per-origin Q didn't cross-contaminate: each origin's storm fp is stable
 FP1=$(slice 1 "$SM1" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | sort -u | wc -l)
 FP2=$(slice 2 "$SM2" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | sort -u | wc -l)
+# frame 1 ran before the kill, with all four nodes: two questions, two fps
+F1ST=$(slice 1 "$SM1" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | head -1)
+F2ST=$(slice 2 "$SM2" | grep -a '\[dkva-cmd\] => OK' | grep -ao 'fp=[0-9]*' | head -1)
+if [ -n "$F1ST" ] && [ -n "$F2ST" ] && [ "$F1ST" != "$F2ST" ]; then
+    ok "P2: frame 1: the two origins got the answers to their own questions (node1 $F1ST, node2 $F2ST)"
+else
+    fail "P2: frame 1: node1 '$F1ST' and node2 '$F2ST' for two different questions — cross-talk"
+fi
 if [ "$FP1" -le 1 ] && [ "$FP2" -le 1 ]; then
     ok "P2: per-origin Q stayed origin-distinct under concurrency (node1 fp set=$FP1, node2 fp set=$FP2)"
 else
@@ -333,7 +344,7 @@ log "SIGKILL node1 (pid ${NODE_PID[1]}) — the ORIGIN dies"
 kill -9 "${NODE_PID[1]}" 2>/dev/null; NODE_PID[1]=0
 sleep 2
 RM2=$(mark 2)
-send 2 "dkva infer 50 20 90 5"        # survivor re-issues the SAME deterministic Q
+send 2 "dkva infer $Q1"               # survivor re-issues node1's deterministic Q
 if wait_log 2 "$RM2" '\[dkva-cmd\] => OK  req=' 15; then
     ok "P2: survivor node2 re-issued the question after the origin died and completed it"
 else
@@ -384,7 +395,8 @@ else fail "P3: node3 never seen ALIVE again"; fi
 
 # honest before-number: the fresh individual is untrained
 B3=$(eval_acc 3 "ret off")
-if acc_lt "$B3" "$ACC_MIN"; then ok "P3: revived node3 starts untrained: held-out ${B3}%"
+if [ -z "$B3" ]; then fail "P3: revived node3 never answered 'dtr eval'"
+elif acc_lt "$B3" "$ACC_MIN"; then ok "P3: revived node3 starts untrained: held-out ${B3}%"
 else log "note: P3: revived node3 already at ${B3:-?}% before load (gossip beat us to it)"; fi
 
 # inherit: re-fetch WEIGHTS through p-fs gossip

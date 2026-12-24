@@ -33,6 +33,20 @@ extern int *__errno(void);
 #endif
 #include <termios.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <time.h>
+
+/* the T-Kernel <errno.h> shadows the system one (see net_relay.c) */
+#ifndef errno
+extern int *__errno_location(void) __attribute__((__const__));
+#define errno  (*__errno_location())
+#endif
+#ifndef EINTR
+#define EINTR  4
+#endif
+#ifndef EAGAIN
+#define EAGAIN 11
+#endif
 
 typedef int          INT;
 typedef unsigned char UB;
@@ -48,12 +62,16 @@ extern int tk_dly_tsk(long msec);
 
 static struct termios original_termios;
 static int            termios_saved = 0;
+static int            stdin_flags   = -1;   /* before O_NONBLOCK; -1 = not changed */
 
 static void sio_restore_termios(void)
 {
     if (termios_saved) {
         tcsetattr(STDIN_FILENO, TCSANOW, &original_termios);
     }
+    /* The flag is on the open terminal, not on this process: left set, the
+     * shell's next program would get EAGAIN from its own reads. */
+    if (stdin_flags >= 0) fcntl(STDIN_FILENO, F_SETFL, stdin_flags);
 }
 
 EXPORT void sio_init(void)
@@ -61,7 +79,6 @@ EXPORT void sio_init(void)
     if (isatty(STDIN_FILENO)) {
         if (tcgetattr(STDIN_FILENO, &original_termios) == 0) {
             termios_saved = 1;
-            atexit(sio_restore_termios);
             struct termios raw = original_termios;
             raw.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
             raw.c_iflag &= ~(IXON | ICRNL | INPCK | ISTRIP);
@@ -78,13 +95,45 @@ EXPORT void sio_init(void)
      * net_task / DRPC task / etc. never get scheduled. */
     int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
     if (flags >= 0) {
+        stdin_flags = flags;
         fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
     }
+    atexit(sio_restore_termios);
 }
 
 /* console_ring.c (hosted-only TU): tee every printed byte so the galaxy
  * can serve GET /console.txt — the remote-diagnosis API. */
 extern void console_ring_note(const unsigned char *buf, int size);
+
+static long long sio_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* stdout shares stdin's O_NONBLOCK when both are the terminal, so a slow
+ * terminal gives EAGAIN: wait for it like a UART would, at most
+ * SIO_STALL_MS. After that it counts as stalled (Ctrl-S, a hung ssh) and
+ * output is dropped without waiting until it takes bytes again: the node must
+ * not stand still for it. poll(), not tk_dly_tsk(): callers may print inside a
+ * no-switch region or with dispatch disabled. */
+#define SIO_STALL_MS 5000
+static int sio_out_stalled = 0;
+
+static int sio_wait_out(void)
+{
+    long long end = sio_now_ms() + SIO_STALL_MS;
+    while (!sio_out_stalled) {
+        struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT, .revents = 0 };
+        long long left = end - sio_now_ms();
+        int r = poll(&p, 1, left > 0 ? (int)left : 0);
+        if (r > 0) return 1;
+        if (r < 0 && errno != EINTR) return 0;   /* EINTR: the 100 Hz tick */
+        if (left <= 0) sio_out_stalled = 1;
+    }
+    return 0;
+}
 
 EXPORT void sio_send_frame(const UB *buf, INT size)
 {
@@ -92,12 +141,18 @@ EXPORT void sio_send_frame(const UB *buf, INT size)
     console_ring_note(buf, size);
     while (off < size) {
         ssize_t n = write(STDOUT_FILENO, buf + off, (size_t)(size - off));
-        if (n < 0) return;       /* SA_RESTART means we only see real errors */
+        if (n < 0) {
+            if (errno == EAGAIN && sio_wait_out()) continue;
+            return;
+        }
+        sio_out_stalled = 0;
         off += (INT)n;
     }
 }
 
-EXPORT void sio_recv_frame(UB *buf, INT size)
+/* Returns the number of bytes read (tm_com.c counts them): fewer than size, or
+ * 0, when stdin has no more right now. */
+EXPORT INT sio_recv_frame(UB *buf, INT size)
 {
     INT off = 0;
     /* Drain a byte stashed by sio_data_ready()'s non-destructive peek
@@ -117,9 +172,10 @@ EXPORT void sio_recv_frame(UB *buf, INT size)
     }
     while (off < size) {
         ssize_t n = read(STDIN_FILENO, buf + off, (size_t)(size - off));
-        if (n <= 0) return;
+        if (n <= 0) break;
         off += (INT)n;
     }
+    return off;
 }
 
 EXPORT BOOL sio_data_ready(void)
@@ -150,11 +206,30 @@ EXPORT BOOL sio_data_ready(void)
 UB  sio_ungetch_byte = 0;
 int sio_ungetch_full = 0;
 
+/* node_ident.c calls this before it execs the node again */
+EXPORT void sio_console_restore(void)
+{
+    sio_restore_termios();
+}
+
+/* the line did not fit: refuse all of it (its rest used to run as the next
+ * command, and a cut `pfs put` stored a short block). Returns 0 = no line. */
+static INT line_too_long(UB *buf, INT maxlen)
+{
+    char m[96];
+    int n = snprintf(m, sizeof m, "[shell] line longer than %d bytes: not run\r\n",
+                     maxlen - 1);
+    sio_send_frame((const UB *)m, n);
+    buf[0] = '\0';
+    return 0;
+}
+
 EXPORT INT sio_read_line(UB *buf, INT maxlen)
 {
     INT pos = 0;
+    INT over = 0;            /* characters typed past the end of buf */
     int eof_polls = 0;
-    while (pos < maxlen - 1) {
+    for (;;) {
         UB ch;
         if (sio_ungetch_full) {
             ch = sio_ungetch_byte;
@@ -176,6 +251,7 @@ EXPORT INT sio_read_line(UB *buf, INT maxlen)
                 if (eof_polls > 100) {
                     /* > 1 sec of no stdin and no input ever buffered
                      * → safe to call this a real EOF. */
+                    if (over > 0) return line_too_long(buf, maxlen);
                     if (pos == 0) {
                         /* Keep running forever so the node stays
                          * alive even with no stdin. */
@@ -191,19 +267,18 @@ EXPORT INT sio_read_line(UB *buf, INT maxlen)
         }
         if (ch == '\r' || ch == '\n') {
             sio_send_frame((const UB *)"\r\n", 2);
+            if (over > 0) return line_too_long(buf, maxlen);
             buf[pos] = '\0';
             return pos;
         }
         if (ch == 0x7F || ch == 0x08) {
             if (pos > 0) {
-                pos--;
+                if (over > 0) over--; else pos--;
                 sio_send_frame((const UB *)"\b \b", 3);
             }
             continue;
         }
         sio_send_frame(&ch, 1);
-        buf[pos++] = ch;
+        if (pos < maxlen - 1) buf[pos++] = ch; else over++;
     }
-    buf[pos] = '\0';
-    return pos;
 }

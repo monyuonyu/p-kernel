@@ -19,6 +19,7 @@ import sys
 X1 = 0.05
 X2 = 0.04
 NEED = 6
+SEEDS = [str(s) for s in range(411, 419)]   # the judgement seeds (fixed in the design)
 LINE = re.compile(r"^\[b5s\] seed (\d+) U (\d+) E \S+ starts (-?\d+) (-?\d+) alone (\S+) shard (\S+) same (\S+) full (\S+)")
 
 
@@ -36,7 +37,7 @@ def read(path):
     return None
 
 
-def judge(rows_plain, rows_nc, out=print):
+def judge(rows_plain, rows_nc, out=print, full=None):
     """rows_*: {seed: dict or None}. Returns 0 = S1 S2 green and NC red."""
     ok = True
     for s, r in rows_plain.items():
@@ -67,6 +68,10 @@ def judge(rows_plain, rows_nc, out=print):
     out(f"[b5-shard] {'PASS' if g2 else 'FAIL'} S2 shard <= same - {X2} in {s2}/{len(rows_plain)} (need {NEED})")
     out(f"[b5-shard] {'PASS' if gn else 'FAIL'} NC nczero turns S2 red ({nc2}/{len(rows_nc)})")
     good = g1 and g2 and gn
+    if full is not None and sorted(rows_plain) != full:
+        # test-holes H13 (as b5_step7_check.py): another seed set is a reading, never PASS
+        out(f"[result] PARTIAL b5-shard (not the {len(full)} judgement seeds: a reading, not the judgement)")
+        return 1
     out(f"[result] {'PASS' if good else 'FAIL'} b5-shard")
     return 0 if good else 1
 
@@ -90,6 +95,10 @@ def self_test():
     bad = 0
     for name, p, n, want in cases:
         got = judge(p, n, out=lambda *_: None)
+        print(f"  {'ok' if got == want else 'BAD'} {name} (rc {got}, want {want})")
+        bad += got != want
+    for name, sd, want in (("the 8 judgement seeds", SEEDS, 0), ("H13: 7 of them are PARTIAL", SEEDS[:7], 1)):
+        got = judge({s: good[0] for s in sd}, {s: ncr[0] for s in sd}, out=lambda *_: None, full=SEEDS)
         print(f"  {'ok' if got == want else 'BAD'} {name} (rc {got}, want {want})")
         bad += got != want
     t = "[b5s] seed 1 U 98304 E 0.500 starts 0 1536 alone 3.4 shard 3.2 same 3.3 full 3.1\n"
@@ -118,7 +127,7 @@ def main():
     out = a[2]
     plain = {s: read(os.path.join(out, f"plain-{s}.log")) for s in seeds}
     nc = {s: read(os.path.join(out, f"nczero-{s}.log")) for s in seeds}
-    return judge(plain, nc)
+    return judge(plain, nc, full=SEEDS)
 
 
 if __name__ == "__main__":

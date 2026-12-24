@@ -76,7 +76,7 @@ check L7        task_manage.c 1 'tcb == knl_ctxtsk || tcb == knl_schedtsk'
 #     memory.c / mempool.c にも同じ保護があるが、従来 memory.h しか見ていなかった
 #     （どちらか片方だけ差し戻されても見逃す穴だった。下の2行で埋める）。
 check MEM-UPTR     memory.h     10 'KNL_UPTR'
-check MEM-UPTR-C   memory.c      1 'KNL_UPTR'
+check MEM-UPTR-C   memory.c      7 'KNL_UPTR'
 check MEM-UPTR-MP  mempool.c     1 'KNL_UPTR'
 # --- MPL-LP64（2026-10-07）: MPLCB の並び（mplatr を exinf の前へ）と、
 #     (IMACB*)&mplsz のキャストが成り立つかのコンパイル時検査。両方消えると
@@ -90,14 +90,20 @@ check B-SCHED-KH   ../knlinc/kernel.h    1 'DEFAULT_TIME_SLICE'
 check B-SCHED-TM   task_manage.c         2 'DEFAULT_TIME_SLICE'
 check B-SCHED-TC   timer.c               1 'knl_ctxtsk->sched_policy == SCHED_RR'
 # --- B-STR（層B、2026-09-06 発見）: tstdlib/string.c の語コピーを sizeof(unsigned long) 基準に
-#     統一した LP64 修正。上流は 4 バイト固定のまま（実測で確認）。min=4 はコード側4箇所のみを
-#     数え、コメント文言の書き換え（この行を含めると計5）だけでは赤くならないようにしている。
-check B-STR        ../tstdlib/string.c   4 'sizeof(unsigned long)'
+#     統一した LP64 修正。上流は 4 バイト固定のまま（実測で確認）。コード側4箇所を
+#     それぞれの形で数える（語だけを数えるとコメントの1行も当たり、コードが1つ消えても緑だった）。
+check B-STR-a      ../tstdlib/string.c   1 '% (long)sizeof(unsigned long)'
+check B-STR-b      ../tstdlib/string.c   1 'if ( sizeof(unsigned long) > 4 )'
+check B-STR-c      ../tstdlib/string.c   1 'n >= (SZ)sizeof(unsigned long)'
+check B-STR-d      ../tstdlib/string.c   1 'n -= (SZ)sizeof(unsigned long)'
 # --- B-INITSTK（層B、2026-09-06 発見・ビルド検証済み）: include/sys/inittask.h の
 #     #ifndef ガードが無いと、sysdepend/*/sysdef.h が定義する INITTASK_STKSZ（256KB等）を
 #     inittask.h の既定値(1KB)が黙って後勝ちで上書きする（コンパイルは警告止まりで通る —
 #     実際にmakeして確認済み。vendor-patch-inventory.md §7.6-b）。上流にはガードが無い。
 check B-INITSTK    ../../include/sys/inittask.h  1 '#ifndef INITTASK_STKSZ'
+# --- SMP-*: aarch64 の SMP 自己試験のビルドだけ（vendor-patch-inventory.md §7.29）。
+check SMP-WAKE   task.c        1 'knl_smp_wake(tcb)'
+check SMP-PERCPU ../sysdepend/aarch64_virt/cpu_status.h 1 '#define knl_ctxtsk'
 # --- B-INITTASK-EXIT（層B、2026-09-10 発見）: 初期タスクの usermain() 復帰後の挙動。
 #     上流は usermain() の復帰値に関わらず shutdown_system(fin) を呼びシステムを停止する。
 #     p-kernel は usermain() が正常復帰した場合は shutdown_system() を呼ばず、
@@ -143,6 +149,19 @@ check RNG0-A64     ../sysdepend/aarch64_virt/cpu_cntl.c  1 'knl_ctxtsk != NULL &
 #     ビルドは通り、起動で落ちる（tests/aarch64/run_fp_bare.sh が赤、監査-41 の M3）。
 #     アンカーの空白はタブ（ベンダの書き方のまま）。
 check FP-A64-DORMANT ../sysdepend/aarch64_virt/cpu_task.h  1 '#define DORMANT_STACK_SIZE	192'
+# --- 2026-12-23（持ち物リスト §7.28）: 上流にもある不具合の直し。どれも消えて
+#     ビルドは通る。TMO-WRAP は tkconf D5 と tests/host/run_timer_unit.sh の U1、
+#     RR-ROT は同 U3、BOUNDS は tkconf B13・P10 が赤になる。残り2つに試験は無い。
+check TMO-WRAP     timer.h       1 '(0x7FFFFFFF - TIMER_PERIOD)'
+check RR-ROT       timer.c       1 'knl_rotate_ready_queue(knl_ctxtsk->priority)'
+check BOUNDS-MBF   messagebuf.c  1 'CHECK_PAR(bufsz >= 0)'
+check BOUNDS-MPF   mempfix.c     1 'pk_cmpf->mpfcnt <= 0x7fffffff / blfsz'
+check BOUNDS-IMAL  memory.c      1 'size > (SZ)MAX_ALLOCATE'
+check MBF-DELATR   messagebuf.c  1 'memattr = mbfcb->mbfatr'
+# --- RPI3（2026-12-23）: aarch64_virt は RPi 3 の像とも共用。分岐が消えても
+#     リンクは通り、起動前に止まる（tests/aarch64/run_rpi3_boot.sh が赤）。
+check RPI3-RAM     ../../include/sys/sysdepend/aarch64_virt/sysdef.h 1 '#ifdef BOARD_RPI3'
+check RPI3-IRQ     ../sysdepend/aarch64_virt/interrupt.c 1 '#ifdef BOARD_RPI3'
 
 echo
 echo "pass=$pass lost=$fail"

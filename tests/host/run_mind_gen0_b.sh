@@ -205,12 +205,13 @@ for i in 1 3 5 6; do [ "${A1[$i.sky]:-none}" = "${A2[$i.sky]:-none}" ] || e5="$e
 
 # H2 (mind-conflicts.md 1-3c (3), mind/hist): only a node that saw a conflict
 # itself sends its record, and a heard record names the winner the node holds.
+# (a line printed right after a command stands behind the prompt: "p-kernel> [mind] ...")
 # Audit-43: breaking either rule left E1..E5 unchanged, so they are read here.
 h2=""
 for i in 1 3 5 6; do
     lg="$LOGDIR/node$i.log"
-    if grep -aq '^\[mind\] mind/hist: sending' "$lg" &&
-       ! grep -aE '^\[mind\] conflict (recorded|seen here too):' "$lg" | grep -avq 'heard as history'; then
+    if grep -aqE '^(p-kernel> )*\[mind\] mind/hist: sending' "$lg" &&
+       ! grep -aE '^(p-kernel> )*\[mind\] conflict (recorded|seen here too):' "$lg" | grep -avq 'heard as history'; then
         h2="$h2 node$i:sent-without-own-record"
     fi
     while IFS='|' read -r k w; do
@@ -220,13 +221,13 @@ for i in 1 3 5 6; do
         # node took the key between the rounds, round 2 names it
         [ "$w" = "${A1[$i.$k]:-none}" ] || [ "$w" = "${A2[$i.$k]:-none}" ] ||
             h2="$h2 node$i:heard-$k=$w-holds-${A1[$i.$k]:-none}/${A2[$i.$k]:-none}"
-    done < <(grep -a 'heard as history from node' "$lg" | grep -a '^\[mind\] conflict recorded:' |
+    done < <(grep -a 'heard as history from node' "$lg" | grep -aE '^(p-kernel> )*\[mind\] conflict recorded:' |
              sed -nE 's/.*key [0-9]+ "([a-z]+)".* superseded by "([a-z]+)".*/\1|\2/p')
     # a heard record this node then saw itself is promoted ("seen here too"),
     # never counted again under the heard label (audit-45: with the promotion
     # removed node 5 printed "conflict again ... heard as history" and H2 stayed
     # green)
-    grep -a '^\[mind\] conflict again:' "$lg" | grep -aq 'heard as history' &&
+    grep -aE '^(p-kernel> )*\[mind\] conflict again:' "$lg" | grep -aq 'heard as history' &&
         h2="$h2 node$i:seen-again-still-heard"
 done
 [ -z "$h2" ] && res H2 PASS "mind/hist sent only by nodes that saw a conflict; heard records name the held winner" \

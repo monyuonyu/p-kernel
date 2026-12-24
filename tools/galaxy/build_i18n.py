@@ -7,6 +7,9 @@
 # changes), NOT a build-time step. galaxy.html stays the committed source of
 # truth; the build still goes galaxy.html -> gen_page.py -> galaxy_page.h.
 #
+# --check changes nothing: exit 1 when the page's table is not the one built from
+# i18n_data.py.
+#
 # JS string escaping is delegated to json.dumps so apostrophes (fr/it/uk),
 # quotes, backslashes, CJK and RTL all survive intact.
 import json, os, re, sys
@@ -50,6 +53,13 @@ def main():
         sys.stderr.write("could not locate const I18N = { ... };\n")
         return 1
     new = build_literal()
+    if "--check" in sys.argv[1:]:       # CI: a string edited by hand in the page is lost at the next run
+        ok = new == m.group(0)
+        for a, b in zip(m.group(0).split("\n"), new.split("\n")):
+            if a != b:
+                sys.stderr.write("page:  %s...\ntable: %s...\n" % (a[:20], b[:20]))
+        print("[gx-i18n] " + ("the page matches i18n_data.py" if ok else "RED: galaxy.html and i18n_data.py differ"))
+        return 0 if ok else 1
     src2 = src[:m.start()] + new + src[m.end():]
     open(HTML, "w", encoding="utf-8").write(src2)
     sys.stderr.write("spliced %d languages x %d keys into %s\n"

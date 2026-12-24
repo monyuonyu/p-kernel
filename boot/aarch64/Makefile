@@ -301,6 +301,7 @@ rpi3:
 	@echo "[BOARD] building for Raspberry Pi 3 Model B (BCM2837)"
 	$(MAKE) clean
 	$(MAKE) _rpi3_image BOARD=RPI3
+	rm -f $(ALL_OBJS)   # RPi 3 objects: a later `make` must not link them into kernel.elf
 
 # Internal target: invoked by `rpi3` with BOARD=RPI3 propagated so the
 # CFLAGS/linker pick up the RPi 3 settings.
@@ -743,7 +744,7 @@ smp5-test:
 # firmware contract: load kernel8.img at 0x80000, run at EL2.
 QEMU_RPI3_FLAGS = -M raspi3b -m 1G -kernel kernel8.img -serial stdio \
                   -display none -no-reboot
-run-rpi3: kernel8.img
+run-rpi3: rpi3
 	qemu-system-aarch64 $(QEMU_RPI3_FLAGS)
 
 # ---- TFTP deployment for real-hardware netboot iteration --------------

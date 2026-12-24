@@ -86,7 +86,10 @@ for s in $SEEDS; do
     gates "$WORK/plain-$s.log"
     n=$(gates "$WORK/plain-$s.log" | grep -c .)
     nf=$(gates "$WORK/plain-$s.log" | grep -c '^  FAIL')
-    if [ "$n" -gt 0 ] && [ "$nf" -eq 0 ]; then
+    # the closing line too: a run that died midway leaves only the PASS lines before it
+    if ! grep -qE '^\[d5c\] [0-9]+ PASS / [0-9]+ FAIL' "$WORK/plain-$s.log"; then
+        echo "[result] plain seed $s RED (the run did not reach its end)"; main=1
+    elif [ "$n" -gt 0 ] && [ "$nf" -eq 0 ]; then
         echo "[result] plain seed $s GREEN ($n lines)"
     else
         echo "[result] plain seed $s RED ($nf/$n FAIL)"; main=1

@@ -11,8 +11,10 @@ arm: A = 16 narrow + 4 wide, B = 16 narrow + 16 wide, NC = A built with
 record of scenario --scen (ratios from the window counts kdtxn kdpubn
 kdwiden, not the one-decimal rates: 2026-12-20, the first run read 4.2 per
 publish from 0.5 and 2.1 where the counts were 32 and 128 = 4.0):
-  PRE  the run is valid (drop_pct <= 1, registered == N), A and B: narrow
-       kdpub median > 0, every narrow node has kd* fields >= 0
+  PRE  the run is valid (drop_pct <= 1, registered == N), narrow
+       kdpub median > 0, every narrow node has kd* fields >= 0; the
+       publish line holds for NC too (an arm that sent nothing at all
+       has kdwide 0 as well and would pass as "NC PASS")
   K1   kdwide/kdpub: A in wa*[0.85, 1], B in wb*[0.85, 1]
   K2   (kdtx - kdwide)/kdpub: |B - A| / A <= 0.15
   NC   the NC arm must fail K1's A range (its kdwide is 0)
@@ -55,7 +57,7 @@ def load(d, scen):
     return out
 
 
-def arm(d, scen, pre, name, need_pub):
+def arm(d, scen, pre, name):
     recs = load(d, scen)
     if len(recs) != 1:
         pre.append('%s: %d records of %s (want 1)' % (name, len(recs), scen))
@@ -80,7 +82,7 @@ def arm(d, scen, pre, name, need_pub):
         pre.append('%s: a narrow node with kd* -1 (not measured)' % name)
         return None
     pub = statistics.median(rates)
-    if need_pub and statistics.median(v[1] for v in vals) <= 0:
+    if statistics.median(v[1] for v in vals) <= 0:
         pre.append('%s: narrow kdpub median %.2f' % (name, pub))
         return None
     per_wide = statistics.median((v[2] / v[1]) if v[1] > 0 else 0.0 for v in vals)
@@ -93,9 +95,9 @@ def arm(d, scen, pre, name, need_pub):
 
 def judge(da, db, dn, wa, wb, scen):
     pre = []
-    A = arm(da, scen, pre, 'A', True)
-    B = arm(db, scen, pre, 'B', True)
-    C = arm(dn, scen, pre, 'NC', False)
+    A = arm(da, scen, pre, 'A')
+    B = arm(db, scen, pre, 'B')
+    C = arm(dn, scen, pre, 'NC')
     if pre or not (A and B and C):
         for p in pre:
             print('[n5k] PRE FAIL %s' % p)
@@ -183,6 +185,7 @@ def self_test():
     bad += case('Q16 counts, not the rounded rates', (20, r16, {}), B, NC, 'GREEN')
     r17 = [(7.0, 0.5, 2.1)] * 16       # counts from the rates: 30 and 126 = 4.2
     bad += case('Q17 counts 126 of 30 publishes = 4.2', (20, r17, {}), B, NC, 'RED (K1)')
+    bad += case('Q18 no publish in NC', A, B, (20, arm_rows(0, pub=0.0), {}), 'UNMEASURABLE')
     print('[n5k-self] %s' % ('ALL PASS' if bad == 0 else 'RED (%d)' % bad))
     return 0 if bad == 0 else 1
 

@@ -22,11 +22,14 @@
  *  A legitimate user pointer (stack buffer, loaded segment, brk heap, TLS
  *  block) lies fully within one of these two spans.  Any pointer outside
  *  them — into kernel BSS, the page tables, MMIO, or an unmapped hole — is
- *  rejected.  We require [ptr, ptr+len) to fit ENTIRELY inside a SINGLE
+ *  rejected.  Region B counts only for the program that has it: the kernel
+ *  itself reaches it under every CR3, so a native program could otherwise have
+ *  the kernel read or write the Linux-style program's memory.  We require [ptr, ptr+len) to fit ENTIRELY inside a SINGLE
  *  region (a buffer may not straddle the gap between A and B).
  */
 #pragma once
 #include "kernel.h"
+#include "paging.h"     /* paging_region_b_ok */
 
 /* Region A — native ELF span (PD[2..7]); half-open [lo, hi). */
 #define USER_RA_LO   0x00400000UL
@@ -55,6 +58,6 @@ static inline int user_range_ok(const void *ptr, UW len)
     UW end = lo + len;
     if (end < lo) return 0;                       /* wrap / overflow */
     if (lo >= USER_RA_LO && end <= USER_RA_HI) return 1;
-    if (lo >= USER_RB_LO && end <= USER_RB_HI) return 1;
+    if (lo >= USER_RB_LO && end <= USER_RB_HI) return paging_region_b_ok();
     return 0;
 }

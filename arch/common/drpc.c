@@ -434,23 +434,41 @@ static const char *node_state_str(UB state)
 /* ------------------------------------------------------------------ */
 
 #define DEDUP_SIZE  16
+/* A caller sends the same seq again for about 2 s (drpc_call). Older entries
+ * are another call: its seq starts at 1 again after a reboot, and it must be
+ * executed, not answered from the call before the reboot. */
+#define DEDUP_KEEP_MS  5000
 
 typedef struct {
     pk_node_t src_node;
     UH  seq;
+    UH  call_id;
+    UW  obj_id;
+    UW  at_ms;
     W   result;
     UB  valid;
 } DEDUP_ENTRY;
 
+static UW dedup_now(void)
+{
+    SYSTIM st;
+    tk_get_otm(&st);
+    return (UW)st.lo;
+}
+
 static DEDUP_ENTRY dedup_table[DEDUP_SIZE];
 static INT         dedup_next = 0;
 
-static INT dedup_check(pk_node_t src_node, UH seq, W *result_out)
+static INT dedup_check(const DRPC_PKT *req, W *result_out)
 {
+    UW now = dedup_now();
     for (INT i = 0; i < DEDUP_SIZE; i++) {
         if (dedup_table[i].valid
-            && dedup_table[i].src_node == src_node
-            && dedup_table[i].seq      == seq) {
+            && dedup_table[i].src_node == req->src_node
+            && dedup_table[i].seq      == req->seq
+            && dedup_table[i].call_id  == req->call_id
+            && dedup_table[i].obj_id   == req->obj_id
+            && now - dedup_table[i].at_ms < DEDUP_KEEP_MS) {
             *result_out = dedup_table[i].result;
             return 1;
         }
@@ -458,10 +476,13 @@ static INT dedup_check(pk_node_t src_node, UH seq, W *result_out)
     return 0;
 }
 
-static void dedup_record(pk_node_t src_node, UH seq, W result)
+static void dedup_record(const DRPC_PKT *req, W result)
 {
-    dedup_table[dedup_next].src_node = src_node;
-    dedup_table[dedup_next].seq      = seq;
+    dedup_table[dedup_next].src_node = req->src_node;
+    dedup_table[dedup_next].seq      = req->seq;
+    dedup_table[dedup_next].call_id  = req->call_id;
+    dedup_table[dedup_next].obj_id   = req->obj_id;
+    dedup_table[dedup_next].at_ms    = dedup_now();
     dedup_table[dedup_next].result   = result;
     dedup_table[dedup_next].valid    = 1;
     dedup_next = (dedup_next + 1) % DEDUP_SIZE;
@@ -784,7 +805,7 @@ void drpc_rx(UW src_ip, UH src_port, const UB *data, UH len)
 
         /* Dedup check: retransmitted request → replay cached reply */
         W result;
-        if (dedup_check(pkt->src_node, pkt->seq, &result)) {
+        if (dedup_check(pkt, &result)) {
             send_reply(src_ip, pkt, result);
             break;
         }
@@ -794,7 +815,7 @@ void drpc_rx(UW src_ip, UH src_port, const UB *data, UH len)
                                pkt->arg[0], pkt->arg[1], pkt->arg[2]);
 
         /* Record for idempotency, then reply */
-        dedup_record(pkt->src_node, pkt->seq, result);
+        dedup_record(pkt, result);
         send_reply(src_ip, pkt, result);
         break;
     }
@@ -1024,6 +1045,9 @@ void drpc_task(INT stacd, void *exinf)
         for (pk_node_t n = 0; n < DNODE_MAX; n++) {
             if (n == drpc_my_node) continue;
             UB st = DROW(n).state;
+            /* heal acts once per death; back alive (also by SWIM gossip), the
+             * next death counts again */
+            if (st == DNODE_ALIVE) heal_on_node_alive(n);
             if (st == DNODE_UNKNOWN || st == DNODE_DEAD) continue;
 
             DROW(n).missed++;

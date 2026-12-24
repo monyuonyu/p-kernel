@@ -71,6 +71,9 @@ static void sf_memset(void *dst, UB val, INT n)
 
 SFS_STATS sfs_stats;
 
+/* 受信中の書き込み先。'.' で始まる名前は readdir に出ないので同期もされない */
+#define SFS_TMP  SFS_ROOT "/.sfs_rx"
+
 /* Tombstone テーブル — 削除されたファイルパスを保持 */
 static char sfs_tomb[SFS_TOMB_MAX][SFS_PATH_MAX];
 static UB   sfs_tomb_active[SFS_TOMB_MAX];
@@ -263,10 +266,8 @@ void sfs_delete(const char *path)
 /* sfs_boot_sync — 全 ALIVE ノードへ SYNC_REQ を送信                  */
 /* ------------------------------------------------------------------ */
 
-void sfs_boot_sync(void)
+static W sync_request(pk_node_t node)
 {
-    if (drpc_my_node == 0xFF) return;
-
     SFS_PKT pkt;
     sf_memset(&pkt, 0, (INT)sizeof(pkt));
     pkt.magic    = SFS_MAGIC;
@@ -274,13 +275,129 @@ void sfs_boot_sync(void)
     pkt.type     = SFS_SYNC_REQ;
     pkt.src_node = pk_node_v1(drpc_my_node);
 
-    broadcast_pkt(&pkt, (UH)sizeof(pkt));
-    sf_puts("[sfs] boot sync request sent\r\n");
+    W r = pmesh_send(node, SFS_PORT, (const UB *)&pkt, (UH)sizeof(pkt));
+    if (r >= 0) {
+        sf_puts("[sfs] sync request sent to node ");
+        sf_putdec(node);
+        sf_puts("\r\n");
+    }
+    return r;
+}
+
+void sfs_boot_sync(void)
+{
+    if (drpc_my_node == 0xFF) return;
+
+    INT sent = 0;
+    for (INT n = 0; n < DNODE_MAX; n++)
+        if ((UB)n != drpc_my_node && sync_request((UB)n) >= 0) sent++;
+    if (!sent) sf_puts("[sfs] sync request: no peer reachable\r\n");
+}
+
+/* 起動時に 1 回だけ動くタスク。起動直後は誰も ALIVE でなく、送っても経路が無い。
+ * 最初のピアが見えるまで待ち、見えているピアに 1 台ずつ頼む (受信は同時に
+ * 1 ファイルなので、全員に同時に頼むと応答が混ざる)。 */
+void sfs_boot_task(INT stacd, void *exinf)
+{
+    (void)stacd; (void)exinf;
+
+    BOOL any = FALSE;
+    while (!any) {
+        tk_dly_tsk(1000);
+        for (INT n = 0; n < DNODE_MAX; n++) {
+            if ((UB)n == drpc_my_node || dnode_state((UB)n) != DNODE_ALIVE) continue;
+            sync_request((UB)n);
+            any = TRUE;
+            tk_dly_tsk(3000);
+        }
+    }
+    tk_ext_tsk();
 }
 
 /* ------------------------------------------------------------------ */
 /* sfs_rx — UDP 受信コールバック                                       */
 /* ------------------------------------------------------------------ */
+
+/* 受信したパスの検査: SFS_PATH_MAX 以内に null 終端があり、"/shared/" の
+ * 下の名前で、".." の要素を含まないこと。これが無いと、隣のノードが
+ * /shared/ の外のファイル (/KL.BIN など) を書き換え・削除できる。 */
+static BOOL sfs_rx_path_ok(const char *path)
+{
+    INT plen = 0;
+    while (plen < SFS_PATH_MAX && path[plen]) plen++;
+    if (plen == SFS_PATH_MAX) return FALSE;
+
+    const char *root = SFS_ROOT;
+    INT r = 0;
+    while (root[r]) { if (path[r] != root[r]) return FALSE; r++; }
+    if (path[r] != '/' || path[r + 1] == 0) return FALSE;
+
+    for (INT i = r; i < plen; i++)
+        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.'
+            && (path[i + 3] == '/' || path[i + 3] == 0)) return FALSE;
+    return TRUE;
+}
+
+/* SYNC_REQ への応答。エントリ表とパケット (9 KB) は static: 呼び元の net_task の
+ * スタックは 5 KB しかない。呼ぶのは sfs_rx = net_task だけなので共有されない。
+ * sfs_rx に直接書くと、全パケットで 9 KB のフレームが取られてしまう。 */
+static void sync_reply(pk_node_t src_node)
+{
+    static VFS_DIRENT entries[32];
+    static SFS_PKT    spkt;
+
+    INT n = vfs_readdir(SFS_ROOT, entries, 32);
+    if (n < 0) return;
+
+    for (INT e = 0; e < n; e++) {
+        if (entries[e].is_dir) continue;
+
+        /* "/shared/" + name */
+        char fpath[SFS_PATH_MAX];
+        INT pi = 0;
+        const char *root = SFS_ROOT;
+        while (*root && pi < SFS_PATH_MAX - 2) fpath[pi++] = *root++;
+        fpath[pi++] = '/';
+        const char *nm = entries[e].name;
+        while (*nm && pi < SFS_PATH_MAX - 1) fpath[pi++] = *nm++;
+        fpath[pi] = '\0';
+
+        if (tomb_contains(fpath)) continue;
+
+        /* SYNC_REQ を送ってきたノードのみへ送信 */
+        INT fd = vfs_open(fpath);
+        if (fd < 0) continue;
+        UW fsize = vfs_fsize(fd);
+        if (fsize == 0 || fsize > SFS_MAX_FILE_SIZE) { vfs_close(fd); continue; }
+
+        sf_memset(&spkt, 0, (INT)sizeof(spkt));
+        spkt.magic      = SFS_MAGIC;
+        spkt.version    = SFS_VERSION;
+        spkt.type       = SFS_FILE_START;
+        spkt.src_node   = pk_node_v1(drpc_my_node);
+        sf_strncpy(spkt.path, fpath, SFS_PATH_MAX);
+        spkt.total_size = fsize;
+
+        send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
+
+        UW cidx = 0;
+        for (;;) {
+            INT nr = vfs_read(fd, spkt.data, SFS_CHUNK_SIZE);
+            if (nr <= 0) break;
+            spkt.type      = SFS_FILE_CHUNK;
+            spkt.chunk_idx = cidx;
+            spkt.chunk_len = (UH)nr;
+            send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
+            sfs_stats.chunks_sent++;
+            cidx++;
+        }
+        vfs_close(fd);
+        sfs_stats.files_sent++;
+    }
+    sf_puts("[sfs] sync response sent to node ");
+    sf_putdec(src_node);
+    sf_puts("\r\n");
+}
 
 void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 {
@@ -293,10 +410,8 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->version != SFS_VERSION) return;
     if (pkt->src_node == drpc_my_node) return;   /* 自分からのエコー防止 */
 
-    /* パスの null 終端を確認 */
-    INT plen = 0;
-    while (plen < SFS_PATH_MAX && pkt->path[plen]) plen++;
-    if (plen == 0 && pkt->type != SFS_SYNC_REQ) return;
+    /* 相手が送ってきたパスは /shared/ の中だけを受け付ける */
+    if (pkt->type != SFS_SYNC_REQ && !sfs_rx_path_ok(pkt->path)) return;
 
     switch (pkt->type) {
 
@@ -332,6 +447,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         if (!sf_streq(sfs_rx_state.path, pkt->path)) break;
         if (pkt->chunk_idx != sfs_rx_state.next_chunk) break;  /* 順序外は破棄 */
         if (pkt->chunk_len == 0 || pkt->chunk_len > SFS_CHUNK_SIZE) break;
+        if (len < sizeof(SFS_PKT) - SFS_CHUNK_SIZE + pkt->chunk_len) break;  /* 届いた長さを超える */
         if (sfs_rx_state.received + pkt->chunk_len > SFS_MAX_FILE_SIZE) break;
 
         sf_memcpy(sfs_rx_state.buf + sfs_rx_state.received,
@@ -342,15 +458,23 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 
         /* 全チャンク受信完了チェック */
         if (sfs_rx_state.received >= sfs_rx_state.total_size) {
+            sfs_rx_state.active = 0;
+            if (tomb_contains(sfs_rx_state.path)) break;  /* 受信中に削除された */
+
             /* /shared/ ディレクトリが存在しない場合は作成 */
             vfs_mkdir(SFS_ROOT);
 
-            /* ファイルを書き込む */
-            vfs_unlink(sfs_rx_state.path);   /* 既存ファイルを削除 */
-            INT fd = vfs_create(sfs_rx_state.path);
+            /* 別名で全部書けてから置き換える: 途中で失敗しても古い版が残る */
+            INT fd = vfs_create(SFS_TMP);
+            BOOL ok = FALSE;
             if (fd >= 0) {
-                vfs_write(fd, sfs_rx_state.buf, sfs_rx_state.received);
+                INT w = vfs_write(fd, sfs_rx_state.buf, sfs_rx_state.received);
                 vfs_close(fd);
+                ok = (w == (INT)sfs_rx_state.received &&
+                      vfs_rename(SFS_TMP, sfs_rx_state.path) == 0);
+                if (!ok) vfs_unlink(SFS_TMP);
+            }
+            if (ok) {
                 sfs_stats.files_received++;
                 sf_puts("[sfs] received \"");
                 sf_puts(sfs_rx_state.path);
@@ -363,7 +487,6 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
                 sf_puts(sfs_rx_state.path);
                 sf_puts("\r\n");
             }
-            sfs_rx_state.active = 0;
         }
         break;
 
@@ -381,62 +504,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 
     /* ---- 同期要求 — 持っているファイルを全部送る ------------------- */
     case SFS_SYNC_REQ:
-        if (!vfs_ready) break;
-        {
-            VFS_DIRENT entries[32];
-            INT n = vfs_readdir(SFS_ROOT, entries, 32);
-            if (n < 0) break;
-
-            for (INT e = 0; e < n; e++) {
-                if (entries[e].is_dir) continue;
-
-                /* "/shared/" + name */
-                char fpath[SFS_PATH_MAX];
-                INT pi = 0;
-                const char *root = SFS_ROOT;
-                while (*root && pi < SFS_PATH_MAX - 2) fpath[pi++] = *root++;
-                fpath[pi++] = '/';
-                const char *nm = entries[e].name;
-                while (*nm && pi < SFS_PATH_MAX - 1) fpath[pi++] = *nm++;
-                fpath[pi] = '\0';
-
-                if (tomb_contains(fpath)) continue;
-
-                /* SYNC_REQ を送ってきたノードのみへ送信 */
-                INT fd = vfs_open(fpath);
-                if (fd < 0) continue;
-                UW fsize = vfs_fsize(fd);
-                if (fsize == 0 || fsize > SFS_MAX_FILE_SIZE) { vfs_close(fd); continue; }
-
-                SFS_PKT spkt;
-                sf_memset(&spkt, 0, (INT)sizeof(spkt));
-                spkt.magic      = SFS_MAGIC;
-                spkt.version    = SFS_VERSION;
-                spkt.type       = SFS_FILE_START;
-                spkt.src_node   = pk_node_v1(drpc_my_node);
-                sf_strncpy(spkt.path, fpath, SFS_PATH_MAX);
-                spkt.total_size = fsize;
-
-                send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
-
-                UW cidx = 0;
-                for (;;) {
-                    INT nr = vfs_read(fd, spkt.data, SFS_CHUNK_SIZE);
-                    if (nr <= 0) break;
-                    spkt.type      = SFS_FILE_CHUNK;
-                    spkt.chunk_idx = cidx;
-                    spkt.chunk_len = (UH)nr;
-                    send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
-                    sfs_stats.chunks_sent++;
-                    cidx++;
-                }
-                vfs_close(fd);
-                sfs_stats.files_sent++;
-            }
-            sf_puts("[sfs] sync response sent to node ");
-            sf_putdec(src_node);
-            sf_puts("\r\n");
-        }
+        if (vfs_ready) sync_reply(src_node);
         break;
 
     default:
@@ -481,7 +549,7 @@ void sfs_list(void)
         return;
     }
 
-    VFS_DIRENT entries[32];
+    static VFS_DIRENT entries[32];      /* 8 KB: シェルのスタックに載らない */
     INT n = vfs_readdir(SFS_ROOT, entries, 32);
     if (n < 0) {
         sf_puts("[sfs] " SFS_ROOT " not found (no files yet)\r\n");

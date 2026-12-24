@@ -62,6 +62,11 @@ void ga_init(void);
 /* 1 世代の GA ステップを実行 (dmn_idle_work から呼ぶ) */
 void ga_step(void);
 
+/* 途中の GA ステップを取り消し、元の (最良の) 重みに戻す。重みを学習・読込・
+ * 保存する側が始めに呼ぶ。呼ばないと、割り込まれた ga_step が後で古い重みを
+ * 書き戻し、学習の結果が消える。実行中でなければ何もしない。 */
+void ga_cancel(void);
+
 /* 統計表示 (shell `ga` コマンド用) */
 void ga_stat(void);
 

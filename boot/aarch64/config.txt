@@ -36,7 +36,9 @@ gpu_mem=16
 # with the CPU clock and confuse p-kernel's hard-coded 115200 init).
 enable_uart=1
 
-# Lock the VPU (and the PL011 base clock) to 250 MHz — otherwise the
-# firmware may scale it down under thermal/power events, breaking the
-# IBRD/FBRD divisor in sio_init.
+# Lock the VPU to 250 MHz.
 core_freq=250
+
+# PL011 base clock. It does not follow core_freq; the firmware's default is
+# 48 MHz, and the IBRD/FBRD divisor in sio_init (13/1) is for 24 MHz.
+init_uart_clock=24000000

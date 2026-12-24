@@ -9,15 +9,19 @@
 #   [gcs-vic3] (audit-233: the restart's drop of a victim spares a chunk a kept generation shares)
 #   [gcs-vic4] (step 3 limit 1: a depth-2 victim killed during its drop is dropped whole after the restart)
 #   [gcs-vic5] (audit-237: a leaf here but unreadable, a rotten file, is dropped by the walk too)
+#   [gcs-boot] [gcs-fetch] (held for the boot SYNC right after a restart, and during a fetch)
+#   [gcs-own] (a block this node had before a peer's index listed it is never dropped)
 #   (b5_gc_slots_test.c; gossip_learn.c built with -DGL_GC_TEST, test hooks only)
 #
 # Falsifiers, each must turn exactly its checks red:
 #   -DB5_NC_GC_NO_EVICT   [gcs-evict] [gcs-17th]
-#   -DB5_NC_GC_NO_PEND    [gcs-pend] [gcs-pend2]
-#   -DB5_NC_GC_KEEP_LOST  [gcs-lost] [gcs-holds] [gcs-vic] [gcs-vic2] [gcs-vic3] [gcs-vic4] [gcs-vic5] (no guard table after the lost index)
+#   -DB5_NC_GC_NO_PEND    [gcs-pend] [gcs-pend2] [gcs-own] [gcs-fetch]
+#   -DB5_NC_GC_KEEP_LOST  [gcs-lost] [gcs-holds] [gcs-boot] [gcs-fetch] [gcs-own] [gcs-vic] [gcs-vic2] [gcs-vic3] [gcs-vic4] [gcs-vic5] (no guard table after the lost index)
 #   -DB5_NC_GC_NO_VIC     [gcs-vic] [gcs-vic3] [gcs-vic4]
 #   -DB5_NC_GC_WALK_STOP  [gcs-vic4] [gcs-vic5] (the drop walk stops at a leaf it cannot read, as before)
 #   -DB5_NC_GC_LEAF_KEEP  [gcs-vic5] (the walk skips an unreadable leaf but keeps its id = audit-237 noleafdrop)
+#   -DB5_NC_GC_NO_BOOT    [gcs-boot] (the guard is built at the first round, as before)
+#   -DB5_NC_GC_NO_KEEP    [gcs-own] (the blocks that were here first are not noted)
 #
 #   bash tests/llm/run_b5_gc_slots.sh      exit 0 = PASS
 # ---------------------------------------------------------------------------
@@ -88,14 +92,16 @@ nc() { # nc <name> <flag> <the checks that must be red, space separated>
 }
 echo ""
 nc noevict -DB5_NC_GC_NO_EVICT  "gcs-17th gcs-evict"
-nc nopend  -DB5_NC_GC_NO_PEND   "gcs-pend gcs-pend2"
+nc nopend  -DB5_NC_GC_NO_PEND   "gcs-fetch gcs-own gcs-pend gcs-pend2"
 # KEEP_LOST: the guard never gets built again after the lost index, so
 # gl_gc_holds (2b) has no table either = [gcs-holds] goes red with it
 # (and no guard = the victim [gcs-vic] leaves after the restart is not dropped either)
-nc keeplost -DB5_NC_GC_KEEP_LOST "gcs-holds gcs-lost gcs-vic gcs-vic2 gcs-vic3 gcs-vic4 gcs-vic5"
+nc keeplost -DB5_NC_GC_KEEP_LOST "gcs-boot gcs-fetch gcs-holds gcs-lost gcs-own gcs-vic gcs-vic2 gcs-vic3 gcs-vic4 gcs-vic5"
 nc novic    -DB5_NC_GC_NO_VIC    "gcs-vic gcs-vic3 gcs-vic4"
 nc walkstop -DB5_NC_GC_WALK_STOP "gcs-vic4 gcs-vic5"
 nc leafkeep -DB5_NC_GC_LEAF_KEEP "gcs-vic5"
+nc noboot   -DB5_NC_GC_NO_BOOT   "gcs-boot"
+nc nokeep   -DB5_NC_GC_NO_KEEP   "gcs-own"
 
 echo ""
 if [ "$RC" -eq 0 ] && [ "$NC_OK" = 1 ]; then echo "[result] PASS"; exit 0; fi

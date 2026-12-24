@@ -19,7 +19,7 @@
 #
 # Exit 0 = PASS (max abs err < tol, default 1e-3 absolute OR 1e-4 relative).
 # ---------------------------------------------------------------------------
-import sys, struct
+import math, sys, struct
 
 # ---- minimal independent GGUF reader (header + metadata + tensor table) ----
 GGUF_MAGIC = b"GGUF"
@@ -200,6 +200,8 @@ def main():
     max_abs = 0.0
     max_rel = 0.0
     for a, b in zip(y, dut):
+        if not math.isfinite(b):       # NaN: every comparison below would be false
+            print("ORACLE FAIL: dump holds a non-finite y (%r)" % b); return 1
         e = abs(a - b)
         if e > max_abs:
             max_abs = e

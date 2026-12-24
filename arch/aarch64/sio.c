@@ -82,7 +82,7 @@ static void bcm2837_gpio_pl011_setup(void)
 /*
  * sio_init — initialise PL011 at 115200 8N1
  *   QEMU virt: PL011 base clock is 24 MHz; nothing else to set up.
- *   RPi 3:     same 24 MHz UART clock under config.txt core_freq=250,
+ *   RPi 3:     same 24 MHz UART clock under config.txt init_uart_clock=24000000,
  *              plus the GPIO 14/15 ALT0 mux above. config.txt also
  *              sets enable_uart=1 so the firmware doesn't shut PL011
  *              down at boot.

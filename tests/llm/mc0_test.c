@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "quant.h"
 #include "pk_parallel.h"
@@ -169,6 +170,17 @@ static uint64_t run_nw(const uint8_t *w, size_t in, size_t out, const float *x,
     return fnv1a(y, out);
 }
 
+/* pk_effective_nw caps a count at the online cores: say so, or a 4-core host prints
+ * "NW=8" for a second NW=4 run and a 1-core host compares serial with serial. */
+static const char *nw_capped(int nw)
+{
+    static char b[64];
+    long on = sysconf(_SC_NPROCESSORS_ONLN);
+    if (on < 1 || nw <= on) return "";
+    snprintf(b, sizeof b, "  (not run at %d: %ld core(s) online)", nw, on);
+    return b;
+}
+
 static double now_cpu_sec(void)
 {
     struct timespec ts;
@@ -209,10 +221,10 @@ int main(void)
             uint64_t h = run_nw(w, in, out, x, y_par, nw);
             int bytematch = (memcmp(y_ser, y_par, out * sizeof(float)) == 0);
             int hashmatch = (h == h_ser);
-            printf("      NW=%d  memcmp=%s  hash=0x%016llx  %s\n",
+            printf("      NW=%d  memcmp=%s  hash=0x%016llx  %s%s\n",
                    nw, bytematch ? "EQUAL" : "DIFFER",
                    (unsigned long long)h,
-                   (bytematch && hashmatch) ? "OK" : "FAIL");
+                   (bytematch && hashmatch) ? "OK" : "FAIL", nw_capped(nw));
             if (!bytematch || !hashmatch) fails++;
         }
         free(w); free(x); free(y_ser); free(y_par);

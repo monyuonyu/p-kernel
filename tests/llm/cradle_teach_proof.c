@@ -34,6 +34,7 @@
  */
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 #include "../../arch/common/llm/student.h"
 #include "../../arch/common/llm/held_indep.h"
 
@@ -43,7 +44,22 @@ int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);   /* stream progress (no block-buffer wait) */
     printf("=== cradle_teach_proof — the lesson BRIDGE cert (in-proc) ===\n");
+    /* a node's own lesson in the ring, held by a DMN batch, `cradle off`: the
+     * cert must be green all the same and give all of it back */
+    static uint8_t own[600];
+    for (int i = 0; i < (int)sizeof own; i++) own[i] = (uint8_t)("the river is long. "[i % 19]);
+    int put = cradle_lesson_ingest(own, (int)sizeof own);
+    cradle_lesson_freeze(1);
+    cradle_set_enabled(0);
     int fails = cradle_teach_self_test(emit);
+    int off = !cradle_get_enabled(), rn = 0;
+    cradle_set_enabled(1);
+    const uint8_t *ring = cradle_window_src(&rn);
+    int held = cradle_lesson_ingest(own, (int)sizeof own) == 0 && !cradle_lesson_preempt_take();
+    int back = put == (int)sizeof own && off && held && ring && rn == (int)sizeof own &&
+               memcmp(ring, own, sizeof own) == 0;
+    printf("[cradle-ring] %s the node's own lesson, switch and freeze after the cert\n", back ? "PASS" : "FAIL");
+    if (!back) fails++;
 
     /* 0-12 step 3: the cert's held numbers mean "never trained on" only if
      * the held windows share no bytes with the train windows. Same bytes

@@ -603,6 +603,158 @@ done:
     return rv;
 }
 
+/* --- scenario 12: a TCP client that stops reading ----------------------- */
+/*
+ * The relay gives up on a write after 1 s. If part of a frame is already in the
+ * stream by then, the next frame would land in the middle of it and every frame
+ * after that would be cut in the wrong place. So a connection whose write failed
+ * must end: the client sees whole frames, then EOF, never a torn one.
+ */
+static int test_tcp_slow_reader(void)
+{
+    const int port = 27426;
+    pid_t pid = fork();
+    if (pid < 0) { perror("fork slow"); return 1; }
+    if (pid == 0) {
+        setenv("PKERNEL_RELAY_KEY", TEST_KEY_HEX, 1);
+        char p[16]; snprintf(p, sizeof(p), "%d", port);
+        execl("./relay", "./relay", "-p", p, (char *)NULL);
+        _exit(127);
+    }
+    usleep(500 * 1000);
+
+    int rv = 1, udp = open_client_socket(), tcp = socket(AF_INET, SOCK_STREAM, 0);
+    static unsigned char buf[2048];
+    unsigned char body[1300];
+    memset(body, 0xAB, sizeof(body));
+    struct sockaddr_in to = {0};
+    to.sin_family      = AF_INET;
+    to.sin_addr.s_addr = htonl(0x7F000001);
+    to.sin_port        = htons(port);
+    TcpReasm rr;
+    tcp_reasm_init(&rr);
+    int small = 4096, frames = 0, plen = 0, n;
+    if (udp < 0 || tcp < 0) goto done;
+    setsockopt(tcp, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    if (connect(tcp, (struct sockaddr *)&to, sizeof(to)) < 0) { perror("[tcp_slow] connect"); goto done; }
+    n = pkt_make_v2(buf, REL_REG, 3, 0, 1, NULL, 0);
+    if (tcp_send_framed_test(tcp, buf, n) < 0) goto done;
+    usleep(200 * 1000);
+
+    /* 6 MB to a client that does not read: the relay's send buffer fills up */
+    uint64_t nonce = 1;
+    for (int i = 0; i < 4800; i++) {
+        n = pkt_make_v2(buf, REL_DATA, 2, 3, nonce++, body, (int)sizeof(body));
+        sendto(udp, buf, (size_t)n, 0, (struct sockaddr *)&to, sizeof(to));
+        if (i % 50 == 0) usleep(1000);
+    }
+    usleep(2000 * 1000);                     /* the 1 s write limit passes */
+
+    /* it wakes up, says it is still there, and reads on */
+    n = pkt_make_v2(buf, REL_REG, 3, 0, 2, NULL, 0);
+    (void)tcp_send_framed_test(tcp, buf, n);
+    for (int i = 0; i < 6000; i++) {
+        if (i < 200) {                       /* more traffic while it reads */
+            n = pkt_make_v2(buf, REL_DATA, 2, 3, nonce++, body, (int)sizeof(body));
+            sendto(udp, buf, (size_t)n, 0, (struct sockaddr *)&to, sizeof(to));
+        }
+        errno = 0;
+        plen = tcp_recv_framed_test(tcp, &rr, buf, sizeof(buf), 1500);
+        if (plen <= 0) break;
+        if (plen < HEAD || buf[0] != 0x59 || buf[1] != 0x4C || buf[2] != 0x45 || buf[3] != 0x52) {
+            fprintf(stderr, "[tcp_slow] torn stream after %d whole frames (len=%d)\n", frames, plen);
+            goto done;
+        }
+        frames++;
+    }
+    /* the connection must end: -3 = EOF, or a reset (we wrote after the relay
+     * closed). -2 without a reset is a length no frame can have. */
+    if (frames == 0 || !(plen == -3 || errno == ECONNRESET)) {
+        fprintf(stderr, "[tcp_slow] no clean end after %d frames (plen=%d)\n", frames, plen);
+        goto done;
+    }
+    fprintf(stderr, "[tcp_slow] PASS — %d whole frames, then %s\n",
+            frames, plen == -3 ? "EOF" : "a reset");
+    rv = 0;
+done:
+    if (tcp >= 0) close(tcp);
+    if (udp >= 0) close(udp);
+    kill(pid, SIGTERM); waitpid(pid, NULL, 0);
+    return rv;
+}
+
+/* --- scenario 13: TCP streams that say nothing ------------------------- */
+/*
+ * A phone that changes networks leaves its stream open without a FIN, and
+ * anybody can connect and say nothing. (a) all slots taken by silent streams: a
+ * node still gets in. (b) a node's stream that went silent is closed after the
+ * idle time, and one that sends keepalives is not.
+ */
+static int tcp_to(int port)
+{
+    struct sockaddr_in to = {0};
+    to.sin_family      = AF_INET;
+    to.sin_addr.s_addr = htonl(0x7F000001);
+    to.sin_port        = htons(port);
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s >= 0 && connect(s, (struct sockaddr *)&to, sizeof(to)) < 0) { close(s); s = -1; }
+    return s;
+}
+
+/* one keepalive; 1 = its echo came back */
+static int tcp_echo(int s, TcpReasm *rr, int node, uint64_t nonce)
+{
+    unsigned char b[256], rx[256];
+    int n = pkt_make_v2(b, 3 /* KEEPALIVE */, node, 0, nonce, NULL, 0);
+    if (s < 0 || tcp_send_framed_test(s, b, n) < 0) return 0;
+    return tcp_recv_framed_test(s, rr, rx, sizeof(rx), 1500) == n && memcmp(rx, b, (size_t)n) == 0;
+}
+
+static int test_tcp_idle(void)
+{
+    const int port = 27427;
+    pid_t pid = fork();
+    if (pid < 0) { perror("fork idle"); return 1; }
+    if (pid == 0) {
+        setenv("PKERNEL_RELAY_KEY", TEST_KEY_HEX, 1);
+        setenv("PKERNEL_RELAY_IDLE", "2", 1);
+        char p[16]; snprintf(p, sizeof(p), "%d", port);
+        execl("./relay", "./relay", "-p", p, (char *)NULL);
+        _exit(127);
+    }
+    usleep(500 * 1000);
+
+    int rv = 1, silent[64], a = -1, b = -1;
+    static TcpReasm ra, rb;
+    unsigned char rx[256];
+    tcp_reasm_init(&ra); tcp_reasm_init(&rb);
+    for (int i = 0; i < 64; i++) silent[i] = tcp_to(port);
+    usleep(200 * 1000);
+    a = tcp_to(port);
+    if (!tcp_echo(a, &ra, 5, 1)) {
+        fprintf(stderr, "[tcp_idle] 64 silent streams keep a node out\n"); goto done;
+    }
+    b = tcp_to(port);
+    if (!tcp_echo(b, &rb, 6, 1)) { fprintf(stderr, "[tcp_idle] no second node\n"); goto done; }
+    for (int i = 0; i < 10; i++) {              /* 5 s: a beats, b is silent */
+        usleep(500 * 1000);
+        if (!tcp_echo(a, &ra, 5, 2 + (uint64_t)i)) {
+            fprintf(stderr, "[tcp_idle] a beating stream was closed\n"); goto done;
+        }
+    }
+    if (tcp_recv_framed_test(b, &rb, rx, sizeof(rx), 500) != -3) {
+        fprintf(stderr, "[tcp_idle] a stream idle for 5 s (limit 2) is still open\n"); goto done;
+    }
+    fprintf(stderr, "[tcp_idle] PASS — a node gets past 64 silent streams, an idle stream is closed\n");
+    rv = 0;
+done:
+    for (int i = 0; i < 64; i++) if (silent[i] >= 0) close(silent[i]);
+    if (a >= 0) close(a);
+    if (b >= 0) close(b);
+    kill(pid, SIGTERM); waitpid(pid, NULL, 0);
+    return rv;
+}
+
 /* --- main --------------------------------------------------------------- */
 
 /* --- N2b scenario 9: relay v3, 16-bit node ids -------------------------- */
@@ -993,8 +1145,11 @@ int main(int argc, char **argv)
     fails += test_v3_lease();
     fails += test_v3_delay();
 
+    fails += test_tcp_slow_reader();
+    fails += test_tcp_idle();
+
     fprintf(stderr, "\n[relay-test] %s (%d failure%s)\n",
-            fails == 0 ? "PASS — all 11 scenarios green (6 UDP + de-framer + TCP↔UDP + v3 ×3)"
+            fails == 0 ? "PASS — all 13 scenarios green (6 UDP + de-framer + TCP↔UDP + v3 ×3 + slow TCP reader + idle TCP)"
                        : "FAIL",
             fails, fails == 1 ? "" : "s");
     return fails == 0 ? 0 : 1;

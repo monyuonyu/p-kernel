@@ -320,6 +320,28 @@ void cradle_lesson_clear(void)
     PK_NOSW_LEAVE();
 }
 
+void cradle_lesson_lend(int on)
+{
+    static uint8_t  k_ring[CRADLE_RING_BYTES];
+    static int      k_len, k_en, k_fr, k_fix, k_pre, k_clr;
+    static uint32_t k_tag;
+    if (on) {
+        PK_NOSW_ENTER();
+        memcpy(k_ring, g_lesson_ring, sizeof k_ring);
+        k_len = g_lesson_len; k_tag = g_lesson_tag; k_en = g_cradle_enabled;
+        k_fr = g_lesson_frozen; k_fix = g_frozen_fixture;
+        k_pre = g_lesson_preempt; k_clr = g_lesson_clrmid;
+        g_lesson_len = 0; g_lesson_tag = 0; g_cradle_enabled = 1;
+        g_lesson_frozen = g_frozen_fixture = g_lesson_preempt = g_lesson_clrmid = 0;
+    } else {
+        memcpy(g_lesson_ring, k_ring, sizeof k_ring);
+        g_lesson_len = k_len; g_lesson_tag = k_tag; g_cradle_enabled = k_en;
+        g_lesson_frozen = k_fr; g_frozen_fixture = k_fix;
+        g_lesson_preempt = k_pre; g_lesson_clrmid = k_clr;
+        PK_NOSW_LEAVE();
+    }
+}
+
 /* ===========================================================================
  * THE [cradle-teach] CERT (thread-t-impl-plan.md §1) — in-process production
  * self-test. Modeled on tests/llm/distill_proof.c; exercises the REAL ring
@@ -548,14 +570,16 @@ int cradle_teach_self_test(cradle_emit_fn emit)
     /* =====================================================================
      * MAIN ARM — teaching ON: B pulls the lesson, trains, KNOWS the held probe.
      * ===================================================================== */
-    cradle_set_enabled(1);
-    cradle_lesson_clear();
+    cradle_lesson_lend(1);                 /* the production ring, lent: the node's lesson comes back */
     int got = cradle_lesson_ingest(lesson, llen);
+    int rlen; const uint8_t *src = cradle_window_src(&rlen);
+    cradle_set_enabled(0);                 /* ARM A's gate, on the same full ring */
+    int dummy_len; const uint8_t *off_src = cradle_window_src(&dummy_len);
+    cradle_lesson_lend(0);
     if (got != llen) {
         if (emit) emit("[cradle-teach] FAIL lesson ingest refused the body\r\n");
         fails++;
     }
-    int rlen; const uint8_t *src = cradle_window_src(&rlen);
     if (!src || rlen != llen) {
         if (emit) emit("[cradle-teach] FAIL ring not live after ingest\r\n");
         fails++;
@@ -614,8 +638,6 @@ int cradle_teach_self_test(cradle_emit_fn emit)
      * corpus (the filler-only stream, == "no lesson"); the probe loss must NOT
      * drop. The cradle_window_src gate is asserted directly too.
      * ===================================================================== */
-    cradle_set_enabled(0);
-    int dummy_len; const uint8_t *off_src = cradle_window_src(&dummy_len);
     int armA_gate_ok = (off_src == 0);     /* disabled -> source is the fixture */
 
     st_model BA;
@@ -648,7 +670,6 @@ int cradle_teach_self_test(cradle_emit_fn emit)
         emit("[cradle-teach] ARM A PASS (RED): teaching-OFF -> fixture fallback "
              "learns only generic English, NOT the fact (drop << MAIN)\r\n");
     }
-    cradle_set_enabled(1);
 
     /* =====================================================================
      * ARM B — scrambled bytes (sequence discriminator). The transport delivers

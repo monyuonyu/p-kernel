@@ -118,6 +118,12 @@ if [ "$KEEP" = "1" ]; then
     echo "[rng0-regr] RNG0_KEEP=1 — serial log left at $LOG"
 fi
 
+# no PASS line is only a verdict if the probe ran: a build that never boots has none either
+if ! grep -aqF '[T16] tk_dly_tsk(500) with a busy' "$LOG"; then
+    echo "[rng0-regr] FAIL: arm=$ARM never started the T16 probe - no verdict on the kernel" >&2
+    exit 1
+fi
+
 if [ "$VERDICT" = "$EXPECT" ]; then
     echo "[rng0-regr] PASS: arm=$ARM is $EXPECT as expected."
     exit 0

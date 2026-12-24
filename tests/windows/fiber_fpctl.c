@@ -18,7 +18,8 @@
  *
  * Measured 2026-11-09 on Windows 11 24H2 (10.0.26200, AMD64): no-flags PASS
  * 2/2, float PASS 2/2, leak FAIL - SwitchToFiber on x64 keeps MXCSR and the
- * x87 CW per fiber even without the flag. Not covered: older Windows, Wine,
+ * x87 CW per fiber even without the flag. (That run had A's CW 0x0B7F = PC
+ * extended like B's, so it showed RC only; not run again since the fix.) Not covered: older Windows, Wine,
  * and the port's own tasks (this mimics win_prim.c, it is not the kernel).
  *
  * Build: x86_64-w64-mingw32-gcc -O1 -o fiber_fpctl.exe fiber_fpctl.c
@@ -40,7 +41,7 @@ static unsigned short get_cw(void) { unsigned short v; __asm__ volatile("fnstcw 
 static void set_cw(unsigned short v) { __asm__ volatile("fldcw %0" : : "m"(v)); }
 
 #define A_MXCSR 0x7F80u   /* default masks + RC=11 (toward zero) */
-#define A_CW    0x0B7Fu   /* masks, PC=00 (single), RC=10 (up) */
+#define A_CW    0x087Fu   /* masks, PC=00 (single), RC=10 (up) */
 #define B_MXCSR 0x1F80u
 #define B_CW    0x037Fu
 

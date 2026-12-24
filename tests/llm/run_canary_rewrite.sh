@@ -59,17 +59,18 @@ done
 # shellcheck disable=SC2086
 wait $PIDS
 
+NS=$(echo "$SEEDS" | wc -w)      # a run that died early has fewer SUMMARY lines
 FAIL=0
 for a in $ARMS; do
     cat "$OUT/$a"-s*.log | grep -E 'RW-SUMMARY|RW-OTHER' | sed "s/^\[bind\]/[rewrite] $a/"
     n=$(cat "$OUT/$a"-s*.log | grep -c 'RW-SUMMARY')
     hi=$(cat "$OUT/$a"-s*.log | grep 'RW-SUMMARY' | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^never=/) { split($i, v, "="); if (v[2] + 0 >= 6.64) c++ } } END { print c + 0 }')
     if [ "$a" = brk ]; then
-        if [ "$n" -gt 0 ] && [ "$hi" = "$n" ]; then echo "[rewrite] PASS breaker brk: never >= 6.64 on $hi of $n seeds (the gate sees it)"
-        else echo "[rewrite] FAIL breaker brk: never >= 6.64 on only $hi of $n seeds"; FAIL=1; fi
+        if [ "$n" = "$NS" ] && [ "$hi" = "$n" ]; then echo "[rewrite] PASS breaker brk: never >= 6.64 on $hi of $n seeds (the gate sees it)"
+        else echo "[rewrite] FAIL breaker brk: never >= 6.64 on only $hi of $n seeds (want $NS seeds)"; FAIL=1; fi
     else
-        if [ "$n" -gt 0 ] && [ "$hi" = 0 ]; then echo "[rewrite] PASS negative control $a: never < 6.64 ($n seeds)"
-        else echo "[rewrite] FAIL negative control $a: never >= 6.64 on $hi of $n seeds"; FAIL=1; fi
+        if [ "$n" = "$NS" ] && [ "$hi" = 0 ]; then echo "[rewrite] PASS negative control $a: never < 6.64 ($n seeds)"
+        else echo "[rewrite] FAIL negative control $a: never >= 6.64 on $hi of $n seeds (want $NS seeds)"; FAIL=1; fi
     fi
 done
 exit "$FAIL"

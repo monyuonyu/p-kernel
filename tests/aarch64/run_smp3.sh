@@ -54,8 +54,9 @@ BOOT="$HERE/../../boot/aarch64"
 QEMU="qemu-system-aarch64"
 TIMEOUT_S="${SMP3_TIMEOUT:-45}"
 
+# -nic none: see run_mc2_slice.sh (no efi-virtio.rom on the CI image).
 QEMU_SMP_FLAGS="-M virt -cpu cortex-a53 -smp 4 -m 256M -kernel kernel.elf \
-                -serial stdio -display none -no-reboot"
+                -serial stdio -display none -no-reboot -nic none"
 
 fail() { echo "[smp3] FAIL: $*" >&2; exit 1; }
 
@@ -200,13 +201,12 @@ make >/dev/null 2>&1 || fail "default build failed"
     || fail "objcopy .text failed"
 DEF_SHA="$(sha256sum /tmp/smp3_def_text.bin | cut -d' ' -f1)"
 echo "[smp3] DEFAULT build .text sha256 = $DEF_SHA"
-# Hard-pinned base .text sha (cf307b0e / f44aac86 line; the ②.2b deadlock work is
-# ENTIRELY SMP_SELFTEST-gated, so the DEFAULT build MUST stay byte-identical).
-SMP_BASE_SHA="755a20fae2d9b7415045193ea8287623dbeb906963609a63dce8a19c8a130513"
-if [ "$DEF_SHA" != "$SMP_BASE_SHA" ]; then
-    fail "DEFAULT .text sha $DEF_SHA != base $SMP_BASE_SHA — ②.2b deadlock work leaked into the shipped kernel!"
-fi
-echo "SMP-UNIPROC-SEMANTICS: PASS (.text byte-identical to base sha $SMP_BASE_SHA)"
+# Against the base commit's .text, built here with the same toolchain (a pinned hash
+# went stale with the first intended bare-metal change and could never match again).
+"$HERE/../ci/crown_base.sh" aarch64 /tmp/smp3_base_text.bin || fail "no base .text to compare with"
+cmp -s /tmp/smp3_base_text.bin /tmp/smp3_def_text.bin \
+    || fail "DEFAULT .text sha $DEF_SHA differs from the base commit's — ②.2b deadlock work leaked into the shipped kernel!"
+echo "SMP-UNIPROC-SEMANTICS: PASS (.text byte-identical to the base commit)"
 # Optional extra cmp vs a base .text binary if the caller pins SMP_BASE_REF.
 if [ -n "${SMP_BASE_REF:-}" ] && [ -f "${SMP_BASE_REF}" ]; then
     cmp -s "${SMP_BASE_REF}" /tmp/smp3_def_text.bin \

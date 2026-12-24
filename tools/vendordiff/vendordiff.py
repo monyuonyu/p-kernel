@@ -5,7 +5,8 @@
 Both trees are compared after removing C comments and blank lines and
 stripping each line (the Japanese comment rewrite of VENDOR.md is not a
 difference). A file's normalized difference is cut into hunks; a hunk's key is
-sha256(path, the upstream lines it removes, the lines it adds)[:12].
+sha256(path, the upstream lines it removes, the lines it adds)[:12]; the 2nd and
+later hunk of a file with the same content also hash their number.
 
 tests/vendor/explained-diffs.txt lists the hunks that are allowed, one per line:
     <path> <key> <reason ...>          a hunk of a file both trees have
@@ -93,7 +94,7 @@ def files(root):
 
 def hunks(path, up_lines, my_lines):
     sm = difflib.SequenceMatcher(None, up_lines, my_lines, autojunk=False)
-    out = []
+    out, times = [], {}
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
@@ -104,6 +105,12 @@ def hunks(path, up_lines, my_lines):
             h.update(b"\x00-" + l.encode())
         for l in add:
             h.update(b"\x00+" + l.encode())
+        # the same change made twice in one file: the 2nd and later get a key of their own
+        # (the first keeps its key), or the loss of one of them is hidden by the other
+        key = h.hexdigest()
+        times[key] = times.get(key, 0) + 1
+        if times[key] > 1:
+            h.update(b"\x00#%d" % times[key])
         out.append((h.hexdigest()[:12], rem, add, j1 + 1))
     return out
 
@@ -253,6 +260,18 @@ def selftest():
         open(L, "w").write(f"k/a.c {g[0][1]} the guard (test)\nk/port/p.c OWN our port (test)\n"
                            "dev/ GONE the devices are not vendored (test)\n")
         t("S18 a GONE dir/ that covers nothing is red (STALE)", check(M, U, L, open(os.devnull, "w")) == 1)
+    with tempfile.TemporaryDirectory() as d:
+        U, M, L = os.path.join(d, "u"), os.path.join(d, "m"), os.path.join(d, "list.txt")
+        two = "int a(void)\n{\n%s\treturn 1;\n}\nint b(void)\n{\n%s\treturn 2;\n}\n"
+        guard = "\tif (x) return 0;\n"
+        mk(U, {"k/t.c": two % ("", "")})
+        mk(M, {"k/t.c": two % (guard, guard)})
+        g = diff_trees(M, U)
+        t("S19 the same guard in two functions: two hunks, two keys", len(g) == 2 and g[0][1] != g[1][1])
+        open(L, "w").write("".join(f"k/t.c {h[1]} the guard (test)\n" for h in g))
+        t("S20 both listed: green", check(M, U, L, open(os.devnull, "w")) == 0)
+        mk(M, {"k/t.c": two % (guard, "")})
+        t("S21 one of the two is lost: red (STALE)", check(M, U, L, open(os.devnull, "w")) == 1)
     print("[vendordiff-self] ALL PASS" if fails == 0 else f"[vendordiff-self] RED {fails}")
     return 0 if fails == 0 else 1
 

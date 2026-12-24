@@ -35,6 +35,7 @@
 #include "kdds.h"
 #include "pfs_dag.h"
 #include "pfs_block.h"
+#include "mind_snap.h"     /* pfs_dag_head_id (hosted only) */
 #include "lm_self.h"
 #include "sign.h"          /* signing.md §4.2: signed unit manifest + allowlist */
 #include "selfc.h"
@@ -104,6 +105,30 @@ static const char selfc_save_long_src[] =
     "  for (int i = 1; ; i++) {\n"
     "    tm_printf((const unsigned char *)\"tick %d\\n\", i);\n"
     "    tk_dly_tsk(300);\n"
+    "  }\n"
+    "}\n";
+/* `selfc save e echo` ([selfc-proc]): publishes on two topics of its own (one
+ * BEST_EFFORT, one LATEST_ONLY) and reads both back, for as long as it runs.
+ * A unit does not know its name, so this one must be saved as `e`. */
+static const char selfc_save_echo_src[] =
+    "int tm_printf(const unsigned char *fmt, ...);\n"
+    "int tk_dly_tsk(unsigned int ms);\n"
+    "int kdds_open(const char *name, int qos);\n"
+    "int kdds_pub(int h, const void *data, int len);\n"
+    "int kdds_sub(int h, void *buf, int buflen, int timeout_ms);\n"
+    "void selfc_main(void){\n"
+    "  int a = kdds_open(\"unit/e/a\", 0), b = kdds_open(\"unit/e/b\", 2);\n"
+    "  int c = kdds_open(\"unit/e/a\", 0);   /* a pub does not wake its own handle */\n"
+    "  for (int i = 1; ; i++) {\n"
+    "    char s[2], x[8], y[8]; int p, q;\n"
+    "    s[1] = '0' + i % 10;\n"
+    "    s[0] = 'a'; kdds_pub(a, s, 2);\n"
+    "    s[0] = 'b'; kdds_pub(b, s, 2);\n"
+    "    p = kdds_sub(c, x, 8, 0); q = kdds_sub(b, y, 8, 0);\n"
+    "    if (p == 2 && q == 2 && x[0] == 'a' && y[0] == 'b' && x[1] == s[1] && y[1] == s[1])\n"
+    "      tm_printf((const unsigned char *)\"echo %d ok\\n\", i);\n"
+    "    else tm_printf((const unsigned char *)\"echo %d bad a=%d b=%d\\n\", i, p, q);\n"
+    "    tk_dly_tsk(60);\n"
     "  }\n"
     "}\n";
 
@@ -462,19 +487,14 @@ void *selfc_resolve_unit(const char *name, U4 seq)
 /* read the head manifest seq of unit/<name> (its current version), or 0. */
 static U4 selfc_head_seq(const char *name)
 {
-    static UB tmp[PFS_BLOCK_MAX];          /* static: keep off the task stack */
     char ref[PFS_NAME_MAX + 1];
     INT  rl = selfc_unit_ref(name, ref, sizeof ref);
-    /* probe successive seqs from 1 up using read_at; the highest that
-     * resolves is the head. Bounded by PFSD_LOG_MAX-ish small chains. */
-    U4 hi = 0;
-    for (U4 s = 1; s <= 64; s++) {
-        INT r = pfs_dag_read_at((const UB *)ref, (UW)rl, (UW)s,
-                                tmp, sizeof tmp);
-        if (r >= 0) hi = s;
-        else if (s > 1) break;            /* chain exhausted */
-    }
-    return hi;
+    /* the ref entry has it. Not by probing seq 1, 2, ... with read_at: that
+     * walks PFSD_LOG_MAX versions back from the head, so after 65 saves seq 1
+     * was out of reach (and a version still on its way hid the newer ones). */
+    U1 mid[PFS_ID_LEN];
+    UW seq = 0;
+    return pfs_dag_head_id((const UB *)ref, (UW)rl, mid, &seq) ? (U4)seq : 0;
 }
 
 /* ---- adopt bookkeeping (CDN-S3): a unit is runnable only if locally   */
@@ -619,11 +639,34 @@ extern int pfs_dur_active(void);
 extern int pfs_ark_active(void);
 static int ust_keeps(void) { return pfs_dur_active() || pfs_ark_active(); }
 
+/* The node in the record names. drpc_my_node is 0xFF until `net` ran, and a
+ * record written as ust/ff/ before it was not found after it (a BAD version
+ * could be adopted again), so before `net` this is the id `net` will take:
+ * the rules of net_dispatch.c and the transports' init. */
+#define UST_NODE_OLD 0xFFu        /* what older versions wrote before `net` */
+static int env_on(const char *k) { const char *e = getenv(k); return e && *e; }
+static unsigned ust_node(void)
+{
+    extern int pkernel_default_node_id(void);      /* node_id.c    */
+    extern int pk_node_wide_id(void);              /* node_ident.c */
+    if (drpc_my_node != 0xFF) return (unsigned)drpc_my_node & 0xFFu;
+    const char *e = getenv("PKERNEL_NODE_ID");
+    int lan   = env_on("PKERNEL_LAN") && getenv("PKERNEL_LAN")[0] != '0';
+    int relay = env_on("PKERNEL_RELAY") || env_on("PKERNEL_RELAY_HOST")
+             || env_on("PKERNEL_SEED");
+    int id = 1;                                    /* loopback's default */
+    if (e) id = atoi(e);
+    else if (lan) id = pkernel_default_node_id();
+    else if (relay) { id = pk_node_wide_id(); if (!id) id = pkernel_default_node_id(); }
+    if (id < 1 || id == 256 || id > 65534) id = 1;
+    if (!lan && !relay && id > 8 && id < 256) id = 1;     /* net_unix.c MAX_NODES */
+    return (unsigned)(id - 1) & 0xFFu;
+}
+
 /* "ust/<node 2 hex>/<name>"; 0 when the name does not fit (not kept). */
-static INT ust_ref(const char *name, char *out)
+static INT ust_ref(unsigned nd, const char *name, char *out)
 {
     static const char hx[] = "0123456789abcdef";
-    unsigned nd = (unsigned)drpc_my_node & 0xFFu;
 #if defined(SELFC_NC_SHARED_UST)
     nd = 1;            /* falsifier: every node reads node 1's records ([selfc-states] s6 red) */
 #endif
@@ -641,7 +684,7 @@ static void ust_save(SELFC_USTE *e)
 #if !defined(SELFC_NC_FORGET)
     /* falsifier SELFC_NC_FORGET never writes ust/ ([selfc-states] s4 red). */
     char ref[PFS_NAME_MAX + 1];
-    INT rl = ust_ref(e->name, ref);
+    INT rl = ust_ref(ust_node(), e->name, ref);
     if (!ust_keeps()) return;
     if (rl == 0) {
         tm_printf((const UB *)"[selfc] state of '%s' is not kept (name longer "
@@ -671,6 +714,14 @@ static void ust_hist(const char *name, U4 ver, U4 state)
                                     (UW)s_len(name));
 }
 
+static int ust_read(unsigned nd, const char *name, SELFC_UST *rd)
+{
+    char ref[PFS_NAME_MAX + 1];
+    INT rl = ust_ref(nd, name, ref);
+    return rl > 0 && pfs_dag_read((const UB *)ref, (UW)rl, rd, (UW)sizeof *rd) == (INT)sizeof *rd
+        && rd->magic == UST_MAGIC && rd->nbad <= UST_BAD_MAX;
+}
+
 static int ust_is_bad(const SELFC_UST *r, U4 seq)
 {
     for (U4 i = 0; i < r->nbad && i < UST_BAD_MAX; i++)
@@ -690,11 +741,11 @@ static SELFC_USTE *ust_get(const char *name)
     memset(e, 0, sizeof *e);
     s_copy(e->name, name, PFS_NAME_MAX + 1);
     e->r.magic = UST_MAGIC;
-    char ref[PFS_NAME_MAX + 1];
-    INT rl = ust_ref(name, ref);
     SELFC_UST rd;
-    if (rl > 0 && pfs_dag_read((const UB *)ref, (UW)rl, &rd, (UW)sizeof rd) == (INT)sizeof rd
-        && rd.magic == UST_MAGIC && rd.nbad <= UST_BAD_MAX) {
+    /* the old name only while `net` is down, as the version that wrote it did
+     * (on the net it may be a peer's, and an accept is never taken from one) */
+    if (ust_read(ust_node(), name, &rd)
+        || (drpc_my_node == 0xFF && ust_read(UST_NODE_OLD, name, &rd))) {
         e->r = rd;
         if (rd.retired) {
             if (!selfc_is_retired(name) && selfc_nretired < SELFC_ADOPT_MAX * 2)
@@ -897,10 +948,9 @@ typedef struct {
 } SELFC_UEV_TBL;
 static SELFC_UEV_TBL selfc_uev_io;         /* static: off the shell stack */
 
-static INT uev_ref(char *out)
+static INT uev_ref(unsigned nd, char *out)
 {
     static const char hx[] = "0123456789abcdef";
-    unsigned nd = (unsigned)drpc_my_node & 0xFFu;
     out[0] = 'u'; out[1] = 'e'; out[2] = 'v'; out[3] = '/';
     out[4] = hx[(nd >> 4) & 0xF]; out[5] = hx[nd & 0xF]; out[6] = '\0';
     return 6;
@@ -912,16 +962,22 @@ static int uev_ok(const SELFC_UEV *r)
         && r->m[2] <= EV_UNM && r->m[3] <= EV_UNM;
 }
 
+static int uev_read(unsigned nd, SELFC_UEV_TBL *t)
+{
+    char ref[8];
+    INT rl = uev_ref(nd, ref);
+    return pfs_dag_read((const UB *)ref, (UW)rl, t, (UW)sizeof *t) == (INT)sizeof *t
+        && t->magic == UEVT_MAGIC && t->n <= UEV_MAX;
+}
+
 /* read the node's table back once per boot */
 static void uev_load(void)
 {
     if (selfc_uev_loaded) return;
     selfc_uev_loaded = 1;
-    char ref[8];
-    INT rl = uev_ref(ref);
     SELFC_UEV_TBL *t = &selfc_uev_io;
-    if (pfs_dag_read((const UB *)ref, (UW)rl, t, (UW)sizeof *t) != (INT)sizeof *t
-        || t->magic != UEVT_MAGIC || t->n > UEV_MAX) return;
+    if (!uev_read(ust_node(), t)
+        && !(drpc_my_node == 0xFF && uev_read(UST_NODE_OLD, t))) return;   /* as ust_get */
     for (U4 i = 0; i < t->n && selfc_nuev < UEV_MAX; i++) {
         if (!uev_ok(&t->e[i].r)) continue;
         SELFC_UEVE *e = &selfc_uev[selfc_nuev++];
@@ -937,7 +993,7 @@ static void uev_load(void)
 static int uev_save(void)
 {
     char ref[8];
-    INT rl = uev_ref(ref);
+    INT rl = uev_ref(ust_node(), ref);
     SELFC_UEV_TBL *t = &selfc_uev_io;
     memset(t, 0, sizeof *t);
     t->magic = UEVT_MAGIC;
@@ -1045,7 +1101,7 @@ static void selfc_eval(const char *name, U4 seq)
         return;
     }
 #if !defined(SELFC_NC_EVAL_BUSY)   /* falsifier: eval a running one ([selfc-eval] e9 red) */
-    if (selfc_sup_running_seq(name) >= 0) {
+    if (selfc_sup_is_busy(name)) {
         /* a busy germ is not a result: no record (an unmeasured one would
          * make adopt refuse a version that was never run here) */
         tm_printf((const UB *)"[selfc-eval] '%s' is running — not evaluated, no "
@@ -1170,10 +1226,13 @@ static void selfc_eval_hist(void)
 /* provenance, the germ is still the runtime boundary).                  */
 /* ------------------------------------------------------------------ */
 
-/* build "unitsig/<name>" from the short name. */
+/* build "unitsig/<name>" from the short name; a name over 8 characters does not fit
+ * behind it (PFS_NAME_MAX) and was cut, so that two units shared one record: it is
+ * "usig/<name>". */
 static INT selfc_unitsig_ref(const char *name, char *out, INT max)
 {
-    INT i = 0; const char *pfx = "unitsig/";
+    INT i = 0, n = 0; while (name[n]) n++;
+    const char *pfx = n > PFS_NAME_MAX - 8 ? "usig/" : "unitsig/";
     for (INT k = 0; pfx[k] && i < max - 1; k++) out[i++] = pfx[k];
     for (INT k = 0; name[k] && i < max - 1; k++) out[i++] = name[k];
     out[i] = '\0';
@@ -1219,7 +1278,13 @@ static int selfc_signed_accept(const char *name, U4 seq)
     char sref[PFS_NAME_MAX + 1];
     INT  sl = selfc_unitsig_ref(name, sref, sizeof sref);
     SIGN_MANIFEST m;
-    if (pfs_dag_read((const UB *)sref, (UW)sl, &m, (UW)sizeof m) != (INT)sizeof m)
+    INT  got = pfs_dag_read((const UB *)sref, (UW)sl, &m, (UW)sizeof m);
+    if (got != (INT)sizeof m && sref[1] == 's') {     /* an older version wrote the cut name */
+        char o[PFS_NAME_MAX + 1] = "unitsig/";
+        for (INT k = 0; k < 8; k++) o[8 + k] = name[k];
+        got = pfs_dag_read((const UB *)o, PFS_NAME_MAX, &m, (UW)sizeof m);
+    }
+    if (got != (INT)sizeof m)
         return 0;                                     /* unsigned -> refuse */
     /* sign_manifest_verify ANDs: id matches actual bytes + sig valid + signer
      * adopted. fail-closed. (artifact_ver is informational here; the binding
@@ -1561,6 +1626,8 @@ static void selfc_test(void)
         INT pass = 1;
         selfc_sup_reset();
         selfc_sup_set_probation(10000);
+        static SIGN_ALLOW_SAVE kept;
+        sign_allow_save(&kept);
         sign_allow_clear();
 
         /* derive node A's keypair (the remote author) + an EVIL keypair. */
@@ -1657,15 +1724,18 @@ static void selfc_test(void)
         if (!served) pass = 0;
 
         #undef FLEET_PUBLISH_SIG
-        sign_allow_clear();
+        sign_allow_restore(&kept);
         selfc_sup_reset();
         if (pass) tm_printf((const UB *)"[sign-fleet] PASS\n");
         else      tm_printf((const UB *)"[sign-fleet] FAIL\n");
     }
 
-    /* tidy up: ensure no germ lingers; restore the shipped probation. */
+    /* tidy up: ensure no germ lingers; restore the shipped probation. The
+     * certs' names lose their free pass: an unsigned unit/gate from a peer
+     * would have run here for the rest of the boot. */
     selfc_sup_reset();
     selfc_sup_set_probation(10000);
+    selfc_nlocal = 0;
 }
 
 /* ================= [selfc-rlimit] (ROADMAP 0-5) ======================
@@ -1758,6 +1828,7 @@ static void selfc_rlimit_test(void)
 #endif
     selfc_sup_reset();
     selfc_sup_set_probation(10000);
+    selfc_nlocal = 0;                       /* as at the end of selfc_test */
     if (ok_cpu && ok_fsz != 0 && ok_as != 0)
         tm_printf((const UB *)"[selfc-rlimit] ALL PASS\n");
     else
@@ -1903,7 +1974,7 @@ static void selfc_usage(void)
 {
     tm_printf((const UB *)
         "usage: selfc demo            compile+run the built-in demo (LEGACY in-task)\n"
-        "       selfc save <name> [crash|long|spin|write|noisy|oom|broken]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
+        "       selfc save <name> [crash|long|echo|spin|write|noisy|oom|broken]  write demo C source to p-fs unit/<name> (a new version; not run, not signed)\n"
         "       selfc try <name> [<ver>]    run one version on trial (not adopted; dying in probation makes it BAD)\n"
         "       selfc eval <name> [<ver>]   run one version twice and keep its musts (M1-M4) and shoulds (S1-S3); adopt refuses a failed must\n"
         "       selfc eval hist       the evals kept in self/lin\n"
@@ -1932,6 +2003,22 @@ static INT selfc_token(const UB **pp, const UB *end, char *nm, INT max)
     return i;
 }
 
+/* a unit's name: the p-fs ref is "unit/<name>" in PFS_NAME_MAX characters, so
+ * a longer name was cut there and two units with the same first 11 characters
+ * shared one source (adopt of one ran the other). 0 = none, or too long. */
+#define SELFC_UNIT_NAME_MAX (PFS_NAME_MAX - 5)
+static INT selfc_name_token(const UB **pp, const UB *end, char *nm, INT max)
+{
+    INT nl = selfc_token(pp, end, nm, max);
+    if (nl == 0) { selfc_usage(); return 0; }
+    if (nl > SELFC_UNIT_NAME_MAX) {
+        tm_printf((const UB *)"[selfc] unit name too long (at most %d characters) "
+                  "— nothing done\n", SELFC_UNIT_NAME_MAX);
+        return 0;
+    }
+    return nl;
+}
+
 void selfc_cmd(const UB *line, INT n)
 {
     const UB *p   = line + 5;          /* skip "selfc" */
@@ -1948,8 +2035,7 @@ void selfc_cmd(const UB *line, INT n)
     } else if (p < end && tok_is(p, end, "save")) {
         p += 4;
         char nm[PFS_NAME_MAX + 1];
-        INT  nl = selfc_token(&p, end, nm, sizeof nm);
-        if (nl == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         /* the unit source lives at p-fs ref "unit/<name>" (§1.1) — the ref
          * selfc_head_seq / selfc_unit_id / selfc run read. Saving at "<name>"
          * left save -> run disconnected even on this node (D5-e, 2026-10-24). */
@@ -1962,6 +2048,7 @@ void selfc_cmd(const UB *line, INT n)
             const UB *kp = (const UB *)kind;
             if (tok_is(kp, kp + kl, "crash"))      src = selfc_save_crash_src;
             else if (tok_is(kp, kp + kl, "long"))  src = selfc_save_long_src;
+            else if (tok_is(kp, kp + kl, "echo"))  src = selfc_save_echo_src;
             else if (tok_is(kp, kp + kl, "spin"))  src = selfc_save_spin_src;
             else if (tok_is(kp, kp + kl, "broken")) src = selfc_save_broken_src;
 #if defined(__x86_64__)
@@ -2020,8 +2107,7 @@ void selfc_cmd(const UB *line, INT n)
             return;
         }
         char nm[PFS_NAME_MAX + 1];
-        INT  nl = selfc_token(&p, end, nm, sizeof nm);
-        if (nl == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         /* `selfc adopt <name> [<version>]` (2-2): pin one version; an older
          * number is the rollback. Without a number: the head now. */
         char vs[12];
@@ -2051,13 +2137,13 @@ void selfc_cmd(const UB *line, INT n)
     } else if (p < end && tok_is(p, end, "sign")) {
         p += 4;
         char nm[PFS_NAME_MAX + 1];
-        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         selfc_sign_adopted(nm);
 
     } else if (p < end && tok_is(p, end, "retire")) {
         p += 6;
         char nm[PFS_NAME_MAX + 1];
-        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         selfc_state_retire(nm);         /* 2-3: kept, and the germ is stopped */
         int r = selfc_retire(nm);
         if (r > 0)
@@ -2097,13 +2183,18 @@ void selfc_cmd(const UB *line, INT n)
                       "LEGACY in-kernel (no crash boundary)\n", (const UB *)nm);
             selfc_compile_and_run((const char *)selfc_srcbuf, "selfc_main", nm);
         } else {
+            if (nl > SELFC_UNIT_NAME_MAX) {      /* as selfc_name_token */
+                tm_printf((const UB *)"[selfc] unit name too long (at most %d "
+                          "characters) — nothing done\n", SELFC_UNIT_NAME_MAX);
+                return;
+            }
             selfc_run_germ(nm);            /* v1 default: the crash boundary */
         }
 
     } else if (p < end && tok_is(p, end, "try")) {
         p += 3;
         char nm[PFS_NAME_MAX + 1];
-        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         char vs[12];
         INT  vl = selfc_token(&p, end, vs, sizeof vs);
         U4   want = 0;
@@ -2120,7 +2211,7 @@ void selfc_cmd(const UB *line, INT n)
     } else if (p < end && tok_is(p, end, "eval")) {
         p += 4;
         char nm[PFS_NAME_MAX + 1];
-        if (selfc_token(&p, end, nm, sizeof nm) == 0) { selfc_usage(); return; }
+        if (selfc_name_token(&p, end, nm, sizeof nm) == 0) return;
         if (tok_is((const UB *)nm, (const UB *)nm + s_len(nm), "hist")) {
             selfc_eval_hist();
             return;

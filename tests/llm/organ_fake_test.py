@@ -54,7 +54,9 @@ def node():
                 q = json.loads(m)
                 if q['pos'] == 0:
                     hist = []
-                hist += q['new']
+                # a request sent twice must not count twice; a back that missed the past
+                # (no_replay) has a shorter history and still answers wrong
+                hist = hist[:q['pos']] + q['new']
                 sk.sendto(json.dumps([me, q['n'], nxt(hist)]).encode(), src)
         h, sent = [int(x) for x in w[3].split(',')], 0
         say('[organ] gen start')
@@ -65,10 +67,13 @@ def node():
             while got is None and tries < 8:
                 n = time.monotonic()
                 sk.sendto(json.dumps({'pos': sent, 'new': h[sent:], 'n': n}).encode(), ('127.0.0.1', base + back))
-                sk.settimeout(0.1)
+                # 0.5 s, not 0.1: a loaded runner stalls a live back for 100 ms, and a switch
+                # for that is a red the script under test did not earn
                 try:
-                    r = json.loads(sk.recv(65535))
-                    got = r if r[1] == n else None
+                    while got is None:              # an answer to an older request is dropped
+                        sk.settimeout(max(0.001, n + 0.5 - time.monotonic()))
+                        r = json.loads(sk.recv(65535))
+                        got = r if r[1] == n else None
                 except (OSError, ValueError):
                     tries += 1
                     if mode != 'no_reroute':

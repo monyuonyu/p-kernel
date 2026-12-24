@@ -35,7 +35,7 @@
 #include "pfs_dag.h"          /* pfs_dag_save / pfs_dag_read / pfs_dag_restore */
 #include "genome.h"           /* GENOME_WEIGHTS_REF -- the model_ver object   */
 #include "drpc.h"             /* drpc_my_node -- the self_id stamp            */
-#include "dtr.h"              /* dtr_reinit_weights / dtr_weights_get         */
+#include "dtr.h"              /* DTR_WBLOB_HDR / DTR_WEIGHT_FLOATS          */
 #include "sign.h"             /* signing.md §4.1: companion-sig per entry     */
 #include "kernel.h"
 #include "mind_snap.h"        /* 1-5: lm_self_append_snapshot (hosted only)   */
@@ -107,29 +107,25 @@ INT lm_self_sign_entry(const U1 entry_id[PFS_ID_LEN], U4 seq);
 
 #define LM_SELF_N      8          /* chain length under test          */
 #define LM_SELF_WALK_MAX  (LM_SELF_N + 4)   /* walk loop guard         */
-#define LM_SELF_SEED   0x5E1F2026UL          /* deterministic model_ver */
+#define LM_SELF_LIVE_WALK 65536             /* the same for the live chain */
 
 /* the node's current "dtr/weights" content-id -- the model_ver carried
- * on every entry (III.3: "the self knows which brain it was running").
- * Computed as pfs_id_compute over the live weight body, which IS the
- * content-id pfs_dag_save would assign the GENOME_WEIGHTS_REF blob. */
+ * on every entry (III.3: "the self knows which brain it was running"):
+ * pfs_id_compute over the stored blob, header and weights as `dtr save`
+ * wrote them; all-zero when no brain is saved. The live weights are never
+ * touched here: every append comes through this function (a chat refusal, a
+ * germ, a permission change), and to note something must not change the mind. */
 static U1 self_model_ver[PFS_ID_LEN];
 
 static void self_compute_model_ver(void)
 {
-    static float wbuf[DTR_WEIGHT_FLOATS];
-    /* Prefer the live "dtr/weights" object (GENOME_WEIGHTS_REF, the genome
-     * versioned-object precedent): the content-id of that blob IS our
-     * model_ver. If it isn't published yet, fall back to a fixed-seed
-     * in-RAM weight body -- the content-address is pfs_id_compute over the
-     * weight bytes either way, so no new object is invented. */
+    static UB wblob[sizeof(DTR_WBLOB_HDR) + DTR_WEIGHT_FLOATS * 4];
     INT n = pfs_dag_read((const UB *)GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN,
-                         wbuf, (UW)sizeof wbuf);
-    if (n != (INT)sizeof wbuf) {
-        dtr_reinit_weights(LM_SELF_SEED);  /* fixed brain -> fixed model_ver */
-        dtr_weights_get(wbuf);
-    }
-    pfs_id_compute(wbuf, (UW)sizeof(wbuf), self_model_ver);
+                         wblob, (UW)sizeof wblob);
+    if (n > 0 && n <= (INT)sizeof wblob)
+        pfs_id_compute(wblob, (UW)n, self_model_ver);
+    else
+        self_memset(self_model_ver, 0, PFS_ID_LEN);
 }
 
 /* eng_digest for sequence seq: pfs_id_compute over a small deterministic
@@ -397,7 +393,7 @@ U4 lm_self_head_seq(void)
 }
 
 /* selfc-ring3 §5.3 — walk the live "self/lin" chain head->genesis, verify it
- * hash-chains end-to-end (reusing the wave-22 self_walk verifier), and count
+ * hash-chains end-to-end (the checks of the wave-22 self_walk), and count
  * the unit-lifecycle events by kind. The walk yields ids head-first; we read
  * each entry's age_ms and decode the event. Returns 1 if the chain verifies,
  * 0 (fail-closed) otherwise; *germ/*reap/*roll receive the event counts and
@@ -422,20 +418,30 @@ INT lm_self_unit_lineage_check(INT *n_germ, INT *n_reap, INT *n_roll,
     U1 head_id[PFS_ID_LEN];
     pfs_id_compute(&head, (UW)rd, head_id);
 
-    INT ok = 0;
-    static U1 ids[LM_SELF_WALK_MAX][PFS_ID_LEN];
-    UW len = self_walk(self_get_pfs, 0, head_id, &ok, ids);
-    if (ok_chain) *ok_chain = ok;
-    if (!ok) return 0;                  /* fail-closed: a broken chain REJECTs */
-
-    for (UW i = 0; i < len; i++) {
+    /* self_walk stops at LM_SELF_WALK_MAX (12, the chain under test); a live
+     * chain is longer (every `body` read appends one). So its checks are made
+     * here with the live bound, as in lm_self_events. Fail-closed: a broken
+     * chain REJECTs and gives no counts. */
+    INT cnt[3] = { 0, 0, 0 };
+    for (UW steps = 0; !self_id_zero(head_id); steps++) {
         LM_SELF_ENTRY e;
-        if (self_get_pfs(0, ids[i], &e, sizeof e) != (INT)sizeof e) continue;
+        U1 rid[PFS_ID_LEN];
+        if (steps >= LM_SELF_LIVE_WALK) return 0;                  /* loop guard */
+        INT g = self_get_pfs(0, head_id, &e, (UW)sizeof e);
+        if (g != (INT)sizeof e && g != LM_SELF_ENTRY_V1_SIZE) return 0;
+        pfs_id_compute(&e, (UW)g, rid);
+        if (!self_id_eq(rid, head_id) || e.magic != LM_SELF_MAGIC) return 0;
+        if (e.version != (g == (INT)sizeof e ? LM_SELF_VER : 1)) return 0;
         UB kind = (UB)LM_UNIT_EV_KIND(e.age_ms);
-        if (kind == LM_UNIT_EV_GERM     && n_germ) (*n_germ)++;
-        else if (kind == LM_UNIT_EV_REAP     && n_reap) (*n_reap)++;
-        else if (kind == LM_UNIT_EV_ROLLBACK && n_roll) (*n_roll)++;
+        if (kind == LM_UNIT_EV_GERM)          cnt[0]++;
+        else if (kind == LM_UNIT_EV_REAP)     cnt[1]++;
+        else if (kind == LM_UNIT_EV_ROLLBACK) cnt[2]++;
+        self_memcpy(head_id, e.prev_entry, PFS_ID_LEN);
     }
+    if (ok_chain) *ok_chain = 1;
+    if (n_germ) *n_germ = cnt[0];
+    if (n_reap) *n_reap = cnt[1];
+    if (n_roll) *n_roll = cnt[2];
     return 1;
 }
 
@@ -447,7 +453,7 @@ INT lm_self_unit_lineage_check(INT *n_germ, INT *n_reap, INT *n_roll,
  * self_walk's checks (bytes hash to the id, magic, version per width) with
  * a bound of LM_SELF_EV_WALK entries and keeps the newest LM_SELF_EV_KEEP
  * matches; *dropped (if given) gets how many older matches did not fit. */
-#define LM_SELF_EV_WALK  65536
+#define LM_SELF_EV_WALK  LM_SELF_LIVE_WALK
 #define LM_SELF_EV_KEEP  256
 INT lm_self_events(UB kind, void (*fn)(U4 seq, U4 uv, void *ctx), void *ctx)
 {
@@ -646,9 +652,8 @@ INT lm_self_append_succession(const U1 succ_archspec_id[PFS_ID_LEN],
 INT lm_self_append_snapshot(const U1 snap_id[PFS_ID_LEN])
 {
     /* model_ver: the content id of the "dtr/weights" head (the value
-     * self_compute_model_ver gives when the blob exists), zero when none.
-     * Not self_compute_model_ver: with no blob it RE-INITS the live dtr
-     * weights, and taking a snapshot must not change the mind. */
+     * self_compute_model_ver gives), zero when none; read from the manifest,
+     * without a WANT for a missing blob. */
     U1 mv[PFS_ID_LEN], mid[PFS_ID_LEN];
     self_memset(mv, 0, PFS_ID_LEN);
     if (pfs_dag_head_id((const UB *)GENOME_WEIGHTS_REF, GENOME_WEIGHTS_REF_LEN, mid, 0))

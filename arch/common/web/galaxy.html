@@ -633,7 +633,15 @@ function bestLang(tag){
   tag=String(tag);
   const lower=s=>String(s).toLowerCase();
   for(const c in LANGS) if(lower(c)===lower(tag)) return c;          // exact
-  const prim=tag.split(/[-_]/)[0];
+  // Chinese: browsers name the region (zh-CN, zh-TW), the table the script. A bare
+  // "zh" stays unmapped (§7.5). The node does the same (galaxy.c gx_lang_find).
+  const sub=lower(tag).split(/[-_]/), prim=sub[0];
+  if(prim==="zh"){
+    const has=l=>l.some(x=>sub.includes(x));
+    const z=has(["hans"])?"zh-Hans":has(["hant"])?"zh-Hant":
+            has(["cn","sg"])?"zh-Hans":has(["tw","hk","mo"])?"zh-Hant":null;
+    return z && LANGS[z] ? z : null;
+  }
   // exact primary-subtag among table codes WITHOUT a subtag
   for(const c in LANGS) if(c.indexOf("-")<0 && lower(c)===lower(prim)) return c;
   return null;
@@ -773,6 +781,10 @@ function project(x,y,z){
   const s=FOV/(FOV+Z+camD);
   return {x:W/2+X*s, y:H/2+Y*s, s:s, z:Z};
 }
+
+// at or behind the camera: the scale is negative (or huge) and nothing can be drawn
+// there (arc() throws on a negative radius). The same limit as meStarInterior's cull.
+function behind(q){ return FOV+q.z+camD<=8; }
 
 // glow sprites (one offscreen radial gradient per palette color)
 function mkGlow(r,g,b){
@@ -1528,14 +1540,16 @@ function stateColor(st,threat){
 // screen-position cache for hit-testing (filled per-frame by draw)
 const HIT={me:{x:0,y:0,r:18},peers:{}};
 
-let rafOn=true;
+let rafOn=true, rafId=0;
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){ rafOn=false; }
-  else if(!rafOn){ rafOn=true; requestAnimationFrame(draw); }
+  // the frame asked for before hiding is still waiting: a second one would run beside it
+  else if(!rafOn){ rafOn=true; cancelAnimationFrame(rafId); rafId=requestAnimationFrame(draw); }
 });
 
 function draw(){
   if(!rafOn) return;
+  rafId=requestAnimationFrame(draw);     // first: an error below must not stop the sky for good
   const now=performance.now(),tms=now-t0;
   if(!dragging){ yawUser+=vyaw; vyaw*=0.94; }        // inertia after a fling
   yaw=tms*0.000055+yawUser;              // slow drift + the owner's hand
@@ -1559,10 +1573,13 @@ function draw(){
 
   // ② project the real nodes (sorted far→near so glows layer correctly)
   const me3=project(0,0,0);
-  const drawables=[];
+  if(behind(me3)){ me3.x=me3.y=-1e4; me3.s=0; }   // focused on a peer, my star at my back: off the screen
+  const drawables=[]; let known=0;
   for(const p of snap.peers){
     if(p.state===0) continue;            // UNKNOWN = not drawn (§5)
+    known++;
     const w=peerWorld(p),q=project(w.x,w.y,w.z);
+    if(behind(q)) continue;
     drawables.push({p,q});
   }
   drawables.sort((a,b)=>b.q.z-a.q.z);
@@ -1570,6 +1587,7 @@ function draw(){
   // ③ connection threads: me -> each known peer (the fleet is a constellation;
   //    line strength fades with staleness — gossip keeps the thread warm)
   for(const d of drawables){
+    if(!me3.s) break;
     const p=d.p,q=d.q;
     let al=(p.state===3)?0.06:0.22;
     if(p.fresh>9000) al*=0.45;
@@ -1678,7 +1696,7 @@ function draw(){
   // THROUGH it rather than clipping against a wall. revI is a pure function of
   // the live camera distance — never tms — so a frozen snapshot keeps it fixed.
   const revI=revInner();
-  ME_VIT.peers=drawables.length;            // alive constellation -> Collective shell
+  ME_VIT.peers=known;                       // alive constellation -> Collective shell
   drawMeBlob(me3.x,me3.y,ballR,ms.sprBall,Math.min(1,0.9*pulse+0.3*throb)*(1-revI),tms,ms,throb);
   // ── INTERIOR HOOK: when you've dollied right up to your own star (pscale past
   //   a proximity threshold) we stop reading it as just a bigger blob and begin
@@ -1704,15 +1722,15 @@ function draw(){
   for(const o of orbiters){
     const a=tms/600+o.ph, rr=46;
     const q=project(Math.cos(a)*rr, Math.sin(a)*rr*0.35, Math.sin(a)*rr*0.8);
+    if(behind(q)) continue;
     const pr=2.2+q.s*1.6;
     glowAt(GLOW.amber,q.x,q.y,pr*3,0.5);
     ctx.fillStyle="#fab387";ctx.beginPath();ctx.arc(q.x,q.y,pr,0,7);ctx.fill();
     ctx.fillStyle="#9399b2";ctx.font="10px monospace";
     ctx.fillText("k"+o.k+"="+o.v,q.x+5,q.y);
   }
-  requestAnimationFrame(draw);
 }
-requestAnimationFrame(draw);
+rafId=requestAnimationFrame(draw);
 
 function flash(kind,src,dst,rgb){flashes.push({kind,src,dst,rgb,t:performance.now()});}
 
@@ -1790,6 +1808,7 @@ function connectWS(){
   s.onerror=()=>{ /* onclose drives the fallback + retry */ };
   s.onclose=()=>{
     if(ws===s){ ws=null; wsReady=false; usingWS=false; }
+    chatThinkingHide(); chatStream=null;  // the reply being waited for does not come any more
     chatConn(false);
     connectSSE();                         // keep the star alive on SSE meanwhile
     scheduleWSRetry();
@@ -2212,6 +2231,7 @@ async function arkSubmit(withFields){
   try{
     const r=await fetch("/profile",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+    if(!r.ok && r.status!==409){ msg(S("profilefail"),false); return; }
     const j=await r.json();
     if(j.ok){
       // consent recorded. Close whichever container is showing the card and
@@ -2231,6 +2251,21 @@ async function arkSubmit(withFields){
   }catch(_){ msg(S("profilefail"),false); }
 }
 document.getElementById("arksave").onclick=()=>arkSubmit(true);
+// the node keeps BYTES (ark_profile.h: 24 / 1024 / 48), maxlength counts UTF-16 units: what
+// is over the limit goes away while typing, not silently in the node.
+function limitBytes(id,max){
+  const e=document.getElementById(id), enc=new TextEncoder();
+  const cut=()=>{
+    if(enc.encode(e.value).length<=max) return;
+    let t="", n=0;
+    for(const ch of e.value){ n+=enc.encode(ch).length; if(n>max) break; t+=ch; }
+    e.value=t;
+  };
+  e.addEventListener("input",ev=>{ if(!ev.isComposing) cut(); });   // not inside a kana conversion
+  e.addEventListener("compositionend",cut);
+  e.addEventListener("change",cut);
+}
+limitBytes("arkhandle",24); limitBytes("arkmsg",1024); limitBytes("arkname",48);
 document.getElementById("arkskip").onclick=()=>arkSubmit(false);
 
 // ── ark-entry.md 7.2 4: after consent, one step at a time ────────
@@ -2292,7 +2327,7 @@ async function arkEntryCheck(){
   try{
     const r=await gxGetRetry("/ark/rec.json");
     if(r.status===409) await arkEntryOpen(/*AE-FIRST*/"key");
-    else if(r.ok) arShowBtn();
+    else if(r.ok || r.status>=500) arShowBtn();   // busy or failing now: the records are there
   }catch(_){}
 }
 function arShowBtn(){ const b=document.getElementById("brec"); if(b) b.style.display=""; }
@@ -2340,11 +2375,18 @@ function arShowList(){
   document.getElementById("arlistbox").style.display="";
   arCur=-1;
 }
-async function arList(){
+// a long list comes in pages: "next" is the record the next one starts with
+async function arList(from){
   try{
-    const r=await fetch("/ark/rec.json");
-    if(!r.ok){ arErr(S("ae_fail")+" ("+r.status+")"); return null; }
-    return (await r.json()).records||[];
+    let rows=[];
+    for(let at=from||0; at!=null; ){
+      const r=await fetch("/ark/rec.json"+(at?"?from="+at:""));
+      if(!r.ok){ arErr(S("ae_fail")+" ("+r.status+")"); return null; }
+      const j=await r.json();
+      rows=rows.concat(j.records||[]);
+      at=j.next>at?j.next:null;
+    }
+    return rows;
   }catch(_){ arErr(S("ae_fail")); return null; }
 }
 async function arLoad(){
@@ -2538,15 +2580,31 @@ async function arOpen(no){
   arErr(""); arCur=no;
   document.getElementById("arlistbox").style.display="none";
   document.getElementById("arview").style.display="";
-  const body=document.getElementById("arbody"); body.textContent="";
+  const $=id=>document.getElementById(id), body=$("arbody");
+  // nothing of the record before stays, and nothing can be stored until this one is here
+  body.textContent=""; $("aredit").value="";
+  for(const id of ["aredit","areditsave","arvis","arlearn"]) $(id).disabled=true;
+  $("arvis").value=""; $("arlearn").value="";
   try{
     const r=await fetch("/ark/rec/"+no);
+    if(arCur!==no) return;                                 // another one was opened meanwhile
     if(!r.ok){ arErr(S("ae_fail")+" ("+r.status+")"); return; }
     const t=new TextDecoder("utf-8").decode(new Uint8Array(await r.arrayBuffer()));
-    body.textContent=t; document.getElementById("aredit").value=t;
-    const x=((await arList())||[]).find(y=>y.no===no);
-    if(x){ document.getElementById("arvis").value=x.vis; document.getElementById("arlearn").value=x.learn; }
+    if(arCur!==no) return;
+    body.textContent=t; $("aredit").value=t; $("aredit").disabled=$("areditsave").disabled=false;
+    const x=((await arList(no))||[]).find(y=>y.no===no);
+    if(!x || arCur!==no) return;
+    for(const [id,k] of [["arvis","vis"],["arlearn","learn"]]){
+      $(id).value=$(id).dataset.now=x[k]; $(id).disabled=false;
+    }
   }catch(_){ arErr(S("ae_fail")); }
+}
+// a flag that was not stored goes back to what the node has
+async function arSetFlag(e,what){
+  const no=arCur, v=e.value; if(no<0) return;
+  const ok=/*AR-VIS*/await arFlag(no,what,v);
+  if(arCur!==no) return;
+  if(ok) e.dataset.now=v; else e.value=e.dataset.now||"";
 }
 async function arFlag(no,what,v){
   try{
@@ -2562,14 +2620,8 @@ document.getElementById("brec").onclick=()=>{
 };
 document.getElementById("arclose").onclick=()=>document.getElementById("arkrecs").classList.remove("open");
 document.getElementById("arback").onclick=()=>{ arShowList(); arLoad(); };
-document.getElementById("arvis").onchange=async function(){
-  const no=arCur, v=this.value; if(no<0) return;
-  /*AR-VIS*/await arFlag(no,"vis",v);
-};
-document.getElementById("arlearn").onchange=async function(){
-  const no=arCur, v=this.value; if(no<0) return;
-  await arFlag(no,"learn",v);
-};
+document.getElementById("arvis").onchange=function(){ return arSetFlag(this,"vis"); };
+document.getElementById("arlearn").onchange=function(){ return arSetFlag(this,"learn"); };
 document.getElementById("arnewsave").onclick=async()=>{
   const t=document.getElementById("arnew").value;
   if(!t){ arErr(S("ae_recempty")); return; }
@@ -3032,6 +3084,10 @@ let pinchD0=0;                   // finger spread when the 2nd finger landed
 function clampCam(v){ return Math.max(CAM_INNER,Math.min(CAM_MAX,v)); }
 // dolly toward a target distance; a focus-pan can ride along (tap-to-focus).
 function zoomTo(dist){ camDTarget=clampCam(dist); }
+// one zoom step by the factor k. The distance is measured from a point a little below
+// CAM_INNER: a plain camDTarget*k never gets below 0, so the inside was never reached.
+const ZOOM_0=CAM_INNER-40;
+function zoomBy(k){ zoomTo(ZOOM_0+(camDTarget-ZOOM_0)*k); }
 
 cv.addEventListener("pointerdown",(e)=>{
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -3052,7 +3108,7 @@ addEventListener("pointermove",(e)=>{
     if(pinchD0>0){
       // closer (bigger spread) -> smaller camD. Move the *eased target* by the
       // ratio so it tracks the fingers; reset baseline so it's incremental.
-      zoomTo(camDTarget*(pinchD0/d));
+      zoomBy(pinchD0/d);
       pinchD0=d;
     }
     dragMoved+=99;                          // a pinch is never a tap
@@ -3080,7 +3136,7 @@ addEventListener("pointercancel",ptrEnd);
 // at any distance; passive:false so the page itself never scrolls.
 cv.addEventListener("wheel",(e)=>{
   e.preventDefault();
-  zoomTo(camDTarget*Math.exp(e.deltaY*0.0013));
+  zoomBy(Math.exp(e.deltaY*0.0013));
 },{passive:false});
 
 // hit-test helper: which star (if any) is under a screen point.

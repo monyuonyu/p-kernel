@@ -200,9 +200,10 @@ suite() {  # <tag> <cflags>; sets SUITE_REDS
     fi
 
     # I6
-    c=$(cnt "$LOG/C.log" '^\[swim\] wide node 299: another key')
+    # C has just answered `nodes`: the first line of the window stands behind its prompt
+    c=$(cnt "$LOG/C.log" '^\(p-kernel> \)*\[swim\] wide node 299: another key')
     sleep 20
-    b=$(cnt "$LOG/C.log" '^\[swim\] wide node 299: another key')
+    b=$(cnt "$LOG/C.log" '^\(p-kernel> \)*\[swim\] wide node 299: another key')
     if [ "$b" = "$c" ] && [ -n "$who" ]; then r I6 PASS "($c lines, none in the next 20 s)"
     else r I6 FAIL "($c lines, then $b; redrew: '${who}')"; fi
 

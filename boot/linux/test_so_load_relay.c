@@ -8,7 +8,7 @@
  *
  *   [relay] node 1 registered: 127.0.0.1:XXXXX
  *
- * appearing in the relay's stderr, which proves the .so booted, ran
+ * appearing in the relay's stderr (exit 1 when it does not), which proves the .so booted, ran
  * net_dispatch.c, picked the relay transport, and v2-authenticated a
  * REGISTER packet end-to-end. This is the artifact-level analogue of
  * what the Android app does at runtime — the same .so, the same env
@@ -40,13 +40,33 @@ static void *kernel_thread(void *arg)
     return NULL;
 }
 
+/* Wait up to `secs` for `want` in the file behind fd, then copy the whole
+ * file to stderr. 1 if it came. */
+static int wait_for(int fd, const char *want, int secs)
+{
+    static char b[1 << 18];
+    int found = 0;
+    ssize_t n = 0;
+    for (int i = 0; i <= secs * 10 && !found; i++) {
+        usleep(100 * 1000);
+        n = pread(fd, b, sizeof(b) - 1, 0);
+        b[n > 0 ? n : 0] = '\0';
+        found = strstr(b, want) != NULL;
+    }
+    fputs(b, stderr);
+    return found;
+}
+
 int main(void)
 {
-    /* 1. Spawn the relay child. */
+    /* 1. Spawn the relay child, its stderr in a file we can look into. */
+    FILE *rlog = tmpfile();
+    if (!rlog) { perror("relay log"); return 1; }
     pid_t relay_pid = fork();
     if (relay_pid < 0) { perror("fork relay"); return 1; }
     if (relay_pid == 0) {
         setenv("PKERNEL_RELAY_KEY", TEST_KEY, 1);
+        dup2(fileno(rlog), 2);
         execl("../../relay/relay", "relay", "-p", TEST_PORT, "-v",
               (char *)NULL);
         perror("execl ./relay");
@@ -81,13 +101,12 @@ int main(void)
     pthread_t t;
     pthread_create(&t, NULL, kernel_thread, NULL);
 
-    /* 4. Let the kernel boot + autonet + REGISTER. The relay's stderr
-     *    is interleaved with ours; watch for "node 1 registered". */
-    sleep(3);
-
-    fprintf(stderr, "[test-relay] sleep done — relay should have logged the REGISTER\n");
+    /* 4. Let the kernel boot + autonet + REGISTER. */
+    int ok = wait_for(fileno(rlog), "node 1 registered", 20);
+    fprintf(stderr, "\n[test-relay] %s: REGISTER in the relay's log\n", ok ? "PASS" : "FAIL");
 
     kill(relay_pid, SIGTERM);
     waitpid(relay_pid, NULL, 0);
-    return 0;
+    fflush(NULL);
+    _exit(ok ? 0 : 1);   /* the kernel thread is still running */
 }

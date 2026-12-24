@@ -25,3 +25,6 @@ void fs_ssy_init(void);
 
 /* Direct call from syscall_dispatch (no knl_svc_ientry overhead). */
 W fs_ssy_call(W nr, W arg0, W arg1, W arg2);
+
+/* Is this VFS fd a file the program of the calling task opened? */
+BOOL fs_fd_mine(INT vfd);

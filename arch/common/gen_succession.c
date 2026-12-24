@@ -364,6 +364,8 @@ void gen_survive_test(void)
     gp(sig_ok?"yes":"NO"); gp("\r\n");
 
     /* ---- ADOPTION: the 4+1-gate OTA AND (F4/F5, §5.1) ------------------- */
+    static SIGN_ALLOW_SAVE kept;
+    sign_allow_save(&kept);
     sign_allow_clear();
     sign_allow_add(sign_node_pubkey());
     U1 art_id[PFS_ID_LEN];
@@ -394,7 +396,7 @@ void gen_survive_test(void)
     SIGN_MANIFEST sm_wf;
     (void)sign_manifest_make(art_wf, 2u, &sm_wf);     /* correctly signed, ver 2 > 1 */
     INT rfloor = compat_ota_accept_gen(&sm_wf, art_wf, running, &man_wf, idN);
-    sign_allow_clear();
+    sign_allow_restore(&kept);
 
     INT floor_gate_ok = (rfloor == OTA_REJECT_FLOOR); /* the weakened floor MUST be refused */
     INT ota_ok = (rgood==OTA_ACCEPT)

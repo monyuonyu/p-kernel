@@ -178,6 +178,7 @@ SYSCALL ID tk_cre_mbf( CONST T_CMBF *pk_cmbf )
 	CHECK_PAR((pk_cmbf->mbfatr & TA_USERBUF) != 0);
 #endif
 	bufsz = (W)ROUNDSZ(pk_cmbf->bufsz);
+	CHECK_PAR(bufsz >= 0);		/* 上限付近は切り上げで負になる */
 
 	if ( bufsz > 0 ) {
 #if USE_IMALLOC
@@ -262,6 +263,7 @@ SYSCALL ER tk_del_mbf( ID mbfid )
 {
 	MBFCB	*mbfcb;
 	VB	*msgbuf = NULL;
+	ATR	memattr = 0;
 	ER	ercd = E_OK;
 
 	CHECK_MBFID(mbfid);
@@ -273,6 +275,7 @@ SYSCALL ER tk_del_mbf( ID mbfid )
 		ercd = E_NOEXS;
 	} else {
 		msgbuf = mbfcb->buffer;
+		memattr = mbfcb->mbfatr;	/* 返却後は別の生成が上書きしうる */
 
 		/* 待ちタスクの待ち解除（E_DLT） */
 		knl_wait_delete(&mbfcb->recv_queue);
@@ -285,7 +288,7 @@ SYSCALL ER tk_del_mbf( ID mbfid )
 	END_CRITICAL_SECTION;
 
 #if USE_IMALLOC
-	if ( msgbuf != NULL && ((mbfcb->mbfatr & TA_USERBUF) == 0 ) ) {
+	if ( msgbuf != NULL && ((memattr & TA_USERBUF) == 0 ) ) {
 		knl_Ifree(msgbuf);
 	}
 #endif

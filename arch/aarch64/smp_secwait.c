@@ -145,7 +145,9 @@ EXPORT void smp_secwait_dly_task(INT stacd, void *exinf)
     __asm__ volatile("dmb st; sev" ::: "memory");
     secw_dbg("[SMP] Bdly: WOKE from tk_dly_tsk (cpu1's own tick fired)\r\n");
 
-    /* §LENS-B(d) — knl_taskindp is a single GLOBAL W (NOT per-CPU), and the asm
+    /* (knl_taskindp is per CPU since 2026-12-24; the reason below is gone, the
+     * tick stays off so that half (ii) can only be woken by the signal.)
+     * §LENS-B(d) — knl_taskindp is a single GLOBAL W (NOT per-CPU), and the asm
      * timer-startup shim brackets it with knl_taskindp++/-- OUTSIDE the BKL.  If
      * CPU 1 kept ticking during half (ii) (where CPU 0 also ticks), the two
      * startup shims could overlap → a lost-update race on the global.  We make
@@ -193,6 +195,7 @@ static void secw_claim_for_secondary(TCB *tcb)
 {
     bkl_acquire();
     knl_make_non_ready(tcb);                 /* remove from knl_ready_queue */
+    QueInit(&tcb->tskque);                   /* its first wait takes it off the queue again */
     tcb->state = TS_READY;                   /* still runnable, just claimed */
     bkl_release();
 }
@@ -304,6 +307,10 @@ EXPORT int smp_secwait_test_run(void)
             if (++tries >= MAX) { timed_out = 1; break; }
             __asm__ volatile("yield" ::: "memory");
         }
+        /* Not woken: take Bdly off the timer queue before CPU 0 ticks again, or
+         * that tick wakes it after the window and prints a WOKE that says nothing
+         * about CPU 1's timer (-DSMP_NO_SEC_TIMER, seen on a fast host). */
+        if (timed_out) (void)tk_ter_tsk(did);
         enaint(imask);                         /* restore CPU 0's timer */
         if (timed_out) { rc = -5; goto done; } /* Bdly never woke (no sec timer?) */
     }

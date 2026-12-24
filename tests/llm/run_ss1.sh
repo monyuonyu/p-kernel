@@ -62,6 +62,7 @@ echo "  fixed-K=2 baseline held-out loss = ${BASELINE:-<none>}"
 # sanity: the fixed build must really pin width at K_min (mean == 2.000)
 FIXEDW="$(echo "$FIXED_OUT" | awk -F'width ' '/mean firing width/ {print $2; exit}')"
 echo "  fixed-build mean firing width = ${FIXEDW:-?} (must be 2.000)"
+case "$FIXEDW" in 2.000*) W_RC=0 ;; *) W_RC=1; echo "  FAIL  the baseline build is not fixed at K=2: [no-loss-regression] would compare adaptive with itself" ;; esac
 
 # ---- run the adaptive cert with the baseline ----
 echo "[run] adaptive cert ..."
@@ -69,8 +70,8 @@ echo "[run] adaptive cert ..."
 CERT_RC=$?
 
 echo ""
-if [ "$CERT_RC" -eq 0 ] && [ "$GREP_RC" -eq 0 ]; then
+if [ "$CERT_RC" -eq 0 ] && [ "$GREP_RC" -eq 0 ] && [ "$W_RC" -eq 0 ]; then
     echo "[result] PASS"; exit 0
 else
-    echo "[result] FAIL (cert_rc=$CERT_RC grep_rc=$GREP_RC)"; exit 1
+    echo "[result] FAIL (cert_rc=$CERT_RC grep_rc=$GREP_RC width_rc=$W_RC)"; exit 1
 fi

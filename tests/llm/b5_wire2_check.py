@@ -21,6 +21,7 @@ import sys
 
 ARM = re.compile(r'^\[b5w\] arm=(\S+) last=(\S+) kept=(\S+) at (\d+).*?(?:took=(\d+)/(\d+))?\s*(?:acc=(\d+))?\s*$')
 NEED_A, NEED_B, NEED_C = 6, 7, 7
+SEEDS = list(range(211, 219))        # the judgement seeds (fixed in the design)
 MARGIN = 0.03
 
 
@@ -43,7 +44,7 @@ def half(arm):
     return arm['took'] is not None and arm['tries'] and 2 * arm['took'] >= arm['tries']
 
 
-def judge(logs, say=print):
+def judge(logs, say=print, full=None):
     """logs: {seed: text}. Returns True when A, B and C all hold."""
     a = b = c = 0
     for s in sorted(logs):
@@ -60,6 +61,10 @@ def judge(logs, say=print):
     n = len(logs)
     ok = a >= NEED_A and b >= NEED_B and c >= NEED_C
     say(f'[w2b] A {a}/{n} (need {NEED_A})  B {b}/{n} (need {NEED_B})  C {c}/{n} (need {NEED_C})')
+    if full is not None and sorted(logs) != full:
+        # test-holes H13 (as b5_step7_check.py): another seed set is a reading, never PASS
+        say(f'[result] PARTIAL  b5-wire2 W2b (not the {len(full)} judgement seeds: a reading, not the judgement)')
+        return False
     say(f'[result] {"PASS" if ok else "FAIL"}  b5-wire2 W2b')
     return ok
 
@@ -111,6 +116,11 @@ def self_test():
         got = judge(logs, say=lambda *_: None)
         print(f'  {"ok " if got == want else "BAD"} {name}: {got} (want {want})')
         bad += got != want
+    g = log(4, 3.9, 6, 4.1, 8)
+    for name, seeds, want in (('the 8 judgement seeds', SEEDS, True), ('H13: 7 of them are PARTIAL', SEEDS[:7], False)):
+        got = judge({s: g for s in seeds}, say=lambda *_: None, full=SEEDS)
+        print(f'  {"ok " if got == want else "BAD"} {name}: {got} (want {want})')
+        bad += got != want
     cl = {(0.5, 1): log(4, 3.9, 6, 4.1, 8), (0.5, 2): log(4, 3.9, 6, 4.1, 8),
           (1.0, 1): log(4, 3.9, 6, 4.1, 4), (1.0, 2): log(4, 3.9, 6, 4.1, 5),
           (2.0, 1): log(4, 3.9, 6, 4.1, 4), (2.0, 2): log(4, 3.9, 6, 4.1, 3)}
@@ -143,7 +153,7 @@ def main(argv):
                 logs[seed] = open(f'{argv[3]}/w2b-{seed}.log').read()
             except OSError:
                 logs[seed] = ''
-        return 0 if judge(logs) else 1
+        return 0 if judge(logs, full=SEEDS) else 1
     print(__doc__)
     return 2
 

@@ -19,6 +19,7 @@
 #include "fs_ssy.h"
 #include "vfs.h"
 #include "p_syscall.h"
+#include "user_range.h"   /* ISO-USERPTR */
 #include <syscall.h>    /* tk_def_ssy */
 #include <tmonitor.h>
 
@@ -34,6 +35,8 @@ typedef struct {
 } FS_FD_SLOT;
 
 static FS_FD_SLOT fs_fds[FS_MAX_FD];
+
+IMPORT ID user_proc_of(ID tid);     /* syscall.c */
 
 /* readdir scratch buffer (avoids a large stack allocation) */
 #define READDIR_BUF_MAX  32
@@ -59,6 +62,14 @@ static void fd_release(INT vfd)
 {
     if (vfd >= 0 && vfd < FS_MAX_FD)
         fs_fds[vfd].in_use = FALSE;
+}
+
+/* Opened by the program of the calling task?  The kernel uses the same fd
+ * table (persist, ark, ...); its files have no owner here. */
+BOOL fs_fd_mine(INT vfd)
+{
+    return vfd >= 0 && vfd < FS_MAX_FD && fs_fds[vfd].in_use &&
+           user_proc_of(fs_fds[vfd].owner_tid) == user_proc_of(knl_ctxtsk->tskid);
 }
 
 /* ------------------------------------------------------------------ */
@@ -104,6 +115,7 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         const char *path = (const char *)(UW)arg0;
         W flags = arg1;
         if (!vfs_ready) return -1;
+        if (!user_range_ok(path, 1)) return -1;   /* ISO-USERPTR */
         INT vfd = (flags & 0x0041) ? vfs_create(path) : vfs_open(path);
         if (vfd < 0) return -1;
         fd_record(vfd, knl_ctxtsk->tskid);
@@ -115,19 +127,50 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         if (IS_STD_FD(arg0)) return 0;
         if (!vfs_ready) return -1;
         INT vfd = TO_VFS_FD(arg0);
+        if (!fs_fd_mine(vfd)) return -1;
         vfs_close(vfd);
         fd_release(vfd);
         return 0;
     }
 
+    case SYS_DUP: {
+        /* arg0=fd */
+        if (!vfs_ready) return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
+        INT vfd = vfs_dup(TO_VFS_FD(arg0));
+        if (vfd < 0) return -1;
+        fd_record(vfd, knl_ctxtsk->tskid);
+        return TO_POSIX_FD(vfd);
+    }
+
+    case SYS_DUP2: {
+        /* arg0=old fd, arg1=new fd — never over a file of another program or
+         * of the kernel (open, but not ours) */
+        INT nv = TO_VFS_FD(arg1);
+        if (!vfs_ready || nv < 0 || nv >= FS_MAX_FD) return -1;
+        if (!fs_fd_mine(TO_VFS_FD(arg0))) return -1;
+        if (!fs_fd_mine(nv) && vfs_tell(nv) >= 0) return -1;
+        INT vfd = vfs_dup2(TO_VFS_FD(arg0), nv);
+        if (vfd < 0) return -1;
+        fd_record(vfd, knl_ctxtsk->tskid);
+        return TO_POSIX_FD(vfd);
+    }
+
     case SYS_LSEEK: {
-        /* arg0=fd, arg1=offset, arg2=whence */
+        /* arg0=fd, arg1=offset, arg2=whence → the new position */
         if (IS_STD_FD(arg0)) return -1;
         if (!vfs_ready) return -1;
-        UW off = (UW)arg1;
-        if (arg2 == 2)  /* SEEK_END */
-            off = vfs_fsize(TO_VFS_FD(arg0));
-        return vfs_seek(TO_VFS_FD(arg0), off);
+        INT vfd = TO_VFS_FD(arg0);
+        if (!fs_fd_mine(vfd)) return -1;
+        W   base;
+        switch (arg2) {
+        case 0:  base = 0;                   break;   /* SEEK_SET */
+        case 1:  base = vfs_tell(vfd);       break;   /* SEEK_CUR */
+        case 2:  base = (W)vfs_fsize(vfd);   break;   /* SEEK_END */
+        default: return -1;
+        }
+        if (base < 0 || arg1 < -base || arg1 > 0x7FFFFFFF - base) return -1;
+        return vfs_seek(vfd, (UW)(base + arg1)) < 0 ? -1 : base + arg1;
     }
 
     case SYS_MKDIR: {
@@ -157,6 +200,8 @@ static W fs_dispatch(W nr, W arg0, W arg1, W arg2)
         if (!path || !out || max <= 0) return -1;
         if (!vfs_ready) return -1;
         if (max > READDIR_BUF_MAX) max = READDIR_BUF_MAX;
+        if (!user_range_ok(path, 1) ||               /* ISO-USERPTR (kernel writes) */
+            !user_range_ok(out, (UW)max * sizeof(PK_DIRENT))) return -1;
 
         INT n = vfs_readdir(path, readdir_kbuf, max);
         if (n < 0) return n;

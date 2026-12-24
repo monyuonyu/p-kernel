@@ -14,7 +14,15 @@
 #include "arch_reboot.h"
 
 IMPORT void sio_send_frame(const UB *buf, INT size);
+#ifdef _X86_PC_
+/* The image ends behind .data (linker.ld): start.S clears .bss itself.
+ * With .bss (16 MB, kload_buf in it) the push never fitted any receiver. */
+IMPORT UB __image_end[];
+#define KLOAD_IMAGE_END  __image_end
+#else
 IMPORT UB _kernel_end[];   /* linker.ld で定義 */
+#define KLOAD_IMAGE_END  _kernel_end
+#endif
 
 /* ------------------------------------------------------------------ */
 /* シリアル出力ヘルパ                                                 */
@@ -53,13 +61,17 @@ static UB  kload_buf[KLOAD_BUF_MAX];
 static UW  kload_total   = 0;
 static UW  kload_written = 0;
 static UB  kload_active  = 0;   /* 受信中フラグ */
+static UW  kload_got     = 0;   /* 届いたチャンク数 (重複を除く) */
+/* One bit per chunk received. UDP has no resend, so the last chunk arriving
+ * does not mean that all did; an image with a hole must not reach /KL.BIN. */
+static UB  kload_map[KLOAD_MAX_CHUNK / 8];
 
 /* KLOAD-UNAUTH (ROADMAP 0-14 S3): both doors are shut by default and only the
  * owner at the console opens them (`kload open`, `kload autopush on`).
  *   kload_rx_open   - accept a KLOAD_START from the mesh. Open, any mesh peer
  *                     can replace /KL.BIN and reboot this node.
  *   kload_auto_push - answer a BEACON with a push. The push is the live RAM
- *                     0x100000.._kernel_end (incl. node_sk on x86) to whoever
+ *                     .text...data (KLOAD_IMAGE_END) to whoever
  *                     sent the beacon, so it stays off unless asked for.
  * Shut-door rejections are counted apart from malformed ones. */
 static UB kload_rx_open   = 0;
@@ -134,8 +146,15 @@ void kloader_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
             return;
         }
 #endif
+        if (pkt->total_size == 0 || pkt->total_size > KLOAD_BUF_MAX) {
+            kloader_drop_bad++;
+            kl_puts("[kloader_task] KLOAD_START refused (image size)\r\n");
+            return;
+        }
         kload_total   = pkt->total_size;
         kload_written = 0;
+        kload_got     = 0;
+        for (UW i = 0; i < sizeof(kload_map); i++) kload_map[i] = 0;
         kload_active  = 1;
         /* バッファゼロクリア */
         for (UW i = 0; i < KLOAD_BUF_MAX; i++) kload_buf[i] = 0;
@@ -175,13 +194,22 @@ void kloader_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
             return;
         }
 
+        /* Every chunk but the last is full; anything else is not a chunk of
+         * the announced image and does not count. */
+        if (offset >= kload_total) return;
+        UW want = kload_total - offset;
+        if (want > KLOAD_CHUNK_SIZE) want = KLOAD_CHUNK_SIZE;
+        if (clen != want) return;
+        if (kload_map[pkt->chunk_idx / 8] & (1u << (pkt->chunk_idx % 8))) return;
+
         /* データをバッファへコピー */
         const UB *src = pkt->data;
         UB       *dst = kload_buf + offset;
         for (UH i = 0; i < clen; i++) dst[i] = src[i];
 
-        if (offset + clen > kload_written)
-            kload_written = offset + clen;
+        kload_map[pkt->chunk_idx / 8] |= (UB)(1u << (pkt->chunk_idx % 8));
+        kload_got++;
+        kload_written += clen;
 
         /* 進捗表示 (32 チャンクごと) */
         if (pkt->chunk_idx % 32 == 0) {
@@ -193,7 +221,7 @@ void kloader_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         }
 
         /* 転送完了判定 */
-        if (kload_written >= kload_total) {
+        if (kload_got == (kload_total + KLOAD_CHUNK_SIZE - 1) / KLOAD_CHUNK_SIZE) {
             kl_puts("[kloader_task] transfer complete  size=");
             kl_putdec(kload_written);
             kl_puts("\r\n");
@@ -225,7 +253,7 @@ IMPORT INT udp_send(UW dst_ip, UH src_port, UH dst_port,
 static void kloader_push_ip(UW target_ip)
 {
     const UB *bin_start = (const UB *)0x100000;
-    UW        bin_size  = (UW)(_kernel_end) - 0x100000UL;
+    UW        bin_size  = (UW)(KLOAD_IMAGE_END) - 0x100000UL;
 
     kl_puts("[kloader_task] auto-push to ");
     /* IP 表示 */
@@ -339,8 +367,12 @@ void kloader_beacon_rx(UW src_ip, UH src_port,
          i = (UB)((i + 1) % BEACON_QUEUE_MAX)) {
         if (beacon_queue[i] == push_ip) return;  /* 既にキュー済み */
     }
+    /* 満杯なら捨てる: tail が head に追いつくと「空」に見えて全部消える。
+     * 相手は次のビーコンでまた並ぶ。 */
+    UB next = (UB)((beacon_queue_tail + 1) % BEACON_QUEUE_MAX);
+    if (next == beacon_queue_head) return;
     beacon_queue[beacon_queue_tail] = push_ip;
-    beacon_queue_tail = (UB)((beacon_queue_tail + 1) % BEACON_QUEUE_MAX);
+    beacon_queue_tail = next;
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,6 +425,8 @@ void kloader_task_init(void)
     kload_total   = 0;
     kload_written = 0;
     kload_active  = 0;
+    kload_rx_open   = 0;    /* both doors are shut at every boot */
+    kload_auto_push = 0;
     beacon_queue_head = 0;
     beacon_queue_tail = 0;
 
@@ -418,7 +452,7 @@ void kloader_push(pk_node_t target_node)
     }
 
     const UB *bin_start = (const UB *)0x100000;
-    UW        bin_size  = (UW)(_kernel_end) - 0x100000UL;
+    UW        bin_size  = (UW)(KLOAD_IMAGE_END) - 0x100000UL;
 
     kl_puts("[kpush] pushing to node ");
     kl_putdec(target_node);

@@ -21,8 +21,9 @@
  *      (UINT_PTR); the truncation works in practice because Winsock handle
  *      values are small, and INVALID_SOCKET truncates to -1 so the `< 0`
  *      failure checks still hold. Correct SOCKET typing is P2.
- *    - Socket errors go to WSAGetLastError(), not errno, so strerror(errno)
- *      text after a socket failure may be inaccurate (cosmetic).
+ *    - Socket errors go to WSAGetLastError(), not errno. The calls whose errno
+ *      these TUs decide on (recv/recvfrom/send/sendto/connect) are wrapped
+ *      below; after the others strerror(errno) text may be inaccurate.
  */
 
 #ifndef PKERNEL_WIN_NET_H
@@ -86,6 +87,39 @@ static __inline int win_sock_fcntl(int fd, int cmd, long arg)
     return 0;   /* F_GETFL: report no flags set */
 }
 #define fcntl(fd, cmd, arg) win_sock_fcntl((int)(fd), (int)(cmd), (long)(arg))
+
+/* errno after a failed call. The TUs define these names only when missing, so
+ * they see the same values; any other error keeps its WSA number. */
+#ifndef EINTR
+#define EINTR        4
+#endif
+#ifndef EAGAIN
+#define EAGAIN       11
+#endif
+#ifndef EINPROGRESS
+#define EINPROGRESS  115
+#endif
+extern int *__errno_location(void) __attribute__((__const__));
+
+static __inline int win_sock_ret(int r, int would_block)
+{
+    if (r == SOCKET_ERROR) {
+        int e = WSAGetLastError();
+        *__errno_location() = e == WSAEWOULDBLOCK ? would_block
+                            : e == WSAEINTR       ? EINTR : e;
+    }
+    return r;
+}
+#define recv(fd, buf, len, fl) \
+    win_sock_ret(recv((SOCKET)(fd), (char *)(buf), (int)(len), (fl)), EAGAIN)
+#define recvfrom(fd, buf, len, fl, sa, sl) \
+    win_sock_ret(recvfrom((SOCKET)(fd), (char *)(buf), (int)(len), (fl), (sa), (sl)), EAGAIN)
+#define send(fd, buf, len, fl) \
+    win_sock_ret(send((SOCKET)(fd), (const char *)(buf), (int)(len), (fl)), EAGAIN)
+#define sendto(fd, buf, len, fl, sa, sl) \
+    win_sock_ret(sendto((SOCKET)(fd), (const char *)(buf), (int)(len), (fl), (sa), (sl)), EAGAIN)
+#define connect(fd, sa, sl) \
+    win_sock_ret(connect((SOCKET)(fd), (sa), (sl)), EINPROGRESS)
 
 /* close(sock) → closesocket. Safe: these TUs never close file fds. */
 #define close(fd) closesocket((SOCKET)(fd))

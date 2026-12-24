@@ -58,7 +58,8 @@ static int  g_node = 1;
  *  not ANSWER within a bounded head start, races relay-TCP to the SAME
  *  endpoint and adopts whichever the relay answers first (lower rung / UDP
  *  preferred on a tie). Periodic re-eval prefers UDP once it recovers, with a
- *  hysteresis so a short blip never flaps the transport. NO human sets
+ *  hysteresis so a short blip never flaps the transport, and tries relay-TCP
+ *  again when relay-UDP stops answering. NO human sets
  *  PKERNEL_RELAY_TCP; the manual override is preserved (it short-circuits this
  *  selector in arch_linux_net_init above).
  *
@@ -71,7 +72,10 @@ extern int  net_relay_contacted(void);
 extern void net_relay_probe(void);
 extern void net_relay_reregister(void);
 extern void net_relay_close(void);
+extern void net_relay_set_passive(int on);
 extern int  net_relay_tcp_contacted(void);
+extern int  net_relay_tcp_prepare(void);
+extern void net_relay_tcp_open(void);
 extern void net_relay_tcp_probe(void);
 extern void net_relay_tcp_reregister(void);
 extern void net_relay_tcp_close(void);
@@ -92,6 +96,8 @@ static int  xport_now          = 0;
 static long xp_udp_stable_since = 0;   /* 0 = UDP not continuously contacted   */
 static long xp_last_eval_ms     = 0;   /* last UDP warm-probe sweep start       */
 static int  xp_udp_warm         = 0;   /* 1 = UDP re-opened for recovery probing*/
+static int  xp_tcp_warm         = 0;   /* 1 = on UDP without contact, TCP tried */
+static int  xp_tcp_seen         = 0;   /* TCP was in contact at the last beat   */
 
 /* Drain scratch — file-static, NEVER a task-stack local (hosted-relay stack
  * lesson: see feedback_hosted_relay_stack_overflow). */
@@ -150,6 +156,13 @@ static void xp_udp_pump(void)
 #endif
     (void)net_relay_recv(xp_scratch, (int)sizeof(xp_scratch));
 }
+static void xp_udp_set_passive(int on)
+{
+#ifdef AUTOXPORT_CERT
+    if (xp_use_mock) return;
+#endif
+    net_relay_set_passive(on);
+}
 static int  xp_udp_is_contacted(void)
 {
 #ifdef AUTOXPORT_CERT
@@ -180,6 +193,20 @@ static int  xp_tcp_init(void)
 #endif
     net_relay_tcp_set_connect_tmo(RACE_CONNECT_TMO_MS);   /* lower the cap for the race */
     return net_relay_tcp_init();
+}
+static int  xp_tcp_prepare(void)
+{
+#ifdef AUTOXPORT_CERT
+    if (xp_use_mock) return 1;
+#endif
+    return net_relay_tcp_prepare();
+}
+static void xp_tcp_open(void)
+{
+#ifdef AUTOXPORT_CERT
+    if (xp_use_mock) { xp_tcp_init_count++; xp_tcp_start_ms = xp_now_ms; return; }
+#endif
+    net_relay_tcp_open();
 }
 static void xp_tcp_do_probe(void)
 {
@@ -233,6 +260,18 @@ static void xp_emit_dec(long v)
     (void)write(2, o, (size_t)j);
 }
 
+/* The receive side of the auto selector: the live transport first, then the one
+ * being tried. While both are open the relay sends to whichever we used last,
+ * so frames can come in on either. */
+static int xp_recv(void *buf, int maxlen)
+{
+    int n = (xport_now == 4) ? net_relay_tcp_recv(buf, maxlen)
+                             : net_relay_recv(buf, maxlen);
+    if (n > 0) return n;
+    if (xport_now == 4) return xp_udp_warm ? net_relay_recv(buf, maxlen) : n;
+    return xp_tcp_warm ? net_relay_tcp_recv(buf, maxlen) : n;
+}
+
 /* THE SELECTOR. Brings up relay-UDP, races relay-TCP after the head start if
  * UDP hasn't been answered, adopts the first transport the relay answers, tears
  * down the loser, and points g_send/g_recv/g_node_id at the winner. Returns the
@@ -270,6 +309,7 @@ static int xport_auto_init(void)
         if (tcp_started && xp_tcp_is_contacted()){ adopted = 4; adopt_ms = el; break; }
 
         if (el >= ADOPT_DEADLINE_MS) break;
+        if (udp_node <= 0 && tcp_started && tcp_node <= 0) break;   /* no link at all */
 
         if (now - last_reprobe >= 200) {     /* re-fire so one dropped probe
                                               * can't starve contact in-window */
@@ -280,10 +320,14 @@ static int xport_auto_init(void)
         xp_poll_sleep();
     }
 
+    if (adopted == 0 && udp_node <= 0 && tcp_node <= 0) return -1;
+    /* so that a later loss of UDP can open TCP (net_xport_reeval) */
+    if (!tcp_started) (void)xp_tcp_prepare();
+
     if (adopted == 3) {
         if (tcp_started) xp_tcp_do_close();  /* tear down the TCP loser         */
         xp_udp_do_reregister();              /* settle the relay entry on UDP   */
-        g_send = net_relay_send; g_recv = net_relay_recv; g_node_id = net_relay_node_id;
+        g_send = net_relay_send; g_recv = xp_recv; g_node_id = net_relay_node_id;
         g_node = (udp_node > 0) ? udp_node : g_node;
         xport_now = 3;
         xp_emit("[net] auto: adopted relay-udp (contact ");
@@ -292,7 +336,7 @@ static int xport_auto_init(void)
     } else if (adopted == 4) {
         xp_udp_do_close();                   /* tear down the UDP loser         */
         xp_tcp_do_reregister();              /* settle the relay entry on TCP   */
-        g_send = net_relay_tcp_send; g_recv = net_relay_tcp_recv; g_node_id = net_relay_tcp_node_id;
+        g_send = net_relay_tcp_send; g_recv = xp_recv; g_node_id = net_relay_tcp_node_id;
         g_node = (tcp_node > 0) ? tcp_node : g_node;
         xport_now = 4;
         xp_emit("[net] auto: relay-udp no contact (");
@@ -300,8 +344,8 @@ static int xport_auto_init(void)
         xp_emit("[net] transport = relay-tcp (node "); xp_emit_dec(g_node); xp_emit(")\n");
     } else {
         if (tcp_started) xp_tcp_do_close();
-        g_send = net_relay_send; g_recv = net_relay_recv; g_node_id = net_relay_node_id;
-        g_node = (udp_node > 0) ? udp_node : g_node;
+        g_send = net_relay_send; g_recv = xp_recv; g_node_id = net_relay_node_id;
+        g_node = (udp_node > 0) ? udp_node : tcp_node;
         xport_now = 3;                       /* provisional UDP pointer, NO mesh */
         xp_emit("[net] auto: no relay contact (udp+tcp) \xe2\x80\x94 provisional relay-udp, no mesh\n");
         xp_emit("[net] transport = relay (node "); xp_emit_dec(g_node); xp_emit(")\n");
@@ -310,43 +354,85 @@ static int xport_auto_init(void)
     xp_last_eval_ms     = xp_clock_ms();
     xp_udp_stable_since = 0;
     xp_udp_warm         = 0;
+    xp_tcp_warm         = 0;
 
 #ifdef AUTOXPORT_CERT
     xp_adopted  = adopted;
     xp_adopt_ms = adopt_ms;
 #endif
-    return (g_node > 0) ? g_node : udp_node;
+    return g_node;
 }
 
-/* PERIODIC RE-EVAL + HYSTERESIS. Called from the hosted heartbeat task. Only
- * acts while on relay-TCP: every RE_EVAL_PERIOD_S it re-opens relay-UDP "warm",
- * probes it, and switches back to UDP ONLY after UDP has reported contact
- * CONTINUOUSLY for UDP_RECOVER_K_S — a short blip never flaps the transport. */
+/* On relay-UDP (adopted, or provisional since boot) and the relay no longer
+ * answers: open relay-TCP beside it and move over when the relay answers there.
+ * UDP is preferred, so TCP must still be the only one answering a beat later. */
+static void xp_reeval_on_udp(void)
+{
+    if (xp_udp_is_contacted()) {
+        if (xp_tcp_warm) {
+            xp_tcp_do_close();
+            xp_tcp_warm = 0;
+            xp_udp_do_reregister();          /* our route may point at the TCP stream */
+        }
+        return;
+    }
+    if (!xp_tcp_warm) {
+        xp_tcp_open();
+        xp_tcp_warm = 1;
+        xp_tcp_seen = 0;
+    } else {
+        xp_tcp_do_probe();
+    }
+    xp_udp_do_probe();
+    if (!xp_tcp_is_contacted()) { xp_tcp_seen = 0; return; }
+    if (!xp_tcp_seen)           { xp_tcp_seen = 1; return; }
+
+    g_send              = net_relay_tcp_send;
+    g_node_id           = net_relay_tcp_node_id;
+    xport_now           = 4;
+    xp_tcp_warm         = 0;
+    xp_udp_warm         = 0;
+    xp_udp_stable_since = 0;
+    xp_last_eval_ms     = xp_clock_ms();
+    xp_udp_do_close();
+    xp_tcp_do_reregister();
+    xp_emit("[net] auto: relay-udp silent \xe2\x80\x94 switched to relay-tcp\n");
+}
+
+/* PERIODIC RE-EVAL + HYSTERESIS. Called from the hosted heartbeat task. While
+ * on relay-TCP: every RE_EVAL_PERIOD_S it re-opens relay-UDP "warm", probes it,
+ * and switches back to UDP ONLY after UDP has reported contact CONTINUOUSLY for
+ * UDP_RECOVER_K_S — a short blip never flaps the transport. The echoes are read
+ * by xp_recv in the net task (the one reader of both links). */
 void net_xport_reeval(void)
 {
+    if (xport_now == 3) { xp_reeval_on_udp(); return; }
     if (xport_now != 4) return;
     long now = xp_clock_ms();
 
     if (!xp_udp_warm) {
         if (now - xp_last_eval_ms < (long)RE_EVAL_PERIOD_S * 1000L) return;
+        xp_udp_set_passive(1);           /* only our probes may go out on it     */
         (void)xp_udp_init();             /* re-open relay-UDP for a probe sweep  */
         xp_udp_warm         = 1;
         xp_udp_stable_since = 0;
         xp_last_eval_ms     = now;
         xp_udp_do_probe();
+        xp_tcp_do_probe();               /* bring our route back to the stream   */
         return;
     }
 
     xp_udp_do_probe();
-    xp_udp_pump();
+    xp_tcp_do_probe();
     if (xp_udp_is_contacted()) {
         if (xp_udp_stable_since == 0) {
             xp_udp_stable_since = now;
         } else if (now - xp_udp_stable_since >= (long)UDP_RECOVER_K_S * 1000L) {
-            xp_tcp_do_close();                       /* drop the TCP loser       */
-            xp_udp_do_reregister();                  /* settle the entry on UDP  */
-            g_send = net_relay_send; g_recv = net_relay_recv; g_node_id = net_relay_node_id;
+            g_send = net_relay_send; g_node_id = net_relay_node_id;
             xport_now           = 3;
+            xp_tcp_do_close();                       /* drop the TCP loser       */
+            xp_udp_set_passive(0);
+            xp_udp_do_reregister();                  /* settle the entry on UDP  */
             xp_udp_warm         = 0;
             xp_udp_stable_since = 0;
             xp_last_eval_ms     = now;
@@ -360,6 +446,7 @@ void net_xport_reeval(void)
          * keepalives don't fight the TCP {node->peer} entry, and wait a period. */
         if (now - xp_last_eval_ms >= ((long)UDP_RECOVER_K_S + 5) * 1000L) {
             xp_udp_do_close();
+            xp_udp_set_passive(0);
             xp_udp_warm     = 0;
             xp_last_eval_ms = now;
         }
@@ -396,6 +483,10 @@ void net_xport_select_self_test(void (*pr)(const char *))
     /* save the production statics we borrow */
     int  sv_xport  = xport_now;       long sv_stable = xp_udp_stable_since;
     long sv_eval   = xp_last_eval_ms; int  sv_warm   = xp_udp_warm;
+    int  sv_tcpw   = xp_tcp_warm;     int  sv_node  = g_node;
+    int  (*sv_send)(const void *, int) = g_send;
+    int  (*sv_recv)(void *, int)       = g_recv;
+    int  (*sv_nid)(void)               = g_node_id;
 
     xp_use_mock = 1;
 
@@ -456,15 +547,21 @@ void net_xport_select_self_test(void (*pr)(const char *))
         xp_now_ms = 130000; net_xport_reeval();          /* exactly 20 s */
         axp_check(pr, xport_now == 3,
                   "HYST: switch back to relay-udp after >=20s continuous contact");
+
+        /* (c) UDP goes silent again: back to relay-tcp, not stuck on UDP */
+        xp_udp_contact_at = -1; xp_tcp_contact_at = 100;
+        for (long t = 135000; t <= 145000; t += 5000) { xp_now_ms = t; net_xport_reeval(); }
+        axp_check(pr, xport_now == 4, "HYST: relay-udp silent -> relay-tcp again");
     }
 
     /* restore production statics */
     xport_now = sv_xport; xp_udp_stable_since = sv_stable;
-    xp_last_eval_ms = sv_eval; xp_udp_warm = sv_warm;
+    xp_last_eval_ms = sv_eval; xp_udp_warm = sv_warm; xp_tcp_warm = sv_tcpw;
+    g_send = sv_send; g_recv = sv_recv; g_node_id = sv_nid; g_node = sv_node;
     xp_use_mock = 0;
 
     if (axp_fail) pr("[autoxport] RESULT: FAIL\r\n");
-    else          pr("[autoxport] RESULT: 8/8 PASS\r\n");
+    else          pr("[autoxport] RESULT: 9/9 PASS\r\n");
 }
 #endif /* AUTOXPORT_CERT */
 
@@ -540,6 +637,12 @@ int arch_linux_net_init(void)
             g_recv    = net_relay_recv;
             g_node_id = net_relay_node_id;
             g_node    = n;
+            if (tcp && *tcp && tcp[0] != '0') {
+                /* TCP was asked for and did not connect: net_xport_reeval
+                 * tries it again as long as UDP is not answered either */
+                g_recv    = xp_recv;
+                xport_now = 3;
+            }
             dprintf(2, "[net] transport = relay (node %d)\n", n);
             return n;
         }

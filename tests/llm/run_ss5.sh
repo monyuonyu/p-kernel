@@ -78,8 +78,10 @@ $CC $CFLAGS $INC \
 echo ""
 echo "[grep] [nocentral] — placement.c REUSES lookup_responsible (HRW), no vote/leader/broadcast"
 # strip comments first so prose ("never a vote, leader, or gossip") can't
-# false-positive; then look for actual CALLS to central machinery.
-CODE="$(sed -e 's://.*$::' "$SRC_PLACE" | sed -e '/\/\*/,/\*\//d')"
+# false-positive; then look for actual CALLS to central machinery. By the compiler,
+# not a sed range: that ran from a one-line comment on to the next line with a "*/"
+# and dropped a third of the code, st_expert_owner() among it.
+CODE="$($CC -fpreprocessed -dD -E -P -x c "$SRC_PLACE")" || { echo "  FAIL  [nocentral] could not strip comments"; exit 1; }
 HRW_USE="$(printf '%s\n' "$CODE" | grep -nE 'lookup_responsible[[:space:]]*\(' || true)"
 BAD="$(printf '%s\n' "$CODE" | grep -nEi 'raft|quorum|vote|elect|broadcast|leader|gossip_send|drpc_send|kdds_pub' || true)"
 if [ -n "$HRW_USE" ] && [ -z "$BAD" ]; then

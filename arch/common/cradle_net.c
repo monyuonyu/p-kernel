@@ -43,6 +43,7 @@
 #include "drpc.h"
 #include "region.h"
 #include "pfs_dag.h"
+#include "mind_snap.h"    /* pfs_dag_head_id */
 #include "swarm_stop.h"   /* 0-14 S2: the bridge obeys the stop */
 
 /* the ingest seam (cradle.c, student tier). Declared plainly so this kernel TU
@@ -144,10 +145,20 @@ static W ct_pub_handle(void)
 /* teacher side — emit ONE lesson                                      */
 /* ------------------------------------------------------------------ */
 
-/* build the body ref "ct/<teacher>/<seq8>" (<= PFS_NAME_MAX = 16). seq is
- * the per-teacher monotonic high-water (LATEST_ONLY: a fresh ref per seq lets
- * a late-joining child fetch the newest). */
-static UW ct_body_ref(U1 *out, pk_node_t teacher, UW seq)
+/* build a body ref (<= PFS_NAME_MAX = 16): "ct/<teacher>", one name per teacher
+ * whose DAG versions are its lessons. The ref table has PFS_REF_MAX (16) slots
+ * for the whole region and frees none: the name of older teachers, one per lesson
+ * ("ct/<teacher>/<seq8>", ct_old_ref), took them all after 16 lessons. */
+static UW ct_body_ref(U1 *out, pk_node_t teacher)
+{
+    UW k = 0;
+    out[k++] = 'c'; out[k++] = 't'; out[k++] = '/';
+    if (teacher >= 100) out[k++] = (U1)('0' + (teacher / 100) % 10);
+    if (teacher >= 10)  out[k++] = (U1)('0' + (teacher / 10) % 10);
+    out[k++] = (U1)('0' + teacher % 10);
+    return k;
+}
+static UW ct_old_ref(U1 *out, pk_node_t teacher, UW seq)
 {
     UW k = 0;
     out[k++] = 'c'; out[k++] = 't'; out[k++] = '/';
@@ -164,8 +175,6 @@ static UW ct_body_ref(U1 *out, pk_node_t teacher, UW seq)
     return k;
 }
 
-/* per-teacher lesson high-water (this node's own, when it is the teacher). */
-static UW ct_emit_seq = 0;
 /* file-static scratch — NEVER a task-stack local (the hosted-relay stack
  * lesson). cradle_teach_emit is driven from the teacher's shell/DMN, serialized. */
 static CRADLE_TEACH_PKT ct_pub_pkt;
@@ -179,9 +188,13 @@ INT cradle_teach_emit(const UB *body, UW len)
     if (region_teacher() != drpc_my_node) return 0;
     if (ct_pub_handle() < 0) return 0;
 
-    UW seq = ++ct_emit_seq;
-    U1 ref[PFS_NAME_MAX]; UW rl = ct_body_ref(ref, drpc_my_node, seq);
-    if (pfs_dag_save(ref, rl, body, len) != PFS_OK) { ct_emit_seq--; return 0; }
+    /* the seq is the ref's own version number: refs are kept on disk and by the
+     * peers, so it goes on after a reboot of the teacher (a counter here began at
+     * 1 again, below every student's high-water). */
+    UW seq = 0; U1 man[PFS_ID_LEN];
+    U1 ref[PFS_NAME_MAX]; UW rl = ct_body_ref(ref, drpc_my_node);
+    if (pfs_dag_save(ref, rl, body, len) != PFS_OK) return 0;
+    if (!pfs_dag_head_id(ref, rl, man, &seq)) return 0;
 
     ct_pub_pkt.magic        = CRADLE_MAGIC;
     ct_pub_pkt.teacher_node = pk_node_v1(drpc_my_node);
@@ -216,6 +229,28 @@ static INT ct_fp_ok(const U1 fp[MT_VOCAB_FP_LEN])
     for (INT i = 0; i < MT_VOCAB_FP_LEN; i++)
         if (fp[i] != CRADLE_BYTE_FP[i]) return 0;
     return 1;
+}
+
+/* Read the newest version of `ref` in (lo, hi] whose content is local into
+ * ct_body_buf: the one the beacon names, or an earlier unseen one while that is
+ * still on its way. Returns its length (its number in *seq) or 0. Own manifest
+ * scratch: pfs_dag_read_at's belongs to the selfc supervisor task. */
+static PFSD_MANIFEST ct_man;
+static INT ct_read_version(const U1 *ref, UW rl, UW lo, UW hi, UW *seq)
+{
+    U1 id[PFS_ID_LEN];
+    if (!pfs_dag_head_id(ref, rl, id, 0)) return 0;
+    for (UW step = 0; step < PFS_REF_MAX; step++) {
+        if (pfs_get(id, &ct_man, (UW)sizeof ct_man) != (INT)sizeof ct_man ||
+            ct_man.magic != PFSD_MAN_MAGIC || ct_man.version != PFSD_VERSION ||
+            ct_man.seq <= lo) return 0;
+        if (ct_man.seq <= hi) {
+            INT n = pfs_get(ct_man.content, ct_body_buf, CT_LESSON_MAX);
+            if (n > 0 && n <= CT_LESSON_MAX) { *seq = ct_man.seq; return n; }
+        }
+        for (UW i = 0; i < PFS_ID_LEN; i++) id[i] = ct_man.prev[i];
+    }
+    return 0;
 }
 
 /* STRONG override of student_shell.c's weak cradle_poll_and_pull. Pull a newer
@@ -327,7 +362,17 @@ void cradle_poll_and_pull(void)
     U1 ref[PFS_NAME_MAX];
     for (UW i = 0; i < PFS_NAME_MAX; i++) ref[i] = ct_rx_pkt.body_ref[i];
     UW rl = 0; while (rl < PFS_NAME_MAX && ref[rl]) rl++;
-    INT got = pfs_dag_read(ref, rl, ct_body_buf, CT_LESSON_MAX);
+    UW pulled_seq = ct_rx_pkt.seq;          /* the seq actually resolved+ingested */
+    U1 one[PFS_NAME_MAX]; UW ol = ct_body_ref(one, org);
+    INT single = (rl == ol);                /* 0: an older teacher, one ref per lesson */
+    for (UW i = 0; single && i < rl; i++) if (ref[i] != one[i]) single = 0;
+    INT got;
+    if (single) {
+        got = ct_read_version(ref, rl, ct_seen_hw[org], ct_rx_pkt.seq, &pulled_seq);
+        if (got > 0) blen = (UW)got;        /* an earlier lesson has its own length */
+    } else {
+        got = pfs_dag_read(ref, rl, ct_body_buf, CT_LESSON_MAX);
+    }
     if (diag) {
         char line[160]; INT k = 0;
         cd_putstr(line, &k, "[cradle-diag] dag_read ref=");
@@ -339,20 +384,21 @@ void cradle_poll_and_pull(void)
         cd_putstr(line, &k, "\r\n");
         line[k] = 0; cd_puts(line);
     }
-    UW pulled_seq = ct_rx_pkt.seq;          /* the seq actually resolved+ingested */
     if (got != (INT)blen) {
         /* The LATEST_ONLY beacon can OUTRUN the lossy/lagging region "pfs/ref"
          * gossip that binds ct/<t>/<seq> -> manifest: the NEWEST ref name is not
          * local yet (ref_find -> NOTFOUND) even though earlier seqs' refs — and
          * the identical content BLOCKS — already are. Fall back to the NEWEST
          * seq whose ref DOES resolve to the full body, scanning DOWN to the seen
-         * high-water (bounded by seq-hw). Each ct/<t>/<seq> body is a valid,
-         * deterministic lesson (identical here; hw-tracked so no dupes), so
-         * pulling the newest resolvable one is correct. */
+         * high-water. Each ct/<t>/<seq> body is a valid, deterministic lesson
+         * (identical here; hw-tracked so no dupes), so pulling the newest
+         * resolvable one is correct. At most PFS_REF_MAX steps (no node holds
+         * more refs): the seq comes from the wire and may be anything. */
         INT fb = 0;
-        for (UW s = ct_rx_pkt.seq; s > ct_seen_hw[org]; s--) {
+        UW  tries = single ? 0 : PFS_REF_MAX;   /* ct_read_version looked already */
+        for (UW s = ct_rx_pkt.seq; tries > 0 && s > ct_seen_hw[org]; s--, tries--) {
             U1 fref[PFS_NAME_MAX];
-            UW frl = ct_body_ref(fref, ct_rx_pkt.teacher_node, s);
+            UW frl = ct_old_ref(fref, org, s);
             INT fgot = pfs_dag_read(fref, frl, ct_body_buf, CT_LESSON_MAX);
             if (fgot == (INT)blen) {
                 got = fgot; pulled_seq = s; fb = 1;
@@ -377,8 +423,11 @@ void cradle_poll_and_pull(void)
     /* feed the lesson into the student's ring (refuses too-small without
      * truncating; the ring then drives the next sleep's windows). */
     INT ing = cradle_lesson_ingest(ct_body_buf, (int)blen);
-    if (ing > 0)
-        ct_seen_hw[org] = pulled_seq;       /* advance to the seq actually ingested */
+    /* advance to the seq actually ingested, or refused for good (< 0: the floor,
+     * or too short): the beacon stays in the topic, and every poll would refuse,
+     * and record, it again. 0 = deferred: pull it again at the next poll. */
+    if (ing != 0)
+        ct_seen_hw[org] = pulled_seq;
     if (diag) {
         char line[160]; INT k = 0;
         cd_putstr(line, &k, "[cradle-diag] ingest len=");

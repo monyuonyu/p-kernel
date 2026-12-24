@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/host/run_ark_heir.sh - H2, H3, H4 of 30-module/ark-handover.md §5 for one
 # custodian (arch/common/ark_heir.c), built with ASan and UBSan.
-#   plain: "[ark-heir] ALL PASS" (exit 0, 9 PASS lines) or RED (1)
+#   plain: "[ark-heir] ALL PASS" (exit 0, 11 PASS lines) or RED (1)
 #   nc:    §5's six builds and two for the re-offer, each red on its checks only;
 #          "[ark-heir] NC RED as expected" (0) or NC FAIL (1). ~3 s.
 set -u
@@ -18,7 +18,7 @@ if [ "$MODE" != nc ]; then
     $CC $CF -fsanitize=address,undefined -fno-sanitize-recover=all $SRC -o "$W/plain" \
         || { echo "[ark-heir] build FAILED"; exit 1; }
     "$W/plain" | tee "$W/plain.log"
-    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 10 ]; then
+    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 11 ]; then
         echo "[ark-heir] ALL PASS"; exit 0
     fi
     echo "[ark-heir] RED"; exit 1

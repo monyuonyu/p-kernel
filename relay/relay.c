@@ -156,15 +156,20 @@ typedef struct {
     int                fd;     /* -1 = free slot                             */
     struct sockaddr_in peer;   /* accept() peer addr (for logging/update)    */
     TcpReasm           reasm;  /* per-connection length-prefix reassembly    */
+    uint64_t           last_ok_ms; /* last accepted packet (or the accept)   */
+    int                greeted;    /* 1 = an accepted packet has come in     */
 } TcpConn;
 static TcpConn tcp_conns[MAX_TCP_CONN];
 static int     tcp_listen_fd = -1;
+/* A node REGISTERs as soon as it is connected; a stream without one accepted
+ * packet after this long only takes a slot. */
+#define TCP_GREET_MS 10000
 
 /* Forward decls: send_lease_grant()/deliver_now() write framed packets to a
  * TCP client before tcp_write_framed() is defined below; process_packet() is
  * the shared handler the main loop fans both transports into. */
 static int  tcp_write_framed(int fd, const unsigned char *pkt, int len);
-static void process_packet(int sock, int origin_fd,
+static int  process_packet(int sock, int origin_fd,
                            const struct sockaddr_in *from, socklen_t flen,
                            unsigned char *buf, ssize_t n, uint64_t rx_us);
 
@@ -587,7 +592,10 @@ static void handle_lease(int sock, const struct sockaddr_in *from,
 
 /* Write a length-framed packet ([u16 big-endian len][pkt]) to a TCP client
  * fd, flushing partial writes with a bounded POLLOUT wait. Returns 0 on
- * success, -1 on a hard error / disconnect (caller drops the connection). */
+ * success, -1 on a hard error / disconnect. A failed write may have left half
+ * a frame in the stream, and a reader cannot find the next frame after that:
+ * so the stream is shut down here, and the poll loop reads EOF and reaps the
+ * fd (test_relay.c tcp_slow). */
 static int tcp_write_framed(int fd, const unsigned char *pkt, int len)
 {
     if (len < 0 || len > MAX_PKT) return -1;
@@ -600,11 +608,15 @@ static int tcp_write_framed(int fd, const unsigned char *pkt, int len)
         if (w > 0) { off += (int)w; continue; }
         if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             struct pollfd p = { .fd = fd, .events = POLLOUT, .revents = 0 };
-            if (poll(&p, 1, 1000) <= 0) return -1;
+            if (poll(&p, 1, 1000) > 0) continue;
+            errno = ETIMEDOUT;
+        } else if (w < 0 && errno == EINTR) {
             continue;
         }
-        if (w < 0 && errno == EINTR) continue;
-        return -1;   /* EPIPE / ECONNRESET / etc. */
+        int e = errno;   /* the timeout, or EPIPE / ECONNRESET / etc. */
+        shutdown(fd, SHUT_RDWR);
+        errno = e;
+        return -1;
     }
     return 0;
 }
@@ -626,6 +638,35 @@ static void tcp_conn_close(int slot)
     close(fd);
     fprintf(stderr, "[relay] tcp close fd=%d\n", fd);
     tcp_conns[slot].fd = -1;
+}
+
+/* Close the streams nobody uses any more. A phone that changes networks sends
+ * no FIN and nothing is written to an evicted route, so without this each one
+ * kept its slot until all MAX_TCP_CONN were gone. */
+static void tcp_reap_idle(void)
+{
+    uint64_t t    = now_ms();
+    uint64_t idle = (uint64_t)idle_timeout * 1000u;
+    for (int s = 0; s < MAX_TCP_CONN; s++) {
+        if (tcp_conns[s].fd < 0) continue;
+        uint64_t lim = (!tcp_conns[s].greeted && idle > TCP_GREET_MS) ? TCP_GREET_MS : idle;
+        if (t - tcp_conns[s].last_ok_ms > lim) {
+            fprintf(stderr, "[relay] tcp slot %d idle — close\n", s);
+            tcp_conn_close(s);
+        }
+    }
+}
+
+/* All slots taken: the oldest stream that never sent an accepted packet makes
+ * room, so silent connections cannot keep nodes out. -1 = all are nodes. */
+static int tcp_evict_ungreeted(void)
+{
+    int old = -1;
+    for (int s = 0; s < MAX_TCP_CONN; s++)
+        if (tcp_conns[s].fd >= 0 && !tcp_conns[s].greeted &&
+            (old < 0 || tcp_conns[s].last_ok_ms < tcp_conns[old].last_ok_ms)) old = s;
+    if (old >= 0) tcp_conn_close(old);
+    return old;
 }
 
 /* --- forwarding --------------------------------------------------------- */
@@ -662,7 +703,7 @@ static void deliver_now(int sock, int dst_node,
             if (verbose) fprintf(stderr,
                 "[relay] tcp write node %d fd=%d failed: %s\n",
                 dst_node, table[dst_node].tcp_fd, strerror(errno));
-            /* mark the route dead; the poll loop will reap the fd on POLLHUP */
+            /* mark the route dead; the poll loop reaps the fd (shut down above) */
             table[dst_node].active = 0;
         }
         return;
@@ -782,25 +823,27 @@ static void load_key_or_die(void)
  *  `buf`/`n` hold ONE v2 packet (for TCP it has already been de-framed). The
  *  probe-stamp keepalive echo remains UDP-only (origin_fd < 0); a TCP
  *  keepalive is echoed length-framed over its stream.
+ *
+ *  Returns 1 if the packet was accepted (version, MAC, nonce), 0 if dropped.
  */
-static void process_packet(int sock, int origin_fd,
+static int process_packet(int sock, int origin_fd,
                            const struct sockaddr_in *from, socklen_t flen,
                            unsigned char *buf, ssize_t n, uint64_t rx_us)
 {
     ParsedPkt pkt;
     if (parse_packet(buf, (int)n, &pkt) < 0) {
         if (verbose) fprintf(stderr, "[relay] drop: bad header (%zd B)\n", n);
-        return;
+        return 0;
     }
 
     /* Version gating. v1 only accepted in --insecure mode. */
     if (pkt.version == RELAY_VERSION_V1 && !insecure) {
         if (verbose) fprintf(stderr, "[relay] drop: v1 packet in secure mode\n");
-        return;
+        return 0;
     }
     if ((pkt.version == RELAY_VERSION_V2 || pkt.version == RELAY_VERSION_V3) && !have_key) {
         if (verbose) fprintf(stderr, "[relay] drop: v%u packet but no key loaded\n", pkt.version);
-        return;
+        return 0;
     }
 
     /* v2: verify MAC, then check replay window. Order matters —
@@ -810,12 +853,12 @@ static void process_packet(int sock, int origin_fd,
         if (!verify_mac(&pkt)) {
             if (verbose) fprintf(stderr, "[relay] drop: bad HMAC src=%u type=%u\n",
                                  pkt.src, pkt.type);
-            return;
+            return 0;
         }
-        if (pkt.version == RELAY_VERSION_V3 && pkt.src == 0) return;   /* no lease over v3 */
+        if (pkt.version == RELAY_VERSION_V3 && pkt.src == 0) return 0;   /* no lease over v3 */
         /* the slot only after the MAC: a forged wide id must not take one */
         src_slot = slot_of(pkt.src, 1);
-        if (src_slot < 0) return;
+        if (src_slot < 0) return 0;
         /* An auto-REGISTER (src=0) has no per-node replay state yet —
          * it's authenticated by HMAC above and deduped by source
          * address in handle_lease(), so it bypasses the src-keyed
@@ -824,7 +867,7 @@ static void process_packet(int sock, int origin_fd,
             if (!replay_check_and_update((unsigned)src_slot, pkt.nonce)) {
                 if (verbose) fprintf(stderr, "[relay] drop: replay src=%u nonce=%llu\n",
                                      pkt.src, (unsigned long long)pkt.nonce);
-                return;
+                return 0;
             }
         }
     }
@@ -930,6 +973,7 @@ static void process_packet(int sock, int origin_fd,
     default:
         if (verbose) fprintf(stderr, "[relay] drop: unknown type %u\n", pkt.type);
     }
+    return 1;
 }
 
 int main(int argc, char **argv)
@@ -1113,6 +1157,7 @@ int main(int argc, char **argv)
      * (feedback_hosted_relay_stack_overflow). */
     static unsigned char tcp_pkt[MAX_PKT];
     while (!stop) {
+        tcp_reap_idle();   /* here every stream has just been drained */
         /* Sleep until either a packet arrives or the next delayed packet is
          * due. With the delay knob off the queue is always empty, next_due is
          * UINT64_MAX, timeout is -1 (infinite), and poll() degrades to a plain
@@ -1126,6 +1171,12 @@ int main(int argc, char **argv)
             uint64_t t = now_ms();
             timeout = (nd <= t) ? 0 : (int)(nd - t);
         }
+        /* with TCP clients: look once a second for idle ones */
+        for (int s = 0; s < MAX_TCP_CONN; s++)
+            if (tcp_conns[s].fd >= 0) {
+                if (timeout < 0 || timeout > 1000) timeout = 1000;
+                break;
+            }
 
         /* Build the pollfd set fresh each iteration: [0]=UDP, [1]=TCP listen
          * (if up), then one entry per live TCP connection. slot_of[i] maps a
@@ -1181,6 +1232,7 @@ int main(int argc, char **argv)
                 int slot = -1;
                 for (int s = 0; s < MAX_TCP_CONN; s++)
                     if (tcp_conns[s].fd < 0) { slot = s; break; }
+                if (slot < 0) slot = tcp_evict_ungreeted();
                 if (slot < 0) {
                     fprintf(stderr, "[relay] tcp accept: %d conns full, dropping\n",
                             MAX_TCP_CONN);
@@ -1192,6 +1244,8 @@ int main(int argc, char **argv)
                 setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
                 tcp_conns[slot].fd   = cfd;
                 tcp_conns[slot].peer = caddr;
+                tcp_conns[slot].last_ok_ms = now_ms();
+                tcp_conns[slot].greeted    = 0;
                 tcp_reasm_init(&tcp_conns[slot].reasm);
                 char ip[INET_ADDRSTRLEN];
                 inet_ntop(AF_INET, &caddr.sin_addr, ip, sizeof(ip));
@@ -1204,7 +1258,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < nfds; i++) {
             int slot = slot_of[i];
             if (slot < 0) continue;                  /* UDP / listen entry      */
-            if (tcp_conns[slot].fd < 0) continue;    /* freed earlier this pass */
+            if (tcp_conns[slot].fd != pfds[i].fd) continue;  /* freed or reused this pass */
             short re = pfds[i].revents;
             if (!(re & (POLLIN | POLLHUP | POLLERR))) continue;
 
@@ -1232,9 +1286,12 @@ int main(int argc, char **argv)
                                 slot);
                         dead = 1; break;
                     }
-                    process_packet(sock, tcp_conns[slot].fd, &tcp_conns[slot].peer,
-                                   sizeof(tcp_conns[slot].peer), tcp_pkt,
-                                   (ssize_t)plen, 0);
+                    if (process_packet(sock, tcp_conns[slot].fd, &tcp_conns[slot].peer,
+                                       sizeof(tcp_conns[slot].peer), tcp_pkt,
+                                       (ssize_t)plen, 0)) {
+                        tcp_conns[slot].last_ok_ms = now_ms();
+                        tcp_conns[slot].greeted    = 1;
+                    }
                 }
                 if (dead) break;
             }

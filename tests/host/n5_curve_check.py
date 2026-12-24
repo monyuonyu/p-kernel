@@ -158,7 +158,9 @@ def main(argv):
         for m in missing:
             print('[n5c] MISSING run %s' % m)
 
-    for n in ns:
+    # a base outside --ns is judged by V4 too: a ratio against a broken run says nothing
+    used = {bn for bn in base.values() if any(n > bn for n in ns)}
+    for n in sorted(set(ns) | used):
         for s in scens:
             rs = by.get((n, s))
             if not rs:
@@ -171,6 +173,8 @@ def main(argv):
                     print('[n5c] %s FAIL: %s' % (tag, ', '.join(w)))
                 else:
                     print('[n5c] %s PASS' % tag)
+            if n not in ns:
+                continue
             for cls in ('narrow', 'wide'):
                 bn = base[cls]
                 if n <= bn:

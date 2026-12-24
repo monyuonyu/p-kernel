@@ -28,6 +28,7 @@
 #include "../../arch/common/llm/gguf.h"
 #include "../../arch/common/llm/quant.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,6 +162,7 @@ static float maxabs_err(const float *a, const float *b, size_t n)
     float m = 0.0f;
     for (size_t i = 0; i < n; i++) {
         float e = a[i] - b[i]; if (e < 0) e = -e;
+        if (e != e) return INFINITY;      /* NaN: every comparison with it is false */
         if (e > m) m = e;
     }
     return m;

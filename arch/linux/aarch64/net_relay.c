@@ -141,10 +141,20 @@ static time_t   last_send_ts = 0;
 
 /* connect-anywhere SLICE 4 — relay-transport auto-fallback "contact" flag.
  * relay_contacted == 1 once the relay has ECHOED a frame back to us (i.e. the
- * relay answered our keepalive), set inside ha_mark_rx() (the post-HMAC inbound
- * path). "Contact" == "the relay answered", never merely "socket open". Read by
- * the hosted xport selector in net_dispatch.c via net_relay_contacted(). */
+ * relay answered our keepalive), set in net_relay_recv() after the HMAC
+ * check. "Contact" == "the relay answered", never merely "socket open". Read by
+ * the hosted xport selector in net_dispatch.c via net_relay_contacted().
+ * An answer counts for CONTACT_FRESH_MS (three of the 5 s heartbeat probes):
+ * a flag that stays set after the relay went silent made one stray echo look
+ * like 20 s of steady contact, and kept a dead supernode promoted. */
+#define CONTACT_FRESH_MS  15000
 static int relay_contacted = 0;
+static u64 relay_contact_ms = 0;         /* now_ms() of the last answer */
+
+/* 1 = this link only probes for recovery while relay-TCP carries the node
+ * (net_dispatch.c). Every frame the relay takes from us moves our route to the
+ * link it came on, so nothing but net_relay_probe() may send then. */
+static int relay_passive = 0;
 
 /* N-2d reflexive-address echo (supernode-autopromote.md §C.1.a). A REFL1
  * keepalive carries the 4-byte magic "REF1" in its payload; a REFL1-aware relay
@@ -170,6 +180,7 @@ extern unsigned int net_my_ip;          /* netstack.c (UW == unsigned int), IP4 
 static unsigned reflexive_ip[MAX_RELAYS];
 static unsigned reflexive_port[MAX_RELAYS];
 static unsigned char reflexive_valid[MAX_RELAYS];
+static u64 reflexive_ms[MAX_RELAYS];   /* now_ms() of that echo: old mappings expire */
 
 #define SAP_NAT_UNKNOWN    0
 #define SAP_NAT_CONE       1
@@ -336,6 +347,23 @@ static u64 mint_nonce(void)
     return next_nonce++;
 }
 
+/* The relay keeps ONE replay window per node id, whichever transport a frame
+ * came on. So the UDP link and the TCP fallback take their nonces from this one
+ * counter; with a counter each, the one started later shut the other out. */
+unsigned long long net_relay_nonce(void) { return mint_nonce(); }
+
+/* Called by each link's init. Wall-clock seconds in the upper bits, so a
+ * restart always exceeds the relay's stored max_nonce (docs/phase_b_relay.md);
+ * never backwards, as the other link may already be sending. */
+void net_relay_nonce_start(int clock)
+{
+    u64 t = ((u64)time(NULL) << 24) | 1;
+    PK_NOSW_ENTER();
+    nonce_clock = clock;
+    if (t > next_nonce) next_nonce = t;
+    PK_NOSW_LEAVE();
+}
+
 /* HMAC-SHA256 over (ver, type, src, dst, nonce, payload), truncated to 16 B. */
 static void compute_mac(unsigned version, unsigned type, unsigned src,
                         unsigned dst, u64 nonce,
@@ -483,7 +511,7 @@ static void send_refl_probe_to(int idx)
  * to compare. Called from the supernode-autopromote evaluator each 5 s tick. */
 void net_relay_reflexive_probe(void)
 {
-    if (sock_fd < 0) return;
+    if (sock_fd < 0 || relay_passive) return;
     for (int i = 0; i < relay_count; i++) send_refl_probe_to(i);
 }
 
@@ -608,6 +636,7 @@ static void note_v1_permit(void)
  *     advance (mod relay_count) and re-REGISTER there. */
 static void ha_tick(void)
 {
+    if (relay_passive) return;
     u64 now = now_ms();
 
     if (time(NULL) - last_send_ts >= KEEPALIVE_SEC) {
@@ -642,10 +671,6 @@ static void ha_tick(void)
  * switch back to it — deterministic failback. */
 static void ha_mark_rx(int idx)
 {
-    /* SLICE 4: any authenticated inbound frame from a configured relay (this
-     * is the only caller, after the v2-HMAC gate) proves the relay answered
-     * us — that IS "relay contact" for the auto-fallback selector. */
-    relay_contacted = 1;
     if (idx == cur_relay) {
         ha_last_rx_ms    = now_ms();
         ha_probe_sent_ms = 0;
@@ -799,7 +824,10 @@ int net_relay_init(void)
     const char *env_port = getenv("PKERNEL_RELAY_PORT");
     const char *env_key  = getenv("PKERNEL_RELAY_KEY");
 
+    int by_clock = 0;
+
     relay_contacted = 0;   /* SLICE 4: a fresh init starts un-contacted */
+    ha_probe_sent_ms = 0;  /* a probe of the closed socket gets no answer */
 
     /* N-0: distinct, stable per-install id when PKERNEL_NODE_ID is unset. */
     if (env_id) my_node_id = atoi(env_id);
@@ -809,7 +837,7 @@ int net_relay_init(void)
         extern int pk_node_wide_id(void);
         my_node_id = pk_node_wide_id();
 #ifndef N2C_NC_NONCE_COUNT
-        nonce_clock = (my_node_id != 0);
+        by_clock = (my_node_id != 0);
 #endif
         if (!my_node_id) my_node_id = pkernel_default_node_id();
     }
@@ -941,10 +969,7 @@ int net_relay_init(void)
         return -1;
     }
 
-    /* Initial nonce uses wall clock seconds in the upper 40 bits so that
-     * a client restart always exceeds the relay's stored max_nonce (see
-     * docs/phase_b_relay.md, replay protection section). */
-    next_nonce = ((u64)time(NULL) << 24) | 1;
+    net_relay_nonce_start(by_clock);
 
     ha_last_rx_ms = now_ms();   /* grace period before the first probe */
 
@@ -1144,11 +1169,20 @@ int net_relay_recv(void *out, int maxlen)
 
         ha_mark_rx(ridx);   /* liveness + deterministic failback */
 
+        /* SLICE 4: the relay echoes only our own keepalives, so an authenticated
+         * echo proves both directions — that IS "relay contact" for the
+         * auto-fallback selector. A forwarded frame proves only the way in. */
+        if (type == REL_KEEPALIVE) {
+            relay_contact_ms = now_ms();
+            relay_contacted  = 1;
+        }
+
         /* N-2d: record the relay-observed external mapping for this vantage
          * point (post-auth, so a spoofed echo can't poison the classifier). */
         if (refl_trailer && ridx >= 0 && ridx < MAX_RELAYS) {
             reflexive_ip[ridx]    = refl_ip;
             reflexive_port[ridx]  = refl_port;
+            reflexive_ms[ridx]    = now_ms();
             reflexive_valid[ridx] = 1;
         }
 
@@ -1181,30 +1215,41 @@ int net_relay_node_id(void) { return my_node_id; }
 
 /* connect-anywhere SLICE 4 — hosted auto-fallback selector hooks.
  *
- * net_relay_contacted() : 1 once the relay has answered us (relay_contacted,
- *                         set in ha_mark_rx). The selector polls this.
+ * net_relay_contacted() : 1 while the relay answers us: the last answer
+ *                         is newer than CONTACT_FRESH_MS.
+ * net_relay_set_passive(): 1 = send nothing but net_relay_probe()'s keepalive.
  * net_relay_probe()     : FORCE one keepalive to the current relay NOW (not
  *                         gated on the KEEPALIVE_SEC timer) so the relay echoes
  *                         it back verbatim and the next net_relay_recv() drains
- *                         the echo -> ha_mark_rx -> relay_contacted=1.
+ *                         the echo -> relay_contacted=1.
  * net_relay_reregister(): re-send a REGISTER so the relay's {node->peer} entry
  *                         (and via_tcp flag) settles on UDP when UDP is adopted.
  * net_relay_close()     : tear down the UDP socket (the LOSER on a TCP adopt)
  *                         and clear contact. A no-op when already closed. */
-int  net_relay_contacted(void) { return relay_contacted; }
+int  net_relay_contacted(void)
+{
+    return relay_contacted && now_ms() - relay_contact_ms < CONTACT_FRESH_MS;
+}
+void net_relay_set_passive(int on) { relay_passive = on; }
+
+/* An echo older than CONTACT_FRESH_MS says nothing about today's NAT mapping. */
+static int refl_fresh(int i)
+{
+    return reflexive_valid[i] && now_ms() - reflexive_ms[i] < CONTACT_FRESH_MS;
+}
 
 /* N-2d reflexive-mapping queries (supernode-autopromote.md §C.1.a). */
 int net_relay_reflexive_count(void)
 {
     int c = 0;
-    for (int i = 0; i < MAX_RELAYS; i++) if (reflexive_valid[i]) c++;
+    for (int i = 0; i < MAX_RELAYS; i++) if (refl_fresh(i)) c++;
     return c;
 }
 
 int net_relay_reflexive_public(void)
 {
     for (int i = 0; i < MAX_RELAYS; i++)
-        if (reflexive_valid[i] && reflexive_ip[i] == net_my_ip) return 1;
+        if (refl_fresh(i) && reflexive_ip[i] == net_my_ip) return 1;
     return 0;
 }
 
@@ -1216,7 +1261,7 @@ int net_relay_reflexive_classify(void)
 {
     int first = -1, n = 0, differ = 0;
     for (int i = 0; i < MAX_RELAYS; i++) {
-        if (!reflexive_valid[i]) continue;
+        if (!refl_fresh(i)) continue;
         n++;
         if (first < 0) first = (int)reflexive_port[i];
         else if ((int)reflexive_port[i] != first) differ = 1;
@@ -1261,6 +1306,7 @@ void net_relay_heartbeat(void)
      * Proof the cert has teeth. */
     if (hb_peer_count == 0) return;
 #endif
+    if (relay_passive) return;
     if (HB_NOW() - (long)last_send_ts >= KEEPALIVE_SEC)
         send_keepalive_to(cur_relay);
 }

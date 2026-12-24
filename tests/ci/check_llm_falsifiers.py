@@ -32,8 +32,7 @@ import sys
 
 CFLAGS = ["-std=c11", "-O1", "-Wall", "-Wextra", "-ffp-contract=off", "-Werror=vla",
           "-Werror=implicit-function-declaration", "-fsyntax-only"]
-MAX_ALONE = 7   # 2026-11-08: dmoe_bank.c dmoe_test.c (pk_node.h), llm_shell.c (clock_gettime
-                # without _POSIX_C_SOURCE), oracle_llama.c oracle_tok.c (llama.h), placement_stub.c
+MAX_ALONE = 6   # 2026-11-08: dmoe_bank.c dmoe_test.c (pk_node.h), oracle_llama.c oracle_tok.c (llama.h), placement_stub.c
                 # placement_test.c (region.h, placement.h)
 MACRO = re.compile(r'(?:^|[\s"\'])-D([A-Z][A-Z0-9_]*)(=[^\s"\']*)?')
 
@@ -116,8 +115,8 @@ def builds(root):
     return res
 
 
-def compile_one(root, path, name, val):
-    cmd = ["cc"] + CFLAGS + ["-I", os.path.join(root, "arch", "common", "llm")] \
+def compile_one(root, path, name, val, extra=()):
+    cmd = ["cc"] + CFLAGS + list(extra) + ["-I", os.path.join(root, "arch", "common", "llm")] \
         + (["-D" + name + val] if name else []) + [path]
     r = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        universal_newlines=True)
@@ -145,11 +144,16 @@ def main(argv):
         return 0
     bad = skip = 0
     alone = set()      # sources that do not compile alone even plain (kernel or llama headers): not checked
-    for p, n, v in bl:
+    gnu = {}           # hosted-only sources (llm_shell.c, frontier.c: usleep, clock_gettime) that the
+    for p, n, v in bl:  # Makefile builds without -std=c11: checked with the default declarations
         if p in alone:
             continue
-        rc, out = compile_one(root, p, n, v)
+        rc, out = compile_one(root, p, n, v, gnu.get(p, ()))
         if rc != 0 and not n:
+            rc, out = compile_one(root, p, n, v, ["-D_DEFAULT_SOURCE"])
+            if rc == 0:
+                gnu[p] = ["-D_DEFAULT_SOURCE"]
+                continue
             alone.add(p)
             continue
         if rc != 0 and "#error" in out:

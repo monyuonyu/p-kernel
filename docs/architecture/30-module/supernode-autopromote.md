@@ -252,7 +252,8 @@ routing for every member. Two asymmetric dwell windows, evaluated on the 5 s tic
 
 The gap (60 vs 30) is the hysteresis band: a brief good blip (<60 s) never promotes;
 a brief bad blip (<30 s) never demotes. Demote is faster than promote so a node that
-genuinely loses reachability stops advertising within 30 s, while the runtime
+genuinely loses reachability stops advertising within about 45 s (the last relay
+answer counts for 15 s, `CONTACT_FRESH_MS`, then the 30 s dwell), while the runtime
 fail-closed (§C.5) covers the interim. State (the two dwell timers + current
 adopted bit) is hosted-only static in `supernode_autopromote.c`.
 

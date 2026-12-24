@@ -147,7 +147,9 @@ fi
 # ---- falsifier: nothing is written or read ---------------------------------------
 if build "-DSWARM_STOP_NO_PERSIST"; then
     scenario nc
-    if [ "$(st "$WORK/nc-b.log" 1)" != "[stop] stopped 1 local 1 signed 1 epoch 5 keys 1" ]; then
+    # a status line must be there: a node that did not start has no restored one either
+    s=$(st "$WORK/nc-b.log" 1)
+    if [ -n "$s" ] && [ "$s" != "[stop] stopped 1 local 1 signed 1 epoch 5 keys 1" ]; then
         res nc-no-persist PASS; else res nc-no-persist FAIL; fi
 else
     res nc-build FAIL

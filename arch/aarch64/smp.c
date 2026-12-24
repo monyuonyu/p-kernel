@@ -448,35 +448,23 @@ struct smp_cpu g_smpcpu[SMP_MAX_CPUS];
 unsigned long smp_this_cpu(void) { return smp_mpidr_aff0(); }
 
 /* ────────────────────────────────────────────────────────────────────────
- *  WB SMP-fix (fable5 Wave-B): the μT-Kernel 2.0→3.0 core migration regression.
+ *  THE 3.0 CORE ON THE PER-CPU SLOTS (2026-12-24)
  *
- *  The shipped 3.0 core scheduler (kernel/mtkernel3/.../task.c, klock.c) writes
- *  the GLOBAL knl_ctxtsk / knl_schedtsk, and the 3.0 sysdepend cpu_status.h that
- *  now wins the include-path (kernel/mtkernel3/kernel/sysdepend/aarch64_virt/
- *  cpu_status.h) drives knl_dispatch()/END_CRITICAL_SECTION off those SAME
- *  globals.  But under -DSMP_SELFTEST the asm dispatcher (cpu_support.S,
- *  .Ldispatch_loop) reads/writes the PER-CPU slots g_smpcpu[me].{ctxtsk,schedtsk}.
- *  On 2.0 the core used the CUR_CTXTSK/CUR_SCHEDTSK per-CPU accessor macros
- *  (arch/aarch64/include/cpu_status.h) so the two agreed; the migration reverted
- *  the core to the plain globals and DISCONNECTED them from the asm.
- *
- *  Net effect: after the SMP self-test slice, g_smpcpu[0].schedtsk holds a STALE
- *  self-test TCB.  knl_main() sets the GLOBAL knl_schedtsk = the initial task and
- *  dispatches, but the asm loads the stale g_smpcpu[0].schedtsk → switches into a
- *  dead task → garbage LR → EL1 instruction abort at 0x3000000 (the dead task's
- *  stale saved x30).
- *
- *  THE BRIDGE: g_smp_prod is 0 during the self-test (so every self-test build is
- *  byte-for-byte behaviourally UNCHANGED — the asm sync below is skipped), and is
- *  set to 1 by boot/aarch64/main_mtk3.c immediately before the T-Kernel handoff.
- *  Once armed, .Ldispatch_loop (a) syncs the per-CPU schedtsk DOWN from the global
- *  knl_schedtsk before selecting, and (b) mirrors the chosen task UP into the
- *  global knl_ctxtsk — so the 3.0 core's global-based scheduler and the per-CPU
- *  asm dispatcher track one another for CPU 0's production run.  It covers EVERY
- *  dispatch path (END_CRITICAL_SECTION and the async-IRQ b knl_dispatch) because
- *  they all funnel through .Ldispatch_loop.  Only CPU 0 runs the production
- *  T-Kernel after the slice; the parked secondaries never re-enter the loop. */
-volatile int g_smp_prod = 0;
+ *  The core reads and writes "the running task", "the next task" and "dispatch
+ *  disabled" through three names, on 2.0 the CUR_* macros. The move to 3.0 made
+ *  them plain globals again, while the asm dispatcher kept g_smpcpu[me]: a first
+ *  repair copied the two for CPU 0 only (g_smp_prod), so a system call made on
+ *  CPU 1 worked on CPU 0's task and no critical section took the BKL.
+ *  Now sysdepend/aarch64_virt/cpu_status.h points the three names (and
+ *  knl_taskindp) at the functions below in SMP_SELFTEST builds, the way errno is
+ *  done, and its critical sections take the BKL. The dispatcher and the core use
+ *  one slot, so nothing has to be copied; knl_task_initialize() clears CPU 0's
+ *  slot of what the boot-time self-tests left in it. */
+int g_smp_taskindp[SMP_MAX_CPUS];            /* cpu_support.S LD_TASKINDP */
+void **knl_ctxtsk_here(void)          { return &g_smpcpu[smp_mpidr_aff0()].ctxtsk; }
+void **knl_schedtsk_here(void)        { return &g_smpcpu[smp_mpidr_aff0()].schedtsk; }
+int   *knl_dispatch_disabled_here(void) { return &g_smpcpu[smp_mpidr_aff0()].dispatch_disabled; }
+int   *knl_taskindp_here(void)        { return &g_smp_taskindp[smp_mpidr_aff0()]; }
 
 /* The asm per-CPU current-task load (cpu_support.S, SMP_SELFTEST). Returns
  * g_smpcpu[mpidr_aff0()].ctxtsk — the per-CPU generalization of the
@@ -616,6 +604,9 @@ void bkl_release(void)
 
 /* ②.2b-ii SMP-idle BKL handoff (called from .Lsmp_idle, cpu_support.S).
  *
+ *  (Since 2026-12-24 END_CRITICAL_SECTION lets the BKL go before it dispatches,
+ *  so a blocked task leaves nothing behind and the two calls find nothing to do;
+ *  kept for a caller that dispatches with the lock.  How it was:)
  *  A task that BLOCKS reaches END_CRITICAL_SECTION, which calls knl_dispatch
  *  (switching this CPU away) BEFORE BKL_RELEASE — so the blocking leaves THIS
  *  CPU owning the BKL at the depth it entered the syscall with (1 for a plain
@@ -687,11 +678,7 @@ void smp_idle_bkl_reacquire(void)
  *  the next IRQ once the BKL is released (the task's own END_CRITICAL_SECTION
  *  will also dispatch it cooperatively — belt and braces).
  *
- *  knl_taskindp is a single GLOBAL W (signed int) at this base (§3.4) — NOT
- *  per-CPU.  For the ②.2b cert the secondary's async-preempt loop is plain
- *  task context (knl_taskindp == 0), so reading the global is correct here;
- *  per-CPU-izing it is ledgered as a ②.3 sharpening. */
-extern int knl_taskindp;                 /* W == signed int (cpu_init.c) */
+ *  knl_taskindp is per CPU here (g_smp_taskindp). */
 
 int smp_irq_need_resched(void)
 {
@@ -736,7 +723,7 @@ int smp_irq_need_resched(void)
 #endif
 
     /* (4) not task-independent (timer-startup / IRQ nesting marker). */
-    if (knl_taskindp > 0)
+    if (g_smp_taskindp[me] > 0)
         return 0;
 
     /* (3) dispatch not disabled on this CPU. */
@@ -1126,6 +1113,7 @@ long smp_bringup_secondary(void)
  * [smp-boot-survives] watchdog). */
 int smp_wait_secondary_live(void)
 {
+    /* yield, not wfe, in the bounded waits: see mc2_smp_join(). */
     const unsigned long MAX_TRIES = 200000000UL;
     unsigned long tries = 0;
     for (;;) {
@@ -1139,7 +1127,7 @@ int smp_wait_secondary_live(void)
             return 0;
         if (++tries >= MAX_TRIES)
             return -1;
-        __asm__ volatile("wfe");
+        __asm__ volatile("yield");
     }
 }
 
@@ -1448,7 +1436,11 @@ void smp_dispatch_run(void)
     {
         g_smpcpu[me].live = 1;
         __asm__ volatile("dmb st; sev" ::: "memory");
-        smp_dbg("[SMP] cpu1 entered PRODUCTION dispatcher (2tasks-prod)\r\n");
+        /* All seven secondaries come here, only CPU 1 gets a task: the others said
+         * "cpu1 entered" too, at the same moment, and the mixed letters made
+         * run_smp2.sh red 2 times in 3. */
+        if (me == 1)
+            smp_dbg("[SMP] cpu1 entered PRODUCTION dispatcher (2tasks-prod)\r\n");
         /* Wait until the driver has set g_smpcpu[me].schedtsk to the real B. */
         unsigned long tries = 0;
         for (;;) {
@@ -1721,7 +1713,7 @@ int smp_selftest_run(unsigned long K)
             if (!g_tasks[i].done) { alldone = 0; break; }
         if (alldone) break;
         if (++tries >= MAX) return -100;      /* join timeout (FAIL) */
-        __asm__ volatile("wfe");
+        __asm__ volatile("yield");
     }
     return 0;
 }
@@ -1794,7 +1786,7 @@ int smp_preempt_test_run(void)
             __asm__ volatile("dmb ld" ::: "memory");
             if (g_b_spinning) break;
             if (++tries >= MAX) return -10;      /* B never started spinning */
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
     smp_dbg("[SMP] cpu1 spinning on low-prio task (resched_pending=0)\r\n");
@@ -1822,7 +1814,7 @@ int smp_preempt_test_run(void)
                 return 0;                        /* PASS */
             if (++tries >= MAX)
                 return -20;                      /* no preempt (NO_IPI / miss) */
-            __asm__ volatile("wfe");
+            __asm__ volatile("yield");
         }
     }
 }

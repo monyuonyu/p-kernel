@@ -266,8 +266,12 @@ void world_observe(const WORLD_BEACON *b)
      * これをしないと、発信が止まったノードでも再ポールで last_ms が更新され、
      * 永遠に stale にならない (古さの尊重 = 生死の検出に必須)。 */
     int fresher = first || ((U4)b->seq != (U4)table[n].beacon.seq);
-    /* 古い seq への巻き戻りは無視 (リプレイ/順序逆転)。0 は初回扱い。 */
-    if (!first && b->seq != 0 && (U4)b->seq < (U4)table[n].beacon.seq)
+    /* 古い seq への巻き戻りは無視 (リプレイ/順序逆転)。0 は初回扱い。
+     * ただし手元の値が stale なら受け入れる: 再起動したノードの seq は 0 から
+     * 始まり、seq 0 のビーコンは経路ができる前に出て誰にも届かないので、
+     * 前の寿命と同じ長さだけ動くまで無視され続けてしまう。 */
+    if (!first && b->seq != 0 && (U4)b->seq < (U4)table[n].beacon.seq &&
+        (UW)(now_ms() - table[n].last_ms) <= WORLD_STALE_MS)
         return;
 
     table[n].beacon = *b;          /* 内容 (region/pressure/firing) は常に反映 */

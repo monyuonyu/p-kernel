@@ -25,8 +25,10 @@
  *        broadcast looped back) is ignored.
  *    T6  send fans out: net_lan_send() to a known peer delivers the raw
  *        payload to that peer's socket (broadcast + unicast path).
+ *    T7  a recorded packet resent from other ports is not learned (it would
+ *        fill the peer table without the key).
  *
- *  Build:  see the [lan-mesh] cert commands in the PR body.
+ *  Build and run: tests/host/run_relay_xport.sh (both arch copies).
  */
 
 #define _GNU_SOURCE
@@ -37,7 +39,9 @@
 
 /* Pull the unit under test in directly so we can reach its statics and
  * the wire helpers (build_packet/compute_mac) to craft peer frames. */
-#include "net_lan.c"
+#include <net_lan.c>   /* <>: run_relay_xport.sh picks the arch copy with -I */
+
+int pkernel_default_node_id(void) { return 1; }   /* node_id.c */
 
 /* A second, independent "peer" socket bound to a different loopback port.
  * It stands in for a second node; we craft its v2 frames by reusing the
@@ -206,7 +210,20 @@ int main(void)
     }
     printf("[lan-mesh] T6 send fan-out to learned peer: payload delivered — OK\n");
 
-    printf("[lan-mesh] UNIT CERT PASS (6/6) — net_lan framing/learn/PSK/replay verified\n");
+    /* T7: T1's packet again, from eight sources we do not know. */
+    fn = craft_v2(frame, 2, 1001, good_key, msg1, (int)strlen(msg1));
+    for (int i = 0; i < 8; i++) {
+        int s = socket(AF_INET, SOCK_DGRAM, 0);
+        assert(sendto(s, frame, (size_t)fn, 0, (struct sockaddr *)&peer_to_us,
+                      sizeof(peer_to_us)) == fn);
+        close(s);
+    }
+    usleep(20000);
+    assert(net_lan_recv(out, sizeof(out)) == 0);
+    assert(net_lan_peer_count() == 1);
+    printf("[lan-mesh] T7 replayed packets from other ports: peers still 1 — OK\n");
+
+    printf("[lan-mesh] UNIT CERT PASS (7/7) — net_lan framing/learn/PSK/replay verified\n");
     printf("[lan-mesh] NOTE: true 2-node LAN broadcast NOT run — ip-netns/unshare "
            "blocked in sandbox; device/host-confirmable on mk_pino's 2 phones.\n");
     return 0;

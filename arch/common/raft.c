@@ -50,6 +50,7 @@ static UW   cur_term   = 0;
 static pk_node_t voted_for = 0xFF;   /* 現任期で投票したノードID */
 static pk_node_t cur_leader = 0xFF;   /* 現在のリーダー          */
 static UW   votes_got  = 0;      /* 現任期で得た票数        */
+static UB   voted[DNODE_MAX];    /* 現任期で票を数えた相手 (重複 VOTE_REP を二度数えない) */
 
 /* Election timeout カウンタ (tick 単位) */
 static INT  elect_tmo  = 0;
@@ -113,7 +114,8 @@ static void become_follower(UW new_term)
 /* パケット送信                                                        */
 /* ------------------------------------------------------------------ */
 
-static void send_pkt(UW dst_ip, UB type, UB extra_grant, UB extra_success)
+/* entry_idx: APPEND に添付するログエントリ (log_size 以上なら添付なし) */
+static void send_pkt(UW dst_ip, UB type, UW entry_idx)
 {
     RAFT_PKT p = { 0 };
     p.magic      = RAFT_MAGIC;
@@ -125,15 +127,13 @@ static void send_pkt(UW dst_ip, UB type, UB extra_grant, UB extra_success)
     p.log_idx    = log_size;
     p.log_term   = (log_size > 0) ? log_buf[log_size - 1].term : 0;
     p.commit_idx = commit_idx;
-    p.granted    = extra_grant;
-    p.success    = extra_success;
 
-    /* ログエントリ (AppendEntries 用: 最新エントリを添付) */
-    if (type == RAFT_MSG_APPEND && log_size > 0) {
-        p.entry_idx  = log_size - 1;
-        p.entry_term = log_buf[log_size - 1].term;
-        p.entry_key  = log_buf[log_size - 1].key;
-        p.entry_val  = log_buf[log_size - 1].val;
+    /* ログエントリ (AppendEntries 用) */
+    if (type == RAFT_MSG_APPEND && entry_idx < log_size) {
+        p.entry_idx  = entry_idx;
+        p.entry_term = log_buf[entry_idx].term;
+        p.entry_key  = log_buf[entry_idx].key;
+        p.entry_val  = log_buf[entry_idx].val;
     }
 
     udp_send(dst_ip, RAFT_PORT, RAFT_PORT, (const UB *)&p, (UH)sizeof(p));
@@ -145,7 +145,7 @@ static void broadcast(UB type)
         if (n == drpc_my_node) continue;
         if (dnode_state(n) == DNODE_ALIVE ||
             dnode_state(n) == DNODE_UNKNOWN) {
-            send_pkt(node_ip(n), type, 0, 0);
+            send_pkt(node_ip(n), type, log_size - 1);   /* 最新エントリ (空なら添付なし) */
         }
     }
 }
@@ -175,6 +175,9 @@ void raft_rx(UW src_ip, UH src_port, const UB *data, UH len)
 
     const RAFT_PKT *p = (const RAFT_PKT *)data;
     if (p->magic != RAFT_MAGIC || p->version != RAFT_VERSION) return;
+    /* no cluster had that many elections: taken, the next one here would wrap to
+     * term 0 and nobody could win again */
+    if (p->term > 0x7FF00000u) return;
 
     /* 古い任期のメッセージは無視 */
     if (p->term < cur_term) return;
@@ -224,6 +227,8 @@ void raft_rx(UW src_ip, UH src_port, const UB *data, UH len)
         if (role != RAFT_CANDIDATE) break;
         if (p->term != cur_term) break;
         if (!p->granted) break;
+        if (p->src_node >= DNODE_MAX || voted[p->src_node]) break;
+        voted[p->src_node] = 1;
 
         votes_got++;
         rf_puts("[raft] vote from node "); rf_putdec(p->src_node);
@@ -266,7 +271,10 @@ void raft_rx(UW src_ip, UH src_port, const UB *data, UH len)
 #else
         if (log_size < RAFT_LOG_MAX && p->entry_term > 0) {
 #endif
-            if (p->entry_idx >= log_size) {
+            /* 次の位置のエントリだけを追加する。先のエントリで隙間を埋めると
+             * 違う内容がコミットされる; 抜けた分はリーダーが下の APPEND 返答を
+             * 見て送り直す。 */
+            if (p->entry_idx == log_size) {
                 log_buf[log_size].term = p->entry_term;
                 log_buf[log_size].key  = p->entry_key;
                 log_buf[log_size].val  = p->entry_val;
@@ -297,7 +305,10 @@ void raft_rx(UW src_ip, UH src_port, const UB *data, UH len)
     /* ---- AppendEntries 返答 ---- */
     case RAFT_MSG_APPEND_REP: {
         if (role != RAFT_LEADER) break;
-        /* 将来: フォロワーのlog_idxを追跡してリトライ */
+        /* 遅れているフォロワーへ、次に必要な 1 エントリを送る (返答ごとに 1 つ
+         * 進み、追いついたら止まる) */
+        if (p->src_node < DNODE_MAX && p->log_idx < log_size)
+            send_pkt(node_ip(p->src_node), RAFT_MSG_APPEND, p->log_idx);
         break;
     }
     }
@@ -338,6 +349,7 @@ void raft_task(INT stacd, void *exinf)
         role      = RAFT_CANDIDATE;
         voted_for = drpc_my_node;   /* 自分に投票 */
         votes_got = 1;              /* 自票 */
+        for (INT n = 0; n < DNODE_MAX; n++) voted[n] = (n == drpc_my_node);
 
         /* 次の選挙タイムアウトを再ランダム化 (スプリットボート対策) */
         elect_tmo_max = next_elect_tmo();
@@ -379,7 +391,8 @@ void raft_init(void)
     /* node 0: 300ms, node 1: 350ms, ... */
     elect_tmo_max = next_elect_tmo();
 
-    udp_bind(RAFT_PORT, raft_rx);
+    if (udp_bind(RAFT_PORT, raft_rx) != 0)
+        rf_puts("[raft] WARN: no free UDP slot - this node hears no peer\r\n");
     rf_puts("[raft] initialized  port="); rf_putdec(RAFT_PORT);
     rf_puts("  elect_tmo="); rf_putdec((UW)elect_tmo_max * RAFT_TICK_MS);
     rf_puts("ms\r\n");

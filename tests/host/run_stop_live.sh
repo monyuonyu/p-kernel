@@ -214,6 +214,13 @@ else
 fi
 echo "[stop-live] L6 status B: $(st "$B") | E: $(st "${E:-/dev/null}")"
 fi
+# every falsifier arm needs a live fleet: with a dead node or relay its check is red too
+if [ "$MODE" != plain ]; then
+    linked=1
+    for f in "$WORK/b.log" "$C"; do grep -aqE '\[swim\] (gossip: )?node 0 (discovered|recovered)' "$f" || linked=0; done
+    case "$REDS" in *L0-up*) linked=0 ;; esac
+    [ "$linked" = 1 ] || { echo "[stop-live] $MODE FAIL: the nodes were not up or never met, the arm proves nothing ($REDS)"; exit 1; }
+fi
 case "$MODE" in
     nc)
         case "$REDS" in
@@ -234,6 +241,7 @@ case "$MODE" in
         esac ;;
     netnp)
         case "$REDS" in
+            *L2-one-command-stops-all*) echo "[stop-live] NETNP FAIL: B never took the stop, L5 says nothing ($REDS)"; exit 1 ;;
             *L5-net-stop-survives-restart*) echo "[stop-live] NETNP RED as expected:$REDS"; exit 0 ;;
             *) echo "[stop-live] NETNP FAIL: stayed green ($REDS)"; exit 1 ;;
         esac ;;

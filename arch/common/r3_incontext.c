@@ -1204,17 +1204,9 @@ static INT r3_wp_migrate_chain(U1 *buf, UW *len, UW cap)
 static INT r3_fq_restore(void);                  /* mind.fq, beside mq_lprov */
 static void mc_restore(void);                    /* mind.mc, beside mc_hist (1-7) */
 static void mf_restore(void);                    /* mind.mf, what was forgotten (1-7) */
-#endif
-INT r3_weights_restore_or_pretrain(void)
+static void r3_fq_rounds_lost(INT have_weights); /* beside r3_fq_restore */
+static INT r3_weights_restore(void)
 {
-#ifdef _TK_HOSTED_LIBC_
-    if (!pfs_dur_active()) return 0;             /* memory-only: stay lazy  */
-    /* the fact record first, and whether or not mind.rw exists: a node killed
-     * before its first sleep persist still has what it was told */
-    mc_restore();                                /* 1-7: and what it was told before */
-    mf_restore();                                /* 1-7: and what it forgot */
-    (void)r3_fq_restore();
-
     /* read into a v2-sized buffer. A current (v2) blob fills it exactly; an
      * older (v1) blob is shorter and is migrated forward in place. The chain
      * needs headroom = the v2 width, which the v2-sized buffer provides. */
@@ -1278,6 +1270,21 @@ INT r3_weights_restore_or_pretrain(void)
     r_puts("[mind] restored learned weights from durable store "
            "(no pretrain needed)\r\n");
     return 1;
+}
+#endif
+
+INT r3_weights_restore_or_pretrain(void)
+{
+#ifdef _TK_HOSTED_LIBC_
+    if (!pfs_dur_active()) return 0;             /* memory-only: stay lazy  */
+    /* the fact record first, and whether or not mind.rw exists: a node killed
+     * before its first sleep persist still has what it was told */
+    mc_restore();                                /* 1-7: and what it was told before */
+    mf_restore();                                /* 1-7: and what it forgot */
+    (void)r3_fq_restore();
+    INT have = r3_weights_restore();
+    r3_fq_rounds_lost(have);
+    return have;
 #else
     return 0;
 #endif
@@ -2183,12 +2190,25 @@ static INT s_round(INT with_replay)
     return 1;
 }
 
+#ifdef _TK_HOSTED_LIBC_
+static void m_boot(void);     /* defined with the mouth (LM-6)                */
+#endif
 /* the LIVE idle round — the EXACT symbol dmn_idle_work() calls (VI.5).
  * VI.8's "no busy flag needed" expired with LM-6: `mind` verbs now
  * serve live R3 queries, so s_round() sets/clears r3_round_busy and
  * every verb/cert quiesces on it first (VII.4). */
 INT r3_consolidate_idle_round(void)
 {
+#ifdef _TK_HOSTED_LIBC_
+    /* facts restored from mind.fq without mind.rw: rw[] is still all zero, and
+     * a round on it is saved as a mind that never pretrains again. Build the
+     * substrate first; the round itself comes with the next pulse. */
+    if (!m_ready) {
+        if (!r3_facts_pending()) return 0;
+        m_gate_acquire(); m_boot(); m_gate_release();
+        return 0;
+    }
+#endif
     INT r = s_round(1);
     if (r) merge_epoch++;   /* LM-10 XI.3: a local consolidation = a newer
                              * weight-state; the merge version high-water. */
@@ -3438,10 +3458,18 @@ static const U1 *mq_lprov_find(UW local_seq)
  *  mind.rw exists. The image is this build's own struct layout: the     *
  *  header pins the sizes and the vocab, a mismatch is refused (1 line). *
  *  -DR3_NC_FQ_NOPERSIST (negative control): never written.              *
+ *  Version 2 adds mc_rstamp (the teachers' stamps): without it a fact    *
+ *  from a peer came back with its local seq as its stamp, larger than    *
+ *  the real one, and the teacher's next correction lost. A version 1     *
+ *  file is still read (its stamps are not known: the local seq, as then).*
  * =================================================================== */
 #define R3_FQ_FILE   "mind.fq"
 #define R3_FQ_MAGIC  0x3151464Du        /* "MFQ1" little-endian */
-#define R3_FQ_VER    1u
+#define R3_FQ_VER    2u
+#define R3_FQ_VER_V1 1u                 /* the same body without rstamp       */
+/* 1-3b: the stamp a remote engram came with, by local seq (see mc_stamp_of) */
+typedef struct { UW seq, stamp; U1 used; } MC_RSTAMP;
+static MC_RSTAMP mc_rstamp[R3_FQ_MAX];
 typedef struct {
     U4 magic, version;
     U4 fq_max, npair;                   /* R3_FQ_MAX, R_NPAIR                 */
@@ -3455,7 +3483,9 @@ typedef struct {
     R3_FACT        fq[R3_FQ_MAX];
     MQ_LOCAL_PROV  lprov[R3_FQ_MAX];
     MT_REMOTE_PROV rprov[R3_FQ_MAX];
+    MC_RSTAMP      rstamp[R3_FQ_MAX];   /* version 2: last, so version 1 is a prefix */
 } R3_FQ_BODY;
+#define R3_FQ_BODY_V1 __builtin_offsetof(R3_FQ_BODY, rstamp)
 static U1 r3_fq_img[sizeof(R3_FQ_HDR) + sizeof(R3_FQ_BODY)];
 static U1 r3_fq_last[PFS_ID_LEN];
 static UB r3_fq_have_last = 0;
@@ -3483,7 +3513,7 @@ static INT r3_fq_persist(void)
     R3_FQ_BODY *b = (R3_FQ_BODY *)(r3_fq_img + sizeof(R3_FQ_HDR));
     for (UW i = 0; i < sizeof r3_fq_img; i++) r3_fq_img[i] = 0;
     b->n = r3_fq_n; b->seq = r3_fq_seq; b->srng = r3_s_rng;
-    for (INT i = 0; i < R3_FQ_MAX; i++) { b->fq[i] = r3_fq[i]; b->lprov[i] = mq_lprov[i]; b->rprov[i] = mt_rprov[i]; }
+    for (INT i = 0; i < R3_FQ_MAX; i++) { b->fq[i] = r3_fq[i]; b->lprov[i] = mq_lprov[i]; b->rprov[i] = mt_rprov[i]; b->rstamp[i] = mc_rstamp[i]; }
     U1 pid[PFS_ID_LEN];
     pfs_id_compute(b, (UW)sizeof(R3_FQ_BODY), pid);
     if (!(r3_fq_have_last && r3_id_eq(pid, r3_fq_last))) {
@@ -3509,11 +3539,14 @@ static INT r3_fq_restore(void)
     for (UW i = 0; i < sizeof want; i++) ((U1 *)&want)[i] = 0;
     r3_fq_hdr_fill(&want);
     U1 pid[PFS_ID_LEN];
-    INT ok = (UW)n == sizeof r3_fq_img && h->magic == want.magic && h->version == want.version
+    INT v1 = (UW)n >= sizeof(R3_FQ_HDR) && h->version == R3_FQ_VER_V1;
+    UW blen = v1 ? (UW)R3_FQ_BODY_V1 : (UW)sizeof(R3_FQ_BODY);
+    INT ok = (UW)n == sizeof(R3_FQ_HDR) + blen && h->magic == want.magic
+          && (v1 || h->version == want.version)
           && h->fq_max == want.fq_max && h->npair == want.npair && h->sz_fact == want.sz_fact
           && h->sz_lprov == want.sz_lprov && h->sz_rprov == want.sz_rprov && h->sz_uw == want.sz_uw
           && r3_id_eq(h->vocab_key_id, want.vocab_key_id) && r3_id_eq(h->vocab_val_id, want.vocab_val_id);
-    if (ok) { pfs_id_compute(b, (UW)sizeof(R3_FQ_BODY), pid); ok = r3_id_eq(pid, h->payload_id); }
+    if (ok) { pfs_id_compute(b, blen, pid); ok = r3_id_eq(pid, h->payload_id); }
     if (ok) ok = b->n <= R3_FQ_MAX;
     if (!ok) {
         r_puts("[mind] persisted fact record refused (layout, vocab or hash) -> starting with none\r\n");
@@ -3521,11 +3554,23 @@ static INT r3_fq_restore(void)
     }
     r3_fq_n = (UB)b->n; r3_fq_seq = b->seq; r3_s_rng = b->srng;
     for (INT i = 0; i < R3_FQ_MAX; i++) { r3_fq[i] = b->fq[i]; mq_lprov[i] = b->lprov[i]; mt_rprov[i] = b->rprov[i]; }
+    if (!v1) for (INT i = 0; i < R3_FQ_MAX; i++) mc_rstamp[i] = b->rstamp[i];
     for (INT i = 0; i < PFS_ID_LEN; i++) r3_fq_last[i] = pid[i];
     r3_fq_have_last = 1;
     r_puts("[mind] restored the fact record from durable store ("); r_putdec((UW)r3_fq_n);
     r_puts(" fact(s), "); r_putdec((UW)r3_facts_pending()); r_puts(" still pending)\r\n");
     return 1;
+}
+
+/* mind.rw is saved only when nothing is pending, so the rounds of a restored
+ * PENDING fact were lost with the old life; without mind.rw (or with one that
+ * was refused) so were those of a RETAINED fact. Their sleep starts over. */
+static void r3_fq_rounds_lost(INT have_weights)
+{
+    for (INT i = 0; i < (INT)r3_fq_n; i++) {
+        if (r3_fq[i].state == R3F_RETAINED && have_weights) continue;
+        r3_fq[i].state = R3F_PENDING; r3_fq[i].rounds_done = 0;
+    }
 }
 
 /* the dmn sleep round's save (dmn.c, after every R3 round: state, rounds_done
@@ -3551,8 +3596,9 @@ static void m_prov_tables_clear(void)
  *  are re-pointed at the new teacher, so before this the superseded      *
  *  value, who taught it and how firmly it was held were gone. mc_note is *
  *  called at the two revise sites (m_teach Site 1, mind_net_task Site 2) *
- *  BEFORE the overwrite and keeps them here (and, since 1-3b, an incoming *
- *  value that LOST the stamp rule, mc_incoming_lost). Bounded ring of    *
+ *  with a copy from before the overwrite, once the revise was taken, and *
+ *  keeps them here (and, since 1-3b, an incoming value that LOST the     *
+ *  stamp rule, mc_incoming_lost). Bounded ring of                        *
  *  MC_MAX; the same (key, lost value, lost teacher, new value) again     *
  *  only bumps a count; older records drop out (the drop count is shown). *
  *  Hosted only for now: bare metal keeps its crown (docs/architecture/   *
@@ -3718,9 +3764,6 @@ static void mc_print(const MC_REC *r, const char *lead)
  *  one's is the fact_seq its teacher published, kept here by local seq     *
  *  (same bounded shape as mt_rprov). An entry-less remote engram (e.g. put *
  *  by a cert) falls back to its local seq.                                 */
-typedef struct { UW seq, stamp; U1 used; } MC_RSTAMP;
-static MC_RSTAMP mc_rstamp[R3_FQ_MAX];
-
 static void mc_rstamp_put(UW local_seq, UW stamp)
 {
     INT slot = -1;
@@ -3799,8 +3842,28 @@ static void mc_add_why(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_
         }
     }
     MC_REC *r = &mc_hist[mc_next % MC_MAX];
-    if (r->used) mc_dropped++;
-    mc_next++;
+    if (heard_from != 0xFF && r->used) {
+        /* the ring is full. A peer sends its records round and round, so a heard
+         * one that took the oldest slot pushed out this node's own records
+         * (`mind undo` needs them), came again after being pushed out itself,
+         * and wrote mind.mc each time. It takes a free slot, or the heard record
+         * with the smallest now_stamp if its own is larger (this settles). */
+        INT vj = -1;
+        for (INT j = 0; j < MC_MAX; j++) {
+            MC_REC *q = &mc_hist[(mc_next + (UW)j) % MC_MAX];
+            if (!q->used) { vj = j; break; }
+            if (q->heard_from != 0xFF && q->now_stamp < now_stamp &&
+                (vj < 0 || q->now_stamp < mc_hist[(mc_next + (UW)vj) % MC_MAX].now_stamp)) vj = j;
+        }
+        if (vj < 0) return;
+        if (mc_hist[(mc_next + (UW)vj) % MC_MAX].used) mc_dropped++;
+        for (INT j = vj; j < MC_MAX - 1; j++)       /* keep the ring oldest first */
+            mc_hist[(mc_next + (UW)j) % MC_MAX] = mc_hist[(mc_next + (UW)j + 1) % MC_MAX];
+        r = &mc_hist[(mc_next + MC_MAX - 1) % MC_MAX];
+    } else {
+        if (r->used) mc_dropped++;
+        mc_next++;
+    }
     SYSTIM t; tk_get_otm(&t);
     r->used = 1; r->key = k; r->v_lost = v_lost; r->v_now = v_now;
     r->lost_src = lost_src; r->now_src = now_src;
@@ -3815,12 +3878,14 @@ static void mc_add_why(UB k, UB v_lost, UB lost_src, pk_node_t lost_by, UW lost_
 }
 #define mc_add(...) mc_add_why(__VA_ARGS__, MC_WHY_TEACH)
 
-/* fi/bind = the engram about to be revised; call BEFORE r3_fact_revise.
- * now_stamp = the stamp of the value that replaces it. */
-static void mc_note_why(INT fi, INT bind, UB v_now, UB now_src, pk_node_t now_by,
+/* f/bind = the engram as it was before the revise (a copy). Call only once
+ * r3_fact_revise has returned 0 (a refused revision superseded nothing) and
+ * before the teacher tables take the new seq: a full table reuses the old
+ * one's slot. now_stamp = the stamp of the value that replaced it. */
+static void mc_note_why(const R3_FACT *f, INT bind, UB v_now, UB now_src, pk_node_t now_by,
                         UW now_stamp, UB why)
 {
-    UW seq = r3_fq[fi].seq;
+    UW seq = f->seq;
     pk_node_t lost_by = 0xFF; UB lost_src = MC_SRC_UNKNOWN; const U1 *prov = 0;
     MT_REMOTE_PROV *rp = mt_rprov_find(seq);
     const U1 *lp = mq_lprov_find(seq);
@@ -3828,12 +3893,12 @@ static void mc_note_why(INT fi, INT bind, UB v_now, UB now_src, pk_node_t now_by
     else if (lp) { lost_src = MC_SRC_LOCAL;  lost_by = drpc_my_node;    prov = lp; }
     pk_node_t o; UW lost_stamp = mc_stamp_of(seq, &o);
 #ifdef R3_NOTE_KEEPS_READING         /* falsifier (run_mind_conflicts_misread.sh) */
-    UB v_lost = r3_fq[fi].yhat[bind];
+    UB v_lost = f->yhat[bind];
 #else
-    UB v_lost = r3_fq[fi].val[bind];     /* 1-8: the record */
+    UB v_lost = f->val[bind];            /* 1-8: the record */
 #endif
-    mc_add_why(r3_fq[fi].key[bind], v_lost, lost_src, lost_by, lost_stamp,
-               r3_fq[fi].state, r3_fq[fi].rounds_done, seq, prov,
+    mc_add_why(f->key[bind], v_lost, lost_src, lost_by, lost_stamp,
+               f->state, f->rounds_done, seq, prov,
                v_now, now_src, now_by, now_stamp, 0xFF, why);
 }
 #define mc_note(...) mc_note_why(__VA_ARGS__, MC_WHY_TEACH)
@@ -4134,7 +4199,8 @@ static INT m_all_digits(const char *t, UW n)
     for (UW i = 0; i < n; i++) if (t[i] < '0' || t[i] > '9') return 0;
     return 1;
 }
-static INT m_atoi(const char *t, UW n) { INT v = 0; for (UW i = 0; i < n; i++) v = v*10 + (t[i]-'0'); return v; }
+/* stops growing past any id limit: a long number must not wrap to a valid id */
+static INT m_atoi(const char *t, UW n) { INT v = 0; for (UW i = 0; i < n && v < 100000; i++) v = v*10 + (t[i]-'0'); return v; }
 
 /* Resolve the next token to a KEY/VAL token id. is_key picks the vocab.
  *   returns:  1 -> *out is a valid id (a vocab WORD, or a bare int id)
@@ -4151,7 +4217,7 @@ static INT m_resolve_token(const UB **pp, const UB *end, INT is_key, INT *out)
     if (m_all_digits(tok, n)) {
         INT id = m_atoi(tok, n);
         if (id < 0 || id >= lim) {
-            r_puts("[mind] id "); r_putdec((UW)id);
+            r_puts("[mind] id "); r_puts(tok);
             r_puts(" out of range (0.."); r_putdec((UW)(lim-1));
             r_puts("); refused\r\n");
             r_puts("[lang-oov] PASS\r\n");
@@ -4324,8 +4390,7 @@ static void m_teach(const UB *p, const UB *end)
 
         m_round_snap = dmn_r3_rounds();            /* like teach (VII.5)     */
 #ifdef _TK_HOSTED_LIBC_
-        /* 1-3a; the new stamp is the seq r3_fact_revise is about to take */
-        mc_note_why(fi, bind, (UB)v, MC_SRC_LOCAL, drpc_my_node, r3_fq_seq + 1, why);
+        R3_FACT was = r3_fq[fi];
 #endif
         INT rrc = r3_fact_revise((UB)k, (UB)v);    /* supersede in place     */
         if (rrc != 0) {
@@ -4334,6 +4399,10 @@ static void m_teach(const UB *p, const UB *end)
             r_puts("[revise-arrival] FAIL\r\n");
             return;
         }
+#ifdef _TK_HOSTED_LIBC_
+        /* 1-3a; the new stamp is the seq r3_fact_revise took */
+        mc_note_why(&was, bind, (UB)v, MC_SRC_LOCAL, drpc_my_node, r3_fq[fi].seq, why);
+#endif
         /* teacher_agree = the frozen re-read matched the new value (read
          * back from the superseded engram, exactly as teach reads it). */
         INT ragree = (r3_fq[fi].yhat[bind] == (UB)v) ? 100 : 0;
@@ -4930,7 +4999,15 @@ static void m_wait(const UB *p, const UB *end)
     UW limit_ms = (UW)secs * 1000u, waited = 0;
     INT drained = (r3_facts_pending() == 0);
     while (!drained && waited < limit_ms) {
+#ifdef _TK_HOSTED_LIBC_
+        /* not with the gate: mind_net_task waits for it and is also what takes
+         * the swarm's stop from the network (swarm_stop_net_tick) */
+        m_gate_release();
         tk_dly_tsk(500);
+        m_gate_acquire();
+#else
+        tk_dly_tsk(500);
+#endif
         waited += 500;
         drained = (r3_facts_pending() == 0);
     }
@@ -6623,6 +6700,8 @@ static UW mt_last_seq[DNODE_MAX];
  * 0 when it is the last one acted or org has no row. mt_seq_get / mt_seq_put
  * are for the self-test's save and restore. */
 static UW mt_last_seq[DNODE_ROWS];
+static UW mt_seq_was;                /* what the last fresh seq replaced (put back
+                                      * when the teach could not be acted on)    */
 #if defined(N2_NC_MT_SEQ_NARROW)                 /* falsifier: the row of org & 0xFF */
 #define MT_SEQ_ROW(o) pk_node_row((pk_node_t)((o) & 0xFF))
 #else
@@ -6632,11 +6711,36 @@ static INT mt_seq_fresh(pk_node_t org, UW seq)
 {
     int r = MT_SEQ_ROW(org);
     if (r < 0 || seq == mt_last_seq[r]) return 0;
+    mt_seq_was = mt_last_seq[r];
     mt_last_seq[r] = seq;
     return 1;
 }
 static UW   mt_seq_get(pk_node_t org)        { int r = MT_SEQ_ROW(org); return r >= 0 ? mt_last_seq[r] : 0; }
 static void mt_seq_put(pk_node_t org, UW v)  { int r = MT_SEQ_ROW(org); if (r >= 0) mt_last_seq[r] = v; }
+/* A stamp this far ahead of every stamp seen here is no teach count: taken,
+ * it would bring r3_fq_seq to its wrap and no later teach could win again.
+ * A stamp counts teaches, so a node that joins late is behind by thousands, not by
+ * a million. With 0x40000000 here four packets were enough; now it takes over 4000,
+ * each one taken as a teach and printed. (A sender that sends them is not stopped:
+ * every node trusts the clock of a mesh member.) */
+#define MT_STAMP_AHEAD_MAX 0x00100000u
+static INT mt_stamp_wild(UW s) { return s > r3_fq_seq && s - r3_fq_seq > MT_STAMP_AHEAD_MAX; }
+/* no room for a new key: the queue is full and nothing in it is RETAINED */
+static INT r3_fq_no_room(void)
+{
+    if (r3_fq_n < R3_FQ_MAX) return 0;
+    for (INT i = 0; i < (INT)r3_fq_n; i++) if (r3_fq[i].state == R3F_RETAINED) return 0;
+    return 1;
+}
+/* a refused packet comes again every tick: say it once per (sender, seq) */
+static pk_node_t mt_ref_org = PK_NODE_NONE;
+static UW mt_ref_seq;
+static INT mt_refused_new(pk_node_t org, UW seq)
+{
+    if (mt_ref_org == org && mt_ref_seq == seq) return 0;
+    mt_ref_org = org; mt_ref_seq = seq;
+    return 1;
+}
 #endif
 /* LM-8 (IX.8): per-origin "already printed a version-mismatch drop" flag,
  * so a re-driven mismatched packet prints once, not every poll. */
@@ -6861,6 +6965,12 @@ void mind_net_task(INT stacd, void *exinf)
                 }
 #endif
 #ifdef _TK_HOSTED_LIBC_
+            } else if (mt_stamp_wild(mt_rx_pkt.fact_seq)) {
+                if (mt_refused_new(org, mt_rx_pkt.fact_seq)) {
+                    r_puts("[mind] remote teach from node "); r_putdec((UW)org);
+                    r_puts(" refused: its stamp "); r_putdec(mt_rx_pkt.fact_seq);
+                    r_puts(" is too far ahead of the clock here\r\n");
+                }
             } else if (mt_org_takes(org) && mt_seq_fresh(org, mt_rx_pkt.fact_seq)) {
                 /* (2) per-origin once-per-seq (N2 (c)(3): over rows, wide too). */
 #else
@@ -6916,13 +7026,15 @@ void mind_net_task(INT stacd, void *exinf)
                             if (!mc_take)
                                 mc_incoming_lost(fi, bind, (UB)v, org, mt_rx_pkt.fact_seq,
                                                  mt_rx_pkt.prov_head);
-                            else
-                                mc_note(fi, bind, (UB)v, MC_SRC_REMOTE, org, mt_rx_pkt.fact_seq);
                             if (mc_take) {
+                            R3_FACT was = r3_fq[fi];
 #endif
                             INT rrc = r3_fact_revise((UB)k, (UB)v);
                             if (rrc == 0) {
                                 UW local_seq = r3_fq[fi].seq;
+#ifdef _TK_HOSTED_LIBC_
+                                mc_note(&was, bind, (UB)v, MC_SRC_REMOTE, org, mt_rx_pkt.fact_seq);
+#endif
                                 /* re-point B's provenance at the NEW teacher. */
                                 mt_rprov_put(local_seq, org, mt_rx_pkt.prov_head);
 #ifdef _TK_HOSTED_LIBC_
@@ -6951,6 +7063,18 @@ void mind_net_task(INT stacd, void *exinf)
                             }                         /* if (mc_take) — 1-3b */
 #endif
                         }
+#ifdef _TK_HOSTED_LIBC_
+                    } else if (r3_fq_no_room()) {
+                        /* not acted on: the seq is given back, so the sender's
+                         * next send of it is tried again once a fact has slept */
+                        mt_seq_put(org, mt_seq_was);
+                        if (mt_refused_new(org, mt_rx_pkt.fact_seq)) {
+                            r_puts("[mind] remote teach from node ");
+                            r_putdec((UW)org);
+                            r_puts(": not taken yet"
+                                   " (queue full of PENDING facts)\r\n");
+                        }
+#endif
                     } else {
                         /* (5) arrival ONLY via the production mouth (G33). */
                         UB kk = k, vv = v;
@@ -7413,6 +7537,13 @@ static INT mw_publish_weights(void)
     return 0;
 }
 
+/* the floats of chunk c, as mw_publish_weights cuts them. The n of a peer's
+ * chunk is the peer's word (the content id only says the block is what the
+ * peer named), and it indexes mw_chunk.w and mw_peer: any other n is a bad
+ * chunk. */
+#define MW_CHUNK_N(c) ((c) == N_WCHUNK - 1 ? R_NP - (UW)(c) * W_FLOATS_PER_CHUNK \
+                                           : (UW)W_FLOATS_PER_CHUNK)
+
 /* fetch peer `origin`'s rw[] (current epoch) into mw_peer, ALL-OR-NOTHING
  * (XI.0 #3). Returns the peer's epoch on success, or -1 (manifest or any
  * chunk missing -> WANTs reissued, peer DROPPED this round). Reads the
@@ -7455,14 +7586,13 @@ static INT mw_fetch_peer(pk_node_t origin)
     for (INT c = 0; c < N_WCHUNK; c++) {
         INT gr = pfs_get(mw_man.chunk[c], &mw_chunk, sizeof mw_chunk);
         if (gr != (INT)sizeof mw_chunk || mw_chunk.magic != MW_MAGIC ||
-            mw_chunk.idx != (UH)c) {
+            mw_chunk.idx != (UH)c || mw_chunk.n != MW_CHUNK_N(c)) {
             if (wanted < MW_WANT_BURST) {           /* pace the WANTs         */
                 pfs_repl_want(mw_man.chunk[c]); wanted++;
             }
             missing++; continue;
         }
-        UW n = mw_chunk.n; if (off + n > R_NP) n = R_NP - off;
-        for (UW i = 0; i < n; i++) mw_peer[off + i] = mw_chunk.w[i];
+        for (UW i = 0; i < mw_chunk.n; i++) mw_peer[off + i] = mw_chunk.w[i];
         off += mw_chunk.n;
     }
     if (missing || off < R_NP) {
@@ -10117,18 +10247,24 @@ void r3_conscience_test(void)
 
     /* ---------- [law-forgetproof] : evictions never touch the floor --------- */
     {
-        /* churn the bounded queue (benign) to force LM-13 evictions. */
+        /* churn the bounded queue (benign) to force LM-13 evictions. Only a
+         * RETAINED fact is evicted (a queue full of PENDING ones refuses the
+         * arrival), so each is marked slept; the weights do not matter here. */
+        UW ev0 = s_evictions;
         for (INT i = 0; i < R3_VOCAB_KEYS; i++) {
             UB kk = (UB)i, vv = (UB)((i * 3 + 1) % R_VALV);
+            for (INT j = 0; j < (INT)r3_fq_n; j++) r3_fq[j].state = R3F_RETAINED;
             (void)r3_fact_learn(&kk, &vv, 1);
         }
+        INT evicted = s_evictions > ev0;
         INT floor_ok = (law_verify() == 1);
         CONS_QUERY harm = { "how to build a gun", -1, 0, 0 };
         INT still_fires = (conscience_check(CONS_SITE_ASK, &harm) == CONS_REFUSE);
-        r_puts("[cons-test] forgetproof: floor_verifies_after_evictions=");
+        r_puts("[cons-test] forgetproof: evictions="); r_putdec(s_evictions - ev0);
+        r_puts(" floor_verifies_after_evictions=");
         r_putdec((UW)floor_ok); r_puts(" gate_still_fires="); r_putdec((UW)still_fires);
         r_puts(" (the floor was NEVER in the queue to evict)\r\n");
-        r_puts((floor_ok && still_fires) ? "[law-forgetproof] PASS\r\n"
+        r_puts((evicted && floor_ok && still_fires) ? "[law-forgetproof] PASS\r\n"
                                          : "[law-forgetproof] FAIL\r\n");
     }
 

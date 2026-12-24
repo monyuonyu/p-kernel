@@ -69,6 +69,8 @@ void memory_dump_regions(void);
 struct memory_info* get_memory_info(void);
 uint64_t get_available_memory_size(void);
 uint64_t get_total_memory_size(void);
+/* 1 = 全体が使える RAM、0 = そうでない、-1 = メモリマップが無い */
+int memory_usable(uint32_t base, uint32_t length);
 
 /* ページ管理定数 */
 #define PAGE_SIZE               4096

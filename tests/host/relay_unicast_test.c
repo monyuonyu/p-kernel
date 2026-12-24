@@ -57,6 +57,11 @@ int pkernel_default_node_id(void) { return 3; }
  * Without it the four links stop linking (CI 44838481621, UMP x86_64). */
 int pk_node_wide_id(void) { return 0; }
 unsigned int net_my_ip;
+#ifdef RU_TCP                      /* the shared nonce counter of net_relay.c */
+static u64 ru_nonce = 1;
+unsigned long long net_relay_nonce(void) { return ru_nonce++; }
+void net_relay_nonce_start(int clock) { (void)clock; }
+#endif
 
 static int fails;
 static int relay_fd;                /* UDP: the socket; TCP: the accepted stream */

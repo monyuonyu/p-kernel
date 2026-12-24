@@ -30,6 +30,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -58,16 +59,16 @@ class GalaxyActivity : AppCompatActivity() {
      * spawn a new thread on every error/retry). */
     @Volatile private var probing = false
 
-    private var galaxyPort = DEFAULT_PORT
+    @Volatile private var galaxyPort = DEFAULT_PORT
     private var nodeId = 1
+    private var freshLoad = false   // showGalaxy() asked for the page; not finished yet
     private var showIntro = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        nodeId = intent.getIntExtra(EXTRA_NODE_ID, 1).coerceIn(1, 255)
-        galaxyPort = BASE_PORT + (nodeId - 1)
+        followNodeId()
         showIntro = intent.getBooleanExtra(EXTRA_SHOW_INTRO, false)
 
         val root = FrameLayout(this)
@@ -78,6 +79,7 @@ class GalaxyActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE   // always the live page
             settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = WebChromeClient()       // without it confirm() and prompt() answer "no" unseen
             webViewClient = resilientClient()          // keep nav in-app + never show the raw error page
         }
         /* The waiting screen speaks human, not kernel (UX constitution):
@@ -154,6 +156,20 @@ class GalaxyActivity : AppCompatActivity() {
         })
 
         startProbe()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        followNodeId()   // the engineer page above us may have saved a new id
+    }
+
+    /** The saved id wins over the intent's: the intent keeps the id of the day
+     *  this page was opened, also when the page is rebuilt after a restart. */
+    private fun followNodeId() {
+        nodeId = getSharedPreferences("ump", MODE_PRIVATE)
+            .getInt(PKernelService.EXTRA_NODE_ID, intent.getIntExtra(EXTRA_NODE_ID, 1))
+            .coerceIn(1, 255)
+        galaxyPort = BASE_PORT + (nodeId - 1)
     }
 
     /**
@@ -283,6 +299,7 @@ class GalaxyActivity : AppCompatActivity() {
         } catch (_: Exception) { "" }
         val url = "http://127.0.0.1:$galaxyPort/" + (if (showIntro) "?intro=1" else "") +
             (if (pass.length == 64) "#t=$pass" else "")
+        freshLoad = true
         web.loadUrl(url)
         web.visibility = View.VISIBLE
         splashBox.visibility = View.GONE
@@ -389,6 +406,14 @@ class GalaxyActivity : AppCompatActivity() {
             splashBox.visibility = View.VISIBLE
             loaded = false
             startProbe()                         // reload automatically when the node is back
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            // Back must not walk to the about:blank of an earlier failure.
+            if (freshLoad && loaded && url != "about:blank") {
+                freshLoad = false
+                view.clearHistory()
+            }
         }
     }
 

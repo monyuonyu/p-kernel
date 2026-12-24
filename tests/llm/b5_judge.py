@@ -80,6 +80,14 @@ def judge(plain, keep, reset, rnd, seeds):
     return ok1 and ok2 and ok3 and ncok, out
 
 
+def verdict(ok, seeds):
+    """(word, rc). Seeds other than the 8 judgement ones are a look: never ALL GREEN
+    (test-holes H13, as b5_step7_check.py)"""
+    if sorted(seeds) != SEEDS:
+        return 'PARTIAL (not the %d judgement seeds: a reading, not the judgement)' % len(SEEDS), 1
+    return ('ALL GREEN', 0) if ok else ('RED', 1)
+
+
 def selftest():
     def row(c, tc, a=1.8, b=1.9, ta=2.5, tb=2.6):
         return {'a': a, 'b': b, 'ta': ta, 'tb': tb, 'c': c, 'tc': tc}
@@ -103,6 +111,11 @@ def selftest():
     fails = 0
     for name, p, k, r, n, want in cases:
         got = judge(p, k, r, n, S)[0]
+        print('  %s  %s' % ('PASS' if got == want else 'FAIL', name))
+        fails += got != want
+    for name, ok, seeds, want in (('the judgement seeds', True, S, 0), ('7 seeds are PARTIAL', True, S[:7], 1),
+                                  ('8 seeds, one swapped', True, S[:7] + [4], 1), ('red stays red', False, S, 1)):
+        got = verdict(ok, seeds)[1]
         print('  %s  %s' % ('PASS' if got == want else 'FAIL', name))
         fails += got != want
     line = '[b5] seed 43 parents both A 1.8000 B 1.9000 TEST A 2.5000 B 2.6000 child both 0.3000 TEST 1.6000 rounds 16 same 1 peer plain\n'
@@ -139,8 +152,9 @@ def main():
     keep = {s: read_keep('%s/keep-%d.log' % (w, s)) for s in seeds}
     ok, lines = judge(plain, keep, reset, rnd, seeds)
     print('\n'.join(lines))
-    print('[b5] %s' % ('ALL GREEN' if ok else 'RED'))
-    return 0 if ok else 1
+    word, rc = verdict(ok, seeds)
+    print('[b5] %s' % word)
+    return rc
 
 
 if __name__ == '__main__':

@@ -113,6 +113,14 @@ wait_for() {  # <file> <pattern> <secs>
     done
     return 1
 }
+c_alive() {  # is C (internal id 2) ALIVE in A's SWIM view NOW? up to ~60s
+    local n
+    for _ in $(seq 1 30); do
+        n=$(wc -l < "$L1"); printf 'nodes\n' >&3; sleep 2
+        tail -n "+$((n + 1))" "$L1" | grep -aqE '^ +2 +ALIVE' && return 0
+    done
+    return 1
+}
 
 echo "==========================================================="
 echo " LM-7 — the shared mind: teach@A -> answer@B (Path E, region-scoped)"
@@ -128,7 +136,8 @@ exec 3<>"$WORK/fA" 4<>"$WORK/fB" 5<>"$WORK/fC"
 # wait for the mind_net task to be polling on B (and C). Widen 30s -> 60s: on a
 # busy runner the per-node boot + task spin-up can lag past 30s.
 wait_for "$L2" 'mind_net_task up' 60 || bad "B's mind_net_task never started"
-wait_for "$L3" 'mind_net_task up' 60 || true
+# C's silence is the negative half of tag 3: it only counts if C is there to hear.
+wait_for "$L3" 'mind_net_task up' 60 || bad "C's mind_net_task never started"
 
 # wait until A sees B in its REGION (RTT measured <= REGION_TAU_MS). Region
 # formation needs a SWIM probe round; poll the `region` verb until size>=2.
@@ -151,11 +160,10 @@ A_HANDLE=""
 if command -v curl >/dev/null 2>&1; then
     GPORT=$(grep -aoE 'galaxy\] listening on [0-9.]+:[0-9]+' "$L1" | grep -aoE '[0-9]+$' | head -1)
     if [ -n "$GPORT" ]; then
-        MID=$(curl -s "http://127.0.0.1:$GPORT/manifesto" 2>/dev/null >/dev/null; \
-              curl -s "http://127.0.0.1:$GPORT/manifesto.json" 2>/dev/null \
-              | grep -aoE '"id":"[0-9a-f]+"' | head -1 | grep -aoE '[0-9a-f]+')
+        MID=$(curl -s -D - -o /dev/null --max-time 5 "http://127.0.0.1:$GPORT/manifesto" 2>/dev/null \
+              | grep -i 'X-Manifesto-Id' | tr -d '\r' | awk '{print $2}')
         if [ -n "$MID" ]; then
-            curl -s -X POST "http://127.0.0.1:$GPORT/profile" \
+            curl -sf -X POST "http://127.0.0.1:$GPORT/profile" \
                  -H "X-Galaxy-Token: $(cat "$WORK/dA/galaxy.token" 2>/dev/null)" \
                  -d "ack=1&mid=$MID&handle=alice" >/dev/null 2>&1 \
                  && A_HANDLE="alice" && log "declared handle 'alice' on A (named teacher)"
@@ -180,6 +188,7 @@ fi
 # ---------------------------------------------------------------------------
 echo
 echo "--- [shared-arrival]: teach k=$KSTAR v=$VSTAR on A; B receives via mind/teach ---"
+c_alive || bad "C is not ALIVE in A's view before the teach (its silence would prove nothing)"
 TEACH_T=$(date +%s)
 send 1 "mind teach $KWORD $VWORD"     # LM-8: REAL WORDS (= token ids 2,3)
 # LM-9 (living-mind Part X): A's FIRST teach lazily pretrains the WIDENED
@@ -299,8 +308,10 @@ else
     bad "B's mind ask did not name the teacher"; GROUNDED=0
 fi
 # (b) the NEGATIVE half: C, OUTSIDE the region, never received the fact.
-send 3 "mind ask $KSTAR"; sleep 3
-if grep -aqE '\[shared-arrival\] PASS|remote teach arrived' "$L3"; then
+send 3 "mind ask $KWORD"; wait_for "$L3" "ask \"$KWORD\"" 120 || true
+if ! c_alive; then
+    bad "C is not ALIVE in A's view after the teach — its silence proves nothing"; GROUNDED=0
+elif grep -aqE '\[shared-arrival\] PASS|remote teach arrived' "$L3"; then
     bad "C (out of region) RECEIVED the fact — region scope leaked!"; GROUNDED=0
 else
     ok "C never received the fact (no arrival on C — region scope held)"

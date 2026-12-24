@@ -38,6 +38,9 @@
 #define TWF_ANDW     0x00   /* wait until ALL bits set  */
 #define TWF_ORW      0x01   /* wait until ANY bit set   */
 
+/* Error code of a wait that timed out, as the kernel returns it */
+#define E_TMOUT      (-50)
+
 /* Timeout values */
 #define TMO_FEVR     (-1)   /* wait forever              */
 #define TMO_POL      (0)    /* poll (no wait)            */
@@ -411,9 +414,7 @@ static inline int sys_dtr_wait(int slot, int timeout_ms)
     { return __sc(0x241, slot, timeout_ms, 0); }
 
 /* センサー値を packed int に変換するヘルパー */
-#define DTR_SENSOR_PACK(t,h,p,l) \
-    (((int)(signed char)(t)<<24) | ((int)(signed char)(h)<<16) | \
-     ((int)(signed char)(p)<<8)  |  (int)(signed char)(l))
+#define DTR_SENSOR_PACK(t,h,p,l) SYS_SENSOR_PACK(t,h,p,l)
 
 /* ================================================================= */
 /* Network API (UDP)                                                  */
@@ -430,7 +431,8 @@ static inline int sys_udp_send(PK_SYS_UDP_SEND *pk)
     { return __sc(0x201, (int)(long)pk, 0, 0); }
 
 /* Receive a UDP datagram (fills pk->src_ip, src_port, data_len).
- * Returns received byte count, or negative error (-50 = timeout).  */
+ * Returns received byte count, or negative error (E_TMOUT).
+ * A socket keeps 8 unread datagrams, oldest first; more are dropped.  */
 static inline int sys_udp_recv(PK_SYS_UDP_RECV *pk)
     { return __sc(0x202, (int)(long)pk, 0, 0); }
 
@@ -646,9 +648,12 @@ static inline int tk_del_mpl(int mplid)
     { return __sc(0x161, mplid, 0, 0); }
 
 /* Allocate a block of blksz bytes.
- * Returns block pointer (non-NULL) or NULL/negative on error or timeout. */
+ * Returns block pointer (non-NULL) or NULL on error or timeout. */
 static inline void *tk_get_mpl(int mplid, int blksz, int tmout_ms)
-    { return (void *)(long)__sc(0x162, mplid, blksz, tmout_ms); }
+{
+    int r = __sc(0x162, mplid, blksz, tmout_ms);
+    return (r < 0) ? (void *)0 : (void *)(long)r;   /* error code -> NULL */
+}
 
 /* Release an allocated block back to the pool. */
 static inline int tk_rel_mpl(int mplid, void *blk)
@@ -681,7 +686,10 @@ static inline int tk_del_mpf(int mpfid)
 /* Allocate one fixed-size block. tmout_ms: -1=forever, 0=poll.
  * Returns block pointer or NULL on error/timeout. */
 static inline void *tk_get_mpf(int mpfid, int tmout_ms)
-    { return (void *)(long)__sc(0x16A, mpfid, tmout_ms, 0); }
+{
+    int r = __sc(0x16A, mpfid, tmout_ms, 0);
+    return (r < 0) ? (void *)0 : (void *)(long)r;   /* error code -> NULL */
+}
 
 /* Release a fixed block back to the pool. */
 static inline int tk_rel_mpf(int mpfid, void *blf)
@@ -698,7 +706,7 @@ static inline int tk_rel_mpf(int mpfid, void *blf)
 
 typedef struct {
     unsigned int  cycatr;     /* TA_CYC_STA and/or TA_CYC_PHS            */
-    void        (*cychdr)(void); /* handler function (must not block)     */
+    void        (*cychdr)(void); /* runs in ring 3 as a task of priority 1; a run still going on when the next one is due drops that one */
     int           cyctim_ms;  /* cycle interval in ms (must be > 0)      */
     int           cycphs_ms;  /* initial phase offset in ms              */
 } PK_CCYC;
@@ -732,7 +740,7 @@ static inline int tk_stp_cyc(int cycid)
 
 typedef struct {
     unsigned int  almatr;     /* 0 (no special attributes)               */
-    void        (*almhdr)(void); /* handler function (must not block)    */
+    void        (*almhdr)(void); /* runs in ring 3 as a task of priority 1 */
 } PK_CALM;
 
 /* Create alarm handler. Returns almid or -1. */
@@ -1024,7 +1032,7 @@ static inline int sys_ai_submit(int packed)
 /* Wait for a previously submitted AI job to complete.
  * handle = value returned by sys_ai_submit().
  * timeout_ms: -1 = forever, 0 = poll.
- * Returns class (0/1/2) on success, or -50 (E_TMOUT) on timeout.   */
+ * Returns class (0/1/2) on success, or E_TMOUT on timeout.   */
 static inline int sys_ai_wait(int handle, int timeout_ms)
     { return __sc(0x212, handle, timeout_ms, 0); }
 
