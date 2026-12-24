@@ -236,7 +236,7 @@ arch/common/include/vfs.h	124	d7d503f82174	2026-12-24	read	bug hunt; the fixes r
 arch/common/include/vital.h	48	7f66832c58f6	2026-12-23	read	bug hunt, part 01
 arch/common/include/world.h	275	96f2692c8cb9	2026-12-23	read	bug hunt, part 01
 arch/common/interocept.c	398	8bc424b6b008	2026-12-24	read	bug hunt; the fixes re-read by a second reader
-arch/common/kdds.c	1770	b035cd41b748	2026-12-24	read	bug hunt; last small fixes, each red then green
+arch/common/kdds.c	1776	932763957f9a	2026-12-24	read	bug hunt; open/close region fixed
 arch/common/kloader_task.c	511	32de37412bb9	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
 arch/common/llm/cradle.c	901	93ed41fd1d93	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 arch/common/llm/dev_capacity.c	236	6a44e90738f4	2026-12-23	read	bug hunt, part 01
@@ -1172,7 +1172,7 @@ tests/host/ark_rec_unit_test.c	184	2e00a15b5b53	2026-12-24	read	bug hunt; leftov
 tests/host/ark_reshare_test.c	165	e7296a2e7237	2026-12-23	read	bug hunt, part 25
 tests/host/ark_shamir_test.c	168	b65a672e100c	2026-12-23	read	bug hunt, part 25
 tests/host/arkfs_fault_test.c	275	2a394361918d	2026-12-24	read	bug hunt; leftovers fixed, product diff read by a second reader
-tests/host/cell_unit_test.c	331	5da476fe944f	2026-12-24	read	bug hunt; the fixes re-read by a second reader
+tests/host/cell_unit_test.c	339	434452019d57	2026-12-24	read	bug hunt; open/close region fixed
 tests/host/cradle_net_test.c	155	c5c5507ed825	2026-12-24	read	bug hunt; the fixes re-read by a second reader
 tests/host/dns_e1_test.c	195	99bc85c502e5	2026-12-23	read	bug hunt, part 25
 tests/host/ed25519_ubsan.c	37	8677db3a08c3	2026-12-23	read	bug hunt, part 25
