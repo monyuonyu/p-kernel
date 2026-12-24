@@ -5517,6 +5517,20 @@ jobs:
       # live arms K5 K6 K6w on made-up records (the live run, 96 nodes, is not in CI)
       - name: "[n5kf-self] N5-KDDS-WIDE fix judge (K5 K6 K6w, the coordinator kept out of K5; K8 K9 of the wide gateways)"
         run: python3 tests/host/n5kf_check.py --self-test
+      # inbox #62-2: an accuracy the swarm demo could not read is not "untrained"
+      # (its own lt() and act 3/4 checks; nc = the old lt()). Seconds.
+      - name: "[demo-lt] run_swarm_demo.sh does not take an unread accuracy for a low one"
+        run: |
+          timeout 60 tests/host/run_swarm_demo_lt.sh | tee demo_lt.log
+          grep -aF '[demo-lt] ALL PASS' demo_lt.log
+          timeout 60 tests/host/run_swarm_demo_lt.sh nc | tee demo_lt_nc.log || true
+          grep -aF "[demo-lt] RED  lt ''" demo_lt_nc.log
+      # inbox #62-3: `mind teach` that reached nobody says so. Two builds, the
+      # falsifier (the line as before) inside the script. ~3 min.
+      - name: "[teach-fanout] mind teach with fanout 0 says that nobody has it yet"
+        run: |
+          timeout 600 tests/host/run_teach_fanout.sh | tee teach_fanout.log
+          grep -aF '[teach-fanout] ALL PASS' teach_fanout.log
 
   distributed-samples-localhost:
     # 2026-09-24: none of the 26 samples/11_distributed/run_*.sh scripts (nor
