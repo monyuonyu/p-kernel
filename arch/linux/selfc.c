@@ -1226,10 +1226,13 @@ static void selfc_eval_hist(void)
 /* provenance, the germ is still the runtime boundary).                  */
 /* ------------------------------------------------------------------ */
 
-/* build "unitsig/<name>" from the short name. */
+/* build "unitsig/<name>" from the short name; a name over 8 characters does not fit
+ * behind it (PFS_NAME_MAX) and was cut, so that two units shared one record: it is
+ * "usig/<name>". */
 static INT selfc_unitsig_ref(const char *name, char *out, INT max)
 {
-    INT i = 0; const char *pfx = "unitsig/";
+    INT i = 0, n = 0; while (name[n]) n++;
+    const char *pfx = n > PFS_NAME_MAX - 8 ? "usig/" : "unitsig/";
     for (INT k = 0; pfx[k] && i < max - 1; k++) out[i++] = pfx[k];
     for (INT k = 0; name[k] && i < max - 1; k++) out[i++] = name[k];
     out[i] = '\0';
@@ -1275,7 +1278,13 @@ static int selfc_signed_accept(const char *name, U4 seq)
     char sref[PFS_NAME_MAX + 1];
     INT  sl = selfc_unitsig_ref(name, sref, sizeof sref);
     SIGN_MANIFEST m;
-    if (pfs_dag_read((const UB *)sref, (UW)sl, &m, (UW)sizeof m) != (INT)sizeof m)
+    INT  got = pfs_dag_read((const UB *)sref, (UW)sl, &m, (UW)sizeof m);
+    if (got != (INT)sizeof m && sref[1] == 's') {     /* an older version wrote the cut name */
+        char o[PFS_NAME_MAX + 1] = "unitsig/";
+        for (INT k = 0; k < 8; k++) o[8 + k] = name[k];
+        got = pfs_dag_read((const UB *)o, PFS_NAME_MAX, &m, (UW)sizeof m);
+    }
+    if (got != (INT)sizeof m)
         return 0;                                     /* unsigned -> refuse */
     /* sign_manifest_verify ANDs: id matches actual bytes + sig valid + signer
      * adopted. fail-closed. (artifact_ver is informational here; the binding

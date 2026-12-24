@@ -20,6 +20,7 @@
 #      from version 1, at most 64 back)
 #   n2 a name longer than 11 characters is refused (it was cut: two units with
 #      the same first 11 characters shared one source)
+#   n4 two units whose names begin with the same 8 characters have a signature each
 #   n3 a line longer than the shell's buffer is not run, nor is its rest
 #   u1 a version marked BAD before `net` is still BAD after a restart with `net`
 #
@@ -159,6 +160,13 @@ part_names() {
     v=$(out | grep -ac "ADOPTED 'abcdefghijkX'")
     ok=0; [ "$i" = 2 ] && [ "$v" = 0 ] && out | grep -aq "ADOPTED 'abcdefghijk' version 1 " && ok=1
     verdict n2-long-name "$ok" "refused $i of 2, adopted under the long name $v"
+    for i in 1 2; do
+        say "selfc save abcdefgh$i long"; say "selfc adopt abcdefgh$i"; say "selfc sign abcdefgh$i"
+    done
+    waitre 'signed unit manifest .* published' 15 2
+    v=$(out | grep -aoE "signed unit manifest '[^']*' published" | sort -u | wc -l)
+    ok=0; [ "$v" = 2 ] && ok=1
+    verdict n4-sign-names "$ok" "names of the signature records of two units: $v (want 2)"
     # 8 + 119 characters fill the buffer; the rest was the next command
     say "pfs put $(printf 'x%.0s' $(seq 119))exit"; sleep 1
     say "pfs put $(printf 'y%.0s' $(seq 119))"; sleep 1
@@ -189,5 +197,5 @@ if grep -aq 'no libtcc' "$LOGDIR/proc-deaths.log"; then
     echo "[selfc-proc] SKIP (this build has no libtcc)"; exit 0
 fi
 n=$(cat "$WORK"/r-* | grep -ac '^\[selfc-proc\] .* PASS')
-if [ "$n" = 10 ]; then echo "[selfc-proc] ALL PASS"; exit 0; fi
-echo "[selfc-proc] FAIL ($n of 10)"; exit 1
+if [ "$n" = 11 ]; then echo "[selfc-proc] ALL PASS"; exit 0; fi
+echo "[selfc-proc] FAIL ($n of 11)"; exit 1
