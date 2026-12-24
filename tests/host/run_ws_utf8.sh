@@ -14,9 +14,9 @@ W="$(mktemp -d /tmp/wsutf8.XXXXXX)"
 trap 'rm -rf "$W"' EXIT
 mkdir "$W/plain" "$W/nc-raw" "$W/nc-no3"
 G="$ROOT/arch/common/galaxy.c"
-A='(c & 0xF0) == 0xE0 ? 3'
+A='c < 0xF0 ? 3 : 4'
 [ "$(grep -cF "$A" "$G")" = 1 ] || { echo "[ws-utf8] RED (the anchor of nc-no3 is not there once)"; exit 1; }
-sed 's/(c & 0xF0) == 0xE0 ? 3/(c \& 0xF0) == 0xE0 ? 0/' "$G" > "$W/no3.c"
+sed 's/c < 0xF0 ? 3 : 4/c < 0xF0 ? 0 : 4/' "$G" > "$W/no3.c"
 python3 "$HERE/ws_utf8_check.py" "$G" "$W/plain" > "$W/plain.out" 2>&1 &
 python3 "$HERE/ws_utf8_check.py" "$G" "$W/nc-raw" -DGX_NC_RAW_UTF8 > "$W/nc-raw.out" 2>&1 &
 python3 "$HERE/ws_utf8_check.py" "$W/no3.c" "$W/nc-no3" > "$W/nc-no3.out" 2>&1 &
