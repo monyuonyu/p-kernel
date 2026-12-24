@@ -1762,8 +1762,8 @@ static void iso_userptr_test(void)
 
     int ok = 1;
 
-    /* iso_kernel_sentinel links into LOW kernel BSS (≈0x18A000, below
-     * USER_RA_LO) — a genuine kernel-range address, outside both user
+    /* iso_kernel_sentinel links into kernel BSS (at or above USER_RA_HI,
+     * see linker.ld) — a genuine kernel-range address, outside both user
      * regions, that we own and may safely poison/verify.  The valid-user
      * buffer uses Region B (0x08000000+), which is entirely ABOVE all
      * kernel data and the kernel heap (SYSTEMAREA_END=0x04000000) — free

@@ -48,8 +48,8 @@ echo "[build] boot/x86 (default kernel) ..."
 ( cd "$BOOT" && make all disk ) > "$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log"; echo "[kload-leak] build FAILED"; exit 2; }
 
 sym() { "$NM" "$BOOT/bootloader.bin" | awk -v s="$1" '$3==s {print "0x"$1}'; }
-SK="$(sym node_sk)"; PK="$(sym node_pk)"; HAVE="$(sym node_have_key)"; KEND="$(sym __bss_start)"
-[ -n "$SK" ] && [ -n "$PK" ] && [ -n "$HAVE" ] && [ -n "$KEND" ] || { echo "[kload-leak] symbols missing (node_sk=$SK node_have_key=$HAVE __bss_start=$KEND)"; exit 2; }
+SK="$(sym node_sk)"; PK="$(sym node_pk)"; HAVE="$(sym node_have_key)"; KEND="$(sym __image_end)"
+[ -n "$SK" ] && [ -n "$PK" ] && [ -n "$HAVE" ] && [ -n "$KEND" ] || { echo "[kload-leak] symbols missing (node_sk=$SK node_have_key=$HAVE __image_end=$KEND)"; exit 2; }
 SK_OFF=$(( SK - 0x100000 )); PK_OFF=$(( PK - 0x100000 )); HAVE_OFF=$(( HAVE - 0x100000 ))
 echo "[kload-leak] node_sk=$SK node_have_key=$HAVE pushed range 0x100000..$KEND"
 KEYARGS="$SK_OFF 64 $HAVE_OFF $PK_OFF"
