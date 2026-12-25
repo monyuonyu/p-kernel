@@ -5,10 +5,9 @@
 #   plain             L0-L4 PASS
 #   SFS_NC_PEER_WINS  what arrives wins: L1 FAIL
 #   SFS_NC_NO_GONE    a dropped mark is forgotten: L4 FAIL
-#   SFS_NC_BURST      an answer is sent without a pause, more than the peer's card holds: L4 FAIL
-# The four kernels are built one after the other, then run two at a time (L3 is about time), each on its own
+# The three kernels are built one after the other, then run two at a time (L3 is about time), each on its own
 # ports (SL_PORT, +100, ...). Output: "[sfs-live] <build> <case> PASS|FAIL", then ALL PASS
-# or RED. ~10 min.
+# or RED. ~8 min.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -16,7 +15,7 @@ PORT="${SL_PORT:-24700}"
 WORK="$(mktemp -d /tmp/sfl.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 red=0
-M="plain SFS_NC_PEER_WINS SFS_NC_NO_GONE SFS_NC_BURST"
+M="plain SFS_NC_PEER_WINS SFS_NC_NO_GONE"
 for m in $M; do
     f=""; [ "$m" = plain ] || f="-D$m"
     make -C "$ROOT/boot/x86" clean >/dev/null 2>&1
@@ -35,7 +34,6 @@ wait
 one plain            $((PORT+200)) "L4" &
 one SFS_NC_NO_GONE   $((PORT+300)) "L4" &
 wait
-one SFS_NC_BURST     $((PORT+400)) "L4"
 for m in $M; do
     cat "$WORK/$m"-*.out > "$WORK/$m.out" 2>/dev/null
     sed "s/^/[sfs-live] $m /" "$WORK/$m.out"

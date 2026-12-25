@@ -569,14 +569,13 @@ static BOOL bury(SFS_ENT *e, UW ver)
 /* 単一ノードへパケット送信                                            */
 /* ------------------------------------------------------------------ */
 
-/* 続けて送ると、受け側の網の枠 (ベア x86 は 16 KB = 23 個) があふれ、応答の終わりが毎回
- * 届かない。8 個ごとに休む。送るのはシェルと sfs_boot_task だけなので、眠ってよい */
+/* 満杯の表の応答は 98 個・約 68 KB、受け側の網の枠は 16 KB (ベア x86)。用心に 8 個ごとに
+ * 休む (QEMU では、休まなくても失われるのは見ていない)。送るのはシェルと sfs_boot_task
+ * だけなので、眠ってよい */
 static void pace(void)
 {
-#if !defined(SFS_NC_BURST)           /* falsifier: [sfs-live] L4 */
     static UB n;
     if (++n % 8 == 0) tk_dly_tsk(20);
-#endif
 }
 
 static void send_pkt_to(pk_node_t node_id, const SFS_PKT *pkt, UH len)
