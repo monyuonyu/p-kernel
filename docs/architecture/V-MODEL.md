@@ -141,7 +141,7 @@ Each design doc → its cert (CI job / self-test tag / live job). Rung status:
 | persistence.md | the ark that does not forget (durable layer) | `[persist-identity]` `[persist-mind]` `[persist-mind-stale]` | ✓ CLOSED |
 | genome.md | empty node germinates a full cell from gossip | `14_genome` (CI kill test) | ✓ CLOSED |
 | survival-fs.md | ARK FS: content-addressed durable backend | `ark-crash-fuzzer`; `23_durable`; `arkfs-audit.md` | ✓ CLOSED |
-| sfs-versions.md | /shared: a version decides which copy stays, the losing one goes to /shared/old, a deleted file does not come back | `[sfs-ver]` (`run_sfs_ver.sh`) | ◐ PARTIAL — host tests only, no live run on two nodes |
+| sfs-versions.md | /shared: a version decides which copy stays, the losing one goes to /shared/old, a deleted file does not come back | `[sfs-ver]` (`run_sfs_ver.sh`) | ◐ PARTIAL — host tests in CI; two nodes on QEMU by hand (`sfs_live.py`); no real disk |
 | relay-ha.md | multiple relays, central-less failover | `relay-tests` (6 scenarios), `[drpc-oob]` | ✓ CLOSED |
 | supernode-autopromote.md | measured-fitness supernode promotion (N-2d) | `connect-anywhere-certs`: autopromote | ✓ CLOSED |
 | conversational-teaching.md | a live teacher node educates the child over the wire | `[teach-arrival]` `[teach-live]` `[teach-consolidated]` | ✓ CLOSED (live) |

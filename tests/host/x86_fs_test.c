@@ -23,8 +23,8 @@ static UB  disk[DISK_SECT][512];
 static UW  disk_n = DISK_SECT;
 static INT fail_after = -1;             /* transfers until one fails, -1 = none does */
 static INT locked, unlocked_io;         /* the vfs.c lock */
-static INT sfs_locked;                  /* sfs.c has its own, taken outside it */
-static BOOL sfs_making;
+static INT sfs_locked[2];               /* sfs.c has its own two, taken outside it */
+static INT sfs_making;
 static BOOL need_lock;
 
 static INT io_bad(UW l, UW n)
@@ -50,9 +50,9 @@ INT ark_write_file(const char *p, const void *b, U4 n) { (void)p; (void)b; (void
 INT ark_read_file(const char *p, void *b, U4 n) { (void)p; (void)b; (void)n; return -1; }
 INT ark_readdir(const char *p, ARK_DIRENT *d, INT n) { (void)p; (void)d; (void)n; return -1; }
 INT ark_stat(const char *p, U4 *s, INT *d, U4 *v) { (void)p; (void)s; (void)d; (void)v; return -1; }
-ID  tk_cre_mtx(CONST T_CMTX *c) { (void)c; return sfs_making ? 2 : 1; }
-ER  tk_loc_mtx(ID i, TMO t) { INT *l = i == 2 ? &sfs_locked : &locked; (void)t; if (*l || locked) abort(); *l = 1; return E_OK; }
-ER  tk_unl_mtx(ID i) { *(i == 2 ? &sfs_locked : &locked) = 0; return E_OK; }
+ID  tk_cre_mtx(CONST T_CMTX *c) { (void)c; return sfs_making ? ++sfs_making : 1; }
+ER  tk_loc_mtx(ID i, TMO t) { INT *l = i > 1 ? &sfs_locked[i - 2] : &locked; (void)t; if (*l || locked) abort(); *l = 1; return E_OK; }
+ER  tk_unl_mtx(ID i) { *(i > 1 ? &sfs_locked[i - 2] : &locked) = 0; return E_OK; }
 ER  tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
 ER  tk_def_ssy(ID i, CONST T_DSSY *d) { (void)i; (void)d; return E_OK; }
 INT tm_putstring(const UB *s) { (void)s; return 0; }
@@ -333,7 +333,7 @@ INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
 ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = 5; return E_OK; }
 void tk_ext_tsk(void) {}
 void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
-static void sfs_up(void) { need_lock = FALSE; if (vfs_init() < 0) abort(); need_lock = TRUE; sfs_making = TRUE; sfs_init(); sfs_making = FALSE; }
+static void sfs_up(void) { need_lock = FALSE; if (vfs_init() < 0) abort(); need_lock = TRUE; sfs_making = 1; sfs_init(); sfs_making = 0; }
 /* node 1 sends a file (s) or a delete mark (s NULL) */
 static void from1(const char *path, const char *s, UW ver, UW base)
 {
@@ -365,12 +365,12 @@ static void t_sfs(void)
     for (int i = 0; i < 40; i++) { from1(F, i & 1 ? big : "theirs", 7 + i, sum_of(i & 1 ? "theirs" : big)); if (i == 1) u = used(); }
     T(is(F, big)); T(used() == u); T(count("/shared/old") == 1);
     from1(F, NULL, 90, sum_of(big)); T(!is(F, big));
-    sfs_up();                                       /* a reboot: the mark is still there */
+    sfs_work(); sfs_up();                           /* the task saves the table; a reboot: the mark is still there */
     from1(F, "theirs", 80, 0); T(!is(F, "theirs"));
     from1(F, "again", 91, 0);  T(is(F, "again"));
     put(F, "mine again"); disk_n = 0;               /* the disk fails: nothing is taken, nothing crashes */
     from1(F, "theirs", 200, 0); disk_n = DISK_SECT; T(is(F, "mine again"));
-    T(unlocked_io == 0); T(locked == 0 && sfs_locked == 0);
+    T(unlocked_io == 0); T(locked == 0 && !sfs_locked[0] && !sfs_locked[1]);
 }
 
 static const struct { const char *name; void (*fn)(void); } cases[] = {

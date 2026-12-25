@@ -69,7 +69,7 @@ IMPORT void shell_task(INT stacd, void *exinf);
 #define PMESH_PRIORITY      7
 #define PMESH_STACK         2048
 #define SFS_PRIORITY        8
-#define SFS_STACK           6144   /* 版の表を保存する (vfs_rename) */
+#define SFS_STACK           6144   /* 版の表の保存と同期の応答 (vfs_rename) */
 #define RAFT_PRIORITY       5
 #define RAFT_STACK          2048
 #define MOE_PRIORITY        8

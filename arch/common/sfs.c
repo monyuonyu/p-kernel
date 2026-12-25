@@ -100,10 +100,11 @@ static struct {
     UW      check;           /* ここまでの和 */
 } sfs_tab;
 static BOOL sfs_tab_ok;      /* 読んだか、新しく作った */
-static ID   sfs_mtx;
+static ID   sfs_mtx, flush_mtx;   /* flush_mtx は外側: 表を書く人は 1 人 */
 
 /* 自分が頼んだ同期: 誰に、いくつ片付いたか */
-static struct { pk_node_t from; UW done; } sfs_sync;
+/* reply・rest: sfs_boot_task への頼み (相手ごと)。dirty: 表がディスクと違う */
+static struct { pk_node_t from; UW done; UB dirty; UB reply[DNODE_MAX], rest[DNODE_MAX]; } sfs_sync;
 
 static void sfs_lock(void)   { if (sfs_mtx > 0) tk_loc_mtx(sfs_mtx, TMO_FEVR); }
 static void sfs_unlock(void) { if (sfs_mtx > 0) tk_unl_mtx(sfs_mtx); }
@@ -132,7 +133,8 @@ void sfs_init(void)
     sfs_tab_ok = FALSE;
     if (sfs_mtx <= 0) {
         T_CMTX cm = { .exinf = NULL, .mtxatr = TA_INHERIT, .ceilpri = 0 };
-        sfs_mtx = tk_cre_mtx(&cm);
+        sfs_mtx   = tk_cre_mtx(&cm);
+        flush_mtx = tk_cre_mtx(&cm);
     }
 
     pmesh_bind(SFS_PORT, sfs_rx);
@@ -197,19 +199,37 @@ static UW sf_fnv(UW h, const void *p, UW n)
 #define FNV0 2166136261UL
 static UW sf_sum(const void *p, UW n) { UW h = sf_fnv(FNV0, p, n); return h ? h : 1; }
 
-static void tab_save(void)
+/* 表が変わった。net_task は書かない: 表の保存 (9 KB) は遅いディスクで数百 ms かかり、
+ * 続けて受け取る間 SWIM の返事が止まって、相手に落ちたと言われる。書くのは tab_flush
+ * (sfs_boot_task と、手元で書いた・消したシェル)。書く前に止まっても失う物は無い:
+ * 中身の同じ版どうしは judge が合わせ、印は相手が持っている。 */
+static void tab_save(void) { sfs_sync.dirty = 1; }
+
+static void tab_flush(void)
 {
-#if !defined(SFS_NC_MARK_RAM)      /* falsifier: [sfs-ver] v1 v3 v5 v13 (前の形: 再起動で忘れる) */
-    sfs_tab.check = sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab));
-    vfs_mkdir(SFS_ROOT);
-    INT fd = vfs_create(SFS_VERS_TMP);
-    BOOL ok = FALSE;
-    if (fd >= 0) {
-        ok = vfs_write(fd, &sfs_tab, sizeof(sfs_tab)) == (INT)sizeof(sfs_tab);
-        vfs_close(fd);
-        ok = ok && vfs_rename(SFS_VERS_TMP, SFS_VERS) == 0;
+#if !defined(SFS_NC_MARK_RAM)        /* falsifier: [sfs-ver] v1 v3 v5 v13 (前の形: 再起動で忘れる) */
+    static UB copy[sizeof(sfs_tab)];               /* flush_mtx の中だけ */
+    if (flush_mtx > 0) tk_loc_mtx(flush_mtx, TMO_FEVR);
+    sfs_lock();
+    BOOL go = sfs_sync.dirty && sfs_tab_ok;
+    sfs_sync.dirty = 0;
+    if (go) {
+        sfs_tab.check = sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab));
+        sf_memcpy(copy, &sfs_tab, (INT)sizeof(copy));
     }
-    if (!ok) { sfs_stats.errors++; sf_puts("[sfs] version table not saved\r\n"); }
+    sfs_unlock();
+    if (go) {
+        vfs_mkdir(SFS_ROOT);
+        INT fd = vfs_create(SFS_VERS_TMP);
+        BOOL ok = FALSE;
+        if (fd >= 0) {
+            ok = vfs_write(fd, copy, sizeof(copy)) == (INT)sizeof(copy);
+            vfs_close(fd);
+            ok = ok && vfs_rename(SFS_VERS_TMP, SFS_VERS) == 0;
+        }
+        if (!ok) { sfs_stats.errors++; sf_puts("[sfs] version table not saved\r\n"); }
+    }
+    if (flush_mtx > 0) tk_unl_mtx(flush_mtx);
 #endif
 }
 
@@ -464,6 +484,7 @@ void sfs_push(const char *path)
     if (ok) e = *ent_find(path);
     tab = sfs_tab.tab;
     sfs_unlock();
+    tab_flush();
     if (!ok || drpc_my_node == 0xFF) return;
 
     send_ent(PK_NODE_NONE, &e, tab, 0);
@@ -496,6 +517,7 @@ void sfs_delete(const char *path)
     }
     tab = sfs_tab.tab;
     sfs_unlock();
+    tab_flush();
     if (!e || drpc_my_node == 0xFF) return;
 
     send_ent(PK_NODE_NONE, &m, tab, 0);
@@ -544,6 +566,13 @@ void sfs_boot_sync(void)
     if (!sent) sf_puts("[sfs] sync request: no peer reachable\r\n");
 }
 
+/* sfs_boot_task の待ち。その間、net_task が残した仕事をする */
+static void sfs_work(void);
+static void rest(W ms)
+{
+    for (; ms > 0; ms -= 250) { sfs_work(); tk_dly_tsk(250); }
+}
+
 /* 見えているピアに 1 台ずつ頼む (受信は同時に 1 ファイルなので、全員に同時に
  * 頼むと応答が混ざる) */
 static BOOL sync_each(void)
@@ -553,7 +582,7 @@ static BOOL sync_each(void)
         if ((UB)n == drpc_my_node || dnode_state((UB)n) != DNODE_ALIVE) continue;
         sync_request((UB)n);
         any = TRUE;
-        tk_dly_tsk(3000);
+        rest(3000);
     }
     return any;
 }
@@ -561,7 +590,7 @@ static BOOL sync_each(void)
 /* 起動直後は誰も ALIVE でなく、送っても経路が無い。最初のピアが見えるまで待つ */
 void sfs_first_sync(void)
 {
-    do tk_dly_tsk(1000); while (!sync_each());
+    do rest(1000); while (!sync_each());
 }
 
 void sfs_boot_task(INT stacd, void *exinf)
@@ -570,7 +599,7 @@ void sfs_boot_task(INT stacd, void *exinf)
 
     sfs_first_sync();
     for (;;) {
-        tk_dly_tsk(60 * 60 * 1000);
+        rest(60 * 60 * 1000);
         sfs_lock();
         tab_load();
         UW h = ++sfs_tab.hours;
@@ -584,13 +613,14 @@ void sfs_boot_task(INT stacd, void *exinf)
 /* sfs_rx — UDP 受信コールバック                                       */
 /* ------------------------------------------------------------------ */
 
-/* SYNC_REQ への応答: 表の全部と、最後に件数。エントリ表 (8 KB) は static:
- * 呼び元の net_task のスタックは 5 KB しかない。呼ぶのは sfs_rx = net_task だけ */
+/* SYNC_REQ への応答: 表の全部と、最後に件数。全部のファイルを読むので sfs_boot_task が
+ * 行う (エントリ表 8 KB は static)。錠は 1 件ずつ: 待つ net_task を長く止めない */
 static void sync_scan(void)
 {
     static VFS_DIRENT entries[32];
     sfs_lock();
     tab_load();
+    sfs_unlock();
     INT n = vfs_readdir(SFS_ROOT, entries, 32);
     for (INT e = 0; e < n; e++) {
         if (entries[e].is_dir) continue;
@@ -602,11 +632,19 @@ static void sync_scan(void)
         while (*root) fpath[pi++] = *root++;
         while (*nm && pi < SFS_PATH_MAX - 1) fpath[pi++] = *nm++;
         fpath[pi] = '\0';
-        if (!*nm && sfs_path_ok(fpath)) note_local(fpath, FALSE);
+        if (*nm || !sfs_path_ok(fpath)) continue;
+        sfs_lock();
+        note_local(fpath, FALSE);
+        sfs_unlock();
     }
     /* 表にあってディスクに無い物 */
-    for (INT i = 0; i < SFS_ENT_MAX; i++)
-        if (sfs_tab.e[i].used && !sfs_tab.e[i].dead && !sfs_tab.e[i].lost) note_local(sfs_tab.e[i].path, FALSE);
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        sfs_lock();
+        SFS_ENT *t = &sfs_tab.e[i];
+        if (t->used && !t->dead && !t->lost) note_local(t->path, FALSE);
+        sfs_unlock();
+    }
+    sfs_lock();
     marks_expire();
     sfs_unlock();
 }
@@ -628,7 +666,7 @@ static UW send_all(pk_node_t dst, UB in_sync)
     return cnt;
 }
 
-/* 別の関数: パケット (616 B) を、表の走査と保存の深いスタックの下に置かない */
+/* 別の関数: パケット (616 B) を、表の走査の深いスタックの下に置かない */
 static __attribute__((noinline)) void send_end(pk_node_t dst, UW tab, UW seq, UW cnt)
 {
     SFS_PKT end;
@@ -646,7 +684,9 @@ static __attribute__((noinline)) void send_end(pk_node_t dst, UW tab, UW seq, UW
 static void sync_reply(pk_node_t src_node)
 {
     sync_scan();
+    sfs_lock();
     UW tab = sfs_tab.tab, seq = sfs_tab.seq;   /* 送る前の番号: 途中で変わった物は含めない */
+    sfs_unlock();
     send_end(src_node, tab, seq, send_all(src_node, 1));
 
     sf_puts("[sfs] sync response sent to node ");
@@ -678,8 +718,17 @@ static void sync_end(pk_node_t src, const SFS_PKT *pkt)
     if (!mine) return;
     sf_puts(full ? "[sfs] in sync with node " : "[sfs] sync incomplete with node ");
     sf_putdec(src); sf_puts("\r\n");
-    sync_scan();
-    send_all(src, 0);                       /* 相手が持っていない物 */
+    if (src < DNODE_MAX) sfs_sync.rest[src] = 1;
+}
+
+/* sfs_boot_task がする仕事: 頼まれた応答、済んだ同期の相手が持っていない物、表の保存 */
+static void sfs_work(void)
+{
+    for (INT n = 0; n < DNODE_MAX; n++) {
+        if (sfs_sync.reply[n]) { sfs_sync.reply[n] = 0; sync_reply((pk_node_t)n); }
+        if (sfs_sync.rest[n])  { sfs_sync.rest[n] = 0; sync_scan(); send_all((pk_node_t)n, 0); }
+    }
+    if (sfs_sync.dirty) tab_flush();
 }
 
 /* 自分の方が新しい (e の写しを相手だけに)、または消した物だった (印を全員に) */
@@ -768,7 +817,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->src_node == drpc_my_node) return;   /* 自分からのエコー防止 */
     if (!vfs_ready) return;
 
-    if (pkt->type == SFS_SYNC_REQ) { sync_reply(src_node); return; }
+    if (pkt->type == SFS_SYNC_REQ) { if (src_node < DNODE_MAX) sfs_sync.reply[src_node] = 1; return; }
     if (pkt->type == SFS_SYNC_END) { sync_end(src_node, pkt); return; }
     if (!sfs_path_ok(pkt->path)) return;         /* 相手が送ってきたパス */
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """sfs_live.py <bootloader.bin> <workdir> <base port> — two bare x86 kernels in QEMU,
-each with its own FAT32 disk, on a hub of this process that can drop every frame.
+each with its own FAT32 disk of 200 transfers a second, on a hub of this process that can drop every frame.
 Which copy of a /shared file survives is judged case by case in run_sfs_ver.sh; this
 is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L0  a file written on one is on the other, and the other way round
   L1  cut; node 0 edits a file once, node 1 twice; joined again and synced: both have
       node 1's copy, and node 0's is in its /shared/old
   L2  cut; node 0 deletes a file and is restarted; joined again: the file is on neither
-Output: "L<n> PASS|FAIL (why)". ~2 min."""
+  L3  twelve files wait on node 0 and arrive in one sync within 20 s; neither node says
+      SUSPECT or DEAD meanwhile (net_task that writes the table per file takes 23 s)
+Output: "L<n> PASS|FAIL (why)". ~3 min."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
 
@@ -33,7 +35,7 @@ def pump(i):
 
 
 def boot(i, n):
-    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0" % (OUT, i),
+    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0,throttling.iops-total=200" % (OUT, i),
              "-netdev", "socket,id=n0,udp=127.0.0.1:%d,localaddr=127.0.0.1:%d" % (PORT + i, PORT + 20 + i),
              "-device", "rtl8139,netdev=n0,mac=52:54:00:00:00:%02x" % (i + 1)], "%s/n%d-%d.log" % (OUT, i, n))
     if vm.wait("p-kernel>", 60) < 0:
@@ -107,5 +109,20 @@ time.sleep(6); run(1, "sfs sync"); time.sleep(3)
 b0, b1 = cat(0, B), cat(1, B)
 res("L2", back and had == "copy-third" and b0 is None and b1 is None,
     "before the cut node 1 had %s; joined %s; now node 0 %s, node 1 %s" % (had, back, b0, b1))
+
+cut = True
+until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+for k in range(12):
+    run(0, "write /shared/f%d.txt copy-%d" % (k, k))
+cut = False
+back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+at, t0 = [len(v.out) for v in vm], time.time()
+run(1, "sfs sync")
+came = lambda: len(set(re.findall(r'received "/shared/(f\d+)', vm[1].out)))
+until(lambda: came() == 12, 20)
+took = time.time() - t0
+time.sleep(8)
+bad = [x for v, a in zip(vm, at) for x in re.findall(r"[^\r\n]*(?:SUSPECT|DEAD)[^\r\n]*", v.out[a:])]
+res("L3", back and came() == 12 and not bad, "joined %s; %d of 12 in %.0f s; %s" % (back, came(), took, bad[:3] or "no SUSPECT, no DEAD"))
 for v in vm:
     v.close()

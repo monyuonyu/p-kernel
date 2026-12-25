@@ -111,14 +111,23 @@ static struct { UB tab[sizeof sfs_tab]; UB rx[sizeof sfs_rx_state]; UB sync[size
 static void out(int n) { memcpy(st[n].tab, &sfs_tab, sizeof sfs_tab); memcpy(st[n].rx, &sfs_rx_state, sizeof sfs_rx_state); memcpy(st[n].sync, &sfs_sync, sizeof sfs_sync); st[n].ok = sfs_tab_ok; }
 static void in(int n)  { memcpy(&sfs_tab, st[n].tab, sizeof sfs_tab); memcpy(&sfs_rx_state, st[n].rx, sizeof sfs_rx_state); memcpy(&sfs_sync, st[n].sync, sizeof sfs_sync); sfs_tab_ok = st[n].ok; }
 static void sw(int n);
-static void days(int n, int d) { sw(n); tab_load(); sfs_tab.hours += (UW)d * 24; tab_save(); }
+static void days(int n, int d) { sw(n); tab_load(); sfs_tab.hours += (UW)d * 24; tab_save(); tab_flush(); }
 static int marks(int n) { int c = 0; sw(n); for (int i = 0; i < SFS_ENT_MAX; i++) c += sfs_tab.e[i].used && sfs_tab.e[i].dead; return c; }
 #define MANY (SFS_ENT_MAX + 8)
 #endif
 static void sw(int n) { if (n == me_) return; out(me_); me_ = n; drpc_my_node = (pk_node_t)n; in(n); }
 static void boot(int n) { sw(n); sfs_init(); }
 static void link_(int a, int b, int on) { up[a][b] = up[b][a] = on; }
-static void pump(void) { while (qh) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); } }
+/* what sfs_boot_task does between its waits, on every node (the old sfs.c has none) */
+static void work(void)
+{
+#if !defined(SFS_V1)
+    int was = me_;
+    for (int n = 0; n < NN; n++) { sw(n); sfs_work(); }
+    sw(was);
+#endif
+}
+static void pump(void) { while (qh) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
 static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
 static void both(int a, int b) { sync_(a, b); sync_(b, a); }
 static void put_(int n, const char *p, const char *txt)
