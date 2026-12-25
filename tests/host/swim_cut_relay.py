@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""swim_cut_relay.py -- a UDP hop in front of relay/relay that can cut the path
-between two nodes and no other (run_swim_indirect.sh).
+"""swim_cut_relay.py -- a UDP hop in front of relay/relay that can cut the paths
+between node a and the nodes b (one id, or 2,3,4) and no other (run_swim_indirect.sh).
 
   swim_cut_relay.py <listen port> <relay port> <id a> <id b> <control file>
 
 Every node talks to <listen port>; each gets its own socket to the real relay,
 so the relay sees one address per node. The control file is read as it changes:
   (absent or empty)  everything passes
-  both               no frame from a reaches b, none from b reaches a
+  both               no frame from a reaches a b, none from a b reaches a
   ping               only a's SWIM PINGs to b are lost (one way)
 The sender of a frame is byte 6 of the relay header (relay/relay.c); it is not
-rewritten by the relay. <control file>.count holds "a>b N b>a M", the frames lost.
+rewritten by the relay. <control file>.count holds "a>b N b>a M", the frames lost
+(all b together).
 """
 import os
 import select
@@ -29,13 +30,14 @@ def is_swim_ping(d):
 
 
 def main():
-    lport, rport, a, b = (int(x) for x in sys.argv[1:5])
+    lport, rport, a = (int(x) for x in sys.argv[1:4])
+    bs = {int(x) for x in sys.argv[4].split(",")}
     ctl = sys.argv[5]
     down = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     down.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
     down.bind(("127.0.0.1", lport))
     ups, back, node = {}, {}, {}   # address -> socket, socket -> address, address -> node id
-    lost = {(a, b): 0, (b, a): 0}
+    lost = [0, 0]                  # from a, to a
     mode, shown = "", None
     while True:
         ready, _, _ = select.select([down] + list(back), [], [], 0.2)
@@ -63,19 +65,19 @@ def main():
                     pass
                 continue
             to = back[s]
-            way = (d[6] if len(d) > 6 else 0, node.get(to, 0))
-            if way in lost and (mode == "both" or
-                                (mode == "ping" and way == (a, b) and is_swim_ping(d))):
-                lost[way] += 1
+            src, dst = d[6] if len(d) > 6 else 0, node.get(to, 0)
+            out, back_in = src == a and dst in bs, src in bs and dst == a
+            if (mode == "both" and (out or back_in)) or (mode == "ping" and out and is_swim_ping(d)):
+                lost[0 if out else 1] += 1
                 continue
             try:
                 down.sendto(d, to)
             except OSError:
                 pass
         if lost != shown:
-            shown = dict(lost)
+            shown = list(lost)
             with open(ctl + ".tmp", "w") as f:
-                f.write("a>b %d b>a %d\n" % (lost[(a, b)], lost[(b, a)]))
+                f.write("a>b %d b>a %d\n" % tuple(lost))
             os.replace(ctl + ".tmp", ctl + ".count")
 
 
