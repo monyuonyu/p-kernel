@@ -70,8 +70,24 @@ void gl_scale(float *w, float s, UW n);
 
 /* out[i] = mean over the `count` models in models[][] (count>=1).
  * NO aggregator index: the inputs are a flat, order-independent set of
- * peer models; this is exactly what makes the merge no-central. */
-void gl_merge(float *out, const float *const *models, UW count, UW n);
+ * peer models; this is exactly what makes the merge no-central.
+ * #62-4: a model holding a NaN, an infinity or |w| > GL_WEIGHT_ABS_MAX is
+ * left out WHOLE (one broken node must not poison the set); the mean is
+ * over the models kept. With every model sane the arithmetic is the old
+ * one, bit for bit. Returns the number of models kept; 0 = `out` is left
+ * untouched (the caller keeps what it had). */
+UW   gl_merge(float *out, const float *const *models, UW count, UW n);
+
+/* #62-4: the value check every merge uses (gl_merge, gl_merge_w, the
+ * Path W fold mw_fold_region). TRUE when all n floats are finite and
+ * |w| <= GL_WEIGHT_ABS_MAX. Reads the bit pattern (no libm, no reliance
+ * on NaN compares). A coarse guard against broken weights, NOT a defence
+ * against a careful poisoner who stays inside the bound (that is B5). */
+#define GL_WEIGHT_ABS_MAX  1.0e6f
+BOOL gl_weights_sane(const float *w, UW n);
+#ifdef _TK_HOSTED_LIBC_
+void gl_sane_test(void);   /* `dtr gossip sane` -> [gl-sane] */
+#endif
 
 /* ------------------------------------------------------------------ */
 /* LM-11 / Path W² — per-parameter WEIGHTED merge (living-mind Part XII) */
@@ -98,7 +114,10 @@ void gl_accumulate_w(float *acc, float *wsum,
  * shared pretrained backbone — the correct fallback (XII.2). Still
  * order-independent (a per-param weighted SUM, [wmerge-nocentral]).
  * NO aggregator index: a flat, order-independent set of (model,weight). */
-void gl_merge_w(float *out, const float *const *models,
+/* #62-4: a (model, weight) pair whose model fails gl_weights_sane, or
+ * whose weight vector is not finite and >= 0, is left out whole. Returns
+ * the number of pairs kept; 0 = `out` untouched. */
+UW   gl_merge_w(float *out, const float *const *models,
                 const float *const *weights, UW count, float eps, UW n);
 
 /* Publish `w` (n floats) to the p-fs named ref `ref` (a versioned,

@@ -3386,7 +3386,7 @@ jobs:
     # two worst co-run flakers (shared_mind, one_mind) never share the runner. See HEAD.
     needs: [belief-revision-live]
     if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    timeout-minutes: 25
+    timeout-minutes: 30  # 25 + ~4 for [merge-sane] (#62-4, 2026-12-24)
     # LM-10 (living-mind.md Part XI): the WEIGHT-states converge. Where Path E
     # spreads the tiny engram (sample 41), Path W merges the rw[] themselves:
     # each node publishes its 84 KB rw[] as 22 content-addressed p-fs chunks
@@ -3430,6 +3430,16 @@ jobs:
           # the merged mind survived the teacher node's death:
           grep -q '\[onemind-survive\] PASS' /tmp/p42_ci.log
           grep -q 'RESULT: PASS' /tmp/p42_ci.log
+      # #62-4: a model holding NaN / inf / |w| > 1e6 is left out of gl_merge,
+      # gl_merge_w and the Path W fold; sane models merge to the old bits.
+      # One node, two builds (~3 min); the nc arm builds -DGL_SANE_OFF.
+      # Runs after 42_one_mind: the script cleans boot/linux_x86_64 on exit.
+      - name: "broken weights are left out of the merge ([gl-sane] [mw-sane], #62-4)"
+        run: |
+          timeout 300 tests/host/run_merge_sane.sh | tee merge_sane.log
+          grep -aF '[merge-sane] ALL PASS' merge_sane.log
+          timeout 300 tests/host/run_merge_sane.sh nc | tee merge_sane_nc.log
+          grep -aF '[merge-sane] NC RED as expected' merge_sane_nc.log
       - name: Upload node logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
