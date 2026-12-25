@@ -61,7 +61,7 @@ wait
 judge plain ""
 judge SFS_NC_PEER_WINS     "v1 v3 v10 v16 xn xv xr"
 judge SFS_NC_NO_KEEP       "v2 v5 v9 xu xr"
-judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xt xu xr"
+judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xr"
 judge SFS_NC_NO_GONE       "v5 v7 xa xb xi xl xu xr"
 judge SFS_NC_LOST_IS_KNOWN "v11 xn"
 judge SFS_NC_SEEN_AT_SYNC  "xl"
