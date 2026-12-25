@@ -1,6 +1,6 @@
 # /shared の版と削除の印（inbox #64 の 1・2、設計メモ）
 <!-- vmodel rung: PARTIAL -->
-<!-- vmodel certs: [sfs-ver] `run_sfs_ver.sh`, [sfs-live] `run_sfs_live.sh` -->
+<!-- vmodel certs: [sfs-ver] `run_sfs_ver.sh`, [sfs-all] `run_sfs_ver.sh`, [sfs-live] `run_sfs_live.sh` -->
 
 2026-12-25、12-26 に作り直した。gap-ledger の SHARED-SYNC-PEER-WINS と、TOMB-NO-EXPIRY の sfs の側を閉じる。翔太の決定: 時計でなく版の数で新しい方を残す／負けた方は消さず履歴に残す／削除の印には日単位の期限／期限の後に戻った台がいても、消した物は生き返らない／枠が埋まったとき黙って上書きしない。動くのは vfs のあるベア x86 だけ（他は sfs.c をリンクするだけ）。
 

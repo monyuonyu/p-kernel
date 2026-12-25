@@ -235,7 +235,7 @@ static void tab_save(void) { sfs_sync.dirty = 1; }
 
 static void tab_flush(void)
 {
-#if !defined(SFS_NC_MARK_RAM)        /* falsifier: [sfs-ver] v1 v3 v5 v13 (前の形: 再起動で忘れる) */
+#if !defined(SFS_NC_MARK_RAM)        /* falsifier: 表をディスクに置かない */
     static SFS_TAB copy;                           /* flush_mtx の中だけ */
     if (flush_mtx > 0) tk_loc_mtx(flush_mtx, TMO_FEVR);
     sfs_lock();
@@ -276,7 +276,7 @@ static void tab_load(void)
          * 数百通りしかない */
         SYSTIM t; UW id = 0;
         tk_get_otm(&t);
-#if !defined(SFS_NC_SAME_ID)         /* falsifier: [sfs-ver] xg */
+#if !defined(SFS_NC_SAME_ID)         /* falsifier: 表の id を時刻だけで作る */
         (void)sign_entropy((unsigned char *)&id, (int)sizeof id);
 #endif
         id ^= (UW)t.lo * 2654435761UL + drpc_my_node + 1;
@@ -349,7 +349,7 @@ static void saw(pk_node_t src, const SFS_PKT *pkt)
 /* 応答の一部か: 頼んだ相手の、いまの回の。前の回の応答が遅れて届くことがある */
 static BOOL of_sync(pk_node_t src, const SFS_PKT *pkt)
 {
-#if defined(SFS_NC_ANY_ANSWER)       /* falsifier: [sfs-ver] xt */
+#if defined(SFS_NC_ANY_ANSWER)       /* falsifier: 前の回の応答も数える */
     return src == sfs_sync.from && pkt->in_sync;
 #endif
     return src == sfs_sync.from && pkt->in_sync && pkt->in_sync == sfs_sync.round;
@@ -1068,7 +1068,7 @@ static void sync_failed(pk_node_t n)
 {
     sf_puts("[sfs] sync incomplete with node "); sf_putdec(n); sf_puts("\r\n");
     if (n >= DNODE_MAX) return;
-#if !defined(SFS_NC_NO_RETRY)        /* falsifier: [sfs-ver] xm */
+#if !defined(SFS_NC_NO_RETRY)        /* falsifier: 切れた同期を頼み直さない */
     if (!sfs_sync.want[n]) sfs_sync.want[n] = (UH)(SFS_RETRY << sfs_sync.fails[n]);
 #endif
     if (sfs_sync.fails[n] < 5) sfs_sync.fails[n]++;
