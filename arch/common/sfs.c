@@ -569,8 +569,19 @@ static BOOL bury(SFS_ENT *e, UW ver)
 /* 単一ノードへパケット送信                                            */
 /* ------------------------------------------------------------------ */
 
+/* 続けて送ると、受け側の網の枠 (ベア x86 は 16 KB = 23 個) があふれ、応答の終わりが毎回
+ * 届かない。8 個ごとに休む。送るのはシェルと sfs_boot_task だけなので、眠ってよい */
+static void pace(void)
+{
+#if !defined(SFS_NC_BURST)           /* falsifier: [sfs-live] L4 */
+    static UB n;
+    if (++n % 8 == 0) tk_dly_tsk(20);
+#endif
+}
+
 static void send_pkt_to(pk_node_t node_id, const SFS_PKT *pkt, UH len)
 {
+    pace();
     pmesh_send(node_id, SFS_PORT, (const UB *)pkt, len);
 }
 
@@ -581,6 +592,7 @@ static void send_pkt_to(pk_node_t node_id, const SFS_PKT *pkt, UH len)
 static void broadcast_pkt(const SFS_PKT *pkt, UH len)
 {
     if (drpc_my_node == 0xFF) return;   /* 非分散モード */
+    pace();
     for (INT n = 0; n < DNODE_MAX; n++) {
         if ((UB)n == drpc_my_node) continue;
         pmesh_send((UB)n, SFS_PORT, (const UB *)pkt, len);

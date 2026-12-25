@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sfs_live.py <bootloader.bin> <workdir> <base port> [cases] — two bare x86 kernels in QEMU,
-each with its own FAT32 disk of 200 transfers a second, on a hub of this process that can drop every frame.
+each with its own FAT32 disk (200 transfers a second when L3 runs), on a hub of this process that can drop every frame.
 Which copy of a /shared file survives is judged case by case in run_sfs_ver.sh; this
 is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L0  a file written on one is on the other, and the other way round
@@ -10,9 +10,10 @@ is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L3  twelve files wait on node 0 and arrive in one sync within 20 s; neither node says
       SUSPECT or DEAD meanwhile (net_task that writes the table per file takes 23 s)
   L4  node 0 deletes a file it wrote after the last whole sync, while the two are cut,
-      and its table is filled until the mark is dropped; joined again: it stays deleted
+      and its table is filled until the mark is dropped; joined again: the full table
+      comes over in one sync, and the file stays deleted
 L0 always runs; [cases] picks the others ("L1 L4"; default all). run_sfs_live.sh judges.
-Output: "L<n> PASS|FAIL (why)". ~5 min; exit 1 when one fails."""
+Output: "L<n> PASS|FAIL (why)". 2-5 min; exit 1 when one fails."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
 
@@ -40,7 +41,7 @@ def pump(i):
 
 
 def boot(i, n):
-    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0,throttling.iops-total=200" % (OUT, i),
+    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0%s" % (OUT, i, ",throttling.iops-total=200" if "L3" in CASES else ""),
              "-netdev", "socket,id=n0,udp=127.0.0.1:%d,localaddr=127.0.0.1:%d" % (PORT + i, PORT + 20 + i),
              "-device", "rtl8139,netdev=n0,mac=52:54:00:00:00:%02x" % (i + 1)], "%s/n%d-%d.log" % (OUT, i, n))
     if vm.wait("p-kernel>", 60) < 0:
@@ -97,7 +98,8 @@ if "L1" in CASES:
     run(0, "rm " + B)
     cut = False
     back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
-    run(0, "sfs sync"); time.sleep(3); run(1, "sfs sync"); time.sleep(3)
+    # node 1 asks first: if what arrives won, node 0's older copy would
+    run(1, "sfs sync"); time.sleep(4); run(0, "sfs sync"); time.sleep(4)
     a0, a1 = cat(0, A), cat(1, A)
     old = [x for x in re.findall(r"notes\.txt\.\S+", run(0, "ls /shared/old"))]
     kept = [cat(0, "/shared/old/" + x) for x in old]
@@ -151,10 +153,13 @@ if "L4" in CASES:
     dropped = "the oldest delete mark goes: " + P in vm[0].out
     cut = False
     back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
-    run(1, "sfs sync"); time.sleep(8); run(0, "sfs sync"); time.sleep(8)
+    n = [len(v.out) for v in vm]
+    run(1, "sfs sync"); whole = until(lambda: "in sync with node" in vm[1].out[n[1]:], 20)
+    run(0, "sfs sync"); time.sleep(8)
     p0, p1 = cat(0, P), cat(1, P)
-    res("L4", min(full) > 0 and pushed and dropped and back and p0 is None and p1 is None,
-        "whole syncs before %s, pushed %s, mark dropped %s, joined %s; now node 0 %s, node 1 %s" % (full, pushed, dropped, back, p0, p1))
+    res("L4", min(full) > 0 and pushed and dropped and back and whole and p0 is None and p1 is None,
+        "whole syncs before %s, pushed %s, mark dropped %s, joined %s, the full table came whole %s; now node 0 %s, node 1 %s"
+        % (full, pushed, dropped, back, whole, p0, p1))
 
 for v in vm:
     v.close()

@@ -5,9 +5,10 @@
 #   plain             L0-L4 PASS
 #   SFS_NC_PEER_WINS  what arrives wins: L1 FAIL
 #   SFS_NC_NO_GONE    a dropped mark is forgotten: L4 FAIL
-# The three kernels are built one after the other, then run side by side, each on its own
-# ports (SL_PORT, +100, +200). Output: "[sfs-live] <build> <case> PASS|FAIL", then ALL PASS
-# or RED. ~6 min.
+#   SFS_NC_BURST      an answer is sent without a pause, more than the peer's card holds: L4 FAIL
+# The four kernels are built one after the other, then run two at a time (L3 is about time), each on its own
+# ports (SL_PORT, +100, ...). Output: "[sfs-live] <build> <case> PASS|FAIL", then ALL PASS
+# or RED. ~10 min.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -15,7 +16,7 @@ PORT="${SL_PORT:-24700}"
 WORK="$(mktemp -d /tmp/sfl.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 red=0
-M="plain SFS_NC_PEER_WINS SFS_NC_NO_GONE"
+M="plain SFS_NC_PEER_WINS SFS_NC_NO_GONE SFS_NC_BURST"
 for m in $M; do
     f=""; [ "$m" = plain ] || f="-D$m"
     make -C "$ROOT/boot/x86" clean >/dev/null 2>&1
@@ -25,14 +26,18 @@ for m in $M; do
     cp "$ROOT/boot/x86/bootloader.bin" "$WORK/$m.bin"
 done
 make -C "$ROOT/boot/x86" clean >/dev/null 2>&1
-n=0
-for m in $M; do
-    case "$m" in plain) c="L1 L2 L3 L4" ;; SFS_NC_PEER_WINS) c="L1" ;; *) c="L4" ;; esac
-    timeout 700 python3 "$HERE/sfs_live.py" "$WORK/$m.bin" "$WORK/$m" $((PORT + n)) "$c" > "$WORK/$m.out" 2>&1 &
-    n=$((n + 100))
-done
+one() {  # <build> <port> <cases>
+    timeout 500 python3 "$HERE/sfs_live.py" "$WORK/$1.bin" "$WORK/$1-$2" "$2" "$3" >> "$WORK/$1-$2.out" 2>&1
+}
+one plain            $PORT         "L1 L2 L3" &
+one SFS_NC_PEER_WINS $((PORT+100)) "L1" &
 wait
+one plain            $((PORT+200)) "L4" &
+one SFS_NC_NO_GONE   $((PORT+300)) "L4" &
+wait
+one SFS_NC_BURST     $((PORT+400)) "L4"
 for m in $M; do
+    cat "$WORK/$m"-*.out > "$WORK/$m.out" 2>/dev/null
     sed "s/^/[sfs-live] $m /" "$WORK/$m.out"
     case "$m" in
         plain)            want="L0:PASS L1:PASS L2:PASS L3:PASS L4:PASS" ;;
