@@ -46,6 +46,17 @@
  *       nothing gets back to it
  *   xv  one node holds a file whose delete it has not heard of, the other an old delete
  *       mark that the first has seen and dropped: each has seen the other's, both are dead
+ * audit-312, after the mark is dropped (each red on ceab6a60):
+ *   ya  a new file under the name; the deleted copy comes back by way of a third node that
+ *       refuses it: the new file stays, on all three
+ *   yf  the same bytes are written again: they stay
+ *   yh  the new file met the deleted one on a third node, and lost by the numbers: it stays
+ *   yk  as yh, the new file has the bytes the deleted one had one version earlier
+ *   yd  a file nobody deleted lost by the numbers to one that was deleted: it is there again
+ *   yl  the losing copy of two is gone from /shared/old on one node: it comes again
+ *   ym  the same files on all nodes from before the table: one version each, and a delete holds
+ *   yn  a node lost its table, not the file, which was deleted meanwhile: the mark holds
+ *   yo  a delete pushed to a node that missed the last edit deletes there too, without a sync
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -55,9 +66,15 @@
 /* not <stdlib.h>: its int64_t is not the kernel's */
 void *malloc(size_t); void free(void *); void abort(void); char *getenv(const char *);
 
+#ifndef NN
 #define NN 3
+#endif
+#ifndef NF
 #define NF 160
+#endif
+#ifndef FSZ
 #define FSZ 34000        /* the version table is a file too; v15 needs one over 32 KB */
+#endif
 typedef struct { char name[128]; UB data[FSZ]; UW len; int used; } FILE_;
 static FILE_ disk[NN][NF];
 static int no_table;              /* 1: the version table cannot be saved */
@@ -157,12 +174,13 @@ static int marks(int n) { int c = 0; sw(n); for (int i = 0; i < SFS_ENT_MAX; i++
 static void sw(int n) { if (n == me_) return; out(me_); me_ = n; drpc_my_node = (pk_node_t)n; in(n); }
 static void boot(int n) { sw(n); sfs_init(); }
 static void link_(int a, int b, int on) { up[a][b] = up[b][a] = on; }
+static int still = -1;           /* this node's sfs_boot_task does nothing: its table is not saved */
 /* what sfs_boot_task does between its waits, on every node (the old sfs.c has none) */
 static void work(void)
 {
 #if !defined(SFS_V1)
     int was = me_;
-    for (int n = 0; n < NN; n++) { sw(n); sfs_work(); }
+    for (int n = 0; n < NN; n++) if (n != still) { sw(n); sfs_work(); }
     sw(was);
 #endif
 }
@@ -186,7 +204,8 @@ static int old_(int n, const char *txt)       /* a file under /shared/old with t
 }
 static void fresh(void)
 {
-    memset(disk, 0, sizeof disk); memset(st, 0, sizeof st);
+    for (int a = 0; a < NN; a++) for (int i = 0; i < NF; i++) disk[a][i].used = 0;
+    memset(st, 0, sizeof st);
     for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b;
     for (int a = 0; a < NN; a++) { DROWW(a).state = DNODE_ALIVE; boot(a); }
 }
@@ -211,8 +230,8 @@ int main(void)
     fresh(); link_(0, 2, 0); link_(1, 2, 0);
     put_(0, F, "one"); both(0, 1); link_(0, 1, 0);
     put_(0, F, "A side"); put_(1, F, "B side"); link_(0, 1, 1); both(0, 1);
-    ok = has(0, F, "A side") && has(1, F, "A side") && old_(1, "B side") == 1 && old_(0, NULL) == 0;
-    ok |= has(0, F, "B side") && has(1, F, "B side") && old_(0, "A side") == 1 && old_(1, NULL) == 0;
+    ok = has(0, F, "A side") && has(1, F, "A side") && old_(1, "B side") == 1 && old_(0, "A side") == 0;
+    ok |= has(0, F, "B side") && has(1, F, "B side") && old_(0, "A side") == 1 && old_(1, "B side") == 0;
     check("v2 edited on both sides: one copy on both, the other in old", ok);
 
     fresh(); link_(0, 2, 0); link_(1, 2, 0);
@@ -324,6 +343,8 @@ int main(void)
     check("v16 random runs with loss, cuts and reboots end with the same files on all three", ok);
 
 #if !defined(SFS_V1)
+#define ALL3(t) (has(0, F, t) && has(1, F, t) && has(2, F, t))
+#define MEET() do { for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b; for (int r = 0; r < 3; r++) { both(0, 1); both(0, 2); both(1, 2); } } while (0)
 #define GONE(n) do { days(n, 400); boot(n); } while (0)
     two(); both(0, 1); put_(0, F, "one"); link_(0, 1, 0);
     rm_(0, F); GONE(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
@@ -412,12 +433,10 @@ int main(void)
     link_(1, 2, 1); link_(0, 2, 1); both(1, 2); both(2, 0); both(0, 1);
     check("xq the mark dropped by one that never had the file: stays deleted", ok && !ff(0, F) && !ff(1, F) && !ff(2, F));
 
-    /* node 0 has c0 c1 c2; its answer is the seen numbers, START CHUNK for each, the end. Lost: c1's START
-     * (its chunk then belongs to nothing). Twice: c0's START once c0 is there. */
-    two(); link_(0, 1, 0); for (int k = 0; k < 3; k++) { snprintf(p, sizeof p, "/shared/c%d", k); put_(0, p, "c"); }
-    link_(0, 1, 1); sync_(1, 0); sw(1); vfs_unlink("/shared/c1");       /* 1 knows c0 and c2 by heart: SAME at the START */
-    for (i = 0; i < NF; i++) if (disk[1][i].used && !strcmp(disk[1][i].name, "/shared/.sfs_ver")) disk[1][i].used = 0;
-    boot(1); drop_at = 5; twice_at = 3; sync_(1, 0); drop_at = twice_at = 0;
+    /* node 0 has c0 c2 c1, node 1 has c0 c2; the answer is the seen numbers, START CHUNK for each, the end.
+     * Lost: c1's START (its chunk then belongs to nothing). Twice: c0's START. */
+    two(); put_(0, "/shared/c0", "c"); put_(0, "/shared/c2", "c"); link_(0, 1, 0); put_(0, "/shared/c1", "c"); link_(0, 1, 1);
+    drop_at = 7; twice_at = 3; sync_(1, 0); drop_at = twice_at = 0;
     ok = !ff(1, "/shared/c1"); minutes(3); both(0, 1); both(1, 0);
     check("xs one file lost and another twice is not a whole sync", ok && has(0, "/shared/c1", "c") && has(1, "/shared/c1", "c"));
 
@@ -447,6 +466,51 @@ int main(void)
     link_(1, 2, 0); rm_(1, F); GONE(1); put_(1, "/shared/z", "zz"); link_(0, 1, 1); both(1, 0);
     link_(0, 1, 0); link_(1, 2, 1); both(1, 2); both(2, 1);
     check("xv each has seen the other's: the file stays deleted", ok && !ff(1, F) && !ff(2, F));
+
+    fresh(); put_(0, F, "a"); put_(0, F, "b"); put_(0, F, "c"); MEET();
+    link_(1, 0, 0); link_(1, 2, 0); rm_(0, F); link_(0, 2, 0); GONE(0); put_(0, "/shared/z", "z"); GONE(2); put_(2, "/shared/z", "z");
+    ok = marks(0) == 0 && marks(2) == 0; put_(0, F, "a new file"); link_(1, 2, 1); both(1, 2); MEET();
+    check("ya a deleted copy, refused by a third node: the new file under its name stays", ok && ALL3("a new file"));
+
+    fresh(); put_(0, F, "one"); MEET();
+    link_(1, 0, 0); link_(1, 2, 0); rm_(0, F); link_(0, 2, 0); GONE(0); put_(0, "/shared/z", "z"); GONE(2); put_(2, "/shared/z", "z");
+    ok = marks(0) == 0 && marks(2) == 0; put_(0, F, "one"); link_(0, 1, 1); both(0, 1); both(1, 0); link_(0, 1, 0);
+    link_(1, 2, 1); both(1, 2); MEET();
+    check("yf the same bytes written again after a delete: they stay", ok && ALL3("one"));
+
+    for (int k = 0; k < 2; k++) {
+        const char *nw = k ? "b" : "a new file";
+        fresh(); link_(0, 1, 0); link_(0, 2, 0); put_(2, F, "a"); put_(2, F, "b"); put_(2, F, "X"); both(1, 2); both(2, 1); link_(1, 2, 0);
+        rm_(2, F); GONE(2); put_(2, "/shared/z", "z"); ok = marks(2) == 0; link_(0, 2, 1); put_(2, F, nw); ok = ok && has(0, F, nw); link_(0, 2, 0);
+        link_(0, 1, 1); both(0, 1); link_(0, 1, 0); MEET();
+        check(k ? "yk as yh, with the bytes of an earlier version" : "yh a new file that lost to the deleted one by the numbers stays", ok && ALL3(nw));
+    }
+
+    fresh(); link_(0, 1, 0); link_(1, 2, 0); put_(0, F, "x1"); put_(0, F, "X"); both(0, 2); link_(0, 2, 0);
+    rm_(0, F); GONE(0); put_(0, "/shared/z", "z"); ok = marks(0) == 0; link_(0, 1, 1); put_(1, F, "Z"); ok = ok && has(0, F, "Z"); link_(0, 1, 0);
+    link_(1, 2, 1); both(1, 2); link_(1, 2, 0); link_(0, 1, 1); both(0, 1); MEET();
+    check("yd a file nobody deleted, that lost to a deleted one, is there again", ok && ALL3("Z"));
+
+    two(); link_(0, 1, 0); put_(0, F, "A side"); put_(1, F, "B side"); link_(0, 1, 1); both(0, 1);
+    ok = old_(0, "A side") == 1 && old_(1, "A side") == 1;
+    for (i = 0; i < NF; i++) if (disk[0][i].used && !strncmp(disk[0][i].name, "/shared/old/", 12)) disk[0][i].used = 0;
+    both(1, 0); both(0, 1); both(1, 0);
+    check("yl the losing copy is gone on one node: it comes again", ok && old_(0, "A side") == 1 && has(0, F, "B side") && has(1, F, "B side"));
+
+    fresh();
+    for (int n = 0; n < NN; n++) { sw(n); i = vfs_create(F); vfs_write(i, "old", 3); vfs_close(i); i = vfs_create("/shared/g.txt"); vfs_write(i, "g", 1); vfs_close(i); }
+    MEET();
+    for (ok = 1, i = 0; i < NN; i++) { int c = 0; sw(i); for (int k = 0; k < SFS_ENT_MAX; k++) c += sfs_tab.e[k].used; ok = ok && c == 2 && old_(i, NULL) == 0; }
+    rm_(1, F); MEET();
+    check("ym the same files from before the table: one version each, a delete holds", ok && !ff(0, F) && !ff(1, F) && !ff(2, F) && ALL3("old") == 0 && has(2, "/shared/g.txt", "g"));
+
+    two(); put_(0, F, "one"); both(1, 0); link_(0, 1, 0); rm_(0, F);
+    for (i = 0; i < NF; i++) if (disk[1][i].used && !strcmp(disk[1][i].name, "/shared/.sfs_ver")) disk[1][i].used = 0;
+    boot(1); link_(0, 1, 1); both(0, 1); both(1, 0);
+    check("yn a node lost its table, not the file, deleted meanwhile: the mark holds", !ff(0, F) && !ff(1, F));
+
+    two(); put_(0, F, "one"); link_(0, 1, 0); put_(0, F, "two"); link_(0, 1, 1); rm_(0, F);
+    check("yo a delete is heard by a node that missed the last edit: the file goes at once", !ff(1, F) && old_(1, "one") == 1);
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

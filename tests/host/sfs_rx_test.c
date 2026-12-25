@@ -61,13 +61,15 @@ static void check(const char *what, int ok)
     if (!ok) fails++;
 }
 static SFS_PKT p;
-static UW ver;                     /* each packet is newer than the last */
+static UW ver, file_c;             /* each packet is newer than the last; what a delete deletes */
 static void put(UB type, const char *path, UH clen, UH len)
 {
     memset(&p, 0, sizeof p);
     p.magic = SFS_MAGIC; p.version = SFS_VERSION; p.type = type; p.src_node = 1;
     strncpy(p.path, path, SFS_PATH_MAX);
-    p.total_size = 4; p.chunk_len = clen; p.ver = ++ver;
+    p.total_size = 4; p.chunk_len = clen; p.ver = ++ver; p.tab = 9;
+    p.c = type == SFS_FILE_CHUNK ? ver - 1 : ver;
+    if (type == SFS_FILE_DELETE) { p.otab = 9; p.oc = file_c; }
     *(type == SFS_FILE_DELETE ? &p.base : &p.sum) = sf_sum("\0\0\0\0", 4);
     sfs_rx(1, SFS_PORT, (const UB *)&p, len);
 }
@@ -102,13 +104,15 @@ int main(void)
     unlinked = 0; put(SFS_FILE_DELETE, "/INFER_D.ELF", 0, full);
     check("a file outside /shared is not deleted", unlinked == 0);
     unlinked = 0; put(SFS_FILE_DELETE, "/shared/a.txt", 0, full);
+    check("a delete by one who never had the file does not delete it", unlinked == 0);
+    file_c = 1; put(SFS_FILE_DELETE, "/shared/a.txt", 0, full);
     check("a file in /shared is deleted", unlinked == 1);
 
     short_by = 1; UW err = sfs_stats.errors; file("/shared/c.txt", full); short_by = 0;
     check("a short write leaves the old file and counts an error",
           !replaced[0] && strcmp(last, "/shared/c.txt") && sfs_stats.errors == err + 1);
     created = 0;
-    put(SFS_FILE_START, "/shared/d.txt", 0, full); put(SFS_FILE_DELETE, "/shared/d.txt", 0, full);
+    put(SFS_FILE_START, "/shared/d.txt", 0, full); file_c = ver; put(SFS_FILE_DELETE, "/shared/d.txt", 0, full); ver = file_c + 1;
     put(SFS_FILE_CHUNK, "/shared/d.txt", 4, full);
     check("a file deleted while it arrives is not written", created == 0);
     sfs_work(); early = 0;         /* a delete that won is told to its sender here */

@@ -1,25 +1,26 @@
 #!/bin/bash
 # tests/host/run_sfs_ver.sh — [sfs-ver]: which copy of a /shared file survives (inbox #64;
 # docs/architecture/30-module/sfs-versions.md). sfs.c whole, three nodes in one process
-# (sfs_ver_test.c), ASan and UBSan. The falsifiers must turn exactly these items red:
+# (sfs_ver_test.c), the plain build with ASan and UBSan. [sfs-all] (sfs_all_test.c): every history of up to three
+# operations on one file, and random long ones; nothing a user did not replace or delete may be
+# lost, nothing he did may come back. The falsifiers must turn exactly these items red:
 #   SFS_NC_PEER_WINS      what arrives wins, as before 2026-12-25
+#   SFS_NC_FORGET_LOSER   a version that loses by the numbers is forgotten (what audit-312 broke)
 #   SFS_NC_NO_KEEP        the losing copy is not kept
 #   SFS_NC_MARK_RAM       the table is not on the disk
-#   SFS_NC_NO_GONE        a dropped mark is forgotten
-#   SFS_NC_LOST_IS_KNOWN  a node that lost a file still thinks it knew it
-#   SFS_NC_SEEN_AT_SYNC   a pushed version is not remembered, only what a whole sync brought
-#   SFS_NC_ORDER_ONLY     only the numbers decide, not who has seen whose
-#   SFS_NC_ONE_DEAD       when each has seen the other's, the receiver's is dropped, not both
-#   SFS_NC_NO_PART        a mark is dropped though the versions before it were not all seen
-#   SFS_NC_BACK_IS_KNOWN  an older copy taken for a lost file counts as the newest known
+#   SFS_NC_NO_GONE        a version seen before and gone is taken again
+#   SFS_NC_NO_COVER       the number of the version that was replaced is not remembered
+#   SFS_NC_NO_HIS         the sender's list of seen numbers is not looked at
+#   SFS_NC_NO_DROP        the numbers of a peer are taken, not its deletes
+#   SFS_NC_LOST_IS_KNOWN  a node that lost a file still says it has it
+#   SFS_NC_NO_STAND_IN    an older copy is refused while the newest is lost
 #   SFS_NC_LOST_OFFERS    a node that misses a file still tells what it has seen
 #   SFS_NC_BEFORE_SAVE    a number is given away before it is on the disk
 #   SFS_NC_SAME_ID        the table's id comes from the uptime alone
 #   SFS_NC_NO_RETRY       a sync that was cut off waits for the next day
-#   SFS_NC_NO_DROP        the numbers of a peer are taken, not its deletes
 #   SFS_NC_COUNT_ONLY     an answer is whole when the count fits
 #   SFS_NC_ANY_ANSWER     a late answer to an earlier request counts too
-# Output: "[sfs-ver] <build> ...", then ALL PASS or RED. The builds run three at a time, ~1 min.
+# Output: "[sfs-ver] <build> ...", "[sfs-all] <build> ...", then ALL PASS or RED. ~1 min.
 set -u
 export UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -31,11 +32,10 @@ INC="-I$R/arch/linux/$A/include -I$R/arch/linux/include -I$R/arch/common/include
      -I$K/kernel/knlinc -I$K/kernel/tkernel -I$K/include -I$K/include/tm -I$K/include/compat -I$K/config -I$R/include -I$R/include/lib"
 rc=0
 build() {  # <build>
-    local m="$1" f=""
-    [ "$m" = plain ] || f="-D$m"
+    local m="$1" f="-g -O1 -fsanitize=address,undefined -fno-sanitize=alignment"
+    [ "$m" = plain ] || f="-O2 -D$m"
     # shellcheck disable=SC2086
-    if ! gcc -std=gnu11 -g -O1 -w -fsanitize=address,undefined -fno-sanitize=alignment \
-             -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -o "$W/$m" "$R/tests/host/sfs_ver_test.c" 2> "$W/$m.err"; then
+    if ! gcc -std=gnu11 -w -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -o "$W/$m" "$R/tests/host/sfs_ver_test.c" 2> "$W/$m.err"; then
         echo "[sfs-ver] $m build FAIL"; grep -m3 error "$W/$m.err"; return
     fi
     timeout 90 "$W/$m" 2>&1
@@ -44,14 +44,13 @@ judge() {  # <build> <items that must be red, or nothing>
     local m="$1" want="$2" got
     grep -q '^\[sfs-ver\] \(ALL PASS\|RED\)$' "$W/$m.out" || { echo "[sfs-ver] $m did not finish"; tail -5 "$W/$m.out"; rc=1; return; }
     [ "$m" = plain ] && cat "$W/$m.out"
-    got="$(sed -n 's/^\[sfs-ver\] FAIL \([vx][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
+    got="$(sed -n 's/^\[sfs-ver\] FAIL \([vxy][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
     if [ "$got" = "$want" ]; then echo "[sfs-ver] $m red: ${got:-none} (as it must)"
     else echo "[sfs-ver] $m red: ${got:-none}, must be: ${want:-none}"; rc=1; fi
 }
-L="plain SFS_NC_PEER_WINS SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_LOST_IS_KNOWN
-   SFS_NC_SEEN_AT_SYNC SFS_NC_ORDER_ONLY SFS_NC_NO_PART SFS_NC_BACK_IS_KNOWN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
-   SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER SFS_NC_NO_DROP
-   SFS_NC_ONE_DEAD"
+L="plain SFS_NC_PEER_WINS SFS_NC_FORGET_LOSER SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_NO_COVER
+   SFS_NC_NO_HIS SFS_NC_NO_DROP SFS_NC_LOST_IS_KNOWN SFS_NC_NO_STAND_IN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
+   SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER"
 n=0
 for m in $L; do
     build "$m" > "$W/$m.out" &
@@ -59,22 +58,41 @@ for m in $L; do
 done
 wait
 judge plain ""
-judge SFS_NC_PEER_WINS     "v1 v3 v10 v16 xn xv xr"
-judge SFS_NC_NO_KEEP       "v2 v5 v9 xu xr"
-judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xr"
-judge SFS_NC_NO_GONE       "v5 v7 xa xb xi xl xu xr"
-judge SFS_NC_LOST_IS_KNOWN "v11 xn"
-judge SFS_NC_SEEN_AT_SYNC  "xl"
-judge SFS_NC_ORDER_ONLY    "xj xk"
-judge SFS_NC_NO_PART       "xq"
-judge SFS_NC_BACK_IS_KNOWN "xn"
-judge SFS_NC_LOST_OFFERS   "xd xe xn"
+# what each must break
+judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn"
+judge SFS_NC_FORGET_LOSER  "yh yk yd yl"
+judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo xr"
+judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd xr"
+judge SFS_NC_NO_GONE       "v3 v16 xv yd xr"
+judge SFS_NC_NO_COVER      "xq"
+judge SFS_NC_NO_HIS        "yo"
+judge SFS_NC_NO_DROP       "xu"
+judge SFS_NC_LOST_IS_KNOWN "v11 xn yl"
+judge SFS_NC_NO_STAND_IN   "xn"
+judge SFS_NC_LOST_OFFERS   "xn yl"
 judge SFS_NC_BEFORE_SAVE   "xf xp"
 judge SFS_NC_SAME_ID       "xg"
 judge SFS_NC_NO_RETRY      "xm"
 judge SFS_NC_COUNT_ONLY    "xs"
 judge SFS_NC_ANY_ANSWER    "xt"
-judge SFS_NC_NO_DROP       "xu"
-judge SFS_NC_ONE_DEAD      "xv"
+# [sfs-all]: small tables, so that a history takes microseconds
+every() {  # <build> <0 = none may be wrong, 1 = some must>
+    local m="$1" f="" a r=0
+    [ "$m" = plain ] || f="-D$m"
+    # shellcheck disable=SC2086
+    gcc -std=gnu11 -O2 -w -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -DSFS_ENT_MAX=6 -DSFS_MAX_FILE_SIZE=600 -DNF=20 -DFSZ=1700 \
+        -o "$W/all-$m" "$R/tests/host/sfs_all_test.c" || { echo "[sfs-all] $m build FAIL"; return 1; }
+    for a in "all 0 3" "all 1 3" "all 2 3" "all 2 3 same" "rand 1 4 0 0 0" "rand 2 4 1 0 0" "rand 3 4 0 1 1" "fault 1 8"; do
+        timeout 120 "$W/all-$m" $a > "$W/one-$m" 2>&1; r=$?
+        [ "$2" = 0 ] && cat "$W/one-$m"
+        grep -q '^\[sfs-all\] .* wrong [0-9]*$' "$W/one-$m" || { echo "[sfs-all] $m ($a) did not finish"; return 1; }
+        [ "$r" = "$2" ] || { echo "[sfs-all] $m ($a): $(tail -1 "$W/one-$m"), not as it must be"; return 1; }
+        [ "$2" = 1 ] && { echo "[sfs-all] $m red: $(tail -1 "$W/one-$m" | cut -c11-)"; return 0; }
+    done
+    return 0
+}
+every plain 0 > "$W/all.0" & p0=$!; every SFS_NC_FORGET_LOSER 1 > "$W/all.1" & p1=$!; every SFS_NC_NO_GONE 1 > "$W/all.2" & p2=$!
+wait $p0 || rc=1; wait $p1 || rc=1; wait $p2 || rc=1
+cat "$W/all.0" "$W/all.1" "$W/all.2"
 if [ "$rc" = 0 ]; then echo "[sfs-ver] every build as expected: ALL PASS"; else echo "[sfs-ver] not as expected: RED"; fi
 exit $rc

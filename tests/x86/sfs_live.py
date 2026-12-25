@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sfs_live.py <bootloader.bin> <workdir> <base port> [cases] — two bare x86 kernels in QEMU,
+"""sfs_live.py <bootloader.bin> <workdir> <base port> [cases] — two (L5: three) bare x86 kernels in QEMU,
 each with its own FAT32 disk (200 transfers a second when L3 runs), on a hub of this process that can drop every frame.
 Which copy of a /shared file survives is judged case by case in run_sfs_ver.sh; this
 is the same promise through the real shell, net_task, SWIM, IDE and fat32.
@@ -12,7 +12,10 @@ is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L4  node 0 deletes a file it wrote after the last whole sync, while the two are cut,
       and its table is filled until the mark is dropped; joined again: the full table
       comes over in one sync, and the file stays deleted
-L0 always runs; [cases] picks the others ("L1 L4"; default all). run_sfs_live.sh judges.
+  L5  three nodes, run alone: 0 deletes a file, 2 hears it, both fill their tables until the
+      mark is dropped; 0, cut off, writes a new file under the name; 1 comes back with the
+      deleted copy and meets 2 first; then all three meet: the new file is on all
+L0 always runs before L1-L4; [cases] picks the others ("L1 L4"; default all). run_sfs_live.sh judges.
 Output: "L<n> PASS|FAIL (why)". 2-5 min; exit 1 when one fails."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
@@ -20,10 +23,12 @@ from x86vm import VM, fat32
 KERNEL, OUT, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
 CASES = (sys.argv[4] if len(sys.argv) > 4 else "L1 L2 L3 L4").split()
 fails = 0
+N = 3 if CASES == ["L5"] else 2
 os.makedirs(OUT, exist_ok=True)
 cut = False
+links = {(a, b): True for a in range(N) for b in range(N) if a != b}
 socks = []
-for i in range(2):
+for i in range(N):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
     s.bind(("127.0.0.1", PORT + i))
@@ -33,11 +38,12 @@ for i in range(2):
 def pump(i):
     while True:
         f = socks[i].recv(4096)
-        if not cut:
-            try:
-                socks[1 - i].sendto(f, ("127.0.0.1", PORT + 20 + 1 - i))
-            except OSError:
-                pass
+        for j in range(N):
+            if j != i and not cut and links[(i, j)]:
+                try:
+                    socks[j].sendto(f, ("127.0.0.1", PORT + 20 + j))
+                except OSError:
+                    pass
 
 
 def boot(i, n):
@@ -72,16 +78,72 @@ def run(i, line):
     return vm[i].cmd(line, "p-kernel>", 20) or ""
 
 
+def link(a, b, on):
+    links[(a, b)] = links[(b, a)] = on
+
+
+def state(i, j, st):
+    return bool(re.search(r"^\s+%d\s+%s " % (j, st), run(i, "nodes"), re.M))
+
+
+def three():
+    F, gone = "/shared/plan.txt", "the oldest delete mark goes: /shared/plan.txt"
+    pairs = [(i, j) for i in range(N) for j in range(N) if i != j]
+    met = until(lambda: all(state(i, j, "ALIVE") for i, j in pairs), 90)
+    for i in range(N):
+        run(i, "mkdir /shared")
+    for t in "abc":
+        run(0, "write %s copy-old%s" % (F, t))
+    had = until(lambda: [cat(i, F) for i in range(N)] == ["copy-oldc"] * 3, 20)
+    for i in range(N):
+        run(i, "sfs sync"); time.sleep(3)
+    link(1, 0, False); link(1, 2, False)
+    until(lambda: all(state(i, j, "DEAD") for i, j in ((0, 1), (2, 1), (1, 0), (1, 2))), 90)
+    run(0, "rm " + F)
+    heard = until(lambda: cat(2, F) is None, 10)
+    link(0, 2, False)
+
+    def fill(i):
+        for k in range(100):
+            if gone in vm[i].out:
+                break
+            run(i, "write /shared/t%d%d.txt y" % (i, k)); run(i, "rm /shared/t%d%d.txt" % (i, k))
+    th = [threading.Thread(target=fill, args=(i,)) for i in (0, 2)]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
+    dropped = [gone in vm[i].out for i in (0, 2)]
+    run(0, "write %s copy-new" % F)
+    link(1, 2, True)
+    back = until(lambda: state(1, 2, "ALIVE") and state(2, 1, "ALIVE"), 90)
+    run(1, "sfs sync"); time.sleep(8); run(2, "sfs sync"); time.sleep(8)
+    mid = [cat(i, F) for i in range(N)]
+    link(0, 1, True); link(0, 2, True)
+    until(lambda: all(state(i, j, "ALIVE") for i, j in pairs), 120)
+    for i in range(N):
+        run(i, "sfs sync"); time.sleep(6)
+    ok = until(lambda: [cat(i, F) for i in range(N)] == ["copy-new"] * 3, 100)
+    res("L5", met and had and heard and all(dropped) and back and ok,
+        "met %s, all had it %s, 2 heard the delete %s, marks dropped %s, 1 and 2 joined %s: %s; all joined: %s"
+        % (met, had, heard, dropped, back, mid, [cat(i, F) for i in range(N)]))
+
+
 def res(what, ok, why):
     global fails
     fails += not ok
     print("%s %s (%s)" % (what, "PASS" if ok else "FAIL", why), flush=True)
 
 
-for i in range(2):
+for i in range(N):
     threading.Thread(target=pump, args=(i,), daemon=True).start()
     fat32("%s/d%d.img" % (OUT, i), {"README.TXT": b"x\n"})
-vm = [boot(0, 0), boot(1, 0)]
+vm = [boot(i, 0) for i in range(N)]
+if N == 3:
+    three()
+    for v in vm:
+        v.close()
+    sys.exit(fails != 0)
 A, B = "/shared/notes.txt", "/shared/gone.txt"
 met = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 60)
 run(0, "mkdir /shared"); run(1, "mkdir /shared")

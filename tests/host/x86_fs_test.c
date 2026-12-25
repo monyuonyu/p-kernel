@@ -335,11 +335,13 @@ int  sign_entropy(unsigned char *o, int n) { while (n--) *o++ = 7; return 0; }
 void tk_ext_tsk(void) {}
 void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
 static void sfs_up(void) { need_lock = FALSE; if (vfs_init() < 0) abort(); need_lock = TRUE; sfs_making = 1; sfs_init(); sfs_making = 0; }
-/* node 1 sends a file (s) or a delete mark (s NULL) */
+/* node 1 sends version ver, its ver-th write: a file (s) or a delete mark (s NULL). base: made from
+ * what was here (0: it never saw that) */
 static void from1(const char *path, const char *s, UW ver, UW base)
 {
     SFS_PKT p; memset(&p, 0, sizeof p);
-    p.magic = SFS_MAGIC; p.version = SFS_VERSION; p.src_node = p.writer = 1; p.ver = ver; p.base = base;
+    p.magic = SFS_MAGIC; p.version = SFS_VERSION; p.src_node = p.writer = 1; p.ver = p.c = ver; p.tab = 9; p.base = base;
+    SFS_ENT *e = shown(path); if (base && e) { p.otab = e->tab; p.oc = e->c; }
     p.type = s ? SFS_FILE_START : SFS_FILE_DELETE; strcpy(p.path, path);
     if (s) { p.total_size = strlen(s); p.sum = sf_fnv(FNV0, (const UB *)s, p.total_size); }
     sfs_rx(1, SFS_PORT, (UB *)&p, sizeof p);
@@ -358,16 +360,17 @@ static void t_sfs(void)
     vfs_mkdir("/shared"); put(F, "mine"); sfs_push(F);
     from1(F, "theirs", 5, 0);                       /* not made from mine: mine goes to old */
     T(is(F, "theirs")); T(count("/shared/old") == 1);
-    char o[SFS_PATH_MAX + 48]; SFS_ENT e; memset(&e, 0, sizeof e);
-    strcpy(e.path, F); e.ver = 1; e.writer = 0; e.sum = sum_of("mine"); old_name(o, &e);
+    char o[SFS_PATH_MAX + 24]; old_name(o, F, sum_of("mine"));
     T(is(o, "mine"));
     from1(F, big, 6, sum_of("theirs")); T(is(F, big)); T(count("/shared/old") == 1);
     UW u = 0;                                       /* the table and the file are rewritten: no cluster is lost */
     for (int i = 0; i < 40; i++) { from1(F, i & 1 ? big : "theirs", 7 + i, sum_of(i & 1 ? "theirs" : big)); if (i == 1) u = used(); }
     T(is(F, big)); T(used() == u); T(count("/shared/old") == 1);
-    from1(F, NULL, 90, sum_of(big)); T(!is(F, big));
+    from1(F, NULL, 89, sum_of(big)); T(is(F, "mine"));   /* that delete never knew of mine: it is shown again */
+    from1(F, NULL, 90, sum_of("mine")); T(!is(F, "mine"));
     sfs_work(); sfs_up();                           /* the task saves the table; a reboot: the mark is still there */
-    from1(F, "theirs", 80, 0); T(!is(F, "theirs"));
+    from1(F, "theirs", 5, 0); T(!is(F, "theirs"));     /* it had this one */
+    T(seen_has(sfs_tab.seen, 9, 90) && row_of(9, 90) && row_of(9, 90)->dead);
     from1(F, "again", 91, 0);  T(is(F, "again"));
     put(F, "mine again"); disk_n = 0;               /* the disk fails: nothing is taken, nothing crashes */
     from1(F, "theirs", 200, 0); disk_n = DISK_SECT; T(is(F, "mine again"));
