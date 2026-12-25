@@ -12,7 +12,8 @@
  *     start 0: nothing yet. 1: all three have the third version of the file. 2: node 2 was away.
  *     same: only two different texts are written, so that the same bytes come again.
  * sfs_all rand <seed> <seconds> <loss> <same> <settle>   random runs: cuts, reboots, lost packets
- *     (one in ten), dropped marks. settle: a push is followed by the sync it may ask for.
+ *     (one in ten), dropped marks. settle 1: a push is followed by the sync it may ask
+ *     for; 2: the next operation comes while packets of the last ones are still on the way.
  * sfs_all fault <seed> <seconds>   as rand with loss, and nodes that stop before their table is saved,
  *     lose the file, cannot save the table for a while, or get a new disk. A deleted file may come
  *     back here, and a copy whose table is gone may lose to a delete and be only in /shared/old
@@ -212,21 +213,21 @@ static void random_runs(int secs, int loss, int same, int settle)
         ruser(a, 1, ""); cutall();
         if (rnd(4)) drop(a);
         if (rnd(2)) drop(b);
-        lossy = loss;
+        lossy = loss; few = settle == 2 || (faults && rnd(2)) ? 12 : 0;
         for (int k = 0; k < 7 * NN; k++) {
             int n = (int)rnd(NN), m = (n + 1 + (int)rnd(NN - 1)) % NN;
             if (faults && rnd(5) == 0) fault(n, m);
-            if (settle) for (int q = 0; q < 45; q++) { work(); pump(); }
+            if (settle == 1) for (int q = 0; q < 45; q++) { work(); pump(); }
             switch (rnd(8)) {
             case 0: case 1: snprintf(t, sizeof t, same ? "start %d" : "op %d", same ? (int)rnd(3) : k); ruser(n, 0, t); break;
             case 2: ruser(n, 1, ""); break;
             case 3: case 4: link_(n, m, rnd(3) != 0); break;
-            case 5: boot(n); break;
+            case 5: if (!faults) { sw(n); tab_flush(); } boot(n); say("stop", n, n); break;
             case 6: sync_(n, m); say("sync", n, m); break;
             case 7: drop(n); say("drop", n, n); break;
             }
         }
-        lossy = 0; states++; no_table = 0; say("end", 0, 0);
+        lossy = few = 0; pump(); states++; no_table = 0; say("end", 0, 0);
         if (!verdict(&why) && wrong++ < 5) printf("  WRONG: run %ld (state %llu): %s\n", runs, seed, why);
         say("all met", 0, 0);
         if (tell_all) for (int i = 0; i < nop; i++) if (!op_[i].dead && !op_[i].rm) printf("not covered: op %d \"%s\" %04x:%u%s\n", i, op_[i].t, (unsigned)op_[i].tab & 0xffff, (unsigned)op_[i].c, lost_[i] ? " (its last copy was lost)" : "");

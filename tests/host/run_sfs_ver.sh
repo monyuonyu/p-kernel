@@ -82,7 +82,7 @@ every() {  # <build> <0 = none may be wrong, 1 = some must>
     # shellcheck disable=SC2086
     gcc -std=gnu11 -O2 -w -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -DSFS_ENT_MAX=6 -DSFS_MAX_FILE_SIZE=600 -DNF=20 -DFSZ=1700 \
         -o "$W/all-$m" "$R/tests/host/sfs_all_test.c" || { echo "[sfs-all] $m build FAIL"; return 1; }
-    for a in "all 0 3" "all 1 3" "all 2 3" "all 2 3 same" "rand 1 4 0 0 0" "rand 2 4 1 0 0" "rand 3 4 0 1 1" "fault 1 8"; do
+    for a in "all 0 3" "all 1 3" "all 2 3" "all 2 3 same" "rand 1 4 0 0 0" "rand 2 4 1 0 0" "rand 3 4 0 1 1" "rand 4 4 0 0 2" "fault 1 8"; do
         timeout 120 "$W/all-$m" $a > "$W/one-$m" 2>&1; r=$?
         [ "$2" = 0 ] && cat "$W/one-$m"
         grep -q '^\[sfs-all\] .* wrong [0-9]*$' "$W/one-$m" || { echo "[sfs-all] $m ($a) did not finish"; return 1; }

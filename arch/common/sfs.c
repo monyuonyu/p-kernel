@@ -417,9 +417,10 @@ static SFS_ENT *row_free(void)
     return NULL;
 }
 
-/* この台で書いた (sum 0 = 消した) 版の行。この名前の、手元にある版を全部置き換える。
+/* この台で書いた (sum 0 = 消した) 版の行。この名前の、手元にある版を全部置き換える (beside: 置き
+ * 換えず、横に並べる)。
  * found: 書いた所を見ていない (前の物から直したとは限らないので、相手は写しを残す) */
-static SFS_ENT *row_mine(const char *path, UW sum, BOOL found)
+static SFS_ENT *row_mine(const char *path, UW sum, BOOL found, BOOL beside)
 {
     SFS_ENT *e, *top = NULL, *s = shown(path);
     for (INT i = 0; i < SFS_ENT_MAX; i++) {
@@ -429,7 +430,8 @@ static SFS_ENT *row_mine(const char *path, UW sum, BOOL found)
     if (!s) s = top;
     UW ver  = top ? top->ver + 1 : !found;
     UW base = s && !found ? s->sum : 0, otab = s ? s->tab : 0, oc = s ? s->c : 0;
-    if (!top) { if (!(e = row_free())) return NULL; }
+    if (beside) oc = 0;
+    if (!top || beside) { if (!(e = row_free())) return NULL; }
     else {
         for (INT i = 0; i < SFS_ENT_MAX; i++) if (is_of(&sfs_tab.e[i], path)) sfs_tab.e[i].used = 0;
         e = top;
@@ -477,6 +479,14 @@ static BOOL from_old(const char *path, UW sum)
     old_name(o, path, sum);
     return vfs_rename(o, path) == 0;
 }
+static BOOL in_old(const char *path, UW sum)
+{
+    char o[SFS_PATH_MAX + 24];
+    old_name(o, path, sum);
+    INT fd = vfs_open(o);
+    if (fd >= 0) vfs_close(fd);
+    return fd >= 0;
+}
 static BOOL to_old(const char *from, const char *path, UW sum)
 {
     char o[SFS_PATH_MAX + 24];
@@ -517,7 +527,9 @@ static INT note_local(const char *path, BOOL wrote)
         if (is_of(e, path) && e->lost && e->sum == sum && (!s || ahead(e, s))) { e->lost = 0; tab_save(); s = e; }
     }
     if (s && s->sum == sum) return 2;
-    return row_mine(path, sum, !wrote) ? 2 : 1;
+    /* 書いた所を見ていないのに、前の物の写しが old にある: 来た版を置いた後、表に書く前に停電した。
+     * 前の物はまだ生きている */
+    return row_mine(path, sum, !wrote, !wrote && s && in_old(path, s->sum)) ? 2 : 1;
 }
 
 /* path の行を変える。消える行には呼び元が cut を付け、来た版は最後の行 (nw) に、または
@@ -823,7 +835,7 @@ void sfs_delete(const char *path)
     if (file_sum(path, &sum) == 2)
         for (INT i = 0; i < SFS_ENT_MAX; i++)
             if (is_of(&sfs_tab.e[i], path) && sfs_tab.e[i].sum == sum) { vfs_unlink(path); break; }
-    SFS_ENT *e = row_mine(path, 0, FALSE);
+    SFS_ENT *e = row_mine(path, 0, FALSE, FALSE);
     sfs_unlock();
     tab_flush();
     if (!e || drpc_my_node == 0xFF) return;

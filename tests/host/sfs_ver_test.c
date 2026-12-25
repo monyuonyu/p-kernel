@@ -184,7 +184,8 @@ static void work(void)
     sw(was);
 #endif
 }
-static void pump(void) { while (qh) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
+static int few;                  /* > 0: only some of the packets on the way arrive now, the others later */
+static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && rnd(2)) work(); while (qh && k--) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
 static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
 static void both(int a, int b) { sync_(a, b); sync_(b, a); }
 static void put_(int n, const char *p, const char *txt)

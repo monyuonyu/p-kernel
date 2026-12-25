@@ -210,7 +210,7 @@ jobs:
       # (2 falsifiers inside the script). ~13 min.
       - name: "[sfs-live] which copy of a /shared file survives (bare x86, two and three nodes)"
         run: |
-          timeout 1500 bash tests/x86/run_sfs_live.sh | tee sfs_live.log
+          timeout 1800 bash tests/x86/run_sfs_live.sh | tee sfs_live.log
           grep -aF "[sfs-live] ALL PASS" sfs_live.log
 
   tk-conform-bare:

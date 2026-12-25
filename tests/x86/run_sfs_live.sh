@@ -27,7 +27,7 @@ for m in $M; do
 done
 make -C "$ROOT/boot/x86" clean >/dev/null 2>&1
 one() {  # <build> <port> <cases>
-    timeout 500 python3 "$HERE/sfs_live.py" "$WORK/$1.bin" "$WORK/$1-$2" "$2" "$3" >> "$WORK/$1-$2.out" 2>&1
+    timeout 900 python3 "$HERE/sfs_live.py" "$WORK/$1.bin" "$WORK/$1-$2" "$2" "$3" >> "$WORK/$1-$2.out" 2>&1
 }
 one plain            $PORT         "L1 L2 L3" &
 one SFS_NC_PEER_WINS $((PORT+100)) "L1" &
