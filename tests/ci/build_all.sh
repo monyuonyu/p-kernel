@@ -37,12 +37,16 @@ CIYML="${BUILD_ALL_CI:-$ROOT/.github/workflows/ci.yml}"
 # 3 of 14).
 ci_pairs() {
 python3 - "$CIYML" <<'PY'
-import re, sys
+import re, shlex, sys
 seen = []
+loops = {}      # the words of the last `for V in ...; do` of each V
 for line in open(sys.argv[1], encoding="utf-8"):
     # a step's name or a comment only talks about a build
     if re.match(r'\s*(#|(- )?name:)', line):
         continue
+    f = re.match(r'\s*for (\w+) in (.*); do\b', line)
+    if f:
+        loops[f.group(1)] = shlex.split(f.group(2))
     # an optional -j / -jN between the dir and EXTRA_CFLAGS (audit-122: the
     # TRUNC and WIDEPUB lines have -j4); other words there are not read
     # 2026-12-06: also 'EXTRA_CFLAGS=-DA -DB' (the quote before the name, the
@@ -54,8 +58,17 @@ for line in open(sys.argv[1], encoding="utf-8"):
     flags = next((g for g in m.groups()[1:] if g), "")
     if not flags.startswith("-D"):
         continue
-    if (m.group(1), flags) not in seen:
-        seen.append((m.group(1), flags))
+    # a build inside a loop: one pair per word (BUILD-ALL-LOOPS: "-DX_NC_${nc%%:*}" was
+    # built as it stands, a macro nobody reads, and said ok). A "$" that stays is a FAIL.
+    v = re.search(r'\$\{?(\w+)', flags)
+    for w in loops.get(v.group(1), [None]) if v else [None]:
+        one = flags
+        if w is not None:
+            one = one.replace("${%s%%%%:*}" % v.group(1), w.split(":")[0])
+            one = one.replace("${%s}" % v.group(1), w)
+            one = re.sub(r'\$%s\b' % v.group(1), lambda _: w, one)
+        if (m.group(1), one) not in seen:
+            seen.append((m.group(1), one))
 for d, f in seen:
     print(d + "\t" + f)
 PY
@@ -109,6 +122,10 @@ step x86_64-san   "make -C boot/linux_x86_64 clean >/dev/null && make -C boot/li
 # with -f flags (it needs LDFLAGS).
 while IFS=$'\t' read -r dir flags; do
     [ -n "$dir" ] || continue
+    case "$flags" in *'$'*)
+        echo "[build] FAIL cannot read the flags of ci.yml's make -C $dir EXTRA_CFLAGS=$flags"
+        fails=$((fails + 1)); failed="$failed unread-flags"; continue ;;
+    esac
     # A "/" in the flags (-include a/b.h) would make the log path a missing
     # directory and a 0 s false FAIL before make (audit-41), so it becomes "_".
     name="$(basename "$dir")$(echo "$flags" | sed 's/-D/-/g; s/ //g; s|/|_|g')"
