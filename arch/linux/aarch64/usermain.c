@@ -1104,6 +1104,8 @@ EXPORT INT usermain(void)
             else if (al >= 4 && a[0]=='t'&&a[1]=='e'&&a[2]=='s'&&a[3]=='t') swim_incarn_self_test(print);
             /* N2c stage 2: `nodes life` (a DEAD peer comes back only with a newer incarnation). */
             else if (al >= 4 && a[0]=='l'&&a[1]=='i'&&a[2]=='f'&&a[3]=='e') swim_life_self_test(print);
+            /* #62-1: `nodes ackrelay` (a helper passes the ACK of an indirect probe on). */
+            else if (al >= 4 && a[0]=='a'&&a[1]=='c'&&a[2]=='k'&&a[3]=='r') swim_ack_relay_self_test(print);
             /* N2b: `nodes wide` drives the v2 receive path with crafted packets. */
             else if (al >= 4 && a[0]=='w'&&a[1]=='i'&&a[2]=='d'&&a[3]=='e') swim_wide_self_test(print);
             /* N2b: `nodes rows` checks the id -> table-row map (drpc.c). */

@@ -1161,11 +1161,6 @@ static ID probe_sem          = -1;     /* signalled by swim_rx on ACK    */
 static UH probe_seq          = 1;
 static pk_node_t probe_waiting_node = 0xFF;   /* node currently being probed    */
 
-/* Helper side of SWIM_PING_REQ: whom to pass the target's ACK on to.
- * seq 0 = free; the oldest entry is overwritten (its asker has timed out). */
-#define SWIM_FWD_MAX 8
-static struct { UW asker_ip; UH seq; pk_node_t target; } swim_fwd[SWIM_FWD_MAX];
-static UB swim_fwd_next;
 #if defined(_TK_HOSTED_LIBC_)
 static void wrtt_note(const char *dir, UB type, UH seq, pk_node_t peer);   /* WIDE-RTT trace, below */
 #endif
@@ -1383,10 +1378,102 @@ static UW swim_node_ip(pk_node_t n)
     return pk_node_ip(n);
 }
 
+#if defined(_TK_HOSTED_LIBC_)
+/* `nodes ackrelay` catches what the task that set the tap would send (the
+ * counterpart of swim_wide_tap); n counts past the end, the rest is dropped. */
+#define SWIM_TAP_N 40
+typedef struct { INT n; UW ip[SWIM_TAP_N]; SWIM_PKT p[SWIM_TAP_N]; } SWIM_TAP;
+static SWIM_TAP *swim_v1_tap;
+static ID        swim_v1_tap_tid;
+static UW        swim_test_skew_ms;     /* the self-test moves the clock of the ACK relay */
+#endif
+
 static void swim_send(UW dst_ip, SWIM_PKT *pkt)
 {
     gossip_fill(pkt);
+#if defined(_TK_HOSTED_LIBC_)
+    if (swim_v1_tap && tk_get_tid() == swim_v1_tap_tid) {
+        INT i = swim_v1_tap->n++;
+        if (i < SWIM_TAP_N) { swim_v1_tap->ip[i] = dst_ip; swim_v1_tap->p[i] = *pkt; }
+        return;
+    }
+#endif
     udp_send(dst_ip, SWIM_PORT, SWIM_PORT, (const UB *)pkt, (UH)sizeof(*pkt));
+}
+
+/* ------------------------------------------------------------------ */
+/* The helper's side of an indirect probe (inbox #62-1)                */
+/*                                                                     */
+/* The peer answers the PING of the helper, not the asker, so the      */
+/* helper keeps (asker, seq, peer) and passes the peer's ACK on. An    */
+/* asker runs one probe at a time: its new request replaces its old    */
+/* one. An entry lives SWIM_IND_TMO_MS, as long as the asker waits; a  */
+/* full table gives up the entry that ends first. seq 0 = free (no     */
+/* probe has seq 0). Only swim_rx touches the table: one task.         */
+/* ------------------------------------------------------------------ */
+typedef struct {
+    UW ip;       /* the asker, as heard          */
+    UW until;    /* ms, the asker stops waiting  */
+    UH seq;
+    UB target;
+} SWIM_ACKR;
+static SWIM_ACKR swim_ackr[SWIM_ACKR_N];
+
+static UW swim_ackr_now(void)
+{
+    SYSTIM t; tk_get_otm(&t);
+#if defined(_TK_HOSTED_LIBC_)
+    return t.lo + swim_test_skew_ms;
+#else
+    return t.lo;
+#endif
+}
+
+static void swim_ackr_note(UW ip, UH seq, UB target)
+{
+    if (seq == 0) return;
+    UW now = swim_ackr_now();
+    INT pick = 0;
+    W   least = 0x7FFFFFFF;
+    for (INT i = 0; i < SWIM_ACKR_N; i++) {
+        if (swim_ackr[i].seq != 0 && swim_ackr[i].ip == ip) { pick = i; break; }
+        W left = swim_ackr[i].seq ? (W)(swim_ackr[i].until - now) : -1;
+        if (left < 0) left = -1;                     /* free or over: any will do */
+        if (left < least) { least = left; pick = i; }
+    }
+    swim_ackr[pick].ip     = ip;
+    swim_ackr[pick].until  = now + SWIM_IND_TMO_MS;
+    swim_ackr[pick].seq    = seq;
+    swim_ackr[pick].target = target;
+}
+
+/* `target` itself answered seq: tell everyone who waits for that. */
+static void swim_ackr_pass(UH seq, UB target)
+{
+    if (seq == 0) return;                            /* a beacon */
+    UW now = swim_ackr_now();
+    for (INT i = 0; i < SWIM_ACKR_N; i++) {
+        if (swim_ackr[i].seq != seq || swim_ackr[i].target != target) continue;
+        swim_ackr[i].seq = 0;
+#if !defined(SWIM_NC_ACKR_NO_EXPIRE)   /* falsifier: [swim-ackr] x1 */
+        if ((W)(swim_ackr[i].until - now) < 0) continue;
+#else
+        (void)now;
+#endif
+#if !defined(SWIM_NC_NO_ACK_RELAY)     /* falsifier: [swim-ackr] r1, [swim-indirect] L1 L2 (as before #62-1) */
+        SWIM_PKT ack = { 0 };
+        ack.magic        = SWIM_MAGIC;
+        ack.version      = SWIM_VERSION;
+        ack.type         = SWIM_ACK;
+        ack.seq          = seq;
+        ack.src_node     = pk_node_v1(drpc_my_node);
+        ack.probe_target = target;
+        swim_send(swim_ackr[i].ip, &ack);
+#endif
+#if defined(SWIM_NC_ACKR_ONE)          /* falsifier: [swim-ackr] r2 */
+        break;
+#endif
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1490,37 +1577,25 @@ void swim_rx(UW src_ip, UH src_port, const UB *data, UH len)
 #endif
             tk_sig_sem(probe_sem, 1);
         }
-        /* The target answered a PING we sent for someone else: pass it on */
-        for (INT i = 0; pkt->seq != 0 && i < SWIM_FWD_MAX; i++) {
-            if (swim_fwd[i].seq != pkt->seq || swim_fwd[i].target != pkt->probe_target
-                || pkt->src_node != pkt->probe_target) continue;
-            SWIM_PKT ack = { 0 };
-            ack.magic        = SWIM_MAGIC;
-            ack.version      = SWIM_VERSION;
-            ack.type         = SWIM_ACK;
-            ack.seq          = pkt->seq;
-            ack.src_node     = pk_node_v1(drpc_my_node);
-            ack.probe_target = pkt->probe_target;
-            swim_fwd[i].seq  = 0;
-            swim_send(swim_fwd[i].asker_ip, &ack);
-        }
+        /* and if I asked for someone else, pass it on */
+#if !defined(SWIM_NC_ACKR_ANY_SRC)     /* falsifier: [swim-ackr] s1 */
+        if (pkt->src_node == pkt->probe_target)
+#endif
+            swim_ackr_pass(pkt->seq, pkt->probe_target);
         break;
     }
 
     case SWIM_PING_REQ: {
         /*
-         * Helper role: probe probe_target on behalf of src_node.
-         * Send it a SWIM_PING with the original seq. If the target is alive
-         * its ACK comes back to us, and the SWIM_ACK case above passes it on
-         * to the asker remembered here.
+         * Helper role: probe probe_target on behalf of src_node. The PING
+         * keeps the asker's seq; the target's ACK comes back to us, and
+         * swim_ackr_pass sends it on with the same seq and probe_target,
+         * which is what the asker's swim_rx matches.
          */
         pk_node_t target = pkt->probe_target;
         if (target >= DNODE_MAX || target == drpc_my_node || pkt->seq == 0) break;
 
-        swim_fwd[swim_fwd_next].asker_ip = src_ip;
-        swim_fwd[swim_fwd_next].seq      = pkt->seq;
-        swim_fwd[swim_fwd_next].target   = target;
-        swim_fwd_next = (UB)((swim_fwd_next + 1) % SWIM_FWD_MAX);
+        swim_ackr_note(src_ip, pkt->seq, pkt->probe_target);
 
         /* Ping the target */
         SWIM_PKT fwd = { 0 };
@@ -1585,8 +1660,43 @@ static void pick_helpers(pk_node_t exclude, pk_node_t helpers[SWIM_K_HELPERS], I
 #else
 static UB probe_cursor = 0;
 
+/* Bare metal runs drpc_task too, and that marks a node SUSPECT when it has not
+ * HEARD it for 3 s and DEAD after 3 more, whatever SWIM says. A peer only the
+ * helpers reach is never heard (inbox #62-1), so: while the last probe of it was
+ * answered through a helper, drpc_task leaves it to SWIM (swim_by_helper); and a
+ * node not heard for 1 s is probed next, or its turn could come after the 6 s.
+ * Hosted has no drpc_task. */
+static UB swim_helped[DNODE_MAX];
+#define SWIM_QUIET_MISSED 2            /* heartbeats of 500 ms, DROW().missed */
+
+BOOL swim_by_helper(pk_node_t n)
+{
+#if defined(SWIM_NC_DRPC_AGE)          /* falsifier: [bare-indirect] C2 */
+    (void)n;
+    return FALSE;
+#else
+    return swim_helped[n] != 0;
+#endif
+}
+
+/* the node not heard for the longest, never the same one twice in a row */
+static UB swim_quiet_node(void)
+{
+    static UB last = 0xFF;
+    UB best = 0xFF, most = SWIM_QUIET_MISSED - 1;
+    for (UB i = 0; i < DNODE_MAX; i++) {
+        if (i == drpc_my_node || i == last || swim_helped[i]) continue;
+        if (DROW(i).state != DNODE_ALIVE && DROW(i).state != DNODE_SUSPECT) continue;
+        if (DROW(i).missed > most) { most = DROW(i).missed; best = i; }
+    }
+    last = best;
+    return best;
+}
+
 static pk_node_t pick_probe_target(void)
 {
+    UB quiet = swim_quiet_node();
+    if (quiet != 0xFF) return quiet;
     /* Try round-robin among known (non-unknown) nodes first */
     for (UB tries = 0; tries < DNODE_MAX; tries++) {
         probe_cursor = (UB)((probe_cursor + 1) % DNODE_MAX);
@@ -1635,6 +1745,19 @@ static void swim_probe_ok(pk_node_t target, const char *how)
     SW_SUS_SET(target, 0);
 }
 #endif /* _TK_HOSTED_LIBC_ */
+
+/* A new probe: from here only an ACK with the new (seq, target) wakes the task.
+ * A spare ACK of the last one (two helpers answer, or one came late) has left
+ * the semaphore up: take it, or it would answer for this target unasked. */
+static void swim_probe_begin(pk_node_t target)
+{
+    probe_waiting_node = target;
+    probe_seq++;
+    if (probe_seq == 0) probe_seq = 1;
+#if !defined(SWIM_NC_ACKR_NO_DRAIN)    /* falsifier: [swim-ackr] d1 */
+    tk_wai_sem(probe_sem, 1, TMO_POL);
+#endif
+}
 
 /* ------------------------------------------------------------------ */
 /* SWIM task — one probing round per SWIM_PROBE_INTERVAL_MS           */
@@ -1720,12 +1843,7 @@ void swim_task(INT stacd, void *exinf)
         if (target == drpc_my_node) continue;
 
         /* ---- Step 1: direct SWIM_PING ---- */
-        probe_waiting_node = target;
-        probe_seq++;
-        if (probe_seq == 0) probe_seq = 1;
-        /* Drop a wakeup left by the last round's late or second ACK: it would
-         * count as an answer from this target. */
-        while (tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK) ;
+        swim_probe_begin(target);
 
         SWIM_PKT ping = { 0 };
         ping.magic        = SWIM_MAGIC;
@@ -1759,6 +1877,7 @@ void swim_task(INT stacd, void *exinf)
                 replica_push_to(target);
             }
             SW_SUS_SET(target, 0);
+            swim_helped[target] = 0;
 #endif
             continue;
         }
@@ -1798,11 +1917,16 @@ void swim_task(INT stacd, void *exinf)
                 replica_push_to(target);
             }
             SW_SUS_SET(target, 0);
+            DROWW(target).missed = 0;
+            swim_helped[target] = 1;
 #endif
             continue;
         }
 
         /* ---- Step 3: no response — escalate state ---- */
+#if !defined(_TK_HOSTED_LIBC_)
+        swim_helped[target] = 0;               /* drpc_task watches it again */
+#endif
         SW_SUS_INC(target);
         UB st = DROW(target).state;
 
@@ -4722,4 +4846,146 @@ INT swim_life_self_test(void (*emit)(const char *))
     SW_SELFTEST_LEAVE();
     return fails;
 }
-#endif /* _TK_HOSTED_LIBC_ (N2c stage 2, nodes life) */
+
+/* ------------------------------------------------------------------ */
+/* [swim-ackr] `nodes ackrelay` (inbox #62-1): the helper of an        */
+/* indirect probe passes the peer's ACK on to who asked. Crafted       */
+/* packets through the real swim_rx; what it sends is caught.          */
+/*  q1  PING_REQ(seq 700, T) from R1: a PING to T with seq 700         */
+/*  r1  T's ACK goes on to R1: seq 700, about T, from me               */
+/*  r2  R1 and R2 ask about T with the same seq: both get it           */
+/*  r3  R1 asks about T, R2 about U, same seq: T's ACK only to R1      */
+/*  s1  an ACK about T that T did not send is not passed on            */
+/*  s2  a second ACK of T is not passed on again                       */
+/*  z1  PING_REQ with seq 0: T's beacon (seq 0) is not passed on       */
+/*  x0  T's ACK just inside SWIM_IND_TMO_MS is passed on               */
+/*  x1  after it, it is not (R1 stopped waiting)                       */
+/*  o1  one more asker than the table holds: the newest gets its ACK   */
+/*  o2  and only the oldest does not. The askers before OLD ask again, */
+/*      so the oldest is not the first entry of the table              */
+/*  o3  an asker that asks again and again uses one entry              */
+/*  m1  my own probe of T with the same seq is answered too            */
+/*  d1  two ACKs to one probe (two helpers) do not answer the next one */
+/*  d2  which its own ACK does                                         */
+/* Prints "[swim-ackr] ok|RED <item>" and PASS / FAIL.                 */
+/* ------------------------------------------------------------------ */
+static void ackr_rx(UB type, UH seq, UB src, UB target, UW ip)
+{
+    SWIM_PKT p;
+    life_pkt(&p, src, 0, 0, 0, 0);
+    p.type = type; p.seq = seq; p.probe_target = target;
+    swim_rx(ip, SWIM_PORT, (const UB *)&p, sizeof p);
+}
+
+/* how many caught packets are an ACK (seq, about target, from me) to ip; ip 0 = to anyone */
+static INT ackr_got(const SWIM_TAP *t, UH seq, UB target, UW ip)
+{
+    INT n = 0;
+    for (INT i = 0; i < t->n && i < SWIM_TAP_N; i++)
+        if (t->p[i].type == SWIM_ACK && t->p[i].seq == seq && t->p[i].probe_target == target
+            && t->p[i].src_node == pk_node_v1(drpc_my_node) && (ip == 0 || t->ip[i] == ip)) n++;
+    return n;
+}
+
+INT swim_ack_relay_self_test(void (*emit)(const char *))
+{
+    SW_SELFTEST_ENTER();
+    void (*say)(const char *) = emit ? emit : sw_puts;
+    static SWIM_TAP tap;
+    const UB R = 3, T = 5, U = 7;
+    const UB ids[3] = { R, T, U };
+    const UW IPT = 0x0A010006UL, R1 = 0x0A0100C8UL, R2 = 0x0A0100C9UL;   /* two askers: told apart by address */
+    INT fails = 0, i;
+    pk_node_t saved_my = drpc_my_node, saved_wait = probe_waiting_node;
+    INT saved_gq = gq_cnt;
+    UH  saved_seq = probe_seq;
+    ID  saved_sem = probe_sem;
+    UB  saved_st[3];
+    UW  saved_ip[3];
+    T_CSEM cs = { .exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1 };
+#define ACKR(cond, what) do { if (cond) { say("[swim-ackr] ok   "); } else { fails++; say("[swim-ackr] RED  "); } \
+                              say(what); say("\r\n"); } while (0)
+    drpc_my_node = 1; gq_cnt = 0;
+    for (i = 0; i < 3; i++) {   /* known and ALIVE: swim_rx has nothing to announce */
+        saved_st[i] = DROW(ids[i]).state; saved_ip[i] = DROW(ids[i]).ip;
+        DROWW(ids[i]).state = DNODE_ALIVE;
+    }
+    probe_waiting_node = 0xFF;
+    probe_sem = tk_cre_sem(&cs);           /* not the live task's */
+    tap.n = 0; swim_v1_tap_tid = tk_get_tid(); swim_v1_tap = &tap;
+
+    ackr_rx(SWIM_PING_REQ, 700, R, T, R1);
+    ACKR(tap.n == 1 && tap.p[0].type == SWIM_PING && tap.p[0].seq == 700 && tap.p[0].probe_target == T
+         && tap.ip[0] == swim_node_ip(T), "q1 a PING_REQ sends one PING to the peer with its seq");
+    tap.n = 0; ackr_rx(SWIM_ACK, 700, T, T, IPT);
+    ACKR(tap.n == 1 && ackr_got(&tap, 700, T, R1) == 1, "r1 the peer's ACK goes on to who asked");
+    tap.n = 0; ackr_rx(SWIM_ACK, 700, T, T, IPT);
+    ACKR(tap.n == 0, "s2 a second ACK is not passed on again");
+
+    ackr_rx(SWIM_PING_REQ, 701, R, T, R1); ackr_rx(SWIM_PING_REQ, 701, R, T, R2);
+    tap.n = 0; ackr_rx(SWIM_ACK, 701, T, T, IPT);
+    ACKR(tap.n == 2 && ackr_got(&tap, 701, T, R1) == 1 && ackr_got(&tap, 701, T, R2) == 1,
+         "r2 two askers with the same seq both get it");
+
+    ackr_rx(SWIM_PING_REQ, 702, R, T, R1); ackr_rx(SWIM_PING_REQ, 702, R, U, R2);
+    tap.n = 0; ackr_rx(SWIM_ACK, 702, T, T, IPT);
+    ACKR(tap.n == 1 && ackr_got(&tap, 702, T, R1) == 1, "r3 same seq, another peer: only who asked about this one");
+
+    ackr_rx(SWIM_PING_REQ, 703, R, T, R1);
+    tap.n = 0; ackr_rx(SWIM_ACK, 703, U, T, IPT);
+    ACKR(tap.n == 0, "s1 an ACK the peer itself did not send is not passed on");
+
+    ackr_rx(SWIM_PING_REQ, 0, R, T, R1);
+    tap.n = 0; ackr_rx(SWIM_ACK, 0, T, T, IPT);
+    ACKR(tap.n == 0, "z1 a beacon (seq 0) is not passed on");
+
+    ackr_rx(SWIM_PING_REQ, 704, R, T, R1);
+    swim_test_skew_ms = SWIM_IND_TMO_MS - 100;
+    tap.n = 0; ackr_rx(SWIM_ACK, 704, T, T, IPT);
+    ACKR(tap.n == 1, "x0 an ACK while the asker waits is passed on");
+    swim_test_skew_ms = 0;
+    ackr_rx(SWIM_PING_REQ, 705, R, T, R1);
+    swim_test_skew_ms = SWIM_IND_TMO_MS + 1;
+    tap.n = 0; ackr_rx(SWIM_ACK, 705, T, T, IPT);
+    ACKR(tap.n == 0, "x1 an ACK after the asker gave up is not");
+    swim_test_skew_ms = 0;
+
+    enum { OLD = 5 };
+    for (i = 0; i <= SWIM_ACKR_N + OLD; i++) {   /* one a ms: all, 0..OLD-1 again, then the one too many */
+        swim_test_skew_ms = (UW)i;
+        ackr_rx(SWIM_PING_REQ, 706, R, T,
+                R1 + (UW)(i < SWIM_ACKR_N ? i : i < SWIM_ACKR_N + OLD ? i - SWIM_ACKR_N : SWIM_ACKR_N));
+    }
+    tap.n = 0; ackr_rx(SWIM_ACK, 706, T, T, IPT);
+    ACKR(ackr_got(&tap, 706, T, R1 + SWIM_ACKR_N) == 1, "o1 a full table: the newest asker gets its ACK");
+    ACKR(tap.n == SWIM_ACKR_N && ackr_got(&tap, 706, T, R1 + OLD) == 0, "o2 a full table: only the oldest does not");
+    swim_test_skew_ms = 0;
+    ackr_rx(SWIM_PING_REQ, 707, R, T, R2);
+    for (i = 0; i < 2 * SWIM_ACKR_N; i++) ackr_rx(SWIM_PING_REQ, (UH)(710 + i), R, U, R1);
+    tap.n = 0; ackr_rx(SWIM_ACK, 707, T, T, IPT);
+    ACKR(tap.n == 1 && ackr_got(&tap, 707, T, R2) == 1, "o3 one asker asking again and again takes one entry");
+
+    swim_probe_begin(T);
+    ackr_rx(SWIM_PING_REQ, probe_seq, R, T, R1);
+    tap.n = 0; ackr_rx(SWIM_ACK, probe_seq, T, T, IPT);
+    ACKR(tap.n == 1 && tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK, "m1 my own probe with the same seq is answered too");
+    swim_probe_begin(T);
+    ackr_rx(SWIM_ACK, probe_seq, R, T, R1); ackr_rx(SWIM_ACK, probe_seq, R, T, R2);   /* two helpers */
+    BOOL first = (tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK);
+    ackr_rx(SWIM_ACK, probe_seq, R, T, R2);                                           /* and one late */
+    swim_probe_begin(U);
+    ACKR(first && tk_wai_sem(probe_sem, 1, TMO_POL) != E_OK, "d1 a spare ACK of one probe does not answer the next");
+    ackr_rx(SWIM_ACK, probe_seq, U, U, IPT);
+    ACKR(tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK, "d2 its own ACK does");
+#undef ACKR
+
+    swim_v1_tap = NULL;
+    tk_del_sem(probe_sem);
+    probe_sem = saved_sem; probe_seq = saved_seq; probe_waiting_node = saved_wait;
+    drpc_my_node = saved_my; gq_cnt = saved_gq;
+    for (i = 0; i < 3; i++) { DROWW(ids[i]).state = saved_st[i]; DROWW(ids[i]).ip = saved_ip[i]; }
+    say(fails ? "[swim-ackr] FAIL\r\n" : "[swim-ackr] PASS\r\n");
+    SW_SELFTEST_LEAVE();
+    return fails;
+}
+#endif /* _TK_HOSTED_LIBC_ (N2c stage 2, nodes life; [swim-ackr], nodes ackrelay) */

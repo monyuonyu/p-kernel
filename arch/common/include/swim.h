@@ -34,6 +34,7 @@
 #define SWIM_PROBE_INTERVAL_MS 1000     /* プローブラウンド間隔 (ms)         */
 #define SWIM_PROBE_TMO_MS      400      /* 直接プローブタイムアウト          */
 #define SWIM_IND_TMO_MS        500      /* 間接プローブタイムアウト          */
+#define SWIM_ACKR_N            32       /* 代理プローブの依頼を覚える数 (依頼元ごとに 1) */
 #define SWIM_SUSPECT_ROUNDS    2        /* ALIVE 連続無応答 → SUSPECT       */
 #define SWIM_DEAD_ROUNDS       3        /* SUSPECT ラウンド数 → DEAD        */
 
@@ -220,6 +221,17 @@ INT swim_incarn_self_test(void (*emit)(const char *));
  * newer incarnation of its own (research/n2c-identity.md §10, I7 a-g).
  * Emits "[swim-life] PASS"/"FAIL". Returns 0 on PASS, else the fail count. */
 INT swim_life_self_test(void (*emit)(const char *));
+
+#if !defined(_TK_HOSTED_LIBC_)
+/* bare metal: the last probe of n was answered through a helper only, so
+ * drpc_task's own watch (3 s without a heartbeat) does not count for it */
+BOOL swim_by_helper(pk_node_t n);
+#endif
+
+/* inbox #62-1 (hosted, `nodes ackrelay`): the helper of an indirect probe
+ * passes the peer's ACK on to who asked. Emits "[swim-ackr] PASS"/"FAIL".
+ * Returns 0 on PASS, else the fail count. */
+INT swim_ack_relay_self_test(void (*emit)(const char *));
 
 /* N2c stage 3 (hosted, `nodes idpin`): the same wide id is the same key
  * (research/n2c-identity.md §11, I6u). Emits "[idpin] ALL PASS"/"RED". */
