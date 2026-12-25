@@ -59,6 +59,9 @@
  *   yo  a delete pushed to a node that missed the last edit deletes there too, without a sync
  *   yp  the power goes after a copy took the place of another, before the table is saved: the
  *       other one is still alive
+ *   yq  edited three times on one side, once on the other: the one with more edits is shown
+ *   yr  a push meets a copy its sender never knew: the sender has it at once, without a sync
+ *   ys  only the one who deleted asks for a sync: the peer's copy goes too
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -518,6 +521,15 @@ int main(void)
     two(); link_(0, 1, 0); put_(0, F, "A side"); put_(1, F, "B side"); link_(0, 1, 1);
     still = 0; sync_(0, 1); still = -1; ok = has(0, F, "B side") && old_(1, "A side") == 0; boot(0); both(0, 1); both(1, 0);
     check("yp a stop before the table is saved: the version in old is still alive", ok && has(0, F, "B side") && has(1, F, "B side") && old_(1, "A side") == 1);
+
+    two(); link_(0, 1, 0); put_(1, F, "one edit"); for (i = 0; i < 3; i++) put_(0, F, i == 0 ? "x" : i == 1 ? "xx" : "three edits"); link_(0, 1, 1); both(0, 1);
+    check("yq the version with the higher number is shown, whoever wrote it", has(0, F, "three edits") && has(1, F, "three edits") && old_(0, "one edit") == 1);
+
+    two(); link_(0, 1, 0); put_(0, F, "A side"); put_(1, F, "x"); link_(0, 1, 1); put_(1, F, "B side");
+    check("yr a push meets a copy its sender never knew: he has it without a sync", has(0, F, "B side") && old_(0, "A side") == 1 && old_(1, "A side") == 1);
+
+    two(); put_(0, F, "one"); link_(0, 1, 0); rm_(0, F); GONE(0); put_(0, "/shared/z", "z"); link_(0, 1, 1); ok = marks(0) == 0; sync_(0, 1);
+    check("ys only the one who deleted syncs: the peer's copy goes too", ok && !ff(0, F) && !ff(1, F) && old_(1, "one") == 1);
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
