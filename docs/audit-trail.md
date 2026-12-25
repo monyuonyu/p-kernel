@@ -1905,6 +1905,28 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — a peer only the helpers of an indirect probe reach is not called DEAD (2026-12-25):
+  `e1262a1e` merges `fix/swim-ack-relay` 913793cb (inbox #62-1; audit-309 FAIL on the test only, audit-310 PASS
+  with limits; R-ACKR put to mk_pino with a recommendation 2026-12-24T02:41, no answer past its deadline
+  2026-12-25T02:42, landed on it), `--no-ff` onto `b0926c27`. PR #11 carried another repair of the same defect
+  (swim_fwd, 8 slots, no expiry); the merge keeps the audited table (swim_ackr: 32 askers, one entry each, gone
+  after SWIM_IND_TMO_MS) and drops swim_fwd. swim.c and drpc.c are shared with bare metal, and bare metal had a
+  second cause: drpc_task marks a node DEAD 6 s after its last heartbeat whatever SWIM says; it now leaves a peer
+  that answers through a helper to SWIM. So `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc
+  13.3.0, `objcopy -O binary -j <section>`), master and the merge side by side from `git archive`; audit-310 had
+  measured the same values on its trial merge (the same tree, 5430e06a):
+    base `b0926c27`  aarch64 .text 0f4f2114… 371620 B   x86 .text 285506e8… 403755 B
+      aarch64  .text 95ccbef9fed1035e8ee4617220715e58275e7c8ff0bac925fe5991d508938648  372068 B (+448)
+      x86      .text c7184612d883e94c41a7e278d5736b8cb8807a8aa3114cc1447989ff0bd6350f  404223 B (+468)
+    other sections (R-CROWNRO), sizes unchanged: aarch64 .rodata 1819637f… -> 8c474765… 102368, .data 66682f69…
+    -> 902dfefc… 857; x86 .rodata af16766c… -> 2e71fa21… 15936, .data 2391e134… -> 32957f49… 1136.
+  Run by the merging run on the merge: run_swim_indirect.sh ALL PASS and run_indirect_cut.sh ALL PASS (each with
+  its falsifiers red). Run by audit-310 on the same tree, not repeated: bare run_tk_conform.sh x86 137/0 and
+  AArch64 137/0, one after the other, each with all 14 broken kernels red; build_all, all 159 pairs and the
+  stages around them OK (in three lanes); n2c_life PASS with its 5 falsifiers red (in three parts);
+  tests/host/swim_indirect.py PASS. master `b0926c27` itself is red on [bare-indirect] C1 and C2, 3 of 3.
+  Limits: several bare AArch64 nodes were never run (the aarch64 kernel is only built and run through the
+  contract suite); the helpers asked are always the same two (SWIM-HELPER-PICK); one toolchain; no real hardware.
 - CROWN RE-BLESS — a block sent over the net keeps its owner (2026-11-22): `b1705dee` merges
   `fix/pfs-origin-on-send` 488aa2c9 (audit-202 PASS; R-PORG put to mk_pino with a recommendation
   2026-11-21T02:49, no answer past its deadline 2026-11-22T02:50, landed on it) into `audit/a210`.
