@@ -34,7 +34,7 @@ export PKERNEL_RELAY_KEY=$(openssl rand -hex 32)   # 64桁hex。控えておく
 
 ## 2. スマホ A — 最初の星（5 分）
 
-1. APK をインストールして UMP を開く。
+1. APK をインストールして UMP を開く。眠っている星が出たら「灯す」をタップ。
 2. 入口画面: node id = `1`、relay host = ホスト IP、port = `7777`、
    key = さっきの 64 桁 hex。開始。
 3. **同意ゲート**が出る — マニフェストが端末の言語で表示される

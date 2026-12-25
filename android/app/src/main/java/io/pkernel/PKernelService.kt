@@ -49,6 +49,7 @@
 
 package io.pkernel
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
@@ -68,6 +69,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -85,6 +87,13 @@ class PKernelService : Service() {
     // MulticastLock, so net_lan's peer discovery would never hear anyone.
     // Acquired in bootKernelOnce when LAN is on, released in onDestroy.
     private var multicastLock: WifiManager.MulticastLock? = null
+    // Held only while charging AND the owner agreed (PREF_KEEP_AWAKE); AwakeGate.
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var quietShown: Boolean? = null
+    // The prefs keep only a weak reference to a listener, so it lives here.
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PREF_KEEP_AWAKE) updateAwake()
+    }
     // Boot params for this service instance, captured on first start so the
     // runtime power receiver can (re)boot the kernel without a fresh intent.
     private var bootNodeId = 1
@@ -100,6 +109,8 @@ class PKernelService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = getSharedPreferences("ump", Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        alive = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -158,8 +169,9 @@ class PKernelService : Service() {
         // (MainActivity.startKernel / GalaxyActivity.relight) the launching
         // intent carries EXTRA_USER_EXPLICIT=true. A deliberate tap in front of
         // the phone PIERCES the battery/WiFi gate once — the star lights even
-        // below the floor, because the person asked for it. Opening the app
-        // from the launcher counts as asking (tests/android/emulator_smoke.sh). Background/auto
+        // below the floor, because the person asked for it. With the owner's
+        // consent (PREF_KEEP_AWAKE) opening the app from the launcher counts as
+        // asking (tests/android/emulator_smoke.sh); without it, it does not start. Background/auto
         // starts (BootReceiver, ResumeJobService, sticky restart) never set the
         // flag, so the battery-safe floor is unchanged for them. This closes the
         // silent-skip bug where a false gate left bootKernelOnce() uncalled and
@@ -208,6 +220,9 @@ class PKernelService : Service() {
         }
         pollerThread?.interrupt()
         releaseMulticastLock()   // N-1b: drop the LAN inbound lock if held
+        prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+        alive = false
+        holdAwake(false)
         snapRunning = false
         appendLog("[ump] service stopped.\n")
         super.onDestroy()
@@ -288,6 +303,46 @@ class PKernelService : Service() {
         }
         startLogPoller(pk)
         sendB5Gate()   // nativeBoot closed the B5 round gate; open it now if allowed
+        updateAwake()
+    }
+
+    /* --- kept awake (AwakeGate in RunGate.kt, unit-tested) -----------------
+     * Without a partial wake lock the CPU sleeps once the screen is off, and the
+     * node is silent. The lock is held only while the phone charges and the owner
+     * agreed; on battery the notification says that the star will be quiet. Runs
+     * after every boot, on every battery/network tick and when the switch moves;
+     * the network callback has its own thread, hence the monitor. */
+    @Synchronized
+    private fun updateAwake() {
+        val lit = running.get() && alive
+        val hold = AwakeGate.hold(isPlugged(), prefs.getBoolean(PREF_KEEP_AWAKE, false), lit)
+        holdAwake(hold)
+        if (lit && quietShown != !hold) {
+            quietShown = !hold
+            (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                ?.notify(NOTIF_ID, buildNotification(bootNodeId, statusText(bootRelayHost, bootRelayPort)))
+        }
+    }
+
+    @Synchronized
+    @SuppressLint("WakelockTimeout")   // it ends with the charging, not with a time
+    private fun holdAwake(on: Boolean) {
+        try {
+            if (on && wakeLock?.isHeld != true) {
+                val lock = wakeLock
+                    ?: (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yurikago:awake")
+                        ?.apply { setReferenceCounted(false) }
+                lock?.acquire()
+                wakeLock = lock
+                appendLog("[ump] charging and agreed: the phone stays awake for the star.\n")
+            } else if (!on && wakeLock?.isHeld == true) {
+                wakeLock?.release()
+                appendLog("[ump] wake lock released: the star is quiet while the phone sleeps.\n")
+            }
+        } catch (t: Throwable) {
+            appendLog("[ump] wake lock: ${t.message}\n")
+        }
     }
 
     /* --- B5 round gate (research/b5-android-gate.md) ----------------------
@@ -460,6 +515,7 @@ class PKernelService : Service() {
             stopSelf()
         }
         sendB5Gate()
+        updateAwake()
     }
 
     /**
@@ -567,7 +623,7 @@ class PKernelService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_def_app_icon)
             .setContentTitle(getString(R.string.notif_content))
-            .setContentText(status)
+            .setContentText(if (quietShown == true) getString(R.string.notif_quiet) else status)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -586,6 +642,12 @@ class PKernelService : Service() {
         const val PREF_BATTERY_FLOOR = "battery_floor" // int %, user-configurable (10..50); default BATTERY_FLOOR_PCT
         const val PREF_WIFI_ONLY   = "wifi_only"     // bool; when on, run only on unmetered WiFi (default off)
         const val PREF_START_ON_BOOT = "start_on_boot" // bool; auto-start on device boot (default off)
+        /* bool, default off: the owner agreed to keep the phone awake for the star
+         * while it charges, and to light it when the app is opened (AwakeGate). */
+        const val PREF_KEEP_AWAKE = "keep_awake"
+        /** The service exists in this process (lit, or waiting at a gate). */
+        @Volatile var alive = false
+            private set
         /* EXPLICIT sleep state (relight-fix wave). True iff the owner DELIBERATELY
          * put the star to sleep (tapped 眠らせる -> stopService). This is the ONLY
          * truthful source for "asleep by choice" — the galaxy splash must NOT infer
@@ -604,8 +666,9 @@ class PKernelService : Service() {
         // N-1b: LAN-direct opt-in (relay-free same-WiFi mesh). OFF by default.
         const val EXTRA_LAN_ON     = "lan_on"
         /* boot-hang fix: set true ONLY when the owner is in front of the phone:
-         * taps 灯す (MainActivity/GalaxyActivity), opens the app, or restarts a
-         * lit star from the engineer page. The owner's explicit tap pierces the
+         * taps 灯す (MainActivity/GalaxyActivity), opens the app having
+         * agreed to that (AwakeGate.lightOnOpen), or restarts a lit star from the
+         * engineer page. The owner's explicit tap pierces the
          * battery/WiFi run-gate once in onStartCommand. Background/auto starts
          * (BootReceiver, ResumeJobService, sticky restart) MUST leave it false
          * so the battery-safe floor is never weakened for them. */

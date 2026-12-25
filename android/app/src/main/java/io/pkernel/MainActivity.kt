@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var wifiOnlySwitch: SwitchCompat
     private lateinit var startOnBootSwitch: SwitchCompat
     private lateinit var useGpuSwitch: SwitchCompat
+    private lateinit var keepAwakeSwitch: SwitchCompat
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,21 +55,26 @@ class MainActivity : AppCompatActivity() {
         ensureNotificationChannel()
 
         /* UX constitution (docs/product-soul.md): users don't care about
-         * kernels. The DEFAULT path has no form — the node lights itself and
-         * the first thing a person sees is the galaxy's own introduction (the
-         * manifesto gate). This settings screen survives ONLY as the
+         * kernels. The DEFAULT path has no form: with the owner's consent
+         * (PREF_KEEP_AWAKE, inbox #64-3) the node lights itself; without it the
+         * galaxy shows a sleeping star and 灯す. Then the first thing a person
+         * sees is the galaxy's own introduction (the manifesto gate). This
+         * settings screen survives ONLY as the
          * "advanced" screen, reached from the ⋮ corner of the galaxy. */
         if (!intent.getBooleanExtra(EXTRA_ADVANCED, false)) {
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             // first light: derive a STABLE id from a persistent per-install seed.
             val nodeId = ensureNodeId(prefs)
-            startKernelWith(
-                nodeId,
-                prefs.getString(PREF_RELAY_HOST, "") ?: "",
-                prefs.getInt(PREF_RELAY_PORT, 7400),
-                prefs.getString(PREF_RELAY_KEY, "") ?: "")
+            val light = AwakeGate.lightOnOpen(prefs.getBoolean(PKernelService.PREF_KEEP_AWAKE, false))
+            if (light)
+                startKernelWith(
+                    nodeId,
+                    prefs.getString(PREF_RELAY_HOST, "") ?: "",
+                    prefs.getInt(PREF_RELAY_PORT, 7400),
+                    prefs.getString(PREF_RELAY_KEY, "") ?: "")
             startActivity(Intent(this, GalaxyActivity::class.java).apply {
                 putExtra(GalaxyActivity.EXTRA_NODE_ID, nodeId)
+                putExtra(GalaxyActivity.EXTRA_ASKED, light)
             })
             finish()
             return
@@ -82,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         wifiOnlySwitch    = findViewById(R.id.switch_wifi_only)
         startOnBootSwitch = findViewById(R.id.switch_start_on_boot)
         useGpuSwitch      = findViewById(R.id.switch_use_gpu)
+        keepAwakeSwitch   = findViewById(R.id.switch_keep_awake)
 
         /* node id / relay live in prefs now (the engineer page edits them, the
          * service persists them). First run DERIVES a stable node id from a
@@ -138,6 +145,14 @@ class MainActivity : AppCompatActivity() {
         startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putBoolean(PKernelService.PREF_START_ON_BOOT, checked).apply()
+        }
+
+        /* Keep-awake consent: PREF_KEEP_AWAKE (default OFF). A running service
+         * listens to the pref, so it takes effect at once. */
+        keepAwakeSwitch.isChecked = prefs.getBoolean(PKernelService.PREF_KEEP_AWAKE, false)
+        keepAwakeSwitch.setOnCheckedChangeListener { _, checked ->
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(PKernelService.PREF_KEEP_AWAKE, checked).apply()
         }
 
         /* Use-GPU toggle: PREF_USE_GPU (default OFF — honestly experimental and

@@ -83,7 +83,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: RunGate unit + 8 negatives (tests/android/run_gate_unit.sh)
+      - name: RunGate unit + 12 negatives (tests/android/run_gate_unit.sh)
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o /tmp/kc.zip \
@@ -93,11 +93,12 @@ jobs:
           export KOTLINC=/tmp/kc/kotlinc/bin/kotlinc
           bash tests/android/run_gate_unit.sh
           for m in nc_ignore_pierce nc_never_clear nc_pierce_always nc_b5_no_charging nc_b5_unknown_open \
-                   nc_no_restart nc_log_uncapped nc_log_twice; do
+                   nc_no_restart nc_log_uncapped nc_log_twice nc_awake_battery nc_awake_unasked \
+                   nc_open_always nc_waiting_unasked; do
             rc=0; bash tests/android/run_gate_unit.sh "$m" || rc=$?
             if [ "$rc" != 1 ]; then echo "negative $m: rc=$rc (want 1)"; exit 1; fi
           done
-          echo "RunGate: real PASS, 8 negatives red"
+          echo "RunGate: real PASS, 12 negatives red"
 
   vendor-patch-inventory:
     # gap-ledger 行 VENDOR-PATCH-LOSS への第2の梯子段(2026-08-12 のゲートは

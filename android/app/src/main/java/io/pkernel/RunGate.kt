@@ -76,6 +76,34 @@ class RunGate {
 }
 
 /*
+ * AwakeGate — the owner's consent "keep my star awake" (inbox #64-3, 2026-12-25;
+ * PKernelService.PREF_KEEP_AWAKE, default off). It is asked in two places:
+ *   hold         the CPU is kept awake (a partial wake lock) only for a lit star,
+ *                while the phone charges. On battery the phone may sleep, and the
+ *                star is quiet until it wakes.
+ *   lightOnOpen  opening the app lights the star. Without consent it only shows
+ *                the sky with the 灯す button; a tap on that lights it as before.
+ * `waiting` is what the galaxy's waiting screen says while no star answers.
+ */
+object AwakeGate {
+    enum class Waiting { CHARGE, WIFI, ASLEEP, LIGHTING }
+
+    fun hold(charging: Boolean, consent: Boolean, running: Boolean): Boolean =
+        charging && consent && running   // NC-AWAKE
+
+    fun lightOnOpen(consent: Boolean): Boolean = consent   // NC-OPEN
+
+    /** asked: the service runs, or a start was asked for from this screen. If not,
+     *  nothing waits for the charger or for Wi-Fi: only a tap lights the star. */
+    fun waiting(asked: Boolean, sleptByChoice: Boolean, batteryLow: Boolean, noWifi: Boolean): Waiting {
+        if (!asked) return Waiting.ASLEEP   // NC-UNASKED
+        if (batteryLow) return Waiting.CHARGE
+        if (noWifi) return Waiting.WIFI
+        return if (sleptByChoice) Waiting.ASLEEP else Waiting.LIGHTING
+    }
+}
+
+/*
  * B5Gate — when the B5 round may run on a phone (research/b5-android-gate.md
  * §2 3): only while charging AND on unmetered Wi-Fi. Unlike the run-gate,
  * an unknown network state CLOSES it (a round costs data; the run-gate
