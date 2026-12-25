@@ -6141,6 +6141,7 @@ jobs:
       - name: Receive paths of sfs and netstack, mesh units (routing, gossip, replica, raft), SWIM indirect probe
         run: |
           bash tests/host/run_net_rx_unit.sh
+          bash tests/host/run_sfs_ver.sh
           bash tests/host/run_mesh_unit.sh
           bash tests/host/run_timer_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565

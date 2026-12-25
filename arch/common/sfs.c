@@ -74,9 +74,39 @@ SFS_STATS sfs_stats;
 /* 受信中の書き込み先。'.' で始まる名前は readdir に出ないので同期もされない */
 #define SFS_TMP  SFS_ROOT "/.sfs_rx"
 
-/* Tombstone テーブル — 削除されたファイルパスを保持 */
-static char sfs_tomb[SFS_TOMB_MAX][SFS_PATH_MAX];
-static UB   sfs_tomb_active[SFS_TOMB_MAX];
+/* 版の表 (sfs-versions.md): /shared のファイルと消した印。ディスクの SFS_VERS に
+ * 置く。触るのはシェル (push・delete)、net_task (sfs_rx)、sfs_boot_task なので
+ * sfs_mtx の中だけで。送信は錠の外で行う (pmesh_send は net_task を待ちうる)。 */
+#define SFS_VERS      SFS_ROOT "/.sfs_ver"
+#define SFS_VERS_TMP  SFS_ROOT "/.sfs_ver.tmp"
+#define SFS_TAB_MAGIC 0x32564653UL     /* "SFV2" LE */
+
+typedef struct {
+    char path[SFS_PATH_MAX];
+    UW   ver, sum, base;     /* 版の数、中身の和 (印は 0)、前の中身の和 */
+    UW   seq;                /* この表での通し番号 (変わるたびに新しい) */
+    UW   day;                /* 印を付けた日 (hours / 24)               */
+    UB   writer, used, dead;
+    UB   met;                /* 今の同期で相手が送ってきた              */
+    UB   lost;               /* 手元に見当たらない: 版だけ覚えている    */
+} SFS_ENT;
+
+static struct {
+    UW      magic, tab;      /* tab: 表を作るたびに変わる id            */
+    UW      seq;
+    UW      hours;           /* この台が動いていた時間の合計            */
+    struct { UW tab, seq; } peer[DNODE_MAX];   /* 最後まで済んだ同期での相手の seq */
+    SFS_ENT e[SFS_ENT_MAX];
+    UW      check;           /* ここまでの和 */
+} sfs_tab;
+static BOOL sfs_tab_ok;      /* 読んだか、新しく作った */
+static ID   sfs_mtx;
+
+/* 自分が頼んだ同期: 誰に、いくつ片付いたか */
+static struct { pk_node_t from; UW done; } sfs_sync;
+
+static void sfs_lock(void)   { if (sfs_mtx > 0) tk_loc_mtx(sfs_mtx, TMO_FEVR); }
+static void sfs_unlock(void) { if (sfs_mtx > 0) tk_unl_mtx(sfs_mtx); }
 
 /* 受信バッファ (1 ファイルのみ同時受信) */
 static struct {
@@ -85,6 +115,7 @@ static struct {
     UW    received;          /* 受信済みバイト数 */
     UW    next_chunk;        /* 期待する次のチャンク番号 */
     UB    active;
+    SFS_PKT head;            /* START のヘッダ (版) */
     UB    buf[SFS_MAX_FILE_SIZE];
 } sfs_rx_state;
 
@@ -96,8 +127,13 @@ void sfs_init(void)
 {
     sf_memset(&sfs_stats,    0, (INT)sizeof(sfs_stats));
     sf_memset(&sfs_rx_state, 0, (INT)sizeof(sfs_rx_state));
-    sf_memset(sfs_tomb,        0, (INT)sizeof(sfs_tomb));
-    sf_memset(sfs_tomb_active, 0, (INT)sizeof(sfs_tomb_active));
+    sf_memset(&sfs_sync,     0, (INT)sizeof(sfs_sync));
+    sfs_sync.from = PK_NODE_NONE;
+    sfs_tab_ok = FALSE;
+    if (sfs_mtx <= 0) {
+        T_CMTX cm = { .exinf = NULL, .mtxatr = TA_INHERIT, .ceilpri = 0 };
+        sfs_mtx = tk_cre_mtx(&cm);
+    }
 
     pmesh_bind(SFS_PORT, sfs_rx);
 
@@ -123,34 +159,233 @@ BOOL sfs_is_shared(const char *path)
     return (path[plen] == '/' || path[plen] == '\0');
 }
 
-/* ------------------------------------------------------------------ */
-/* Tombstone 管理                                                      */
-/* ------------------------------------------------------------------ */
-
-static void tomb_add(const char *path)
+/* 同期する名前か: SFS_PATH_MAX 以内に null 終端があり、"/shared/" の下の名前で、
+ * ".." の要素を含まず、SFS_OLD の中でも '.' で始まる名前 (版の表など) でもない。
+ * 相手が送ってきたパスにも使う: これが無いと、隣のノードが /shared/ の外の
+ * ファイル (/KL.BIN など) を書き換え・削除できる。 */
+static BOOL sfs_path_ok(const char *path)
 {
-    /* 既存エントリを更新 */
-    for (INT i = 0; i < SFS_TOMB_MAX; i++) {
-        if (sfs_tomb_active[i] && sf_streq(sfs_tomb[i], path)) return;
-    }
-    /* 空きスロットへ追加 */
-    for (INT i = 0; i < SFS_TOMB_MAX; i++) {
-        if (!sfs_tomb_active[i]) {
-            sf_strncpy(sfs_tomb[i], path, SFS_PATH_MAX);
-            sfs_tomb_active[i] = 1;
-            return;
-        }
-    }
-    /* フル時は最初のスロットを上書き */
-    sf_strncpy(sfs_tomb[0], path, SFS_PATH_MAX);
-    sfs_tomb_active[0] = 1;
+    INT plen = 0;
+    while (plen < SFS_PATH_MAX && path[plen]) plen++;
+    if (plen == SFS_PATH_MAX) return FALSE;
+
+    const char *root = SFS_ROOT;
+    INT r = 0;
+    while (root[r]) { if (path[r] != root[r]) return FALSE; r++; }
+    if (path[r] != '/' || path[r + 1] == 0) return FALSE;
+
+    const char *old = SFS_OLD;
+    INT o = 0;
+    while (old[o] && path[o] == old[o]) o++;
+    if (!old[o] && (path[o] == '/' || path[o] == 0)) return FALSE;
+
+    for (INT i = r; i < plen; i++)
+        if (path[i] == '/' && path[i + 1] == '.') return FALSE;
+    return TRUE;
 }
 
-static INT tomb_contains(const char *path)
+/* ------------------------------------------------------------------ */
+/* 版の表 (以下、断りが無ければ sfs_lock の中で呼ぶ)                   */
+/* ------------------------------------------------------------------ */
+
+static UW sf_fnv(UW h, const void *p, UW n)
 {
-    for (INT i = 0; i < SFS_TOMB_MAX; i++)
-        if (sfs_tomb_active[i] && sf_streq(sfs_tomb[i], path)) return 1;
-    return 0;
+    const UB *b = (const UB *)p;
+    while (n--) { h ^= *b++; h *= 16777619UL; }
+    return h;
+}
+#define FNV0 2166136261UL
+static UW sf_sum(const void *p, UW n) { UW h = sf_fnv(FNV0, p, n); return h ? h : 1; }
+
+static void tab_save(void)
+{
+#if !defined(SFS_NC_MARK_RAM)      /* falsifier: [sfs-ver] v1 v3 v5 v13 (前の形: 再起動で忘れる) */
+    sfs_tab.check = sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab));
+    vfs_mkdir(SFS_ROOT);
+    INT fd = vfs_create(SFS_VERS_TMP);
+    BOOL ok = FALSE;
+    if (fd >= 0) {
+        ok = vfs_write(fd, &sfs_tab, sizeof(sfs_tab)) == (INT)sizeof(sfs_tab);
+        vfs_close(fd);
+        ok = ok && vfs_rename(SFS_VERS_TMP, SFS_VERS) == 0;
+    }
+    if (!ok) { sfs_stats.errors++; sf_puts("[sfs] version table not saved\r\n"); }
+#endif
+}
+
+static void tab_load(void)
+{
+    if (sfs_tab_ok) return;
+    INT fd = vfs_open(SFS_VERS), n = 0;
+    if (fd >= 0) { n = vfs_read(fd, &sfs_tab, sizeof(sfs_tab)); vfs_close(fd); }
+    if (n != (INT)sizeof(sfs_tab) || sfs_tab.magic != SFS_TAB_MAGIC ||
+        sfs_tab.check != sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab))) {
+        if (fd >= 0) sf_puts("[sfs] version table unreadable: starting a new one\r\n");
+        SYSTIM t; tk_get_otm(&t);
+        sf_memset(&sfs_tab, 0, (INT)sizeof(sfs_tab));
+        sfs_tab.magic = SFS_TAB_MAGIC;
+        sfs_tab.tab   = (UW)t.lo * 2654435761UL + drpc_my_node + 1;
+    }
+    sfs_tab_ok = TRUE;
+}
+
+static SFS_ENT *ent_find(const char *path)
+{
+    for (INT i = 0; i < SFS_ENT_MAX; i++)
+        if (sfs_tab.e[i].used && sf_streq(sfs_tab.e[i].path, path)) return &sfs_tab.e[i];
+    return NULL;
+}
+
+/* 期限の過ぎた印を捨てる。捨てても生き返らない (judge の GONE) */
+static void marks_expire(void)
+{
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        SFS_ENT *e = &sfs_tab.e[i];
+        if (e->used && e->dead && sfs_tab.hours / 24 - e->day > SFS_MARK_DAYS) e->used = 0;
+    }
+}
+
+/* path の枠。無ければ空き、それも無ければ一番古い印をどける (黙っては捨てない) */
+static SFS_ENT *ent_take(const char *path)
+{
+    SFS_ENT *e = ent_find(path), *free = NULL, *mark = NULL;
+    if (e) return e;
+    marks_expire();
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        e = &sfs_tab.e[i];
+        if (!e->used) { if (!free) free = e; }
+        else if (e->dead && (!mark || e->seq < mark->seq)) mark = e;
+    }
+    if (!free && mark) {
+        sfs_stats.marks_dropped++;
+        sf_puts("[sfs] version table full: the oldest delete mark goes: ");
+        sf_puts(mark->path); sf_puts("\r\n");
+        free = mark;
+    }
+    if (!free) { sfs_stats.errors++; sf_puts("[sfs] version table full of files\r\n"); return NULL; }
+    sf_memset(free, 0, (INT)sizeof(*free));
+    sf_strncpy(free->path, path, SFS_PATH_MAX);
+    free->used = 1;
+    return free;
+}
+
+static void ent_set(SFS_ENT *e, UW ver, UB writer, UW sum, UW base)
+{
+    e->ver = ver; e->writer = writer; e->sum = sum; e->base = base;
+    e->dead = (sum == 0); e->lost = 0; e->day = sfs_tab.hours / 24;
+    e->seq = ++sfs_tab.seq;
+}
+
+/* 手元の中身の和。0 = 無い、1 = 同期しない大きさ、2 = *sum に入れた */
+static INT file_sum(const char *path, UW *sum)
+{
+    INT fd = vfs_open(path);
+    if (fd < 0) return 0;
+    UW size = vfs_fsize(fd), got = 0, h = FNV0;
+    if (size == 0 || size > SFS_MAX_FILE_SIZE) { vfs_close(fd); return 1; }
+    UB buf[256];
+    INT n;
+    while ((n = vfs_read(fd, buf, sizeof buf)) > 0) { h = sf_fnv(h, buf, (UW)n); got += (UW)n; }
+    vfs_close(fd);
+    *sum = h ? h : 1;
+    return got == size ? 2 : 1;
+}
+
+/* 手元のファイルを表に合わせる。中身が表と違えば、この台が書いた新しい版。
+ * wrote: 書いたと分かっている (FALSE で表に無い物は、表より前からある版 0)。
+ * 返り値は file_sum と同じ: 0 = 無い、1 = 同期しない大きさ (表はそのまま)、2 = 表に載った */
+static INT note_local(const char *path, BOOL wrote)
+{
+    UW sum;
+    INT r = file_sum(path, &sum);
+    SFS_ENT *e = ent_find(path);
+    if (r == 0 && e && !e->dead && !e->lost) {
+        /* 見当たらない: 消したとは限らない (rm の途中かもしれない)。版は覚えたまま、
+         * 相手から受け直す */
+        e->lost = 1;
+        tab_save();
+    }
+    if (r != 2) return r;
+    if (e && !e->dead && e->sum == sum) { e->lost = 0; return 2; }
+    BOOL known = e != NULL;
+    if (!e && !(e = ent_take(path))) return 1;
+    if (known || wrote) ent_set(e, e->ver + 1, (UB)drpc_my_node, sum, e->sum);
+    else                ent_set(e, 0, 0, sum, 0);
+    tab_save();
+    return 2;
+}
+
+static void old_name(char *out, const SFS_ENT *e)      /* out: SFS_PATH_MAX + 48 */
+{
+    static const char hex[] = "0123456789abcdef";
+    const char *s = SFS_OLD "/", *nm = e->path + sizeof(SFS_ROOT);
+    INT n = 0;
+    while (*s) out[n++] = *s++;
+    for (; *nm; nm++) out[n++] = *nm == '/' ? '_' : *nm;
+    char d[12]; INT k;
+    UW part[2] = { e->ver, e->writer };
+    for (INT i = 0; i < 2; i++) {
+        out[n++] = i ? '-' : '.';
+        k = 0; do { d[k++] = (char)('0' + part[i] % 10); part[i] /= 10; } while (part[i]);
+        while (k) out[n++] = d[--k];
+    }
+    out[n++] = '-';
+    for (INT i = 28; i >= 0; i -= 4) out[n++] = hex[(e->sum >> i) & 15];
+    out[n] = 0;
+}
+
+/* 手元の版が来た版に負けた。来た版がその次の版なら要らない (base)、でなければ old へ */
+static BOOL keep_old(const SFS_ENT *e, UW base)
+{
+    if (!e || e->dead || e->lost || e->sum == base) return TRUE;
+#if defined(SFS_NC_NO_KEEP)          /* falsifier: [sfs-ver] v2 v5 v9 */
+    vfs_unlink(e->path);
+    return TRUE;
+#else
+    char to[SFS_PATH_MAX + 48];
+    old_name(to, e);
+    vfs_mkdir(SFS_OLD);
+    if (vfs_rename(e->path, to) != 0) {
+        sfs_stats.errors++;
+        sf_puts("[sfs] cannot keep the old copy, so the new one is not taken: ");
+        sf_puts(e->path); sf_puts("\r\n");
+        return FALSE;
+    }
+    sfs_stats.kept_old++;
+    sf_puts("[sfs] the losing copy is kept: "); sf_puts(to); sf_puts("\r\n");
+    return TRUE;
+#endif
+}
+
+/* 来た版をどうするか */
+enum { J_TAKE, J_SAME, J_OLD, J_GONE, J_LEAVE };
+static INT judge(pk_node_t src, const SFS_PKT *pkt)
+{
+    /* 手元の物が同期しない大きさ: どの版か言えない。消さず、触らない */
+    if (note_local(pkt->path, FALSE) == 1) return J_LEAVE;
+    SFS_ENT *e = ent_find(pkt->path);
+#if !defined(SFS_NC_NO_GONE)         /* falsifier: [sfs-ver] v5 v7 */
+    /* 前の同期で相手が持っていた物を、私は知らない = 持っていて消し、印を捨てた */
+    if (!e && src < DNODE_MAX && pkt->seq != 0 && sfs_tab.peer[src].tab == pkt->tab &&
+        pkt->seq <= sfs_tab.peer[src].seq) return J_GONE;
+#endif
+#if !defined(SFS_NC_LOST_IS_KNOWN)   /* falsifier: [sfs-ver] v11 */
+    if (e && e->lost && pkt->sum != 0) return J_TAKE;
+#endif
+    if (!e) return J_TAKE;
+    BOOL up = pkt->ver != e->ver ? pkt->ver > e->ver :
+              pkt->writer != e->writer ? pkt->writer > e->writer : pkt->sum > e->sum;
+#if defined(SFS_NC_PEER_WINS)        /* falsifier: [sfs-ver] v1 v3 v10 v16 (前の形: 届いた方が勝つ) */
+    up = TRUE;
+#endif
+    if (e->sum == pkt->sum) {        /* 中身は同じ (印どうしも): 版だけ合わせる */
+        if (up && (pkt->ver != e->ver || pkt->writer != e->writer)) {
+            ent_set(e, pkt->ver, pkt->writer, pkt->sum, pkt->base);
+            tab_save();
+        }
+        return J_SAME;
+    }
+    return up ? J_TAKE : J_OLD;
 }
 
 /* ------------------------------------------------------------------ */
@@ -175,87 +410,95 @@ static void broadcast_pkt(const SFS_PKT *pkt, UH len)
     }
 }
 
+/* 表の 1 件を送る: ファイルなら中身も、印なら DELETE。dst = PK_NODE_NONE は全員。
+ * 錠の外で呼ぶ (e は写し)。中身が途中で変わったら和が合わず、相手は書かない。 */
+static void send_ent(pk_node_t dst, const SFS_ENT *e, UW tab, UB in_sync)
+{
+    SFS_PKT pkt;
+    sf_memset(&pkt, 0, (INT)sizeof(pkt));
+    pkt.magic    = SFS_MAGIC;
+    pkt.version  = SFS_VERSION;
+    pkt.type     = e->dead ? SFS_FILE_DELETE : SFS_FILE_START;
+    pkt.src_node = pk_node_v1(drpc_my_node);
+    pkt.in_sync  = in_sync;
+    sf_strncpy(pkt.path, e->path, SFS_PATH_MAX);
+    pkt.writer = e->writer; pkt.ver = e->ver; pkt.sum = e->sum; pkt.base = e->base;
+    pkt.seq    = e->seq;    pkt.tab = tab;
+
+    INT fd = -1;
+    if (!e->dead) {
+        fd = vfs_open(e->path);
+        if (fd < 0) return;
+        pkt.total_size = vfs_fsize(fd);
+    }
+    #define OUT() do { if (dst == PK_NODE_NONE) broadcast_pkt(&pkt, (UH)sizeof(pkt)); \
+                       else send_pkt_to(dst, &pkt, (UH)sizeof(pkt)); } while (0)
+    OUT();
+    if (fd < 0) return;
+
+    INT n;
+    pkt.type = SFS_FILE_CHUNK;
+    while ((n = vfs_read(fd, pkt.data, SFS_CHUNK_SIZE)) > 0) {
+        pkt.chunk_len = (UH)n;
+        OUT();
+        sfs_stats.chunks_sent++;
+        pkt.chunk_idx++;
+    }
+    #undef OUT
+    vfs_close(fd);
+    sfs_stats.files_sent++;
+}
+
 /* ------------------------------------------------------------------ */
 /* sfs_push — ファイルを全 ALIVE ノードへ転送                         */
 /* ------------------------------------------------------------------ */
 
 void sfs_push(const char *path)
 {
-    if (!sfs_is_shared(path)) return;
-    if (!vfs_ready) return;
-    if (drpc_my_node == 0xFF) return;
+    if (!sfs_path_ok(path) || !vfs_ready) return;
 
-    INT fd = vfs_open(path);
-    if (fd < 0) return;
+    SFS_ENT e; UW tab;
+    sfs_lock();
+    tab_load();
+    BOOL ok = note_local(path, TRUE) == 2;     /* 群れの外でも版は付ける: 戻ったときに効く */
+    if (ok) e = *ent_find(path);
+    tab = sfs_tab.tab;
+    sfs_unlock();
+    if (!ok || drpc_my_node == 0xFF) return;
 
-    UW fsize = vfs_fsize(fd);
-    if (fsize == 0 || fsize > SFS_MAX_FILE_SIZE) {
-        vfs_close(fd);
-        return;
-    }
-
-    /* SFS_FILE_START パケット */
-    SFS_PKT pkt;
-    sf_memset(&pkt, 0, (INT)sizeof(pkt));
-    pkt.magic      = SFS_MAGIC;
-    pkt.version    = SFS_VERSION;
-    pkt.type       = SFS_FILE_START;
-    pkt.src_node   = pk_node_v1(drpc_my_node);
-    sf_strncpy(pkt.path, path, SFS_PATH_MAX);
-    pkt.total_size = fsize;
-    pkt.chunk_idx  = 0;
-    pkt.chunk_len  = 0;
-
-    broadcast_pkt(&pkt, (UH)sizeof(pkt));
-
-    /* チャンク送信 */
-    UW idx = 0;
-    for (;;) {
-        INT n = vfs_read(fd, pkt.data, SFS_CHUNK_SIZE);
-        if (n <= 0) break;
-
-        pkt.type      = SFS_FILE_CHUNK;
-        pkt.chunk_idx = idx;
-        pkt.chunk_len = (UH)n;
-
-        broadcast_pkt(&pkt, (UH)sizeof(pkt));
-
-        sfs_stats.chunks_sent++;
-        idx++;
-    }
-    vfs_close(fd);
-
-    sfs_stats.files_sent++;
+    send_ent(PK_NODE_NONE, &e, tab, 0);
     sf_puts("[sfs] pushed \"");
     sf_puts(path);
-    sf_puts("\"  chunks=");
-    sf_putdec(idx);
+    sf_puts("\"  ver=");
+    sf_putdec(e.ver);
     sf_puts("\r\n");
 }
 
 /* ------------------------------------------------------------------ */
-/* sfs_delete — ファイル削除を全 ALIVE ノードへ伝播 (tombstone 付き)  */
+/* sfs_delete — ファイル削除を全 ALIVE ノードへ伝播 (消した印を残す)  */
 /* ------------------------------------------------------------------ */
 
 void sfs_delete(const char *path)
 {
-    if (!sfs_is_shared(path)) return;
-    if (drpc_my_node == 0xFF) return;
+    if (!sfs_path_ok(path) || !vfs_ready) return;
 
-    /* tombstone 登録 */
-    tomb_add(path);
+    SFS_ENT m; UW tab;
+    sfs_lock();
+    tab_load();
+    SFS_ENT *e = ent_take(path);
+    if (e) {
+        /* 呼び元が消してからここまでに、相手から同じ物が届き直していることがある */
+        UW sum;
+        if (!e->dead && file_sum(path, &sum) == 2 && sum == e->sum) vfs_unlink(path);
+        ent_set(e, e->ver + 1, (UB)drpc_my_node, 0, e->sum);
+        tab_save();
+        m = *e;
+    }
+    tab = sfs_tab.tab;
+    sfs_unlock();
+    if (!e || drpc_my_node == 0xFF) return;
 
-    /* DELETE パケット送信 */
-    SFS_PKT pkt;
-    sf_memset(&pkt, 0, (INT)sizeof(pkt));
-    pkt.magic    = SFS_MAGIC;
-    pkt.version  = SFS_VERSION;
-    pkt.type     = SFS_FILE_DELETE;
-    pkt.src_node = pk_node_v1(drpc_my_node);
-    sf_strncpy(pkt.path, path, SFS_PATH_MAX);
-
-    broadcast_pkt(&pkt, (UH)sizeof(pkt));
-
+    send_ent(PK_NODE_NONE, &m, tab, 0);
     sfs_stats.files_deleted++;
     sf_puts("[sfs] delete broadcast: \"");
     sf_puts(path);
@@ -268,6 +511,13 @@ void sfs_delete(const char *path)
 
 static W sync_request(pk_node_t node)
 {
+    if (vfs_ready) {
+        sfs_lock();
+        tab_load();
+        sfs_sync.from = node; sfs_sync.done = 0;
+        for (INT i = 0; i < SFS_ENT_MAX; i++) sfs_tab.e[i].met = 0;
+        sfs_unlock();
+    }
     SFS_PKT pkt;
     sf_memset(&pkt, 0, (INT)sizeof(pkt));
     pkt.magic    = SFS_MAGIC;
@@ -294,109 +544,209 @@ void sfs_boot_sync(void)
     if (!sent) sf_puts("[sfs] sync request: no peer reachable\r\n");
 }
 
-/* 起動時に 1 回だけ動くタスク。起動直後は誰も ALIVE でなく、送っても経路が無い。
- * 最初のピアが見えるまで待ち、見えているピアに 1 台ずつ頼む (受信は同時に
- * 1 ファイルなので、全員に同時に頼むと応答が混ざる)。 */
+/* 見えているピアに 1 台ずつ頼む (受信は同時に 1 ファイルなので、全員に同時に
+ * 頼むと応答が混ざる) */
+static BOOL sync_each(void)
+{
+    BOOL any = FALSE;
+    for (INT n = 0; n < DNODE_MAX; n++) {
+        if ((UB)n == drpc_my_node || dnode_state((UB)n) != DNODE_ALIVE) continue;
+        sync_request((UB)n);
+        any = TRUE;
+        tk_dly_tsk(3000);
+    }
+    return any;
+}
+
+/* 起動直後は誰も ALIVE でなく、送っても経路が無い。最初のピアが見えるまで待つ */
+void sfs_first_sync(void)
+{
+    do tk_dly_tsk(1000); while (!sync_each());
+}
+
 void sfs_boot_task(INT stacd, void *exinf)
 {
     (void)stacd; (void)exinf;
 
-    BOOL any = FALSE;
-    while (!any) {
-        tk_dly_tsk(1000);
-        for (INT n = 0; n < DNODE_MAX; n++) {
-            if ((UB)n == drpc_my_node || dnode_state((UB)n) != DNODE_ALIVE) continue;
-            sync_request((UB)n);
-            any = TRUE;
-            tk_dly_tsk(3000);
-        }
+    sfs_first_sync();
+    for (;;) {
+        tk_dly_tsk(60 * 60 * 1000);
+        sfs_lock();
+        tab_load();
+        UW h = ++sfs_tab.hours;
+        tab_save();
+        sfs_unlock();
+        if (h % 24 == 0) sync_each();
     }
-    tk_ext_tsk();
 }
 
 /* ------------------------------------------------------------------ */
 /* sfs_rx — UDP 受信コールバック                                       */
 /* ------------------------------------------------------------------ */
 
-/* 受信したパスの検査: SFS_PATH_MAX 以内に null 終端があり、"/shared/" の
- * 下の名前で、".." の要素を含まないこと。これが無いと、隣のノードが
- * /shared/ の外のファイル (/KL.BIN など) を書き換え・削除できる。 */
-static BOOL sfs_rx_path_ok(const char *path)
-{
-    INT plen = 0;
-    while (plen < SFS_PATH_MAX && path[plen]) plen++;
-    if (plen == SFS_PATH_MAX) return FALSE;
-
-    const char *root = SFS_ROOT;
-    INT r = 0;
-    while (root[r]) { if (path[r] != root[r]) return FALSE; r++; }
-    if (path[r] != '/' || path[r + 1] == 0) return FALSE;
-
-    for (INT i = r; i < plen; i++)
-        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.'
-            && (path[i + 3] == '/' || path[i + 3] == 0)) return FALSE;
-    return TRUE;
-}
-
-/* SYNC_REQ への応答。エントリ表とパケット (9 KB) は static: 呼び元の net_task の
- * スタックは 5 KB しかない。呼ぶのは sfs_rx = net_task だけなので共有されない。
- * sfs_rx に直接書くと、全パケットで 9 KB のフレームが取られてしまう。 */
-static void sync_reply(pk_node_t src_node)
+/* SYNC_REQ への応答: 表の全部と、最後に件数。エントリ表 (8 KB) は static:
+ * 呼び元の net_task のスタックは 5 KB しかない。呼ぶのは sfs_rx = net_task だけ */
+static void sync_scan(void)
 {
     static VFS_DIRENT entries[32];
-    static SFS_PKT    spkt;
-
+    sfs_lock();
+    tab_load();
     INT n = vfs_readdir(SFS_ROOT, entries, 32);
-    if (n < 0) return;
-
     for (INT e = 0; e < n; e++) {
         if (entries[e].is_dir) continue;
 
-        /* "/shared/" + name */
+        /* "/shared/" + name。長すぎる名前は切らずに飛ばす */
         char fpath[SFS_PATH_MAX];
         INT pi = 0;
-        const char *root = SFS_ROOT;
-        while (*root && pi < SFS_PATH_MAX - 2) fpath[pi++] = *root++;
-        fpath[pi++] = '/';
-        const char *nm = entries[e].name;
+        const char *root = SFS_ROOT "/", *nm = entries[e].name;
+        while (*root) fpath[pi++] = *root++;
         while (*nm && pi < SFS_PATH_MAX - 1) fpath[pi++] = *nm++;
         fpath[pi] = '\0';
-
-        if (tomb_contains(fpath)) continue;
-
-        /* SYNC_REQ を送ってきたノードのみへ送信 */
-        INT fd = vfs_open(fpath);
-        if (fd < 0) continue;
-        UW fsize = vfs_fsize(fd);
-        if (fsize == 0 || fsize > SFS_MAX_FILE_SIZE) { vfs_close(fd); continue; }
-
-        sf_memset(&spkt, 0, (INT)sizeof(spkt));
-        spkt.magic      = SFS_MAGIC;
-        spkt.version    = SFS_VERSION;
-        spkt.type       = SFS_FILE_START;
-        spkt.src_node   = pk_node_v1(drpc_my_node);
-        sf_strncpy(spkt.path, fpath, SFS_PATH_MAX);
-        spkt.total_size = fsize;
-
-        send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
-
-        UW cidx = 0;
-        for (;;) {
-            INT nr = vfs_read(fd, spkt.data, SFS_CHUNK_SIZE);
-            if (nr <= 0) break;
-            spkt.type      = SFS_FILE_CHUNK;
-            spkt.chunk_idx = cidx;
-            spkt.chunk_len = (UH)nr;
-            send_pkt_to(src_node, &spkt, (UH)sizeof(spkt));
-            sfs_stats.chunks_sent++;
-            cidx++;
-        }
-        vfs_close(fd);
-        sfs_stats.files_sent++;
+        if (!*nm && sfs_path_ok(fpath)) note_local(fpath, FALSE);
     }
+    /* 表にあってディスクに無い物 */
+    for (INT i = 0; i < SFS_ENT_MAX; i++)
+        if (sfs_tab.e[i].used && !sfs_tab.e[i].dead && !sfs_tab.e[i].lost) note_local(sfs_tab.e[i].path, FALSE);
+    marks_expire();
+    sfs_unlock();
+}
+
+/* 表の全部を dst へ。in_sync = 0: 相手が送ってこなかった (met でない) 物だけ。
+ * 送った件数を返す */
+static UW send_all(pk_node_t dst, UB in_sync)
+{
+    UW cnt = 0;
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        sfs_lock();
+        SFS_ENT e = sfs_tab.e[i];
+        UW tab = sfs_tab.tab;
+        sfs_unlock();
+        if (!e.used || e.lost || (!in_sync && e.met)) continue;
+        send_ent(dst, &e, tab, in_sync);
+        cnt++;
+    }
+    return cnt;
+}
+
+static void sync_reply(pk_node_t src_node)
+{
+    sync_scan();
+    SFS_PKT end;
+    sf_memset(&end, 0, (INT)sizeof(end));
+    end.magic    = SFS_MAGIC;
+    end.version  = SFS_VERSION;
+    end.type     = SFS_SYNC_END;
+    end.src_node = pk_node_v1(drpc_my_node);
+    end.tab      = sfs_tab.tab;
+    end.seq      = sfs_tab.seq;             /* 送る前の番号: 途中で変わった物は含めない */
+    end.total_size = send_all(src_node, 1);
+    send_pkt_to(src_node, &end, (UH)sizeof(end));
+
     sf_puts("[sfs] sync response sent to node ");
     sf_putdec(src_node);
     sf_puts("\r\n");
+}
+
+/* 1 件が片付いた: 頼んだ同期の分なら数え、相手も持つと覚える */
+static void settled(pk_node_t src, const SFS_PKT *pkt)
+{
+    SFS_ENT *e = ent_find(pkt->path);
+    if (src != sfs_sync.from || !pkt->in_sync) return;
+    sfs_sync.done++;
+    if (e) e->met = 1;
+}
+
+static void sync_end(pk_node_t src, const SFS_PKT *pkt)
+{
+    sfs_lock();
+    BOOL mine = src == sfs_sync.from && src < DNODE_MAX;
+    BOOL full = mine && pkt->total_size == sfs_sync.done;
+    if (mine) sfs_sync.from = PK_NODE_NONE;
+    if (full) {
+        sfs_tab.peer[src].tab = pkt->tab;
+        sfs_tab.peer[src].seq = pkt->seq;
+        tab_save();
+    }
+    sfs_unlock();
+    if (!mine) return;
+    sf_puts(full ? "[sfs] in sync with node " : "[sfs] sync incomplete with node ");
+    sf_putdec(src); sf_puts("\r\n");
+    sync_scan();
+    send_all(src, 0);                       /* 相手が持っていない物 */
+}
+
+/* 自分の方が新しい (e の写しを相手だけに)、または消した物だった (印を全員に) */
+static void answer(pk_node_t src, const SFS_PKT *pkt, INT j)
+{
+    SFS_ENT e; UW tab; BOOL ok;
+    sfs_lock();
+    SFS_ENT *p = j == J_GONE ? ent_take(pkt->path) : ent_find(pkt->path);
+    ok = p != NULL;
+    if (ok && j == J_GONE) {
+        ent_set(p, pkt->ver + 1, (UB)drpc_my_node, 0, 0);   /* base 0: 相手は old に残す */
+        tab_save();
+        sf_puts("[sfs] deleted here before: "); sf_puts(pkt->path); sf_puts("\r\n");
+    }
+    if (ok) e = *p;
+    tab = sfs_tab.tab;
+    sfs_unlock();
+    if (ok) send_ent(j == J_GONE ? PK_NODE_NONE : src, &e, tab, 0);
+}
+
+/* 届いたファイルを書く (錠の中)。別名で全部書けてから置き換える: 途中で失敗しても
+ * 古い版が残る */
+static BOOL store_rx(const SFS_PKT *head)
+{
+    SFS_ENT *e = ent_find(head->path);
+    vfs_mkdir(SFS_ROOT);
+    INT  fd = vfs_create(SFS_TMP);
+    BOOL ok = FALSE;
+    if (fd >= 0) {
+        ok = vfs_write(fd, sfs_rx_state.buf, sfs_rx_state.received) == (INT)sfs_rx_state.received;
+        vfs_close(fd);
+        ok = ok && keep_old(e, head->base) && vfs_rename(SFS_TMP, head->path) == 0;
+        if (!ok) vfs_unlink(SFS_TMP);
+    }
+    if (ok && (e = ent_take(head->path)) != NULL) {
+        ent_set(e, head->ver, head->writer, head->sum, head->base);
+        tab_save();
+    }
+    if (ok) {
+        sfs_stats.files_received++;
+        sf_puts("[sfs] received \"");
+        sf_puts(head->path);
+        sf_puts("\"  ");
+        sf_putdec(sfs_rx_state.received);
+        sf_puts(" bytes  ver=");
+        sf_putdec(head->ver);
+        sf_puts("\r\n");
+    } else {
+        sfs_stats.errors++;
+        sf_puts("[sfs] write failed: ");
+        sf_puts(head->path);
+        sf_puts("\r\n");
+    }
+    return ok;
+}
+
+/* 届いた印 (錠の中) */
+static BOOL take_mark(const SFS_PKT *pkt)
+{
+    SFS_ENT *e = ent_find(pkt->path);
+    BOOL had = e && !e->dead && !e->lost;
+    if (!keep_old(e, pkt->base)) return FALSE;
+    if (had && e->sum == pkt->base && vfs_unlink(pkt->path) != 0) { sfs_stats.errors++; return FALSE; }
+    if ((e = ent_take(pkt->path)) != NULL) {
+        ent_set(e, pkt->ver, pkt->writer, 0, pkt->base);
+        tab_save();
+    }
+    if (had) {
+        sfs_stats.files_deleted++;
+        sf_puts("[sfs] deleted (remote): \"");
+        sf_puts(pkt->path);
+        sf_puts("\"\r\n");
+    }
+    return TRUE;
 }
 
 void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
@@ -409,28 +759,30 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (pkt->magic   != SFS_MAGIC)   return;
     if (pkt->version != SFS_VERSION) return;
     if (pkt->src_node == drpc_my_node) return;   /* 自分からのエコー防止 */
+    if (!vfs_ready) return;
 
-    /* 相手が送ってきたパスは /shared/ の中だけを受け付ける */
-    if (pkt->type != SFS_SYNC_REQ && !sfs_rx_path_ok(pkt->path)) return;
+    if (pkt->type == SFS_SYNC_REQ) { sync_reply(src_node); return; }
+    if (pkt->type == SFS_SYNC_END) { sync_end(src_node, pkt); return; }
+    if (!sfs_path_ok(pkt->path)) return;         /* 相手が送ってきたパス */
+
+    INT j = J_SAME;
+    sfs_lock();
+    tab_load();
 
     switch (pkt->type) {
 
     /* ---- ファイル転送開始 ----------------------------------------- */
     case SFS_FILE_START:
-        if (!vfs_ready) break;
-        if (tomb_contains(pkt->path)) {
-            sf_puts("[sfs] START ignored (tombstone): ");
-            sf_puts(pkt->path); sf_puts("\r\n");
-            break;
-        }
-        if (pkt->total_size == 0 || pkt->total_size > SFS_MAX_FILE_SIZE) break;
+        if (pkt->total_size == 0 || pkt->total_size > SFS_MAX_FILE_SIZE || pkt->sum == 0) break;
+        j = judge(src_node, pkt);
+        if (j == J_LEAVE) break;
+        if (j != J_TAKE) { settled(src_node, pkt); break; }
 
         /* 進行中の受信があれば破棄 */
         sf_memset(&sfs_rx_state, 0, (INT)sizeof(sfs_rx_state));
         sf_strncpy(sfs_rx_state.path, pkt->path, SFS_PATH_MAX);
         sfs_rx_state.total_size  = pkt->total_size;
-        sfs_rx_state.received    = 0;
-        sfs_rx_state.next_chunk  = 0;
+        sf_memcpy(&sfs_rx_state.head, pkt, (INT)(sizeof(SFS_PKT) - SFS_CHUNK_SIZE));
         sfs_rx_state.active      = 1;
 
         sf_puts("[sfs] START \"");
@@ -442,13 +794,13 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
 
     /* ---- データチャンク ------------------------------------------- */
     case SFS_FILE_CHUNK:
-        if (!vfs_ready) break;
         if (!sfs_rx_state.active) break;
         if (!sf_streq(sfs_rx_state.path, pkt->path)) break;
+        if (pkt->src_node != sfs_rx_state.head.src_node || pkt->sum != sfs_rx_state.head.sum) break;
         if (pkt->chunk_idx != sfs_rx_state.next_chunk) break;  /* 順序外は破棄 */
         if (pkt->chunk_len == 0 || pkt->chunk_len > SFS_CHUNK_SIZE) break;
         if (len < sizeof(SFS_PKT) - SFS_CHUNK_SIZE + pkt->chunk_len) break;  /* 届いた長さを超える */
-        if (sfs_rx_state.received + pkt->chunk_len > SFS_MAX_FILE_SIZE) break;
+        if (sfs_rx_state.received + pkt->chunk_len > sfs_rx_state.total_size) break;
 
         sf_memcpy(sfs_rx_state.buf + sfs_rx_state.received,
                   pkt->data, pkt->chunk_len);
@@ -457,63 +809,41 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         sfs_stats.chunks_received++;
 
         /* 全チャンク受信完了チェック */
-        if (sfs_rx_state.received >= sfs_rx_state.total_size) {
+        if (sfs_rx_state.received == sfs_rx_state.total_size) {
+            const SFS_PKT *head = &sfs_rx_state.head;
             sfs_rx_state.active = 0;
-            if (tomb_contains(sfs_rx_state.path)) break;  /* 受信中に削除された */
-
-            /* /shared/ ディレクトリが存在しない場合は作成 */
-            vfs_mkdir(SFS_ROOT);
-
-            /* 別名で全部書けてから置き換える: 途中で失敗しても古い版が残る */
-            INT fd = vfs_create(SFS_TMP);
-            BOOL ok = FALSE;
-            if (fd >= 0) {
-                INT w = vfs_write(fd, sfs_rx_state.buf, sfs_rx_state.received);
-                vfs_close(fd);
-                ok = (w == (INT)sfs_rx_state.received &&
-                      vfs_rename(SFS_TMP, sfs_rx_state.path) == 0);
-                if (!ok) vfs_unlink(SFS_TMP);
-            }
-            if (ok) {
-                sfs_stats.files_received++;
-                sf_puts("[sfs] received \"");
-                sf_puts(sfs_rx_state.path);
-                sf_puts("\"  ");
-                sf_putdec(sfs_rx_state.received);
-                sf_puts(" bytes\r\n");
-            } else {
+            if (sf_sum(sfs_rx_state.buf, sfs_rx_state.received) != head->sum) {
                 sfs_stats.errors++;
-                sf_puts("[sfs] write failed: ");
-                sf_puts(sfs_rx_state.path);
-                sf_puts("\r\n");
+                sf_puts("[sfs] damaged on the way, not written: ");
+                sf_puts(head->path); sf_puts("\r\n");
+                break;
             }
+            /* 受信中に手元で書かれた・消されたかもしれない */
+            j = judge(src_node, head);
+            if (j == J_LEAVE) break;
+            if (j == J_TAKE) { if (!store_rx(head)) break; j = J_SAME; }
+            settled(src_node, head);
         }
         break;
 
-    /* ---- ファイル削除通知 ----------------------------------------- */
+    /* ---- 消した印 ------------------------------------------------- */
     case SFS_FILE_DELETE:
-        if (!vfs_ready) break;
-        tomb_add(pkt->path);
-        if (vfs_unlink(pkt->path) == 0) {
-            sfs_stats.files_deleted++;
-            sf_puts("[sfs] deleted (remote): \"");
-            sf_puts(pkt->path);
-            sf_puts("\"\r\n");
-        }
-        break;
-
-    /* ---- 同期要求 — 持っているファイルを全部送る ------------------- */
-    case SFS_SYNC_REQ:
-        if (vfs_ready) sync_reply(src_node);
+        if (pkt->sum != 0) break;
+        j = judge(src_node, pkt);
+        if (j == J_LEAVE || (j == J_TAKE && !take_mark(pkt))) break;
+        if (j == J_TAKE || j == J_GONE) j = J_SAME;    /* 捨てた印を相手がまだ持つだけ */
+        settled(src_node, pkt);
         break;
 
     default:
         break;
     }
+    sfs_unlock();
+    if (j == J_OLD || j == J_GONE) answer(src_node, pkt, j);
 }
 
 /* ------------------------------------------------------------------ */
-/* sfs_stat — 統計と tombstone 一覧を表示                             */
+/* sfs_stat — 統計と消した印の一覧を表示                              */
 /* ------------------------------------------------------------------ */
 
 void sfs_stat(void)
@@ -526,13 +856,15 @@ void sfs_stat(void)
     sf_puts("  chunks_sent=");    sf_putdec(sfs_stats.chunks_sent);
     sf_puts("  chunks_received=");sf_putdec(sfs_stats.chunks_received);
     sf_puts("  errors=");         sf_putdec(sfs_stats.errors);
+    sf_puts("  kept_old=");       sf_putdec(sfs_stats.kept_old);
+    sf_puts("  marks_dropped=");  sf_putdec(sfs_stats.marks_dropped);
     sf_puts("\r\n");
 
     sf_puts("[sfs] tombstones:\r\n");
     INT any = 0;
-    for (INT i = 0; i < SFS_TOMB_MAX; i++) {
-        if (!sfs_tomb_active[i]) continue;
-        sf_puts("  "); sf_puts(sfs_tomb[i]); sf_puts("\r\n");
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        if (!sfs_tab.e[i].used || !sfs_tab.e[i].dead) continue;
+        sf_puts("  "); sf_puts(sfs_tab.e[i].path); sf_puts("\r\n");
         any++;
     }
     if (!any) sf_puts("  (none)\r\n");

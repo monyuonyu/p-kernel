@@ -1,0 +1,278 @@
+/*
+ * sfs_ver_test.c — [sfs-ver]: which copy of a /shared file survives (inbox #64-1, -2;
+ * docs/architecture/30-module/sfs-versions.md). arch/common/sfs.c is included whole and
+ * run as three nodes in one process: each has its own disk (the vfs below) and its own
+ * copy of sfs.c's state, swapped in before a call. pmesh_send queues, pump() delivers.
+ * -DSFS_V1 builds the same test on the sfs.c of before 2026-12-25 (no versions).
+ *   v1  edited while away: the edit survives the next boot sync, on both
+ *   v2  edited on both sides: both end with one copy, the other is in /shared/old
+ *   v3  deleted while the peer was away, then a reboot: it stays deleted
+ *   v4  written again under the same name after a delete: it reaches the others
+ *   v5  the peer comes back after the mark's lifetime: still deleted, its copy in old
+ *   v6  a file made far away meanwhile is not taken for a deleted one
+ *   v7  more deletes than the table holds: none comes back
+ *   v8  a new node gets everything, marks too
+ *   v9  the same version with other bytes: both choose the same copy, the other in old
+ *   v10 a transfer with a wrong byte is not written
+ *   v11 a node that lost its table or a file gets the files again, and deletes nothing
+ *   v12 a plain update and a repeated push leave nothing in old
+ *   v13 three nodes, a mark passed on by one that did not delete
+ *   v14 a peer asks between the unlink and sfs_delete: the delete still wins
+ *   v15 a copy that grew over SFS_MAX_FILE_SIZE is not replaced or deleted by a peer
+ *   v16 40 random runs (writes, deletes, cuts, reboots, one packet in ten lost): after
+ *       a few whole syncs the three hold the same files
+ */
+#include "../../arch/common/sfs.c"
+#include <stdio.h>
+#include <string.h>
+/* not <stdlib.h>: its int64_t is not the kernel's */
+void *malloc(size_t); void free(void *); void abort(void); char *getenv(const char *);
+
+#define NN 3
+#define NF 160
+#define FSZ 34000        /* the version table is a file too; v15 needs one over 32 KB */
+typedef struct { char name[128]; UB data[FSZ]; UW len; int used; } FILE_;
+static FILE_ disk[NN][NF];
+static int me_;
+pk_node_t drpc_my_node = 0;
+BOOL vfs_ready = TRUE;
+DNODE_TABLE_DEFINE
+
+/* ---- the vfs: a flat list of names per node ---- */
+static struct { FILE_ *f; UW at; } fdt[8];
+static FILE_ *ff(int n, const char *p)
+{ for (int i = 0; i < NF; i++) if (disk[n][i].used && !strcmp(disk[n][i].name, p)) return &disk[n][i]; return NULL; }
+static INT fdnew(FILE_ *f) { for (int i = 0; i < 8; i++) if (!fdt[i].f) { fdt[i].f = f; fdt[i].at = 0; return i; } abort(); }
+INT  vfs_open(const char *p) { FILE_ *f = ff(me_, p); return f ? fdnew(f) : -1; }
+INT  vfs_create(const char *p)
+{
+    FILE_ *f = ff(me_, p);
+    for (int i = 0; !f && i < NF; i++) if (!disk[me_][i].used) { f = &disk[me_][i]; f->used = 1; snprintf(f->name, sizeof f->name, "%s", p); }
+    if (!f) abort();
+    f->len = 0; return fdnew(f);
+}
+INT  vfs_read(INT d, void *b, UW n)
+{ FILE_ *f = fdt[d].f; UW l = f->len - fdt[d].at; if (n > l) n = l; memcpy(b, f->data + fdt[d].at, n); fdt[d].at += n; return (INT)n; }
+INT  vfs_write(INT d, const void *b, UW n)
+{ FILE_ *f = fdt[d].f; if (fdt[d].at + n > FSZ) return -1; memcpy(f->data + fdt[d].at, b, n); fdt[d].at += n; f->len = fdt[d].at; return (INT)n; }
+void vfs_close(INT d) { fdt[d].f = NULL; }
+UW   vfs_fsize(INT d) { return fdt[d].f->len; }
+INT  vfs_unlink(const char *p) { FILE_ *f = ff(me_, p); if (!f) return -1; f->used = 0; return 0; }
+INT  vfs_rename(const char *o, const char *p)
+{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (!f) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
+INT  vfs_mkdir(const char *p) { (void)p; return 0; }
+INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
+{
+    INT n = 0; size_t l = strlen(p);
+    for (int i = 0; i < NF && n < max; i++) {
+        const char *q = disk[me_][i].name;
+        if (!disk[me_][i].used || strncmp(q, p, l) || q[l] != '/' || q[l + 1] == '.' || strchr(q + l + 1, '/')) continue;
+        snprintf(e[n].name, sizeof e[n].name, "%s", q + l + 1); e[n].size = disk[me_][i].len; e[n].is_dir = FALSE; n++;
+    }
+    return n;
+}
+
+/* ---- the net ---- */
+typedef struct Q { struct Q *next; int src, dst; UH len; UB b[1400]; } Q;
+static Q *qh, *qt;
+static int up[NN][NN], spoil, lossy;
+static unsigned long long rs = 88172645463325252ull;
+static unsigned rnd(unsigned n) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (unsigned)((rs >> 20) % n); }
+W pmesh_send(pk_node_t d, UH p, const UB *b, UH n)
+{
+    (void)p;
+    if (d >= NN || !up[me_][d]) return -1;
+    if (lossy && rnd(10) == 0) return 0;
+    Q *q = malloc(sizeof *q); q->next = NULL; q->src = me_; q->dst = d; q->len = n; memcpy(q->b, b, n);
+    if (spoil && ((SFS_PKT *)q->b)->type == SFS_FILE_CHUNK) ((SFS_PKT *)q->b)->data[0] ^= 1;
+    if (qt) qt->next = q; else qh = q;
+    qt = q; return 0;
+}
+INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
+ER   tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
+void tk_ext_tsk(void) {}
+static UW otm = 1000;
+ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = otm += 7; return E_OK; }
+ID   tk_cre_mtx(CONST T_CMTX *c) { (void)c; return 1; }
+ER   tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; return E_OK; }
+ER   tk_unl_mtx(ID i) { (void)i; return E_OK; }
+void sio_send_frame(const UB *b, INT n) { if (getenv("V")) printf("%d| %.*s", me_, n, b); }
+
+/* ---- three nodes ---- */
+#if defined(SFS_V1)
+static struct { char t[SFS_TOMB_MAX][SFS_PATH_MAX]; UB a[SFS_TOMB_MAX]; UB rx[sizeof sfs_rx_state]; } st[NN];
+static void out(int n) { memcpy(st[n].t, sfs_tomb, sizeof sfs_tomb); memcpy(st[n].a, sfs_tomb_active, sizeof sfs_tomb_active); memcpy(st[n].rx, &sfs_rx_state, sizeof sfs_rx_state); }
+static void in(int n)  { memcpy(sfs_tomb, st[n].t, sizeof sfs_tomb); memcpy(sfs_tomb_active, st[n].a, sizeof sfs_tomb_active); memcpy(&sfs_rx_state, st[n].rx, sizeof sfs_rx_state); }
+static void days(int n, int d) { (void)n; (void)d; }
+static int marks(int n) { (void)n; return 0; }
+#define MANY (SFS_TOMB_MAX + 8)
+#else
+static struct { UB tab[sizeof sfs_tab]; UB rx[sizeof sfs_rx_state]; UB sync[sizeof sfs_sync]; BOOL ok; } st[NN];
+static void out(int n) { memcpy(st[n].tab, &sfs_tab, sizeof sfs_tab); memcpy(st[n].rx, &sfs_rx_state, sizeof sfs_rx_state); memcpy(st[n].sync, &sfs_sync, sizeof sfs_sync); st[n].ok = sfs_tab_ok; }
+static void in(int n)  { memcpy(&sfs_tab, st[n].tab, sizeof sfs_tab); memcpy(&sfs_rx_state, st[n].rx, sizeof sfs_rx_state); memcpy(&sfs_sync, st[n].sync, sizeof sfs_sync); sfs_tab_ok = st[n].ok; }
+static void sw(int n);
+static void days(int n, int d) { sw(n); tab_load(); sfs_tab.hours += (UW)d * 24; tab_save(); }
+static int marks(int n) { int c = 0; sw(n); for (int i = 0; i < SFS_ENT_MAX; i++) c += sfs_tab.e[i].used && sfs_tab.e[i].dead; return c; }
+#define MANY (SFS_ENT_MAX + 8)
+#endif
+static void sw(int n) { if (n == me_) return; out(me_); me_ = n; drpc_my_node = (pk_node_t)n; in(n); }
+static void boot(int n) { sw(n); sfs_init(); }
+static void link_(int a, int b, int on) { up[a][b] = up[b][a] = on; }
+static void pump(void) { while (qh) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); } }
+static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
+static void both(int a, int b) { sync_(a, b); sync_(b, a); }
+static void put_(int n, const char *p, const char *txt)
+{ sw(n); INT d = vfs_create(p); vfs_write(d, txt, (UW)strlen(txt)); vfs_close(d); sfs_push(p); pump(); }
+static void rm_(int n, const char *p) { sw(n); if (vfs_unlink(p) == 0) sfs_delete(p); pump(); }
+static int has(int n, const char *p, const char *txt)
+{ FILE_ *f = ff(n, p); return f && f->len == strlen(txt) && !memcmp(f->data, txt, f->len); }
+static int old_(int n, const char *txt)       /* a file under /shared/old with these bytes; txt NULL = how many */
+{
+    int c = 0;
+    for (int i = 0; i < NF; i++) {
+        FILE_ *f = &disk[n][i];
+        if (!f->used || strncmp(f->name, "/shared/old/", 12)) continue;
+        c += !txt || (f->len == strlen(txt) && !memcmp(f->data, txt, f->len));
+    }
+    return c;
+}
+static void fresh(void)
+{
+    memset(disk, 0, sizeof disk); memset(st, 0, sizeof st);
+    for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b;
+    for (int a = 0; a < NN; a++) boot(a);
+}
+static int fails;
+static void check(const char *what, int ok)
+{ printf("[sfs-ver] %s %s\n", ok ? "PASS" : "FAIL", what); if (!ok) fails++; }
+
+#define F "/shared/f.txt"
+int main(void)
+{
+    char p[64]; int i, ok;
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);              /* two nodes, unless said */
+    put_(0, F, "one"); both(0, 1);
+    link_(0, 1, 0); put_(1, F, "two, edited away"); link_(0, 1, 1);
+    boot(1); sync_(1, 0);
+    check("v1 an edit made while away survives the boot sync, on both",
+          has(1, F, "two, edited away") && has(0, F, "two, edited away"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1); link_(0, 1, 0);
+    put_(0, F, "A side"); put_(1, F, "B side"); link_(0, 1, 1); both(0, 1);
+    ok = has(0, F, "A side") && has(1, F, "A side") && old_(1, "B side") == 1 && old_(0, NULL) == 0;
+    ok |= has(0, F, "B side") && has(1, F, "B side") && old_(0, "A side") == 1 && old_(1, NULL) == 0;
+    check("v2 edited on both sides: one copy on both, the other in old", ok);
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1); link_(0, 1, 0);
+    rm_(0, F); boot(0); link_(0, 1, 1); boot(1); both(0, 1);
+    check("v3 deleted while the peer was away, then a reboot: it stays deleted", !ff(0, F) && !ff(1, F));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); rm_(0, F); put_(0, F, "again"); both(0, 1);
+    check("v4 written again after a delete: it reaches the peer", has(0, F, "again") && has(1, F, "again"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1); link_(0, 1, 0);
+    rm_(0, F); days(0, 400); boot(0); put_(0, "/shared/g.txt", "g"); link_(0, 1, 1);
+    i = marks(0);                              /* 0: the mark itself is gone */
+    boot(1); both(1, 0);
+    check("v5 back after the mark's lifetime: still deleted, the copy in old",
+          i == 0 && !ff(0, F) && !ff(1, F) && old_(1, "one") == 1 && has(1, "/shared/g.txt", "g"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1); link_(0, 1, 0);
+    put_(1, "/shared/new.txt", "made away"); days(0, 400); days(1, 400); link_(0, 1, 1); both(0, 1);
+    check("v6 a file made away meanwhile is not taken for a deleted one",
+          has(0, "/shared/new.txt", "made away") && has(1, "/shared/new.txt", "made away"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    for (i = 0; i < 20; i++) { snprintf(p, sizeof p, "/shared/m%d", i); put_(0, p, "x"); }
+    both(0, 1); link_(0, 1, 0);
+    for (i = 0; i < 20; i++) { snprintf(p, sizeof p, "/shared/m%d", i); rm_(0, p); }
+    for (i = 0; i < MANY; i++) { snprintf(p, sizeof p, "/shared/t%d", i); put_(0, p, "y"); rm_(0, p); }
+    link_(0, 1, 1); both(1, 0);
+    for (ok = 1, i = 0; i < 20; i++) { snprintf(p, sizeof p, "/shared/m%d", i); if (ff(0, p) || ff(1, p)) ok = 0; }
+    check("v7 more deletes than the table holds: none comes back", ok);
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); put_(0, "/shared/d", "d"); rm_(0, "/shared/d"); days(0, 80);
+    link_(0, 2, 1); sync_(2, 0);
+    check("v8 a new node gets the files, not the deleted one", has(2, F, "one") && !ff(2, "/shared/d"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0); link_(0, 1, 0);
+    sw(0); i = vfs_create(F); vfs_write(i, "from A", 6); vfs_close(i);     /* files from before the table */
+    sw(1); i = vfs_create(F); vfs_write(i, "from B", 6); vfs_close(i);
+    link_(0, 1, 1); both(0, 1);
+    ok = has(0, F, "from A") && has(1, F, "from A") && old_(1, "from B") == 1;
+    ok |= has(0, F, "from B") && has(1, F, "from B") && old_(0, "from A") == 1;
+    check("v9 the same version, other bytes: both choose the same copy, the other in old", ok);
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1); spoil = 1; put_(0, F, "two"); spoil = 0;
+    ok = has(1, F, "one"); both(0, 1);
+    check("v10 a transfer with a wrong byte is not written; the next sync brings it", ok && has(1, F, "two"));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); put_(0, "/shared/g.txt", "g"); both(0, 1); both(0, 1);
+    sw(1); vfs_unlink(F); both(1, 0); ok = has(0, F, "one") && has(1, F, "one");
+    for (i = 0; i < NF; i++) disk[1][i].used = 0;                          /* a new disk */
+    boot(1); both(1, 0); both(0, 1);
+    ok = ok && has(0, F, "one") && has(1, F, "one") && has(0, "/shared/g.txt", "g") && has(1, "/shared/g.txt", "g");
+    check("v11 a lost file or table: the files come again, nothing is deleted", ok);
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); put_(0, F, "two"); sw(0); sfs_push(F); pump(); both(0, 1); put_(1, F, "three"); rm_(0, F);
+    check("v12 updates in turn and a delete leave nothing in old", !ff(1, F) && old_(0, NULL) + old_(1, NULL) == 0);
+
+    fresh();
+    put_(0, F, "one"); both(0, 1); both(0, 2); both(1, 2);
+    link_(0, 2, 0); link_(1, 2, 0); rm_(0, F); boot(1); link_(1, 2, 1); boot(2); both(2, 1);
+    check("v13 a peer that heard of the delete tells the third", !ff(1, F) && !ff(2, F));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); put_(0, F, "two"); both(0, 1);
+    sw(0); vfs_unlink(F); sync_(1, 0); sw(0); sfs_delete(F); pump(); both(0, 1);
+    check("v14 a peer asks between the unlink and sfs_delete: the delete wins", !ff(0, F) && !ff(1, F));
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0);
+    put_(0, F, "one"); both(0, 1);
+    static char bigt[SFS_MAX_FILE_SIZE + 2];
+    memset(bigt, 'b', SFS_MAX_FILE_SIZE + 1);
+    put_(1, F, bigt); put_(0, F, "two"); ok = has(1, F, bigt); rm_(0, F); both(0, 1);
+    check("v15 a copy grown over the size limit is left alone", ok && has(1, F, bigt));
+
+    for (ok = 1, i = 0; i < 40 && ok; i++) {
+        fresh(); lossy = 1;
+        for (int k = 0; k < 40; k++) {
+            int n = (int)rnd(NN), m = (n + 1 + (int)rnd(NN - 1)) % NN; char t[32];
+            snprintf(p, sizeof p, "/shared/r%u", rnd(4)); snprintf(t, sizeof t, "run %d op %d", i, k);
+            switch (rnd(6)) {
+            case 0: case 1: put_(n, p, t); break;
+            case 2: rm_(n, p); break;
+            case 3: link_(n, m, (int)rnd(2)); break;
+            case 4: boot(n); break;
+            case 5: sync_(n, m); break;
+            }
+        }
+        lossy = 0;
+        for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b;
+        for (int r = 0; r < 3; r++) { both(0, 1); both(1, 2); both(2, 0); }
+        for (int k = 0; k < 4; k++) {
+            snprintf(p, sizeof p, "/shared/r%d", k);
+            FILE_ *a = ff(0, p);
+            for (int n = 1; n < NN; n++) {
+                FILE_ *b = ff(n, p);
+                if (!a != !b || (a && (a->len != b->len || memcmp(a->data, b->data, a->len)))) {
+                    printf("run %d: %s differs on 0 and %d\n", i, p, n); ok = 0;
+                }
+            }
+        }
+    }
+    check("v16 random runs with loss, cuts and reboots end with the same files on all three", ok);
+
+    printf("[sfs-ver] %s\n", fails ? "RED" : "ALL PASS");
+    return fails != 0;
+}
