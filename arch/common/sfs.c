@@ -628,19 +628,26 @@ static UW send_all(pk_node_t dst, UB in_sync)
     return cnt;
 }
 
-static void sync_reply(pk_node_t src_node)
+/* 別の関数: パケット (616 B) を、表の走査と保存の深いスタックの下に置かない */
+static __attribute__((noinline)) void send_end(pk_node_t dst, UW tab, UW seq, UW cnt)
 {
-    sync_scan();
     SFS_PKT end;
     sf_memset(&end, 0, (INT)sizeof(end));
     end.magic    = SFS_MAGIC;
     end.version  = SFS_VERSION;
     end.type     = SFS_SYNC_END;
     end.src_node = pk_node_v1(drpc_my_node);
-    end.tab      = sfs_tab.tab;
-    end.seq      = sfs_tab.seq;             /* 送る前の番号: 途中で変わった物は含めない */
-    end.total_size = send_all(src_node, 1);
-    send_pkt_to(src_node, &end, (UH)sizeof(end));
+    end.tab      = tab;
+    end.seq      = seq;
+    end.total_size = cnt;
+    send_pkt_to(dst, &end, (UH)sizeof(end));
+}
+
+static void sync_reply(pk_node_t src_node)
+{
+    sync_scan();
+    UW tab = sfs_tab.tab, seq = sfs_tab.seq;   /* 送る前の番号: 途中で変わった物は含めない */
+    send_end(src_node, tab, seq, send_all(src_node, 1));
 
     sf_puts("[sfs] sync response sent to node ");
     sf_putdec(src_node);
