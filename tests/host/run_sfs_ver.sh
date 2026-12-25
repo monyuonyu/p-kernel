@@ -7,7 +7,15 @@
 #   SFS_NC_MARK_RAM       the table is not on the disk
 #   SFS_NC_NO_GONE        a dropped mark is forgotten
 #   SFS_NC_LOST_IS_KNOWN  a node that lost a file still thinks it knew it
-# Output: "[sfs-ver] <build> ...", then ALL PASS or RED. The builds run two at a time, ~15 s.
+#   SFS_NC_SEEN_AT_SYNC   a pushed version is not remembered, only what a whole sync brought
+#   SFS_NC_ORDER_ONLY     a version seen before still wins by its higher number
+#   SFS_NC_NO_PART        a mark is dropped though the versions before it were not all seen
+#   SFS_NC_BACK_IS_KNOWN  an older copy taken for a lost file counts as the newest known
+#   SFS_NC_LOST_OFFERS    a node that misses a file still tells what it has seen
+#   SFS_NC_BEFORE_SAVE    a number is given away before it is on the disk
+#   SFS_NC_SAME_ID        the table's id comes from the uptime alone
+#   SFS_NC_NO_RETRY       a sync that was cut off waits for the next day
+# Output: "[sfs-ver] <build> ...", then ALL PASS or RED. The builds run three at a time, ~40 s.
 set -u
 export UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,28 +34,38 @@ build() {  # <build>
              -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -o "$W/$m" "$R/tests/host/sfs_ver_test.c" 2> "$W/$m.err"; then
         echo "[sfs-ver] $m build FAIL"; grep -m3 error "$W/$m.err"; return
     fi
-    timeout 30 "$W/$m" 2>&1
+    timeout 90 "$W/$m" 2>&1
 }
 judge() {  # <build> <items that must be red, or nothing>
     local m="$1" want="$2" got
     grep -q '^\[sfs-ver\] \(ALL PASS\|RED\)$' "$W/$m.out" || { echo "[sfs-ver] $m did not finish"; tail -5 "$W/$m.out"; rc=1; return; }
     [ "$m" = plain ] && cat "$W/$m.out"
-    got="$(sed -n 's/^\[sfs-ver\] FAIL \(v[0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
+    got="$(sed -n 's/^\[sfs-ver\] FAIL \([vx][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
     if [ "$got" = "$want" ]; then echo "[sfs-ver] $m red: ${got:-none} (as it must)"
     else echo "[sfs-ver] $m red: ${got:-none}, must be: ${want:-none}"; rc=1; fi
 }
-L="plain SFS_NC_PEER_WINS SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_LOST_IS_KNOWN"
+L="plain SFS_NC_PEER_WINS SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_LOST_IS_KNOWN
+   SFS_NC_SEEN_AT_SYNC SFS_NC_ORDER_ONLY SFS_NC_NO_PART SFS_NC_BACK_IS_KNOWN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
+   SFS_NC_SAME_ID SFS_NC_NO_RETRY"
 n=0
 for m in $L; do
     build "$m" > "$W/$m.out" &
-    n=$((n + 1)); [ $((n % 2)) = 0 ] && wait
+    n=$((n + 1)); [ $((n % 3)) = 0 ] && wait
 done
 wait
 judge plain ""
-judge SFS_NC_PEER_WINS     "v1 v3 v10 v16"
-judge SFS_NC_NO_KEEP       "v2 v5 v9"
-judge SFS_NC_MARK_RAM      "v1 v3 v5 v13"
-judge SFS_NC_NO_GONE       "v5 v7"
-judge SFS_NC_LOST_IS_KNOWN "v11"
+judge SFS_NC_PEER_WINS     "v1 v3 v10 v16 xn xr"
+judge SFS_NC_NO_KEEP       "v2 v5 v9 xr"
+judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xr"
+judge SFS_NC_NO_GONE       "v5 v7 xa xb xi xj xk xl xr"
+judge SFS_NC_LOST_IS_KNOWN "v11 xn"
+judge SFS_NC_SEEN_AT_SYNC  "xl"
+judge SFS_NC_ORDER_ONLY    "xj xk"
+judge SFS_NC_NO_PART       "xq xr"
+judge SFS_NC_BACK_IS_KNOWN "xn"
+judge SFS_NC_LOST_OFFERS   "xd xe xn"
+judge SFS_NC_BEFORE_SAVE   "xf xp"
+judge SFS_NC_SAME_ID       "xg"
+judge SFS_NC_NO_RETRY      "xm"
 if [ "$rc" = 0 ]; then echo "[sfs-ver] every build as expected: ALL PASS"; else echo "[sfs-ver] not as expected: RED"; fi
 exit $rc

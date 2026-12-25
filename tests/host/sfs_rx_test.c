@@ -46,6 +46,7 @@ ER   tk_dly_tsk(RELTIM t) {
     return E_OK;
 }
 void tk_ext_tsk(void) {}
+int  sign_entropy(unsigned char *o, int n) { while (n--) *o++ = 7; return 0; }
 ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = 1; return E_OK; }
 ID   tk_cre_mtx(CONST T_CMTX *c) { (void)c; return 1; }
 ER   tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; return E_OK; }
@@ -84,6 +85,7 @@ int main(void)
     memset(longp, 'a', SFS_PATH_MAX); longp[SFS_PATH_MAX] = 0;
     memcpy(longp, "/shared/", 8);
 
+    sfs_init();
     file("/shared/a.txt", full);
     check("a file in /shared is written", created == 1 && written == 4 && !strcmp(replaced, "/shared/a.txt"));
     file("/KL.BIN", full);
@@ -109,8 +111,8 @@ int main(void)
     put(SFS_FILE_START, "/shared/d.txt", 0, full); put(SFS_FILE_DELETE, "/shared/d.txt", 0, full);
     put(SFS_FILE_CHUNK, "/shared/d.txt", 4, full);
     check("a file deleted while it arrives is not written", created == 0);
-    early = 0;                     /* a delete that won was told to its sender above */
-    sfs_first_sync();
+    sfs_work(); early = 0;         /* a delete that won is told to its sender here */
+    sfs_first_sync(); rest(35000);  /* one peer at a time: the first never answers */
     check("the boot sync waits for a peer and asks each one once",
           req[2] == 1 && req[5] == 1 && early == 0);
     printf("[sfs-rx] %s\n", fails ? "RED" : "ALL PASS");

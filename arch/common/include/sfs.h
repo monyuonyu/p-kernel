@@ -48,7 +48,7 @@
 #define SFS_FILE_CHUNK    0x02   /* データチャンク                       */
 #define SFS_FILE_DELETE   0x03   /* 消した印                             */
 #define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ */
-#define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数  */
+#define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数、data = 見た番号の一覧 (SFS_SEEN) */
 
 /* ------------------------------------------------------------------ */
 /* パケット構造 (616 bytes, PMESH_DATA_MAX 内)                        */
@@ -65,15 +65,18 @@ typedef struct {
     UW   chunk_idx;              /* チャンク番号 (0 始まり)             */
     UH   chunk_len;              /* このチャンクのデータバイト数        */
     pk_node8_t writer;           /* 版: 書いた (消した) 台              */
-    UB   _pad;
+    UB   part;                   /* 1 = 送り手は、この版の前の版を全部は見ていない */
     UW   ver;                    /* 版: 数                              */
     UW   sum;                    /* 中身の和 (印は 0)                   */
     UW   base;                   /* この版の前の中身の和 (0 = 無い)     */
-    UW   seq;                    /* 送り手の表での通し番号              */
-    UW   tab;                    /* 送り手の表の id                     */
+    UW   tab, c;                 /* 版: 書いた台の表の id と、その台の何回目か (0 = 言えない) */
     UB   data[SFS_CHUNK_SIZE];   /* チャンクデータ                      */
 } __attribute__((packed)) SFS_PKT;
 /* 4+1+1+1+1+64+4+4+2+1+1+4*5+512 = 616 bytes */
+
+/* 見た番号の範囲: 表 tab の台が書いた lo 回目から hi 回目まで */
+typedef struct { UW tab, lo, hi; } SFS_SEEN;
+#define SFS_SEEN_MAX  (SFS_CHUNK_SIZE / (INT)sizeof(SFS_SEEN))   /* 42: SYNC_END に入る数 */
 
 /* ------------------------------------------------------------------ */
 /* 統計                                                                */
@@ -88,6 +91,7 @@ typedef struct {
     UW errors;            /* エラー数           */
     UW kept_old;          /* old に移した版の数 */
     UW marks_dropped;     /* 枠が埋まって捨てた印の数 */
+    UW seen_dropped;      /* 枠が埋まって忘れた「見た番号」の範囲の数 */
 } SFS_STATS;
 
 extern SFS_STATS sfs_stats;
@@ -107,12 +111,11 @@ void sfs_push(const char *path);
  * ローカルファイルは呼び出し前に vfs_unlink() 済みであること。 */
 void sfs_delete(const char *path);
 
-/* 起動時同期 — 全 ALIVE ノードへ SYNC_REQ を送り全ファイルを要求する。
- * replica_boot_cry() 相当の "ファイル版 Boot Cry"。 */
+/* 全 ALIVE ノードとの同期を頼む。sfs_boot_task が 1 台ずつ行う。 */
 void sfs_boot_sync(void);
 
-/* 最初のピアが ALIVE になったら 1 台ずつ SYNC_REQ を送る。sfs_boot_task は
- * それを起動時に 1 回、その後は動いている 24 時間ごとに行うタスク */
+/* 最初のピアが ALIVE になるまで待ち、同期を頼む。sfs_boot_task はそれを起動時に 1 回、
+ * その後は動いている 24 時間ごとに行うタスク (途中で切れた同期は 1 分後から頼み直す) */
 void sfs_first_sync(void);
 void sfs_boot_task(INT stacd, void *exinf);
 

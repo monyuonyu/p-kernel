@@ -21,6 +21,27 @@
  *   v15 a copy that grew over SFS_MAX_FILE_SIZE is not replaced or deleted by a peer
  *   v16 40 random runs (writes, deletes, cuts, reboots, one packet in ten lost): after
  *       a few whole syncs the three hold the same files
+ * A mark that was dropped (audit-311 found the first seven red), "gone" = 400 days:
+ *   xa  pushed after the last whole sync, deleted, gone; the peer is back: stays deleted
+ *   xb  the same for an edit pushed after the last whole sync
+ *   xc  control: as xa while the mark lives
+ *   xd  missing at one sync, written again with the same bytes: not deleted
+ *   xe  unreadable at one sync, readable at the next: not deleted
+ *   xf  the power goes when the answer to a sync has left: a new file is not deleted
+ *   xg  a new disk, made at the same uptime as the old one: a new file is not deleted
+ *   xi  as xa, the mark pushed out of a full table
+ *   xj  gone; one peer is back with an old copy, then another with a newer one: both dead
+ *   xk  gone, and a new file under the name; the peer is back with the deleted one, which
+ *       has the higher version: the new file stays, on both
+ *   xl  as xa, but written by the one who comes back
+ *   xm  a sync that is cut off, or loses a file, is asked for again within minutes
+ *   xn  a lost file came back from a peer in an older version; the newer one still wins
+ *   xo  control: a table full of files does not take one more, and does not have it deleted later
+ *   xp  the table cannot be saved, then the power goes: a new file is not deleted
+ *   xq  a node that heard of the delete but never of the file drops the mark; a third one
+ *       brings the file: stays deleted on all three
+ *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
+ *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
 #include "../../arch/common/sfs.c"
 #include <stdio.h>
@@ -33,6 +54,7 @@ void *malloc(size_t); void free(void *); void abort(void); char *getenv(const ch
 #define FSZ 34000        /* the version table is a file too; v15 needs one over 32 KB */
 typedef struct { char name[128]; UB data[FSZ]; UW len; int used; } FILE_;
 static FILE_ disk[NN][NF];
+static int no_table;              /* 1: the version table cannot be saved */
 static int me_;
 pk_node_t drpc_my_node = 0;
 BOOL vfs_ready = TRUE;
@@ -59,7 +81,7 @@ void vfs_close(INT d) { fdt[d].f = NULL; }
 UW   vfs_fsize(INT d) { return fdt[d].f->len; }
 INT  vfs_unlink(const char *p) { FILE_ *f = ff(me_, p); if (!f) return -1; f->used = 0; return 0; }
 INT  vfs_rename(const char *o, const char *p)
-{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (!f) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
+{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (!f || (no_table && !strcmp(p, "/shared/.sfs_ver"))) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
 INT  vfs_mkdir(const char *p) { (void)p; return 0; }
 INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 {
@@ -75,7 +97,9 @@ INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 /* ---- the net ---- */
 typedef struct Q { struct Q *next; int src, dst; UH len; UB b[1400]; } Q;
 static Q *qh, *qt;
-static int up[NN][NN], spoil, lossy;
+static int up[NN][NN], spoil, lossy, drop_at, drop_on;   /* drop_at: lose the n-th packet from now, drop_on: and all after it */
+static int tap_on;
+static FILE_ at_end[NF];         /* node 0's disk when its SFS_SYNC_END left */
 static unsigned long long rs = 88172645463325252ull;
 static unsigned rnd(unsigned n) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (unsigned)((rs >> 20) % n); }
 W pmesh_send(pk_node_t d, UH p, const UB *b, UH n)
@@ -83,6 +107,10 @@ W pmesh_send(pk_node_t d, UH p, const UB *b, UH n)
     (void)p;
     if (d >= NN || !up[me_][d]) return -1;
     if (lossy && rnd(10) == 0) return 0;
+    if (drop_at && --drop_at == 0) { drop_at = drop_on; return 0; }
+#if !defined(SFS_V1)
+    if (tap_on && me_ == 0 && ((const SFS_PKT *)b)->type == SFS_SYNC_END) memcpy(at_end, disk[0], sizeof at_end);
+#endif
     Q *q = malloc(sizeof *q); q->next = NULL; q->src = me_; q->dst = d; q->len = n; memcpy(q->b, b, n);
     if (spoil && ((SFS_PKT *)q->b)->type == SFS_FILE_CHUNK) ((SFS_PKT *)q->b)->data[0] ^= 1;
     if (qt) qt->next = q; else qh = q;
@@ -92,6 +120,7 @@ INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
 ER   tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
 void tk_ext_tsk(void) {}
 static UW otm = 1000;
+int  sign_entropy(unsigned char *o, int n) { static unsigned x = 7; while (n--) { x = x * 1103515245u + 12345u; *o++ = (unsigned char)(x >> 16); } return 0; }
 ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = otm += 7; return E_OK; }
 ID   tk_cre_mtx(CONST T_CMTX *c) { (void)c; return 1; }
 ER   tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; return E_OK; }
@@ -149,8 +178,10 @@ static void fresh(void)
 {
     memset(disk, 0, sizeof disk); memset(st, 0, sizeof st);
     for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b;
-    for (int a = 0; a < NN; a++) boot(a);
+    for (int a = 0; a < NN; a++) { DROWW(a).state = DNODE_ALIVE; boot(a); }
 }
+static void two(void) { fresh(); link_(0, 2, 0); link_(1, 2, 0); }
+static void minutes(int m) { for (int i = 0; i < m * 240; i++) { work(); pump(); } }   /* sfs_boot_task looks 4 times a second */
 static int fails;
 static void check(const char *what, int ok)
 { printf("[sfs-ver] %s %s\n", ok ? "PASS" : "FAIL", what); if (!ok) fails++; }
@@ -281,6 +312,136 @@ int main(void)
         }
     }
     check("v16 random runs with loss, cuts and reboots end with the same files on all three", ok);
+
+#if !defined(SFS_V1)
+#define GONE(n) do { days(n, 400); boot(n); } while (0)
+    two(); both(0, 1); put_(0, F, "one"); link_(0, 1, 0);
+    rm_(0, F); GONE(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
+    check("xa pushed after the last whole sync, deleted, the mark gone: stays deleted", !ff(0, F) && !ff(1, F));
+
+    two(); put_(0, F, "one"); both(0, 1); put_(0, F, "two"); link_(0, 1, 0);
+    rm_(0, F); GONE(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
+    check("xb edited after the last whole sync, deleted, the mark gone: stays deleted", !ff(0, F) && !ff(1, F));
+
+    two(); both(0, 1); put_(0, F, "one"); link_(0, 1, 0);
+    rm_(0, F); boot(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
+    check("xc control: as xa while the mark lives", !ff(0, F) && !ff(1, F));
+
+    two(); put_(0, "/shared/g.txt", "g"); link_(0, 1, 0); put_(0, F, "one"); link_(0, 1, 1);
+    sw(0); vfs_unlink(F); both(1, 0);
+    put_(0, F, "one"); both(0, 1);
+    check("xd missing at one sync, written again: a live file is not deleted", has(0, F, "one") && has(1, F, "one"));
+
+    two(); link_(0, 1, 0); put_(0, F, "one"); link_(0, 1, 1);
+    { FILE_ *f = ff(0, F); f->name[0] = '#'; both(1, 0); f->name[0] = '/'; }
+    both(1, 0); both(0, 1);
+    check("xe unreadable at one sync: a live file is not deleted", has(0, F, "one") && has(1, F, "one"));
+
+    two(); put_(0, "/shared/g.txt", "g"); both(0, 1); both(1, 0);
+    { sw(0); INT d = vfs_create("/shared/h.txt"); vfs_write(d, "h", 1); vfs_close(d); }   /* found by the scan of the answer */
+    tap_on = 1; sync_(1, 0); tap_on = 0;
+    sw(1); memcpy(disk[0], at_end, sizeof at_end);
+    link_(0, 1, 0); boot(0); put_(0, F, "new after the stop"); link_(0, 1, 1); both(1, 0); both(0, 1);
+    check("xf the power goes when the answer has left: a new file is not deleted",
+          has(0, F, "new after the stop") && has(1, F, "new after the stop"));
+
+    two(); otm = 1000; sw(0); tab_load(); put_(0, "/shared/g.txt", "g"); put_(0, "/shared/h.txt", "h"); both(1, 0);
+    for (i = 0; i < NF; i++) disk[0][i].used = 0;
+    link_(0, 1, 0); boot(0); otm = 1000; put_(0, F, "on the new disk"); link_(0, 1, 1); both(1, 0); both(0, 1);
+    check("xg a new disk at the same uptime: a new file is not deleted", has(0, F, "on the new disk") && has(1, F, "on the new disk"));
+
+    two(); both(0, 1); put_(0, F, "one"); link_(0, 1, 0); rm_(0, F);
+    for (i = 0; i < MANY; i++) { snprintf(p, sizeof p, "/shared/t%d", i); put_(0, p, "y"); rm_(0, p); }
+    link_(0, 1, 1); both(1, 0); both(0, 1);
+    check("xi as xa, the mark pushed out of a full table: stays deleted", !ff(0, F) && !ff(1, F));
+
+    fresh(); put_(0, F, "one"); both(1, 0); both(2, 0); both(0, 1); both(0, 2);
+    link_(1, 0, 0); link_(1, 2, 0); put_(0, F, "two"); put_(0, F, "three"); both(0, 2);
+    link_(2, 0, 0); rm_(0, F); GONE(0);
+    link_(1, 0, 1); both(1, 0); link_(2, 0, 1); both(2, 0); both(0, 1); both(1, 0);
+    check("xj two old copies come back one after the other: both stay deleted", !ff(0, F) && !ff(1, F) && !ff(2, F));
+
+    two(); put_(0, F, "one"); put_(0, F, "two"); put_(0, F, "three"); both(0, 1); both(1, 0); link_(0, 1, 0);
+    rm_(0, F); GONE(0); put_(0, "/shared/z", "z"); put_(0, F, "a new file"); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
+    check("xk a new file under the name of a deleted one stays", has(0, F, "a new file") && has(1, F, "a new file"));
+
+    two(); both(0, 1); both(1, 0); put_(1, F, "one"); link_(0, 1, 0);
+    rm_(0, F); GONE(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
+    check("xl written by the one who comes back, deleted by the other: stays deleted", !ff(0, F) && !ff(1, F));
+
+    for (ok = 1, i = 0; i < 2; i++) {
+        two(); link_(0, 1, 0); for (int k = 0; k < 3; k++) { snprintf(p, sizeof p, "/shared/c%d", k); put_(0, p, "c"); }
+        link_(0, 1, 1); drop_at = 4; drop_on = !i;           /* the request and one file pass */
+        sync_(1, 0); int part = ff(1, "/shared/c1") == NULL;
+        drop_at = drop_on = 0; minutes(5);
+        ok = ok && part && has(1, "/shared/c0", "c") && has(1, "/shared/c1", "c") && has(1, "/shared/c2", "c");
+    }
+    check("xm a sync that was cut off is asked for again within minutes", ok);
+
+    fresh(); put_(0, F, "one"); both(1, 0); both(2, 0);
+    link_(1, 0, 0); link_(1, 2, 0); put_(0, F, "two"); both(2, 0); both(0, 2); link_(2, 0, 0);
+    sw(0); vfs_unlink(F); link_(1, 0, 1); both(0, 1); ok = has(0, F, "one"); both(1, 0);
+    link_(2, 0, 1); link_(1, 2, 1); both(2, 1); both(0, 2); both(1, 0); both(2, 0);
+    check("xn a lost file came back older; the newer one still wins", ok && has(0, F, "two") && has(1, F, "two") && has(2, F, "two"));
+
+    two(); link_(0, 1, 0);
+    for (i = 0; i < SFS_ENT_MAX; i++) { snprintf(p, sizeof p, "/shared/n%d", i); put_(1, p, "n"); }
+    link_(0, 1, 1); put_(0, F, "one"); both(1, 0); both(0, 1); both(1, 0);
+    check("xo a full table does not take one more, and does not have it deleted", has(0, F, "one"));
+
+    two(); put_(0, "/shared/g.txt", "g"); both(0, 1); both(1, 0);
+    no_table = 1; put_(0, "/shared/h.txt", "h"); both(1, 0); no_table = 0;
+    link_(0, 1, 0); boot(0); put_(0, F, "new after the stop"); link_(0, 1, 1); both(1, 0); both(0, 1);
+    check("xp the table could not be saved, then a stop: a new file is not deleted",
+          has(0, F, "new after the stop") && has(1, F, "new after the stop"));
+
+    fresh(); link_(1, 0, 0); link_(1, 2, 0); put_(0, F, "one"); both(0, 2); both(2, 0);
+    link_(0, 2, 0); link_(1, 2, 1); drop_on = 0; rm_(2, F);       /* 1 hears it as a push */
+    link_(1, 2, 0); GONE(1); put_(1, "/shared/z", "z"); link_(0, 1, 1); both(0, 1); both(1, 0);
+    link_(1, 2, 1); link_(0, 2, 1); both(1, 2); both(2, 0); both(0, 1);
+    check("xq the mark dropped by one that never had the file: stays deleted", !ff(0, F) && !ff(1, F) && !ff(2, F));
+
+    static char dead[400][32], live[400][32]; int nd, nl;
+#define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
+    for (ok = 1, i = 0; i < 60 && ok; i++) {
+        fresh(); lossy = 1; nd = nl = 0;
+        for (int k = 0; k < 60; k++) {
+            int n = (int)rnd(NN), m = (n + 1 + (int)rnd(NN - 1)) % NN; char t[32];
+            snprintf(p, sizeof p, "/shared/r%u", rnd(4)); snprintf(t, sizeof t, "run %d op %d", i, k);
+            unsigned op = rnd(8);
+            switch (op) {
+            case 0: case 1: case 2: case 3: {
+                FILE_ *f = ff(n, p); int w = op < 2;
+                if (f) for (int q = 0; q < nl; q++) if (has(n, p, live[q])) live[q][0] = 0;
+                if (f && !w) NOTE(dead, nd, f);
+                if (w) { put_(n, p, t); snprintf(live[nl++], 32, "%s", t); } else if (f) rm_(n, p);
+                break; }
+            case 4: link_(n, m, (int)rnd(2)); break;
+            case 5: boot(n); break;
+            case 6: sync_(n, m); break;
+            case 7: GONE(n); break;
+            }
+        }
+        lossy = 0;
+        for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b;
+        for (int r = 0; r < 4; r++) { both(0, 1); both(1, 2); both(2, 0); }
+        for (int k = 0; k < 4; k++) {
+            snprintf(p, sizeof p, "/shared/r%d", k);
+            FILE_ *a = ff(0, p);
+            for (int n = 1; n < NN; n++) {
+                FILE_ *b = ff(n, p);
+                if (!a != !b || (a && (a->len != b->len || memcmp(a->data, b->data, a->len)))) { printf("run %d: %s differs on 0 and %d\n", i, p, n); ok = 0; }
+            }
+            for (int n = 0; n < NN; n++) for (int d = 0; d < nd; d++)
+                if (has(n, p, dead[d])) { printf("run %d: %s on %d is \"%s\", which was deleted\n", i, p, n, dead[d]); ok = 0; }
+        }
+        for (int q = 0; q < nl; q++) if (live[q][0]) {
+            int c = 0; for (int n = 0; n < NN; n++) for (int z = 0; z < NF; z++) c += disk[n][z].used && has(n, disk[n][z].name, live[q]);
+            if (!c) { printf("run %d: \"%s\" is lost\n", i, live[q]); ok = 0; }
+        }
+    }
+    check("xr random runs with marks dropped: all agree, nothing deleted is back", ok);
+#endif
 
     printf("[sfs-ver] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;

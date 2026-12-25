@@ -331,6 +331,7 @@ DNODE_TABLE_DEFINE
 W    pmesh_send(pk_node_t d, UH p, const UB *b, UH n) { (void)d; (void)p; (void)b; (void)n; return 0; }
 INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
 ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = 5; return E_OK; }
+int  sign_entropy(unsigned char *o, int n) { while (n--) *o++ = 7; return 0; }
 void tk_ext_tsk(void) {}
 void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
 static void sfs_up(void) { need_lock = FALSE; if (vfs_init() < 0) abort(); need_lock = TRUE; sfs_making = 1; sfs_init(); sfs_making = 0; }
