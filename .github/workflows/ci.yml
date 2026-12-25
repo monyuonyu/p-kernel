@@ -3415,6 +3415,18 @@ jobs:
         run: |
           (printf 'mind mwguard\n'; sleep 3) | timeout 20 boot/linux_x86_64/p-kernel | tee mwguard.log || true
           grep -aF '[mw-guard] PASS' mwguard.log
+      # #62-5: a peer at merge_epoch 0 (never slept) is not folded; folding 4
+      # of them made the teacher answer "smooth" with its record still green.
+      # 5 nodes over a relay, the joiners never sleep (-DMW_TEST_SLEEPLESS +
+      # PKERNEL_TEST_SLEEPLESS=1); ~3 min per arm, the nc arm builds
+      # -DMW_NC_FOLD_EPOCH0. The script cleans boot/linux_x86_64: rebuild after.
+      - name: "a never-slept peer is not folded ([mw-epoch0], #62-5)"
+        run: |
+          timeout 420 tests/host/run_mw_epoch0.sh | tee mw_epoch0.log
+          grep -aF '[mw-epoch0] ALL PASS' mw_epoch0.log
+          timeout 420 tests/host/run_mw_epoch0.sh nc | tee mw_epoch0_nc.log
+          grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_nc.log
+          make -C boot/linux_x86_64 >/dev/null
       - name: Run 42_one_mind/run.sh and assert the tags + RESULT PASS
         run: |
           timeout 1140 samples/42_one_mind/run.sh | tee /tmp/p42_ci.log

@@ -2209,6 +2209,14 @@ INT r3_consolidate_idle_round(void)
         return 0;
     }
 #endif
+#if defined(MW_TEST_SLEEPLESS) && defined(_TK_HOSTED_LIBC_)
+    /* test build only ([mw-epoch0]): a node started with
+     * PKERNEL_TEST_SLEEPLESS=1 never consolidates, so it stays at
+     * merge_epoch 0 and publishes the substrate rw[] (a peer that has not
+     * slept yet, made deterministic). */
+    extern char *getenv(const char *);
+    if (getenv("PKERNEL_TEST_SLEEPLESS")) return 0;
+#endif
     INT r = s_round(1);
     if (r) merge_epoch++;   /* LM-10 XI.3: a local consolidation = a newer
                              * weight-state; the merge version high-water. */
@@ -7802,6 +7810,21 @@ static INT mw_fold_region(void)
         INT pe = mw_fetch_peer(o);
 #endif
         if (pe < 0) continue;                        /* dropped (partial)     */
+#ifndef MW_NC_FOLD_EPOCH0
+        /* #62-5: a peer at epoch 0 has never slept (merge_epoch counts local
+         * consolidations), so its rw[] holds nothing learned — folding it only
+         * pulls mine back toward the substrate. Measured 2026-12-24 (5 nodes,
+         * master 12d92680): the teacher of "sky green" consolidated (epoch 10),
+         * then folded 3 peers still at epoch 0 and answered "smooth" with its
+         * record still yhat=green RETAINED; the other 4 answered green. Not
+         * marked folded, so the same peer folds once it reaches epoch >= 1.
+         * Falsifier -DMW_NC_FOLD_EPOCH0 (the old fold). */
+        if (pe == 0) {
+            r_puts("[onemind] fold: skip row "); r_putdec((UW)o);
+            r_puts(" at epoch 0 (never slept; would pull rw[] back to the substrate)\r\n");
+            continue;
+        }
+#endif
         if (!mw_should_fold(o, (UW)pe)) continue;   /* stale (loop guard)    */
         if (!mw_fold_take(mw_peer, taken)) {         /* #62-4 broken weights  */
             r_puts("[onemind] fold: refused a peer's rw[] (not finite/sane) row ");
