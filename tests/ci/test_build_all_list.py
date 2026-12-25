@@ -8,13 +8,16 @@ right after the dir, so `make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DN2_NC_TRUN
 second, different way (shell tokens, not the regex) and wants every pair it
 finds in `build_all.sh --list`. A make line with other words between the dir
 and EXTRA_CFLAGS (another make variable, a target) is printed as not covered
-(build_all.sh would drop that word) but is not a failure.
+(build_all.sh would drop that word) but is not a failure. Flags with a loop's
+variable are expanded here by bash itself, and a "$" that neither can expand is
+a failure (BUILD-ALL-LOOPS: six falsifier loops were built as "-DX_NC_${nc%%:*}").
 
   python3 tests/ci/test_build_all_list.py             exit 0 = every pair listed
   python3 tests/ci/test_build_all_list.py --selftest  the reader and the lister on a
                                                       made-up ci.yml
 """
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -32,10 +35,21 @@ def tokens(line):
         return line.split()
 
 
+def expand(loop, flags):
+    """the flags, once per turn of the ci.yml loop header `loop`, by bash"""
+    if "$" not in flags or not loop or "$(" in loop + flags or "`" in loop + flags:
+        return [flags]
+    r = subprocess.run(["bash", "-uc", loop + ' printf "%s\\n" "' + flags + '"; done'],
+                       capture_output=True, text=True, check=False)
+    return r.stdout.splitlines() if r.returncode == 0 else [flags]
+
+
 def read_pairs(path):
     """(pairs wanted, lines not covered) from a ci.yml, by shell tokens."""
-    want, other = [], []
+    want, other, loop = [], [], ""
     for raw in open(path, encoding="utf-8"):
+        if re.match(r"\s*for \w+ in .*; do\s*$", raw):
+            loop = raw.strip()
         if "make" not in raw or "EXTRA_CFLAGS=" not in raw:
             continue
         s = raw.lstrip()
@@ -54,8 +68,7 @@ def read_pairs(path):
                     flags = w[len("EXTRA_CFLAGS="):]
                     if flags.startswith("-D"):
                         if all(x.startswith("-j") for x in extra):
-                            if (d, flags) not in want:
-                                want.append((d, flags))
+                            want += [(d, f) for f in expand(loop, flags) if (d, f) not in want]
                         else:
                             other.append((d, flags, " ".join(extra)))
                     break
@@ -87,8 +100,12 @@ def check(path, tag):
     extra = [p for p in got if p not in want]
     for d, f in extra:
         print(f"[{tag}] FAIL build_all.sh builds what ci.yml does not: make -C {d} EXTRA_CFLAGS={f}")
-    print(f"[{tag}] {len(want)} pairs in ci.yml, {len(got)} listed, {len(missing)} missing, {len(extra)} extra")
-    return missing + extra
+    unread = [p for p in got if "$" in p[1]]
+    for d, f in unread:
+        print(f"[{tag}] FAIL a variable is left in: make -C {d} EXTRA_CFLAGS={f}")
+    print(f"[{tag}] {len(want)} pairs in ci.yml, {len(got)} listed, {len(missing)} missing, {len(extra)} extra, "
+          f"{len(unread)} unread")
+    return missing + extra + unread
 
 
 def selftest():
@@ -101,6 +118,10 @@ def selftest():
         "          make -C e V=1 EXTRA_CFLAGS=-DE1\n"
         "      - name: builds every make -C ... EXTRA_CFLAGS=-D... here\n"
         "          # make -C f EXTRA_CFLAGS=-DF1 in a comment\n"
+        "          for nc in 'P:x FAIL' Q:y; do\n"
+        "            make -C g -j4 EXTRA_CFLAGS=\"-DG0 -DG_${nc%%:*}\" >/dev/null\n"
+        "          for k in R S; do\n"
+        "            make -C h EXTRA_CFLAGS=-DH_$k\n"
     )
     with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as f:
         f.write(yml)
@@ -108,7 +129,8 @@ def selftest():
     try:
         want, other = read_pairs(p)
         ok = True
-        exp = [("a", "-DA1"), ("b", "-DB1"), ("c", "-DC1 -DC2")]
+        exp = [("a", "-DA1"), ("b", "-DB1"), ("c", "-DC1 -DC2"),
+               ("g", "-DG0 -DG_P"), ("g", "-DG0 -DG_Q"), ("h", "-DH_R"), ("h", "-DH_S")]
         if want != exp:
             print(f"[build-all-list-selftest] FAIL reader {want} != {exp}")
             ok = False
@@ -116,6 +138,11 @@ def selftest():
             print(f"[build-all-list-selftest] FAIL other {other}")
             ok = False
         if check(p, "build-all-list-selftest"):
+            ok = False
+        with open(p, "w", encoding="utf-8") as f:      # nobody sets X: must be red
+            f.write("          make -C i EXTRA_CFLAGS=-DI_${X}\n")
+        if not check(p, "build-all-list-selftest, must be red"):
+            print("[build-all-list-selftest] FAIL a variable nobody can read is green")
             ok = False
     finally:
         os.unlink(p)
