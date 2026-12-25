@@ -16,6 +16,7 @@
 #   SFS_NC_NO_STAND_IN    an older copy is refused while the newest is lost
 #   SFS_NC_LOST_OFFERS    a node that misses a file still tells what it has seen
 #   SFS_NC_BEFORE_SAVE    a number is given away before it is on the disk
+#   SFS_NC_FOUND_REPLACES a file found after a stop replaces the version in the table
 #   SFS_NC_SAME_ID        the table's id comes from the uptime alone
 #   SFS_NC_NO_RETRY       a sync that was cut off waits for the next day
 #   SFS_NC_COUNT_ONLY     an answer is whole when the count fits
@@ -50,7 +51,7 @@ judge() {  # <build> <items that must be red, or nothing>
 }
 L="plain SFS_NC_PEER_WINS SFS_NC_FORGET_LOSER SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_NO_COVER
    SFS_NC_NO_HIS SFS_NC_NO_DROP SFS_NC_LOST_IS_KNOWN SFS_NC_NO_STAND_IN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
-   SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER"
+   SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER SFS_NC_FOUND_REPLACES"
 n=0
 for m in $L; do
     build "$m" > "$W/$m.out" &
@@ -59,10 +60,10 @@ done
 wait
 judge plain ""
 # what each must break
-judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn"
-judge SFS_NC_FORGET_LOSER  "yh yk yd yl"
-judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo xr"
-judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd xr"
+judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp"
+judge SFS_NC_FORGET_LOSER  "yh yk yd yl yp"
+judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo yp xr"
+judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd yp xr"
 judge SFS_NC_NO_GONE       "v3 v16 xv yd xr"
 judge SFS_NC_NO_COVER      "xq"
 judge SFS_NC_NO_HIS        "yo"
@@ -71,6 +72,7 @@ judge SFS_NC_LOST_IS_KNOWN "v11 xn yl"
 judge SFS_NC_NO_STAND_IN   "xn"
 judge SFS_NC_LOST_OFFERS   "xn yl"
 judge SFS_NC_BEFORE_SAVE   "xf xp"
+judge SFS_NC_FOUND_REPLACES "yp"
 judge SFS_NC_SAME_ID       "xg"
 judge SFS_NC_NO_RETRY      "xm"
 judge SFS_NC_COUNT_ONLY    "xs"

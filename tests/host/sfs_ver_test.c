@@ -57,6 +57,8 @@
  *   ym  the same files on all nodes from before the table: one version each, and a delete holds
  *   yn  a node lost its table, not the file, which was deleted meanwhile: the mark holds
  *   yo  a delete pushed to a node that missed the last edit deletes there too, without a sync
+ *   yp  the power goes after a copy took the place of another, before the table is saved: the
+ *       other one is still alive
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -512,6 +514,10 @@ int main(void)
 
     two(); put_(0, F, "one"); link_(0, 1, 0); put_(0, F, "two"); link_(0, 1, 1); rm_(0, F);
     check("yo a delete is heard by a node that missed the last edit: the file goes at once", !ff(1, F) && old_(1, "one") == 1);
+
+    two(); link_(0, 1, 0); put_(0, F, "A side"); put_(1, F, "B side"); link_(0, 1, 1);
+    still = 0; sync_(0, 1); still = -1; ok = has(0, F, "B side") && old_(1, "A side") == 0; boot(0); both(0, 1); both(1, 0);
+    check("yp a stop before the table is saved: the version in old is still alive", ok && has(0, F, "B side") && has(1, F, "B side") && old_(1, "A side") == 1);
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

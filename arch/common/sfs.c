@@ -529,7 +529,11 @@ static INT note_local(const char *path, BOOL wrote)
     if (s && s->sum == sum) return 2;
     /* 書いた所を見ていないのに、前の物の写しが old にある: 来た版を置いた後、表に書く前に停電した。
      * 前の物はまだ生きている */
-    return row_mine(path, sum, !wrote, !wrote && s && in_old(path, s->sum)) ? 2 : 1;
+    BOOL beside = !wrote && s && in_old(path, s->sum);
+#if defined(SFS_NC_FOUND_REPLACES)   /* falsifier: 見つけた物は、いつも前の物を置き換える */
+    beside = FALSE;
+#endif
+    return row_mine(path, sum, !wrote, beside) ? 2 : 1;
 }
 
 /* path の行を変える。消える行には呼び元が cut を付け、来た版は最後の行 (nw) に、または
