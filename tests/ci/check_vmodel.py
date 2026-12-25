@@ -46,6 +46,7 @@ its row (it never rewrites an existing head).
 Exit 0 = green, 1 = red.
 """
 import collections
+import functools
 import os
 import re
 import sys
@@ -203,6 +204,7 @@ TAG_MIN = 3        # a tag (or the prefix before '*') shorter than this proves n
 ID = r"A-Za-z0-9_\-./"
 
 
+@functools.lru_cache(maxsize=None)      # --selftest asks 21 times for the same tags in the same text
 def tag_found(tag, blob):
     """[tag] must appear whole, not glued to an identifier (`a[s]` is C, not a
     cert); [pre*] needs [pre followed by a tag body. Too-short tags never count."""
