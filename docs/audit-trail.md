@@ -1905,6 +1905,32 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — broken weights stay out of the merge, and a never-slept peer is not folded (2026-12-26):
+  `a6446d92` merges `fix/merge-sane` 7160c6ab (inbox #62-4) and `b46747cf` merges `fix/mw-epoch0` 88ffcd82+e18ac36b
+  (inbox #62-5), `--no-ff` onto `e62427b3`; one re-bless for both. Audit-314 (a different run from the implementer,
+  12-24 21:20) passed both with limits. R-MSANE and R-MWE0 were put to mk_pino with a recommendation on
+  2026-12-24T21:38 / 21:57, no answer past their deadlines (12-25 21:38 / 21:58), landed on them. The one conflict
+  (r3_consolidate_idle_round) keeps PR #11's "build the substrate first when facts came back without mind.rw" and
+  puts the test-only MW_TEST_SLEEPLESS return after it. gossip_learn.c (gl_merge, gl_merge_w: a model with NaN, inf
+  or |w| > 1e6 is left out whole) and r3_incontext.c (the Path W fold: the same check, self included; a peer at
+  merge_epoch 0 is skipped, not marked) link into bare metal, so `.text` changes DELIBERATELY. Measured in
+  pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`), master and the merge side by side from `git archive`:
+    base `e62427b3`  aarch64 .text 95ccbef9… 372068 B   x86 .text c7184612… 404223 B
+      aarch64  .text 0ece2291d4eade0d2541440e793bdd33b93d4394faae2d6579bd6c04bb177d7b  372772 B (+704)
+      x86      .text 6fb3449ad68754b7464e7aca8a620b8f909975b10344ff008ae05351e529e404  404927 B (+704)
+    other sections (R-CROWNRO): aarch64 .rodata 8c474765… -> 0c6d2602… 102368 -> 102620, .data 902dfefc… ->
+    057b228f… 857; x86 .rodata 8dce009a… (was 2e71fa21…) 15936, .data 32957f49… -> f403dba4… 1136. Warnings the
+    same as master (48 aarch64, 75 x86).
+  Run by audit-314 on the merge (b46747cf): run_merge_sane.sh 14/14 and its nc (-DGL_SANE_OFF) red on exactly the
+  10 broken-model items; run_mw_epoch0.sh ALL PASS (4 joiners skipped, the teacher answers green) and its nc
+  (-DMW_NC_FOLD_EPOCH0) folds 4 and answers smooth; [mw-guard] PASS; run_r3_epoch_restart.sh ALL PASS;
+  42_one_mind RESULT PASS; the merge certs of the selftest list print the same 542 result lines as master except
+  the per-boot self/sig signature; contract suite and build_all: see the audit-314 baton entry (0zz253).
+  Limits: [mw-sane] drives a copy of the fold loop, not mw_fold_region (breaking the production fold's divisor or
+  counting a refused peer stays green: MSANE-FOLD-TEST); run_mw_epoch0.sh does not see a peer locked out for good
+  (audit-314's E4, a restarted joiner folded once it reached epoch 1, did: MWE0-LOCKOUT-TEST); its E1 waits 90 s
+  and missed on a loaded machine (load 11-12) twice; learning-but-not-slept peers (epoch 1-9) still dilute; the
+  value check does not stop a poisoner who stays inside 1e6 (B5); one toolchain; no real hardware.
 - CROWN RE-BLESS — a peer only the helpers of an indirect probe reach is not called DEAD (2026-12-25):
   `e1262a1e` merges `fix/swim-ack-relay` 913793cb (inbox #62-1; audit-309 FAIL on the test only, audit-310 PASS
   with limits; R-ACKR put to mk_pino with a recommendation 2026-12-24T02:41, no answer past its deadline

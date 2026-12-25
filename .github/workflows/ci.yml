@@ -3386,7 +3386,7 @@ jobs:
     # two worst co-run flakers (shared_mind, one_mind) never share the runner. See HEAD.
     needs: [belief-revision-live]
     if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    timeout-minutes: 30  # 25 + ~4 for [merge-sane] (#62-4, 2026-12-24)
+    timeout-minutes: 40  # 25 + ~4 for [merge-sane] (#62-4) + ~10 for [mw-epoch0] (#62-5; audit-314 measured ~5 min per arm at load 8-11)
     # LM-10 (living-mind.md Part XI): the WEIGHT-states converge. Where Path E
     # spreads the tiny engram (sample 41), Path W merges the rw[] themselves:
     # each node publishes its 84 KB rw[] as 22 content-addressed p-fs chunks
@@ -3422,9 +3422,9 @@ jobs:
       # -DMW_NC_FOLD_EPOCH0. The script cleans boot/linux_x86_64: rebuild after.
       - name: "a never-slept peer is not folded ([mw-epoch0], #62-5)"
         run: |
-          timeout 420 tests/host/run_mw_epoch0.sh | tee mw_epoch0.log
+          timeout 600 tests/host/run_mw_epoch0.sh | tee mw_epoch0.log
           grep -aF '[mw-epoch0] ALL PASS' mw_epoch0.log
-          timeout 420 tests/host/run_mw_epoch0.sh nc | tee mw_epoch0_nc.log
+          timeout 600 tests/host/run_mw_epoch0.sh nc | tee mw_epoch0_nc.log
           grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_nc.log
           make -C boot/linux_x86_64 >/dev/null
       - name: Run 42_one_mind/run.sh and assert the tags + RESULT PASS
@@ -3912,9 +3912,12 @@ jobs:
     # bare-metal arch backends) flips .text and FAILS this gate.
     #
     # WHY RELATIVE, NOT AN ABSOLUTE PINNED HASH: the .text bytes are
-    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 95ccbef9…,
+    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 0ece2291…,
+    # x86 6fb3449a… after broken weights stay out of the merge and a never-slept
+    # peer is not folded (R-MSANE, R-MWE0) 2026-12-26, audit-container gcc 13.3.0;
+    # was aarch64 95ccbef9…/
     # x86 c7184612… after a peer only the helpers reach is not called DEAD (R-ACKR)
-    # 2026-12-25, audit-container gcc 13.3.0; was aarch64 0f4f2114…/
+    # 2026-12-25; was aarch64 0f4f2114…/
     # x86 285506e8… after the whole-tree bug hunt (PR #11, to 2d3c9f24)
     # 2026-12-24; was aarch64 edf54505…/
     # x86 902d7460… after a block sent over the net keeps its owner (R-PORG)

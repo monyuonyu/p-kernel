@@ -88,9 +88,11 @@ if grep -aqF '[teach-consolidated] PASS' "$LOG/node1.log"; then res E0 PASS "tea
 else res E0 FAIL "teacher did not consolidate alone"; fi
 
 for i in 2 3 4 5; do start_node "$i" sleepless; done
-# node 1 must see the joiners' rw[] at epoch 0 (>= 2 of them)
+# node 1 must see the joiners' rw[] at epoch 0 (>= 2 of them). 240 s, not 90:
+# audit-314 saw 90 s miss twice at load 11-12 (the reassembly came later; E2 E3
+# still read it). The loop leaves as soon as 2 are seen.
 n=0; seen=0
-while [ "$n" -lt 90 ]; do
+while [ "$n" -lt 240 ]; do
     seen=$(grep -aE 'peer [0-9]+ epoch=0: ALL 22 chunks reassembled' "$LOG/node1.log" | grep -aoE 'peer [0-9]+' | sort -u | wc -l)
     [ "$seen" -ge 2 ] && break
     sleep 1; n=$((n + 1))
