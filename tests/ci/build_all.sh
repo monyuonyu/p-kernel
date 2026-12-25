@@ -45,8 +45,11 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if re.match(r'\s*(#|(- )?name:)', line):
         continue
     f = re.match(r'\s*for (\w+) in (.*); do\b', line)
-    if f:
-        loops[f.group(1)] = shlex.split(f.group(2))
+    h = re.match(r'(\s*)(?:for (\w+) in|done)\b', line)
+    if h:           # a new loop of this name, or the end of the loop at this indent
+        loops = {k: w for k, w in loops.items() if k != h.group(2) and (h.group(2) or w[0] != h.group(1))}
+    if f:           # a header on two lines is not read: its "$" stays, a FAIL
+        loops[f.group(1)] = (h.group(1), shlex.split(f.group(2)))
     # an optional -j / -jN between the dir and EXTRA_CFLAGS (audit-122: the
     # TRUNC and WIDEPUB lines have -j4); other words there are not read
     # 2026-12-06: also 'EXTRA_CFLAGS=-DA -DB' (the quote before the name, the
@@ -61,7 +64,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     # a build inside a loop: one pair per word (BUILD-ALL-LOOPS: "-DX_NC_${nc%%:*}" was
     # built as it stands, a macro nobody reads, and said ok). A "$" that stays is a FAIL.
     v = re.search(r'\$\{?(\w+)', flags)
-    for w in loops.get(v.group(1), [None]) if v else [None]:
+    for w in loops.get(v.group(1), (0, [None]))[1] if v else [None]:
         one = flags
         if w is not None:
             one = one.replace("${%s%%%%:*}" % v.group(1), w.split(":")[0])

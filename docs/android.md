@@ -146,6 +146,21 @@ PIC-incompatibility issues without needing an Android device or NDK.
   on one host" or "two devices on the same Wi-Fi LAN with a tiny
   STUN/relay component."
 
+## Kept awake, and lit on open (2026-12-26)
+
+One switch in the settings, "Keep my star awake while charging"
+(`PREF_KEEP_AWAKE`, **off by default**), is the owner's consent to both:
+
+- while the phone **charges**, `PKernelService` holds a partial wake lock, so
+  the star goes on with the screen off. Unplugged, or with the switch off, the
+  lock is released: the phone may sleep, the star is quiet until it wakes, and
+  the notification says so;
+- opening the app lights the star. Without the consent it shows a sleeping star
+  and the 灯す button; a tap lights it, also below the battery floor, as before.
+
+The decisions are in `RunGate.kt` (`AwakeGate`), tested on a plain JVM by
+`tests/android/run_gate_unit.sh`. The lock itself has not been seen on a phone yet.
+
 ## Play Store path
 
 This is a hosted-RTOS distribution. Google's review process should

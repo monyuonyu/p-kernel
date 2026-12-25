@@ -220,6 +220,26 @@
                 android:fontFamily="monospace"
                 android:paddingBottom="14dp"/>
 
+            <!-- Keep-awake consent (PREF_KEEP_AWAKE; default off) and, under
+                 it, what it does and that on battery the star is quiet. -->
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switch_keep_awake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/pref_keep_awake"
+                android:textColor="@color/sky_dim"
+                android:textSize="13sp"
+                android:fontFamily="monospace"
+                android:paddingBottom="2dp"/>
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/pref_keep_awake_note"
+                android:textColor="@color/sky_faint"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:paddingBottom="14dp"/>
+
             <!-- Use-GPU toggle (PREF_USE_GPU; default OFF — honestly
                  experimental, matches the native default). Disabled + relabelled
                  "GPU not available on this device" when nativeGpuAvailable() is

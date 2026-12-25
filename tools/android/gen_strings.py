@@ -78,6 +78,9 @@ KEYS = [
     ("floor_label", "pref_floor_label"),   # battery-floor SeekBar label (%1$d%%; en+ja now)
     ("wifi_only",   "pref_wifi_only"),     # WiFi-only toggle (en+ja now)
     ("start_on_boot","pref_start_on_boot"),# start-on-boot toggle (en+ja now)
+    ("keep_awake",  "pref_keep_awake"),    # consent: awake while charging, lit on open (en+ja now)
+    ("keep_awake_note", "pref_keep_awake_note"),
+    ("notif_quiet", "notif_quiet"),        # the notification while the phone may sleep
     ("reintro",     "reintro_btn"),        # "view introduction again" (advanced)
     ("settings_header", "settings_header"),# Settings layer header (en+ja+most; else en fallback)
     ("app_version",     "app_version_fmt"),# "yurikago %1$s" (product name untranslated)

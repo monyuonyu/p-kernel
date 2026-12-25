@@ -106,6 +106,27 @@ fun main() {
     // B2: an unknown network closes the B5 gate even while charging
     check("B2-b5-gate-unknown-closed", !B5Gate.allowed(true, B5Gate.Net.UNKNOWN), "unknown+charging opened")
 
+    // K1 (inbox #64-3): the phone is kept awake only while charging, with the
+    // owner's consent, and only for a lit star; 8 cases, exactly one holds.
+    run {
+        var held = 0
+        for (ch in listOf(true, false)) for (co in listOf(true, false)) for (r in listOf(true, false))
+            if (AwakeGate.hold(ch, co, r)) held++
+        check("K1-awake-only-charging-with-consent", held == 1 && AwakeGate.hold(true, true, true), "held=$held (want 1)")
+    }
+    // K2: opening the app lights the star only with consent
+    check("K2-open-lights-only-with-consent", AwakeGate.lightOnOpen(true) && !AwakeGate.lightOnOpen(false), "opened without consent")
+    // K3: what the waiting screen says. Nobody asked for the star: asleep, with
+    // the button, whatever the battery is (no "plug in", nothing waits for it).
+    run {
+        val W = AwakeGate.Waiting.values().size
+        fun w(asked: Boolean, slept: Boolean, low: Boolean, wifi: Boolean) = AwakeGate.waiting(asked, slept, low, wifi)
+        val none = listOf(true, false).all { l -> listOf(true, false).all { f -> w(false, false, l, f) == AwakeGate.Waiting.ASLEEP } }
+        val rest = w(true, false, true, true) == AwakeGate.Waiting.CHARGE && w(true, false, false, true) == AwakeGate.Waiting.WIFI &&
+                   w(true, true, false, false) == AwakeGate.Waiting.ASLEEP && w(true, false, false, false) == AwakeGate.Waiting.LIGHTING
+        check("K3-waiting-screen-tells-why", W == 4 && none && rest, "unasked=$none asked=$rest")
+    }
+
     // R1: "Save & relight" on a running node. Any changed value needs a restart;
     // the same values, or no kernel yet, do not.
     run {

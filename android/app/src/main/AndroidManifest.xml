@@ -11,9 +11,10 @@
                         not "connectedDevice" (that's for BLE/USB).
     POST_NOTIFICATIONS — Android 13+ runtime permission for the persistent
                          notification the foreground service posts.
-    WAKE_LOCK         — reserved: no code holds a PowerManager wake lock yet,
-                         so on battery with the screen off the CPU may sleep
-                         and the node goes quiet until the phone wakes.
+    WAKE_LOCK         — PKernelService holds a partial wake lock while the phone
+                         charges AND the owner agreed (settings, default off).
+                         On battery with the screen off the CPU may sleep and
+                         the node goes quiet until the phone wakes.
     CHANGE_WIFI_MULTICAST_STATE
                       — N-1b LAN-DIRECT mesh: lets the app hold a
                          WifiManager.MulticastLock so inbound UDP broadcast is

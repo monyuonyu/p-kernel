@@ -59,6 +59,11 @@
     <string name="pref_floor_label">Pause below %1$d%%</string>
     <string name="pref_wifi_only">Wi-Fi only (unmetered)</string>
     <string name="pref_start_on_boot">Start when the phone turns on</string>
+    <!-- Keep-awake consent, its note, and the notification's line while the
+         phone may sleep (en+ja in the table; others fall back to English). -->
+    <string name="pref_keep_awake">Keep my star awake while charging</string>
+    <string name="pref_keep_awake_note">While the phone charges, your star stays awake with the screen off. Opening the app lights it too. On battery it sleeps when the screen is off, and is quiet until the phone wakes.</string>
+    <string name="notif_quiet">Your star is quiet while the screen is off</string>
     <!-- GPU toggle (advanced screen). Default OFF (honestly experimental + the
          native default is disabled). pref_use_gpu_unavailable replaces the
          label, greyed, when the device has no usable Vulkan. (en+ja in the

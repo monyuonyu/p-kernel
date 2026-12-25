@@ -18,8 +18,8 @@
 # WHAT THIS PROVES (all via the REAL, shipped JNI/Kotlin/native code paths,
 # never a mock):
 #   1. The debug APK installs on a real emulator.
-#   2. Launching MainActivity with NO extras (the default first-light path
-#      every real user takes) boots the native T-Kernel thread
+#   2. With the owner's consent (keep_awake, inbox #64-3; written into the
+#      app's prefs here, default off) launching MainActivity with NO extras boots the native T-Kernel thread
 #      (pkernel_jni.c nativeBoot -> arch/linux/aarch64/usermain.c) even when
 #      the phone reports a low, unplugged battery -- i.e. the
 #      EXTRA_USER_EXPLICIT gate-pierce (MainActivity.startKernelWith /
@@ -94,7 +94,26 @@ adb shell dumpsys battery set level 10   >/dev/null 2>&1   # well under the 30% 
 
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 
-echo "[emulator-smoke] am start -n $PKG/$ACTIVITY (default no-extras path)"
+# Without consent opening the app must not light the star (inbox #64-3).
+echo "[emulator-smoke] am start without consent: no service may run"
+adb shell am start -W -n "$PKG/$ACTIVITY" || { echo "[emulator-smoke] am start FAILED"; exit 1; }
+sleep 5
+if adb shell dumpsys activity services "$PKG" 2>/dev/null | grep -q 'ServiceRecord.*PKernelService'; then
+    fail "[no-consent]" "opening the app started PKernelService without the owner's consent"
+fi
+adb shell am force-stop "$PKG" >/dev/null 2>&1
+
+# The consent, as the switch in the settings writes it (the debug APK lets run-as
+# write the app's prefs; the app is stopped, so it reads them at its next start).
+# node_id etc. of the first start are dropped with it: the next start makes them.
+echo "[emulator-smoke] writing the consent (keep_awake=true)"
+printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' \
+    '    <boolean name="keep_awake" value="true" />' '</map>' \
+    | adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/ump.xml'"
+adb shell run-as "$PKG" cat shared_prefs/ump.xml | grep -q 'keep_awake' \
+    || { echo "[emulator-smoke] could not write the consent"; exit 1; }
+
+echo "[emulator-smoke] am start -n $PKG/$ACTIVITY (default no-extras path, with consent)"
 adb shell am start -W -n "$PKG/$ACTIVITY" || { echo "[emulator-smoke] am start FAILED"; exit 1; }
 
 # forward the whole node-id port range ONCE; harmless no-ops on ports nobody
@@ -181,6 +200,15 @@ else
     echo "$GJ" | grep -qE '"me":\{"id":[0-9]+' \
         || fail "[galaxy-json]" "/galaxy.json missing the expected me.id shape (no python3 to parse strictly)"
 fi
+
+# --- the wake lock (inbox #64-3): none on battery, one while charging ---------
+# Printed only, not judged, until one CI run has shown what dumpsys prints here.
+awake() { adb shell dumpsys power 2>/dev/null | grep -c 'yurikago:awake'; }
+echo "[emulator-smoke] wake lock lines on battery (want 0): $(awake)"
+adb shell dumpsys battery set ac 1 >/dev/null 2>&1
+adb shell dumpsys battery set status 2 >/dev/null 2>&1
+sleep 5
+echo "[emulator-smoke] wake lock lines while charging (want 1 or more): $(awake)"
 
 # --- bonus: /ask round-trip (NOT consent-gated, unlike /teach) -------------
 # Informational only -- does not gate the job. /teach requires the ark-profile

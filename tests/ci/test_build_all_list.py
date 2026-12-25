@@ -46,10 +46,13 @@ def expand(loop, flags):
 
 def read_pairs(path):
     """(pairs wanted, lines not covered) from a ci.yml, by shell tokens."""
-    want, other, loop = [], [], ""
+    want, other, loop, at = [], [], "", ""       # the loop we are in, and its indent
     for raw in open(path, encoding="utf-8"):
-        if re.match(r"\s*for \w+ in .*; do\s*$", raw):
-            loop = raw.strip()
+        ind = raw[:len(raw) - len(raw.lstrip())]
+        if re.match(r"\s*for \w+ in\b", raw):      # a header on two lines is not read: no loop
+            loop, at = (raw.strip() if re.search(r"; do\s*$", raw) else ""), ind
+        elif re.match(r"\s*done\b", raw) and ind == at:
+            loop = ""
         if "make" not in raw or "EXTRA_CFLAGS=" not in raw:
             continue
         s = raw.lstrip()
@@ -122,6 +125,7 @@ def selftest():
         "            make -C g -j4 EXTRA_CFLAGS=\"-DG0 -DG_${nc%%:*}\" >/dev/null\n"
         "          for k in R S; do\n"
         "            make -C h EXTRA_CFLAGS=-DH_$k\n"
+        "          done\n"
     )
     with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as f:
         f.write(yml)
@@ -137,6 +141,15 @@ def selftest():
         if [(d, f) for d, f, _ in other] != [("e", "-DE1")]:
             print(f"[build-all-list-selftest] FAIL other {other}")
             ok = False
+        # BAL-STALE-LOOP: the words of an earlier loop of the same name are not this one's
+        for what, tail in (("a header on two lines", "          for k in T \\\n              U; do\n"), ("no loop", "")):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(yml + tail + "            make -C i EXTRA_CFLAGS=-DI_$k\n")
+            if ("i", "-DI_$k") not in check(p, "build-all-list-selftest, must FAIL: " + what):
+                print(f"[build-all-list-selftest] FAIL {what}: read with an earlier loop's words")
+                ok = False
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(yml)
         if check(p, "build-all-list-selftest"):
             ok = False
         with open(p, "w", encoding="utf-8") as f:      # nobody sets X: must be red
