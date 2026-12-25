@@ -63,6 +63,7 @@ class GalaxyActivity : AppCompatActivity() {
     private var nodeId = 1
     private var freshLoad = false   // showGalaxy() asked for the page; not finished yet
     private var showIntro = false
+    private var asked = false       // a start was asked for, before the service exists
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +71,7 @@ class GalaxyActivity : AppCompatActivity() {
 
         followNodeId()
         showIntro = intent.getBooleanExtra(EXTRA_SHOW_INTRO, false)
+        asked = intent.getBooleanExtra(EXTRA_ASKED, false)
 
         val root = FrameLayout(this)
 
@@ -155,6 +157,7 @@ class GalaxyActivity : AppCompatActivity() {
             }
         })
 
+        if (!starAsked()) applySplashState()   // say at once that nobody lit it
         startProbe()
     }
 
@@ -225,6 +228,7 @@ class GalaxyActivity : AppCompatActivity() {
      * Drive the splash's message AND the relight button from the REAL reason
      * the star is dark right now — so it never lies (Bug 1). Mirrors
      * PKernelService's run-gate:
+     *   · nobody lit it (AwakeGate.waiting: not asked) -> asleep + 灯す
      *   · charge-only floor holding -> "plug in"   (no relight button: the
      *     gate, not the owner, is holding it — relighting would just re-pause)
      *   · WiFi-only on & not on WiFi -> "waiting for Wi-Fi"  (likewise)
@@ -234,27 +238,32 @@ class GalaxyActivity : AppCompatActivity() {
      * Said in the user's language, no kernel jargon (UX constitution).
      */
     private fun applySplashState(asleepByChoice: Boolean = false) {
-        when {
-            batteryLowAndUnplugged() -> {
+        when (AwakeGate.waiting(starAsked(), asleepByChoice, batteryLowAndUnplugged(), wifiOnlyAndNotOnWifi())) {
+            AwakeGate.Waiting.CHARGE -> {
                 splash.text = getString(R.string.galaxy_charge)
                 relightBtn.visibility = View.GONE
             }
-            wifiOnlyAndNotOnWifi() -> {
+            AwakeGate.Waiting.WIFI -> {
                 splash.text = getString(R.string.galaxy_wifi_wait)
                 relightBtn.visibility = View.GONE
             }
-            asleepByChoice -> {
-                // No gate is holding it AND it has stayed dark: the owner put it
-                // to sleep. Tell the truth and offer to relight it from here.
+            AwakeGate.Waiting.ASLEEP -> {
+                // Nobody lit it (no consent to light it on open), or no gate is
+                // holding it and the owner put it to sleep. Tell the truth and
+                // offer to relight it from here.
                 splash.text = getString(R.string.star_dark)
                 relightBtn.visibility = View.VISIBLE
             }
-            else -> {
+            AwakeGate.Waiting.LIGHTING -> {
                 splash.text = getString(R.string.galaxy_lighting)
                 relightBtn.visibility = View.GONE
             }
         }
     }
+
+    /** The service runs, a tap here asked for it, or opening the app did. Not the
+     *  consent itself: switched on in the settings, it has lit nothing yet. */
+    private fun starAsked(): Boolean = asked || PKernelService.alive
 
     /**
      * 灯す from the galaxy splash: restart the foreground service with the
@@ -278,6 +287,7 @@ class GalaxyActivity : AppCompatActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
         else startService(intent)
+        asked = true
         relightBtn.visibility = View.GONE
         splash.text = getString(R.string.galaxy_lighting)
         startProbe()
@@ -426,6 +436,7 @@ class GalaxyActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_NODE_ID = "node_id"
         const val EXTRA_SHOW_INTRO = "show_intro"
+        const val EXTRA_ASKED = "asked"               // opening the app asked for the star
         private const val BASE_PORT = 7800            // galaxy.c §D1
         private const val DEFAULT_PORT = BASE_PORT
         private const val CONNECT_TIMEOUT_MS = 400

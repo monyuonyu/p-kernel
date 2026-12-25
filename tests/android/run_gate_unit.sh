@@ -15,6 +15,10 @@
 #          nc_no_restart  negative: new settings never restart it    — must FAIL
 #          nc_log_uncapped negative: unread log text has no cap      — must FAIL
 #          nc_log_twice   negative: snapshot leaves its text unread  — must FAIL
+#          nc_awake_battery  negative: kept awake on battery too     — must FAIL
+#          nc_awake_unasked  negative: kept awake without consent    — must FAIL
+#          nc_open_always    negative: opening the app always lights — must FAIL
+#          nc_waiting_unasked negative: waits for a star nobody lit  — must FAIL
 # rc: 0 all pass, 1 a check failed, 2 setup error (no kotlinc / marker missing).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -48,6 +52,10 @@ case "$mode" in
     nc_pierce_always) nc 'NC-EXPLICIT-ONLY' 's/if (userExplicit) {.*NC-EXPLICIT-ONLY/if (true) {/' ;;
     nc_b5_no_charging) nc 'NC-B5-CHARGING' '/NC-B5-CHARGING/d' ;;
     nc_b5_unknown_open) nc 'NC-B5-UNKNOWN-CLOSED' 's/return false     \/\/ NC-B5-UNKNOWN-CLOSED/return true/' ;;
+    nc_awake_battery) nc 'NC-AWAKE' 's/charging && consent/consent/' ;;
+    nc_awake_unasked) nc 'NC-AWAKE' 's/charging && consent/charging/' ;;
+    nc_open_always)   nc 'NC-OPEN' 's/= consent .*NC-OPEN/= true/' ;;
+    nc_waiting_unasked) nc 'NC-UNASKED' '/NC-UNASKED/d' ;;
     nc_no_restart)   nc 'NC-RESTART' 's/live != null.*NC-RESTART/false/' ;;
     nc_log_uncapped) nc 'NC-LOG-CAP' '/NC-LOG-CAP/d' LogRing.kt ;;
     nc_log_twice)    nc 'NC-LOG-ONCE' '/NC-LOG-ONCE/d' LogRing.kt ;;
