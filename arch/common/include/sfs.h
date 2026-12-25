@@ -48,10 +48,11 @@
 #define SFS_FILE_CHUNK    0x02   /* データチャンク                       */
 #define SFS_FILE_DELETE   0x03   /* 消した印                             */
 #define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ */
-#define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数、data = 見た番号の一覧 (SFS_SEEN) */
+#define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数、part = 1: 全部は送れなかった */
+#define SFS_SYNC_SEEN     0x06   /* その始まり: data = 見た番号の一覧 (SFS_SEEN) */
 
 /* ------------------------------------------------------------------ */
-/* パケット構造 (616 bytes, PMESH_DATA_MAX 内)                        */
+/* パケット構造 (624 bytes, PMESH_DATA_MAX 内)                        */
 /* ------------------------------------------------------------------ */
 
 typedef struct {
@@ -59,24 +60,26 @@ typedef struct {
     UB   version;                /* SFS_VERSION                         */
     UB   type;                   /* SFS_FILE_*                          */
     pk_node8_t src_node;
-    UB   in_sync;                /* 1 = SYNC_REQ への応答の一部        */
+    UB   in_sync;                /* 同期の回の番号: SYNC_REQ が付け、応答に写す (0 = 配り) */
     char path[SFS_PATH_MAX];     /* ファイルパス (null terminated)      */
     UW   total_size;             /* ファイル全体バイト数 (START のみ)   */
-    UW   chunk_idx;              /* チャンク番号 (0 始まり)             */
+    UW   chunk_idx;              /* チャンク番号 (0 始まり)。START・DELETE では応答の何件目か */
     UH   chunk_len;              /* このチャンクのデータバイト数        */
     pk_node8_t writer;           /* 版: 書いた (消した) 台              */
-    UB   part;                   /* 1 = 送り手は、この版の前の版を全部は見ていない */
+    UB   part;                   /* 1 = 送り手は、この版の前の版を全部は見ていない。2 = もっと新しい
+                                  * 版を見たのに、失って古い物を持っている */
     UW   ver;                    /* 版: 数                              */
     UW   sum;                    /* 中身の和 (印は 0)                   */
     UW   base;                   /* この版の前の中身の和 (0 = 無い)     */
     UW   tab, c;                 /* 版: 書いた台の表の id と、その台の何回目か (0 = 言えない) */
+    UW   otab, oc;               /* 送り手が見た上で、この版に置き換えた、受け手の版の番号 (oc 0 = 無い) */
     UB   data[SFS_CHUNK_SIZE];   /* チャンクデータ                      */
 } __attribute__((packed)) SFS_PKT;
-/* 4+1+1+1+1+64+4+4+2+1+1+4*5+512 = 616 bytes */
+/* 4+1+1+1+1+64+4+4+2+1+1+4*7+512 = 624 bytes */
 
 /* 見た番号の範囲: 表 tab の台が書いた lo 回目から hi 回目まで */
 typedef struct { UW tab, lo, hi; } SFS_SEEN;
-#define SFS_SEEN_MAX  (SFS_CHUNK_SIZE / (INT)sizeof(SFS_SEEN))   /* 42: SYNC_END に入る数 */
+#define SFS_SEEN_MAX  (SFS_CHUNK_SIZE / (INT)sizeof(SFS_SEEN))   /* 42: 1 パケットに入る数 */
 
 /* ------------------------------------------------------------------ */
 /* 統計                                                                */

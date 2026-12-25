@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sfs_live.py <bootloader.bin> <workdir> <base port> — two bare x86 kernels in QEMU,
+"""sfs_live.py <bootloader.bin> <workdir> <base port> [cases] — two bare x86 kernels in QEMU,
 each with its own FAT32 disk of 200 transfers a second, on a hub of this process that can drop every frame.
 Which copy of a /shared file survives is judged case by case in run_sfs_ver.sh; this
 is the same promise through the real shell, net_task, SWIM, IDE and fat32.
@@ -9,11 +9,16 @@ is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L2  cut; node 0 deletes a file and is restarted; joined again: the file is on neither
   L3  twelve files wait on node 0 and arrive in one sync within 20 s; neither node says
       SUSPECT or DEAD meanwhile (net_task that writes the table per file takes 23 s)
-Output: "L<n> PASS|FAIL (why)". ~3 min."""
+  L4  node 0 deletes a file it wrote after the last whole sync, while the two are cut,
+      and its table is filled until the mark is dropped; joined again: it stays deleted
+L0 always runs; [cases] picks the others ("L1 L4"; default all). run_sfs_live.sh judges.
+Output: "L<n> PASS|FAIL (why)". ~5 min; exit 1 when one fails."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
 
 KERNEL, OUT, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
+CASES = (sys.argv[4] if len(sys.argv) > 4 else "L1 L2 L3 L4").split()
+fails = 0
 os.makedirs(OUT, exist_ok=True)
 cut = False
 socks = []
@@ -67,6 +72,8 @@ def run(i, line):
 
 
 def res(what, ok, why):
+    global fails
+    fails += not ok
     print("%s %s (%s)" % (what, "PASS" if ok else "FAIL", why), flush=True)
 
 
@@ -82,47 +89,73 @@ run(1, "write %s copy-second" % B)
 ok = until(lambda: cat(1, A) == "copy-first" and cat(0, B) == "copy-second", 20)
 res("L0", met and ok, "met %s; node 1 has %s, node 0 has %s" % (met, cat(1, A), cat(0, B)))
 
-cut = True
-apart = until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
-run(0, "write %s copy-node0" % A)
-run(1, "write %s copy-x" % A); run(1, "write %s copy-node1" % A)
-run(0, "rm " + B)
-cut = False
-back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
-run(0, "sfs sync"); time.sleep(3); run(1, "sfs sync"); time.sleep(3)
-a0, a1 = cat(0, A), cat(1, A)
-old = [x for x in re.findall(r"notes\.txt\.\S+", run(0, "ls /shared/old"))]
-kept = [cat(0, "/shared/old/" + x) for x in old]
-res("L1", apart and back and a0 == a1 == "copy-node1" and "copy-node0" in kept,
-    "cut %s, joined %s; node 0 %s, node 1 %s, in old on node 0: %s" % (apart, back, a0, a1, kept))
+if "L1" in CASES:
+    cut = True
+    apart = until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+    run(0, "write %s copy-node0" % A)
+    run(1, "write %s copy-x" % A); run(1, "write %s copy-node1" % A)
+    run(0, "rm " + B)
+    cut = False
+    back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+    run(0, "sfs sync"); time.sleep(3); run(1, "sfs sync"); time.sleep(3)
+    a0, a1 = cat(0, A), cat(1, A)
+    old = [x for x in re.findall(r"notes\.txt\.\S+", run(0, "ls /shared/old"))]
+    kept = [cat(0, "/shared/old/" + x) for x in old]
+    res("L1", apart and back and a0 == a1 == "copy-node1" and "copy-node0" in kept,
+        "cut %s, joined %s; node 0 %s, node 1 %s, in old on node 0: %s" % (apart, back, a0, a1, kept))
 
-run(0, "write %s copy-third" % B); until(lambda: cat(1, B) == "copy-third", 15)
-had = cat(1, B)
-cut = True
-until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
-run(0, "rm " + B); time.sleep(2)
-vm[0].close()
-cut = False
-vm[0] = boot(0, 1)
-back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
-time.sleep(6); run(1, "sfs sync"); time.sleep(3)
-b0, b1 = cat(0, B), cat(1, B)
-res("L2", back and had == "copy-third" and b0 is None and b1 is None,
-    "before the cut node 1 had %s; joined %s; now node 0 %s, node 1 %s" % (had, back, b0, b1))
+if "L2" in CASES:
+    run(0, "write %s copy-third" % B); until(lambda: cat(1, B) == "copy-third", 15)
+    had = cat(1, B)
+    cut = True
+    until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+    run(0, "rm " + B); time.sleep(2)
+    vm[0].close()
+    cut = False
+    vm[0] = boot(0, 1)
+    back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+    time.sleep(6); run(1, "sfs sync"); time.sleep(3)
+    b0, b1 = cat(0, B), cat(1, B)
+    res("L2", back and had == "copy-third" and b0 is None and b1 is None,
+        "before the cut node 1 had %s; joined %s; now node 0 %s, node 1 %s" % (had, back, b0, b1))
 
-cut = True
-until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
-for k in range(12):
-    run(0, "write /shared/f%d.txt copy-%d" % (k, k))
-cut = False
-back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
-at, t0 = [len(v.out) for v in vm], time.time()
-run(1, "sfs sync")
-came = lambda: len(set(re.findall(r'received "/shared/(f\d+)', vm[1].out)))
-until(lambda: came() == 12, 20)
-took = time.time() - t0
-time.sleep(8)
-bad = [x for v, a in zip(vm, at) for x in re.findall(r"[^\r\n]*(?:SUSPECT|DEAD)[^\r\n]*", v.out[a:])]
-res("L3", back and came() == 12 and not bad, "joined %s; %d of 12 in %.0f s; %s" % (back, came(), took, bad[:3] or "no SUSPECT, no DEAD"))
+if "L3" in CASES:
+    cut = True
+    until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+    for k in range(12):
+        run(0, "write /shared/f%d.txt copy-%d" % (k, k))
+    cut = False
+    back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+    at, t0 = [len(v.out) for v in vm], time.time()
+    run(1, "sfs sync")
+    came = lambda: len(set(re.findall(r'received "/shared/(f\d+)', vm[1].out)))
+    until(lambda: came() == 12, 20)
+    took = time.time() - t0
+    time.sleep(8)
+    bad = [x for v, a in zip(vm, at) for x in re.findall(r"[^\r\n]*(?:SUSPECT|DEAD)[^\r\n]*", v.out[a:])]
+    res("L3", back and came() == 12 and not bad, "joined %s; %d of 12 in %.0f s; %s" % (back, came(), took, bad[:3] or "no SUSPECT, no DEAD"))
+
+if "L4" in CASES:
+    run(0, "sfs sync"); time.sleep(4); run(1, "sfs sync"); time.sleep(4)
+    full = [len(re.findall("in sync with node", v.out)) for v in vm]
+    P = "/shared/plan.txt"
+    run(0, "write %s copy-plan" % P)
+    pushed = until(lambda: cat(1, P) == "copy-plan", 15)
+    cut = True
+    until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+    run(0, "rm " + P)
+    for k in range(100):
+        if "the oldest delete mark goes: " + P in vm[0].out:
+            break
+        run(0, "write /shared/t%d.txt y" % k); run(0, "rm /shared/t%d.txt" % k)
+    dropped = "the oldest delete mark goes: " + P in vm[0].out
+    cut = False
+    back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+    run(1, "sfs sync"); time.sleep(8); run(0, "sfs sync"); time.sleep(8)
+    p0, p1 = cat(0, P), cat(1, P)
+    res("L4", min(full) > 0 and pushed and dropped and back and p0 is None and p1 is None,
+        "whole syncs before %s, pushed %s, mark dropped %s, joined %s; now node 0 %s, node 1 %s" % (full, pushed, dropped, back, p0, p1))
+
 for v in vm:
     v.close()
+sys.exit(fails != 0)

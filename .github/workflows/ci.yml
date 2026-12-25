@@ -203,6 +203,13 @@ jobs:
         run: |
           timeout 900 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
           grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
+      # inbox #64: /shared between two bare kernels, each with a slow disk, cut and joined
+      # again: the newer copy stays, the losing one is kept, a deleted file stays deleted
+      # also after its mark is gone (2 falsifiers inside the script). ~6 min.
+      - name: "[sfs-live] which copy of a /shared file survives (bare x86, two nodes)"
+        run: |
+          timeout 1200 bash tests/x86/run_sfs_live.sh | tee sfs_live.log
+          grep -aF "[sfs-live] ALL PASS" sfs_live.log
 
   tk-conform-bare:
     # The contract suite v2 on bare-metal x86 AND AArch64 under QEMU (inbox #5,

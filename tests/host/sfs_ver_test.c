@@ -40,6 +40,12 @@
  *   xp  the table cannot be saved, then the power goes: a new file is not deleted
  *   xq  a node that heard of the delete but never of the file drops the mark; a third one
  *       brings the file: stays deleted on all three
+ *   xs  in one sync one file is lost and another comes twice: not taken for a whole sync
+ *   xt  the same with two answers that overlap (the first was given up)
+ *   xu  the peer deleted a file and dropped the mark: one sync from it is enough, also when
+ *       nothing gets back to it
+ *   xv  one node holds a file whose delete it has not heard of, the other an old delete
+ *       mark that the first has seen and dropped: each has seen the other's, both are dead
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -97,7 +103,7 @@ INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 /* ---- the net ---- */
 typedef struct Q { struct Q *next; int src, dst; UH len; UB b[1400]; } Q;
 static Q *qh, *qt;
-static int up[NN][NN], spoil, lossy, drop_at, drop_on;   /* drop_at: lose the n-th packet from now, drop_on: and all after it */
+static int up[NN][NN], spoil, lossy, drop_at, drop_on, twice_at;   /* twice_at: the n-th packet comes twice; drop_at: lose the n-th packet from now, drop_on: and all after it */
 static int tap_on;
 static FILE_ at_end[NF];         /* node 0's disk when its SFS_SYNC_END left */
 static unsigned long long rs = 88172645463325252ull;
@@ -111,10 +117,14 @@ W pmesh_send(pk_node_t d, UH p, const UB *b, UH n)
 #if !defined(SFS_V1)
     if (tap_on && me_ == 0 && ((const SFS_PKT *)b)->type == SFS_SYNC_END) memcpy(at_end, disk[0], sizeof at_end);
 #endif
+    int again = twice_at && --twice_at == 0;
+twice:;
     Q *q = malloc(sizeof *q); q->next = NULL; q->src = me_; q->dst = d; q->len = n; memcpy(q->b, b, n);
     if (spoil && ((SFS_PKT *)q->b)->type == SFS_FILE_CHUNK) ((SFS_PKT *)q->b)->data[0] ^= 1;
     if (qt) qt->next = q; else qh = q;
-    qt = q; return 0;
+    qt = q;
+    if (again) { again = 0; goto twice; }
+    return 0;
 }
 INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
 ER   tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
@@ -371,7 +381,7 @@ int main(void)
 
     for (ok = 1, i = 0; i < 2; i++) {
         two(); link_(0, 1, 0); for (int k = 0; k < 3; k++) { snprintf(p, sizeof p, "/shared/c%d", k); put_(0, p, "c"); }
-        link_(0, 1, 1); drop_at = 4; drop_on = !i;           /* the request and one file pass */
+        link_(0, 1, 1); drop_at = 5; drop_on = !i;           /* the request, the seen numbers and one file pass */
         sync_(1, 0); int part = ff(1, "/shared/c1") == NULL;
         drop_at = drop_on = 0; minutes(5);
         ok = ok && part && has(1, "/shared/c0", "c") && has(1, "/shared/c1", "c") && has(1, "/shared/c2", "c");
@@ -398,8 +408,45 @@ int main(void)
     fresh(); link_(1, 0, 0); link_(1, 2, 0); put_(0, F, "one"); both(0, 2); both(2, 0);
     link_(0, 2, 0); link_(1, 2, 1); drop_on = 0; rm_(2, F);       /* 1 hears it as a push */
     link_(1, 2, 0); GONE(1); put_(1, "/shared/z", "z"); link_(0, 1, 1); both(0, 1); both(1, 0);
+    ok = !ff(0, F) && !ff(1, F);                      /* also if 2 never comes back */
     link_(1, 2, 1); link_(0, 2, 1); both(1, 2); both(2, 0); both(0, 1);
-    check("xq the mark dropped by one that never had the file: stays deleted", !ff(0, F) && !ff(1, F) && !ff(2, F));
+    check("xq the mark dropped by one that never had the file: stays deleted", ok && !ff(0, F) && !ff(1, F) && !ff(2, F));
+
+    /* node 0 has c0 c1 c2; its answer is the seen numbers, START CHUNK for each, the end. Lost: c1's START
+     * (its chunk then belongs to nothing). Twice: c0's START once c0 is there. */
+    two(); link_(0, 1, 0); for (int k = 0; k < 3; k++) { snprintf(p, sizeof p, "/shared/c%d", k); put_(0, p, "c"); }
+    link_(0, 1, 1); sync_(1, 0); sw(1); vfs_unlink("/shared/c1");       /* 1 knows c0 and c2 by heart: SAME at the START */
+    for (i = 0; i < NF; i++) if (disk[1][i].used && !strcmp(disk[1][i].name, "/shared/.sfs_ver")) disk[1][i].used = 0;
+    boot(1); drop_at = 5; twice_at = 3; sync_(1, 0); drop_at = twice_at = 0;
+    ok = !ff(1, "/shared/c1"); minutes(3); both(0, 1); both(1, 0);
+    check("xs one file lost and another twice is not a whole sync", ok && has(0, "/shared/c1", "c") && has(1, "/shared/c1", "c"));
+
+    /* the late first answer brings c0 c1 (no end); meanwhile n took the place before them, and
+     * the second answer is n (lost) c0 c1 end: 0 1 of the one and 2 of the other look whole */
+    two(); link_(0, 1, 0); put_(0, "/shared/x", "x"); rm_(0, "/shared/x"); put_(0, "/shared/c0", "c"); put_(0, "/shared/c1", "c");
+    GONE(0); link_(0, 1, 1); boot(1);
+    Q *late;
+    sw(1); sync_request(0); sw(0); sfs_rx(1, SFS_PORT, qh->b, qh->len); free(qh); qh = qt = NULL; sfs_work();
+    { int n = 0; for (Q *q = qh; q; q = q->next) n++; Q *q = qh; for (int k = 0; k < n - 2; k++) q = q->next; free(q->next); q->next = NULL; qt = q; }
+    late = qh; qh = qt = NULL;
+    link_(0, 1, 0); put_(0, "/shared/n", "n"); link_(0, 1, 1); qh = qt = NULL;
+    sw(1); sync_request(0); sw(0); sfs_rx(1, SFS_PORT, qh->b, qh->len); free(qh); qh = qt = NULL; drop_at = 2; sfs_work(); drop_at = 0;
+    { Q *q = late; while (q->next) q = q->next; q->next = qh; qh = late; }
+    pump(); ok = !ff(1, "/shared/n"); both(0, 1);
+    check("xt two answers that overlap are not one whole sync", ok && has(0, "/shared/n", "n"));
+
+    two(); put_(0, F, "one"); both(1, 0); both(0, 1); link_(0, 1, 0); rm_(0, F); GONE(0); link_(0, 1, 1); boot(1);
+    sw(1); sync_request(0); up[1][0] = 0; pump(); up[1][0] = 1;
+    check("xu a sync from the one that deleted it takes the file away at once", !ff(1, F) && old_(1, "one") == 1);
+
+    /* 2 deletes r (mark M), 0 keeps M, 2 drops it; 1, which never heard of M, writes X: 2 gets it;
+     * 1 deletes X, unheard, and gets M from 0 */
+    fresh(); for (i = 0; i < 4; i++) put_(2, F, i & 1 ? "a" : "b");
+    both(0, 2); both(2, 0); link_(1, 0, 0); link_(1, 2, 0); rm_(1, F); GONE(1); put_(1, "/shared/z", "z"); rm_(2, F); both(0, 2);
+    link_(0, 2, 0); GONE(2); put_(2, "/shared/y", "y"); link_(1, 2, 1); put_(1, F, "X"); ok = has(2, F, "X");
+    link_(1, 2, 0); rm_(1, F); GONE(1); put_(1, "/shared/z", "zz"); link_(0, 1, 1); both(1, 0);
+    link_(0, 1, 0); link_(1, 2, 1); both(1, 2); both(2, 1);
+    check("xv each has seen the other's: the file stays deleted", ok && !ff(1, F) && !ff(2, F));
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
