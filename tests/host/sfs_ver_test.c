@@ -62,6 +62,7 @@
  *   yq  edited three times on one side, once on the other: the one with more edits is shown
  *   yr  a push meets a copy its sender never knew: the sender has it at once, without a sync
  *   ys  only the one who deleted asks for a sync: the peer's copy goes too
+ *   yt  both tables are full and each has a version the other cannot take: they stop talking
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -190,7 +191,8 @@ static void work(void)
 #endif
 }
 static int few;                  /* > 0: only some of the packets on the way arrive now, the others later */
-static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && rnd(2)) work(); while (qh && k--) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
+static long most, arrived;       /* most > 0: after so many packets the rest is thrown away */
+static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && rnd(2)) work(); while (qh && k--) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); if (!most || ++arrived <= most) sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
 static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
 static void both(int a, int b) { sync_(a, b); sync_(b, a); }
 static void put_(int n, const char *p, const char *txt)
@@ -530,6 +532,11 @@ int main(void)
 
     two(); put_(0, F, "one"); link_(0, 1, 0); rm_(0, F); GONE(0); put_(0, "/shared/z", "z"); link_(0, 1, 1); ok = marks(0) == 0; sync_(0, 1);
     check("ys only the one who deleted syncs: the peer's copy goes too", ok && !ff(0, F) && !ff(1, F) && old_(1, "one") == 1);
+
+    two(); for (i = 0; i < SFS_ENT_MAX - 1; i++) { snprintf(p, sizeof p, "/shared/n%d", i); put_(0, p, "n"); }
+    link_(0, 1, 0); put_(0, F, "A"); put_(1, F, "B side"); link_(0, 1, 1); most = 300; arrived = 0; put_(0, F, "A side"); minutes(1);
+    check("yt two full tables, each with a version the other cannot take: they stop talking", arrived < 20 && has(0, F, "A side") && has(1, F, "B side"));
+    most = 0;
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

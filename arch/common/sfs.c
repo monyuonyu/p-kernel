@@ -654,13 +654,18 @@ static BOOL accept(pk_node_t src, const SFS_PKT *pkt, INT j, BOOL tmp)
         if (nw && !nw->dead && !x->dead && ahead(nw, x)) gone = TRUE;
 #endif
         if (gone) x->cut = 1, any = TRUE;
-        else if (!pkt->in_sync && !seen_has(his, x->tab, x->c) && src < DNODE_MAX) {     /* 送り手の知らない版 */
-            x->tell = x->tell && x->tell != src + 1 ? TELL_ALL : (UB)(src + 1);
-            sfs_sync.say = 1;
-        }
     }
     if ((nw || any) && !change(pkt->path, nw, tmp, pkt->base)) { if (lost) e->lost = 1; return FALSE; }
     saw(src, pkt);
+    if (pkt->in_sync || src >= DNODE_MAX) return TRUE;
+    /* 送り手の知らない版を教える。入れられたときだけ: 両方の表がいっぱいだと、入れられない版を
+     * 互いに送り続ける */
+    for (INT i = 0; i < SFS_ENT_MAX; i++) {
+        SFS_ENT *x = &sfs_tab.e[i];
+        if (!is_of(x, pkt->path) || (x->tab == pkt->tab && x->c == pkt->c) || seen_has(his, x->tab, x->c)) continue;
+        x->tell = x->tell && x->tell != src + 1 ? TELL_ALL : (UB)(src + 1);
+        sfs_sync.say = 1;
+    }
     return TRUE;
 }
 

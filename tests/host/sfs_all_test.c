@@ -6,6 +6,7 @@
  *   After everybody has synced with everybody:
  *     a covered write is shown on no node; if some write is not covered, all nodes show the
  *     same one of those; and each of those is still on every node, shown or in /shared/old.
+ *   The nodes stop talking: a run is over within 50000 packets.
  * sfs_all all <start> <depth> [same]   every sequence of up to <depth> operations:
  *     write or delete on a node, heard by none, one or both of the others; a sync from one node;
  *     a node drops its delete marks. The nodes are cut off in between: nothing else gets through.
@@ -49,6 +50,7 @@ static int  inold(int n, const char *t) { return has(n, F, t) || old_(n, t); }
 static int verdict(const char **why)
 {
     joinall(); syncall(NN == 3 ? 3 : 4);
+    if (arrived > most) { *why = "the nodes never stop talking"; return 0; }
     FILE_ *a = ff(0, F);
     int live = 0, one = 0;
     for (int n = 1; n < NN; n++) {
@@ -141,7 +143,7 @@ static int seen_state(int depth)
     if (!first) return 0;
     states++;
     SNAP *s = malloc(sizeof *s); const char *why = "";
-    snap(s);
+    snap(s); arrived = 0;
     if (!verdict(&why)) {
         if (wrong++ < 3) { printf("  WRONG after:"); for (int k = 0; k < s->nt; k++) printf(" %s;", trace[k]); printf(" then all meet: %s\n", why); }
         back(s); free(s); return 1;                  /* its longer histories say nothing new */
@@ -204,7 +206,7 @@ static void random_runs(int secs, int loss, int same, int settle)
     for (; time(0) < end; runs++) {
         unsigned long long seed = rs; const char *why = "";
         tell_all = getenv("SFS_RUN") && atoi(getenv("SFS_RUN")) == runs;
-        fresh(); nop = 0; lossy = 0; memset(lost_, 0, sizeof lost_); no_table = 0;
+        fresh(); nop = 0; lossy = 0; arrived = 0; memset(lost_, 0, sizeof lost_); no_table = 0;
         int away = (int)rnd(NN + 2), a = (int)rnd(NN), b = (a + 1 + (int)rnd(NN - 1)) % NN;
         for (int q = 0; q < NN; q++) if (away < NN && away != a) link_(away, q, 0);
         for (int q = 0; q < 3; q++) { snprintf(t, sizeof t, "start %d", q); ruser(a, 0, t); }
@@ -236,7 +238,7 @@ static void random_runs(int secs, int loss, int same, int settle)
 
 int main(int ac, char **av)
 {
-    soft = getenv("SFS_SOFT") != NULL;
+    soft = getenv("SFS_SOFT") != NULL; most = 50000;
     if (ac > 6 && !strcmp(av[1], "rand")) {
         int loss = atoi(av[4]), same = atoi(av[5]), settle = atoi(av[6]);
         rs += (unsigned long long)atoi(av[2]) * 7919ull * 1000003ull;
