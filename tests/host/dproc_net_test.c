@@ -22,9 +22,9 @@ static UB net_state(INT n);
 int rand(void); void srand(unsigned); int atoi(const char *); char *getenv(const char *); void exit(int);   /* not stdlib.h: its int64_t is not ours */
 
 /* what one node keeps for itself */
-#define OWN_BYTES (sizeof own_tid + sizeof own_start)
-static void own_get(UB *b) { memcpy(b, own_tid, sizeof own_tid); memcpy(b + sizeof own_tid, own_start, sizeof own_start); }
-static void own_put(const UB *b) { memcpy(own_tid, b, sizeof own_tid); memcpy(own_start, b + sizeof own_tid, sizeof own_start); }
+#define OWN_BYTES (sizeof own)
+static void own_get(UB *b) { memcpy(b, own, sizeof own); }
+static void own_put(const UB *b) { memcpy(own, b, sizeof own); }
 
 #define NN 5
 KDDS_TOPIC kdds_topics[KDDS_TOPIC_MAX];

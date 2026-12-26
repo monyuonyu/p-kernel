@@ -394,17 +394,17 @@ void user_proc_teardown(ID t) { (void)t; }
 ID elf_exec(const char *p, const char *c) { static ID n = 41; (void)p; (void)c; return n++; }
 /* two nodes in one process: what a node keeps for itself is swapped, the rows are shared
  * (as if every publication reached both) */
-static struct { UW tid[DPROC_MAX], start[DPROC_MAX]; } keep[8];
+static struct { DPROC_ENTRY own[DPROC_MAX]; } keep[8];
 static void as(UB node)
 {
-    memcpy(keep[drpc_my_node].tid, own_tid, sizeof own_tid); memcpy(keep[drpc_my_node].start, own_start, sizeof own_start);
+    memcpy(keep[drpc_my_node].own, own, sizeof own);
     drpc_my_node = node;
-    memcpy(own_tid, keep[node].tid, sizeof own_tid); memcpy(own_start, keep[node].start, sizeof own_start);
+    memcpy(own, keep[node].own, sizeof own);
 }
-#define PUT_OWN(s, n, t, at) do { own_tid[s] = (t); own_start[s] = (at); } while (0)
+#define PUT_OWN(s, n, t, at) do { memset(&own[s], 0, sizeof own[s]); own[s].node_id = (n); own[s].tid = (t); own[s].start_tick = (at); } while (0)
 static DPROC_ENTRY row(INT s) { DPROC_ENTRY e; memcpy(&e, kdds_topics[s].data, sizeof e); return e; }
 static int was_ended(ID t) { for (int i = 0; i < nended && i < 8; i++) if (ended[i] == t) return 1; return 0; }
-static void fresh(void) { memset(keep, 0, sizeof keep); memset(own_tid, 0, sizeof own_tid); nended = 0; gone = 0; memset(peer, 0, sizeof peer);
+static void fresh(void) { memset(keep, 0, sizeof keep); memset(own, 0, sizeof own); nended = 0; gone = 0; memset(peer, 0, sizeof peer);
     for (int i = 0; i < DPROC_MAX; i++) kdds_topics[i].data_len = 0; }
 /* DPROC-BACK: node 3 runs /d.elf, node 1 calls it DEAD and starts its own copy */
 static void back(void)
@@ -425,10 +425,10 @@ static void back(void)
     check("dproc: b4 when it does die the process is started again", row(0).node_id == 1 && row(0).tid != (UW)copy);
 
     fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); copy = (ID)row(0).tid;
-    as(3); memset(own_tid, 0, sizeof own_tid);           /* node 3 did reboot */
+    as(3); memset(own, 0, sizeof own);                   /* node 3 did reboot */
     dproc_reap_killed(); as(1); dproc_reap_killed();
     check("dproc: b5 a node that did reboot takes nothing back", row(0).node_id == 1 && !nended);
-    as(3); own_tid[0] = 31; own_start[0] = 7;            /* and has another task of that tid */
+    as(3); PUT_OWN(0, 3, 31, 7);                         /* and has another task of that tid */
     dproc_reap_killed(); check("dproc: b6 nor for a new task with the old tid", row(0).node_id == 1 && !nended);
 
     fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); copy = (ID)row(0).tid;
