@@ -84,6 +84,20 @@
  *   df  what was deleted before the copy of the disk was made stays deleted after it is put back
  *   dg  as da, a push is the first to meet the one who knows the number, with or without the version
  *   dh  as d1, the deleted version is not the one its node had: its copy is in old at the stop
+ * audit-315 (e1 e2 e3 e3m and the w items red on b616a38f):
+ *   e1  a disk is put back, and an unchanged file is pushed before the first sync: the newer version
+ *       the peer has is not replaced by it
+ *   e2  deleted, the disk put back to before the delete, the file pushed before the first sync: it
+ *       stays deleted (e2c: the first sync before the push)
+ *   e3  two versions; the user writes the hidden one back, and a packet comes before sfs_push: his
+ *       choice is shown (e3c: nothing comes between; e3m: with mv, which tells sfs nothing)
+ *   e5  a number is used twice between two deleted ones: neither of the two comes back
+ *   e6  two numbers used twice, noticed one after the other: all four files are there
+ *   e7  a disk is put back, it is noticed, the table cannot be saved, the power goes; a file is
+ *       deleted before the next meeting: it stays deleted (e8: it is noticed while the table is saved)
+ *   w1 w2 w5 w10 (built with -DSFS_SILENT -DNN=12): so many peers are up and never answer (nodes
+ *       without /shared) before the one that does: what a started node writes is there in 5 s
+ *   wl  as w2, the one that answers cannot be reached at first: 15 s
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -105,6 +119,7 @@ void *malloc(size_t); void free(void *); void abort(void); char *getenv(const ch
 typedef struct { char name[128]; UB data[FSZ]; UW len; int used; } FILE_;
 static FILE_ disk[NN][NF];
 static int no_table;              /* 1: the version table cannot be saved */
+static void (*mid)(void);         /* called once while the version table is being saved */
 static int me_;
 pk_node_t drpc_my_node = 0;
 BOOL vfs_ready = TRUE;
@@ -131,7 +146,7 @@ void vfs_close(INT d) { fdt[d].f = NULL; }
 UW   vfs_fsize(INT d) { return fdt[d].f->len; }
 INT  vfs_unlink(const char *p) { FILE_ *f = ff(me_, p); if (!f) return -1; f->used = 0; return 0; }
 INT  vfs_rename(const char *o, const char *p)
-{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (!f || (no_table && !strcmp(p, "/shared/.sfs_ver"))) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
+{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (mid && !strcmp(p, "/shared/.sfs_ver")) { void (*m)(void) = mid; mid = NULL; m(); } if (!f || (no_table && !strcmp(p, "/shared/.sfs_ver"))) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
 INT  vfs_mkdir(const char *p) { (void)p; return 0; }
 INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 {
@@ -245,6 +260,35 @@ static void check(const char *what, int ok)
 { printf("[sfs-ver] %s %s\n", ok ? "PASS" : "FAIL", what); if (!ok) fails++; }
 
 #define F "/shared/f.txt"
+static Q *hello;                 /* e8: a packet of node 1, for node 0 */
+static void hello_in(void) { sfs_rx(1, SFS_PORT, hello->b, hello->len); }
+#if defined(SFS_SILENT)
+/* quarter seconds until node a has txt in p */
+static long until_(int a, const char *p, const char *txt, int late)
+{
+    long t = 0;
+    for (; !has(a, p, txt) && t < 3600 * 4; t++) { if (late && t == 5 * 4) link_(0, a, 1); work(); pump(); }
+    return t;
+}
+int main(void)
+{
+    static const int silent[] = { 1, 2, 5, 10, 2 };
+    char w[96];
+    for (int i = 0; i < 5; i++) {
+        int k = silent[i], a = k + 1, late = i == 4;
+        fresh(); for (int n = 1; n < NN; n++) if (n != a) { up[n][0] = 0; if (n > a) DROWW(n).state = DNODE_DEAD; }
+        put_(0, F, "one"); both(0, a); both(a, 0); int ok = has(a, F, "one");
+        link_(0, a, 0); put_(a, "/shared/his", "his"); link_(0, a, !late);
+        boot(0); sw(0); tab_load(); sfs_boot_sync(); put_(0, F, "two");
+        long t = until_(a, F, "two", late), u = t + until_(0, "/shared/his", "his", 0);
+        snprintf(w, sizeof w, "w%d silent peers before the one that answers: there in 5 s (%ld s; his %ld s)", k, t / 4, u / 4);
+        if (late) snprintf(w, sizeof w, "wl the one that answers cannot be reached at first: there in 15 s (%ld s; his %ld s)", t / 4, u / 4);
+        check(w, ok && t <= (late ? 60 : 20));
+    }
+    printf("[sfs-ver] %s\n", fails ? "RED" : "ALL PASS");
+    return fails != 0;
+}
+#else
 int main(void)
 {
     char p[64]; int i, ok;
@@ -667,6 +711,57 @@ int main(void)
     MEET();
     check("dh as d1, the deleted version is in old at the stop: the other one stays", ok && ALL3("T"));
 
+    two(); put_(0, F, "one"); link_(0, 1, 0); put_(0, F, "two"); KEEP(0); put_(0, F, "three"); link_(0, 1, 1); put_(0, F, "four"); link_(0, 1, 0);
+    ok = has(1, F, "four"); PUT_BACK(0); put_(0, "/shared/g", "g"); put_(0, "/shared/h", "h"); link_(0, 1, 1);
+    sw(0); sfs_push(F); pump(); both(0, 1); both(1, 0); minutes(3);
+    check("e1 a disk put back, an old version pushed before the first sync: the newer one stays", ok && has(1, F, "four") && has(0, F, "four"));
+
+    for (int push = 1; push >= 0; push--) {
+        two(); put_(0, F, "one"); both(0, 1); both(1, 0); KEEP(0); rm_(0, F); put_(0, "/shared/g", "g"); put_(0, "/shared/h", "h"); link_(0, 1, 0);
+        ok = !ff(1, F); PUT_BACK(0); link_(0, 1, 1); if (push) { sw(0); sfs_push(F); pump(); } both(0, 1); both(1, 0); minutes(3);
+        check(push ? "e2 deleted, the disk put back, pushed before the first sync: it stays deleted"
+                   : "e2c control: as e2, the first sync before the push", ok && !ff(0, F) && !ff(1, F));
+    }
+
+    for (int how = 0; how < 3; how++) {          /* node 1 shows S2 and has T in old; the user there wants T */
+        two(); put_(0, F, "base"); both(0, 1); link_(0, 1, 0); put_(0, F, "S"); put_(0, F, "S1"); put_(0, F, "S2"); put_(1, F, "T"); link_(0, 1, 1); both(0, 1); both(1, 0);
+        ok = has(1, F, "S2") && old_(1, "T") == 1; sw(1);
+        if (how < 2) { INT d = vfs_create(F); vfs_write(d, "T", 1); vfs_close(d); if (!how) sync_(0, 1); sw(1); sfs_push(F); pump(); }
+        else { char o[SFS_PATH_MAX + 24]; old_name(o, F, sf_sum("T", 1)); ok = ok && vfs_rename(o, F) == 0; minutes(1); }
+        both(0, 1); both(1, 0); minutes(2);
+        check(how == 0 ? "e3 the user writes the other version back, a packet comes before sfs_push: it is shown"
+            : how == 1 ? "e3c control: as e3, nothing comes between" : "e3m the user moves the other version back, sfs is not told: it is shown", ok && has(0, F, "T") && has(1, F, "T"));
+    }
+
+    /* 2 has F (deleted by 0, the mark is gone) and g, whose number 0 gives to n after its disk was put back.
+     * 1 has late, deleted by 0 after that, its mark gone too */
+    fresh(); put_(0, F, "one"); MEET(); link_(1, 2, 0); link_(0, 2, 0); rm_(0, F); GONE(0); GONE(1); both(1, 0); put_(0, "/shared/z", "z"); KEEP(0);
+    ok = marks(0) == 0; link_(0, 1, 0); link_(0, 2, 1); put_(0, "/shared/g", "g"); link_(0, 2, 0); ok = ok && has(2, F, "one") && has(2, "/shared/g", "g");
+    PUT_BACK(0); link_(0, 1, 1); both(0, 1); put_(0, "/shared/n", "n"); put_(0, "/shared/late", "late"); ok = ok && has(1, "/shared/late", "late"); link_(0, 1, 0);
+    rm_(0, "/shared/late"); for (i = 0; i < MANY; i++) { snprintf(p, sizeof p, "/shared/t%d", i); put_(0, p, "y"); rm_(0, p); }
+    sw(0); for (i = 0; i < SFS_ENT_MAX; i++) ok = ok && !is_of(&sfs_tab.e[i], "/shared/late");
+    link_(0, 2, 1); sw(2); sfs_push("/shared/g"); pump(); minutes(3); both(2, 0); both(0, 2); link_(0, 1, 1); both(1, 0); both(0, 1); MEET();
+    for (i = 0; i < 3; i++) ok = ok && has(i, "/shared/n", "n") && has(i, "/shared/g", "g") && !ff(i, F) && !ff(i, "/shared/late");
+    check("e5 a number used twice between two deleted ones: both files stay, neither deleted one is back", ok);
+
+    fresh(); put_(0, "/shared/z", "z"); MEET(); KEEP(0); link_(0, 1, 0); link_(1, 2, 0); put_(0, G("g", 1), "g"); put_(0, G("g", 2), "g"); link_(0, 2, 0);
+    PUT_BACK(0); link_(0, 1, 1); both(0, 1); put_(0, G("n", 1), "new"); put_(0, G("n", 2), "new"); ok = has(1, G("n", 2), "new"); link_(0, 2, 1);
+    for (i = 1; i < 3; i++) { sw(2); sfs_push(G("g", i)); pump(); }
+    MEET(); minutes(3);
+    for (i = 0; i < 3; i++) for (int k = 1; k < 3; k++) ok = ok && has(i, G("g", k), "g") && has(i, G("n", k), "new");
+    check("e6 two numbers used twice, noticed one after the other: all four files are there", ok);
+
+    for (int k = 0; k < 2; k++) {
+        two(); for (i = 0; i < 4; i++) put_(0, G("g", i), "g"); both(0, 1); both(1, 0); KEEP(0); put_(0, G("g", 4), "g"); link_(0, 1, 0);
+        PUT_BACK(0); if (!k) put_(0, "/shared/n", "n"); sw(1); link_(0, 1, 1); sync_request(0); hello = qh; qh = qt = NULL; sfs_sync.from = PK_NODE_NONE;
+        still = 0;
+        if (!k) { sw(0); hello_in(); no_table = 1; sfs_work(); pump(); sfs_work(); pump(); no_table = 0; }
+        else { mid = hello_in; put_(0, "/shared/n", "n"); }
+        link_(0, 1, 0); still = -1; boot(0); rm_(0, "/shared/n"); free(hello); link_(0, 1, 1); both(0, 1); both(1, 0); minutes(3);
+        ok = !ff(0, "/shared/n") && !ff(1, "/shared/n") && has(0, G("g", 4), "g") && has(1, G("g", 4), "g");
+        check(k ? "e8 as e7, it is noticed while the table is being saved" : "e7 a disk put back, noticed, the table not saved, a stop, a delete: it stays deleted", ok);
+    }
+
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
     for (ok = 1, i = 0; i < 60 && ok; i++) {
@@ -712,3 +807,4 @@ int main(void)
     printf("[sfs-ver] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;
 }
+#endif
