@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sfs_live.py <bootloader.bin> <workdir> <base port> [cases] — two (L5: three) bare x86 kernels in QEMU,
-each with its own FAT32 disk (200 transfers a second when L3 runs), on a hub of this process that can drop every frame.
+each with its own FAT32 disk (200 transfers a second when L3 or L6 runs), on a hub of this process that can drop every frame.
 Which copy of a /shared file survives is judged case by case in run_sfs_ver.sh; this
 is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L0  a file written on one is on the other, and the other way round
@@ -15,7 +15,9 @@ is the same promise through the real shell, net_task, SWIM, IDE and fat32.
   L5  three nodes, run alone: 0 deletes a file, 2 hears it, both fill their tables until the
       mark is dropped; 0, cut off, writes a new file under the name; 1 comes back with the
       deleted copy and meets 2 first; then all three meet: the new file is on all
-L0 always runs before L1-L4; [cases] picks the others ("L1 L4"; default all). run_sfs_live.sh judges.
+  L6  eight files of 30 KB wait on node 0 and arrive in one sync within 150 s, whole at the first
+      try; neither node says SUSPECT or DEAD meanwhile (net_task that writes them brings four)
+L0 always runs before L1-L4 and L6; [cases] picks the others ("L1 L4"; default L1-L4). run_sfs_live.sh judges.
 Output: "L<n> PASS|FAIL (why)". 2-5 min; exit 1 when one fails."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
@@ -47,7 +49,7 @@ def pump(i):
 
 
 def boot(i, n):
-    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0%s" % (OUT, i, ",throttling.iops-total=200" if "L3" in CASES else ""),
+    vm = VM(["-no-reboot", "-kernel", KERNEL, "-drive", "file=%s/d%d.img,format=raw,if=ide,index=0%s" % (OUT, i, ",throttling.iops-total=200" if {"L3", "L6"} & set(CASES) else ""),
              "-netdev", "socket,id=n0,udp=127.0.0.1:%d,localaddr=127.0.0.1:%d" % (PORT + i, PORT + 20 + i),
              "-device", "rtl8139,netdev=n0,mac=52:54:00:00:00:%02x" % (i + 1)], "%s/n%d-%d.log" % (OUT, i, n))
     if vm.wait("p-kernel>", 60) < 0:
@@ -137,7 +139,7 @@ def res(what, ok, why):
 
 for i in range(N):
     threading.Thread(target=pump, args=(i,), daemon=True).start()
-    fat32("%s/d%d.img" % (OUT, i), {"README.TXT": b"x\n"})
+    fat32("%s/d%d.img" % (OUT, i), {"BIG%d.TXT" % k: (b"copy-%d " % k) * 4280 for k in range(8)} if "L6" in CASES else {"README.TXT": b"x\n"})
 vm = [boot(i, 0) for i in range(N)]
 if N == 3:
     three()
@@ -222,6 +224,24 @@ if "L4" in CASES:
     res("L4", min(full) > 0 and pushed and dropped and back and whole and p0 is None and p1 is None,
         "whole syncs before %s, pushed %s, mark dropped %s, joined %s, the full table came whole %s; now node 0 %s, node 1 %s"
         % (full, pushed, dropped, back, whole, p0, p1))
+
+if "L6" in CASES:
+    cut = True
+    apart = until(lambda: sees(0, "DEAD") and sees(1, "DEAD"), 60)
+    for k in range(8):
+        vm[0].cmd("cp /BIG%d.TXT /shared/f%d.txt" % (k, k), "p-kernel>", 90)
+    cut = False
+    back = until(lambda: sees(0, "ALIVE") and sees(1, "ALIVE"), 90)
+    time.sleep(3)
+    at, t0 = [len(v.out) for v in vm], time.time()
+    run(1, "sfs sync")
+    came = lambda: len(set(re.findall(r'received "/shared/(f\d+)', vm[1].out)))
+    until(lambda: came() == 8 and "in sync with node" in vm[1].out[at[1]:], 150)
+    took = time.time() - t0
+    time.sleep(8)
+    bad = [x.strip() for v, a in zip(vm, at) for x in re.findall(r"[^\r\n]*(?:SUSPECT|DEAD|incomplete)[^\r\n]*", v.out[a:])]
+    res("L6", apart and back and came() == 8 and not bad, "cut %s, joined %s; %d of 8 files of 30 KB in %.0f s; %s"
+        % (apart, back, came(), took, bad[:3] or "no SUSPECT, no DEAD, whole at the first try"))
 
 for v in vm:
     v.close()

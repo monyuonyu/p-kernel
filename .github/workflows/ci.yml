@@ -206,8 +206,8 @@ jobs:
           grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
       # inbox #64: /shared between two bare kernels, each with a slow disk, cut and joined
       # again: the newer copy stays, the losing one is kept, a deleted file stays deleted
-      # also after its mark is gone, and a new file under its name stays, on three kernels
-      # (2 falsifiers inside the script). ~13 min.
+      # also after its mark is gone, and a new file under its name stays, on three kernels;
+      # eight files of 30 KB come in one sync (3 falsifiers inside the script). ~18 min.
       - name: "[sfs-live] which copy of a /shared file survives (bare x86, two and three nodes)"
         run: |
           timeout 1800 bash tests/x86/run_sfs_live.sh | tee sfs_live.log
