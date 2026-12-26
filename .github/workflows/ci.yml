@@ -6003,16 +6003,20 @@ jobs:
       # 2026-12-27 (audit-323): nc-generic (the same line in many conversations)
       # must turn only T11 T15 red, nc-earlier (copies of earlier A lines)
       # only T13 T14 T16.
-      - name: "[b7-self] B7 conversation bundle, M1 M2 M3 and overlap on fake students (nc-copy reddens T2 T2b, nc-generic T11 T15, nc-earlier T13 T14 T16)"
+      # 2026-12-27 (audit-326): T17 (a filler with a different tail after the
+      # newline) joins nc-generic; the lines are matched whole (-x). b7_rules.py
+      # prints the rule students (learn nothing) a real student is compared with.
+      - name: "[b7-self] B7 conversation bundle, M1 M2 M3 and overlap on fake students (nc-copy reddens T2 T2b, nc-generic T11 T15 T17, nc-earlier T13 T14 T16)"
         run: |
           python3 tests/llm/b7_conv.py check
           python3 tests/llm/b7_conv_selftest.py
           python3 tests/llm/b7_conv_selftest.py nc-copy | tee b7_nc.log
-          grep -aF '[b7-selftest] NC RED as expected: T2 T2b' b7_nc.log
+          grep -axF '[b7-selftest] NC RED as expected: T2 T2b' b7_nc.log
           python3 tests/llm/b7_conv_selftest.py nc-generic | tee b7_ncg.log
-          grep -aF '[b7-selftest] NC RED as expected: T11 T15' b7_ncg.log
+          grep -axF '[b7-selftest] NC RED as expected: T11 T15 T17' b7_ncg.log
           python3 tests/llm/b7_conv_selftest.py nc-earlier | tee b7_nce.log
-          grep -aF '[b7-selftest] NC RED as expected: T13 T14 T16' b7_nce.log
+          grep -axF '[b7-selftest] NC RED as expected: T13 T14 T16' b7_nce.log
+          python3 tests/llm/b7_rules.py
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on
