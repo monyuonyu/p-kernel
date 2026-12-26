@@ -199,10 +199,11 @@ jobs:
       # inbox #62-1 on bare metal: four QEMUs on a hub, the frames between two of them
       # dropped; the helpers pass the ACK on, so neither calls the other DEAD, and
       # drpc_task's own watch does not either (2 falsifiers inside the script). The
-      # hosted twin is [swim-indirect]. ~6 min.
+      # hosted twin is [swim-indirect]. The far arms: five QEMUs, only one of them
+      # reaches node 0, and it is asked too (1 falsifier). ~10 min.
       - name: "[bare-indirect] a peer only the helpers reach is not called DEAD (bare x86)"
         run: |
-          timeout 900 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
+          timeout 1500 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
           grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
 
   tk-conform-bare:
@@ -2183,10 +2184,11 @@ jobs:
           grep -aF '[sce] c0-setup FAIL' stop_chat_enq_plain.log
       # Not about the stop: here because this job had the time (22.7 of 45 min in
       # 51339151566). A peer only the helpers of an indirect probe can reach stays
-      # ALIVE (inbox #62-1); three builds, two live runs of ~90 s.
+      # ALIVE (inbox #62-1), also when the first two helpers asked cannot reach it
+      # (the far arm); four builds, four live runs of ~90 s.
       - name: "an indirect probe's ACK reaches who asked ([swim-indirect], BLOCKING)"
         run: |
-          timeout 900 tests/host/run_swim_indirect.sh | tee swim_indirect.log
+          timeout 1500 tests/host/run_swim_indirect.sh | tee swim_indirect.log
           grep -aF '[swim-indirect] ALL PASS' swim_indirect.log
           make -C boot/linux_x86_64 -j4 >/dev/null
 

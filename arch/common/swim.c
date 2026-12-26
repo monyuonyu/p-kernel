@@ -209,6 +209,7 @@ typedef struct {
     UW rtt_win[SWIM_RTT_WIN];   /* N5-REGION-VIEW: the last samples, raw  */
     UB rtt_win_n;               /* how many of them hold one (<= WIN)    */
     UB rtt_win_i;               /* where the next one goes               */
+    UB ask;                     /* pick_helpers: where its search starts */
 #endif
 #if defined(DNODE_ROWS_IN_SLOTS)
     DNODE row;        /* N3 2b: drpc's row of this id (drpc.h DROW/DROWW) */
@@ -550,6 +551,8 @@ static void sw_inc_set(pk_node_t n, UB v)  { SWIM_PEER *p = sw_get(n); if (p) p-
 static UB   sw_sus_get(pk_node_t n)        { SWIM_PEER *p = sw_get(n); return p ? p->suspect : 0; }
 static void sw_sus_set(pk_node_t n, UB v)  { SWIM_PEER *p = sw_get(n); if (p) p->suspect = v; }
 static void sw_sus_inc(pk_node_t n)        { SWIM_PEER *p = sw_get(n); if (p) p->suspect++; }
+static UB   sw_ask_get(pk_node_t n)        { SWIM_PEER *p = sw_get(n); return p ? p->ask : 0; }
+static void sw_ask_set(pk_node_t n, UB v)  { SWIM_PEER *p = sw_get(n); if (p) p->ask = v; }
 /* self-tests drive crafted state into a peer: take its slot (or a scratch) */
 static SWIM_PEER *sw_tslot(pk_node_t n)
 {
@@ -563,6 +566,8 @@ static SWIM_PEER *sw_tslot(pk_node_t n)
 #define SW_SUS(n)         sw_sus_get(n)
 #define SW_SUS_SET(n, v)  sw_sus_set((n), (v))
 #define SW_SUS_INC(n)     sw_sus_inc(n)
+#define SW_ASK(n)         sw_ask_get(n)
+#define SW_ASK_SET(n, v)  sw_ask_set((n), (v))
 #define SWT_INC(n)        (sw_tslot(n)->incarn)
 #define SWT_SUS(n)        (sw_tslot(n)->suspect)
 #define SWT_RTTV(n)       (sw_tslot(n)->rtt_valid)
@@ -574,6 +579,9 @@ static UB dnode_incarn[DNODE_MAX];
 #define SW_SUS(n)         suspect_count[(n)]
 #define SW_SUS_SET(n, v)  (suspect_count[(n)] = (v))
 #define SW_SUS_INC(n)     (suspect_count[(n)]++)
+static UB swim_ask[DNODE_MAX];
+#define SW_ASK(n)         swim_ask[(n)]
+#define SW_ASK_SET(n, v)  (swim_ask[(n)] = (v))
 #define SWT_INC(n)        dnode_incarn[(n)]
 #define SWT_SUS(n)        suspect_count[(n)]
 #define SWT_RTTV(n)       rtt_valid[(n)]
@@ -1647,16 +1655,6 @@ static pk_node_t pick_probe_target(void)
     return drpc_my_node;
 }
 
-static void pick_helpers(pk_node_t exclude, pk_node_t helpers[SWIM_K_HELPERS], INT *cnt)
-{
-    *cnt = 0;
-    for (INT i = 0; i < SW_STORE && *cnt < SWIM_K_HELPERS; i++) {
-        if (!sw_map.used[i]) continue;
-        pk_node_t id = (pk_node_t)sw_map.id[i];
-        if (id == drpc_my_node || id == exclude) continue;
-        if (DROW(id).state == DNODE_ALIVE) helpers[(*cnt)++] = id;
-    }
-}
 #else
 static UB probe_cursor = 0;
 
@@ -1710,15 +1708,46 @@ static pk_node_t pick_probe_target(void)
     return drpc_my_node;
 }
 
-static void pick_helpers(pk_node_t exclude, pk_node_t helpers[SWIM_K_HELPERS], INT *cnt)
-{
-    *cnt = 0;
-    for (UB i = 0; i < DNODE_MAX && *cnt < SWIM_K_HELPERS; i++) {
-        if (i == drpc_my_node || i == exclude) continue;
-        if (DROW(i).state == DNODE_ALIVE) helpers[(*cnt)++] = i;
-    }
-}
 #endif
+
+/* Who is asked to probe `target`: SWIM_K_HELPERS ALIVE peers, searched in a ring
+ * (slots on hosted, ids on bare metal) from the place after the target's own, plus
+ * SW_ASK(target). Returns where the search ended. When nobody answered, the caller
+ * keeps that in SW_ASK, so the next probe of this target asks the next ones; when
+ * a helper did reach it, the same ones are asked again. Before 2026-12-25 it was
+ * always the first two ALIVE peers: if those two could not reach the target either,
+ * a third that could was never asked, and the target went DEAD. */
+static UB pick_helpers(pk_node_t target, pk_node_t helpers[SWIM_K_HELPERS], INT *cnt)
+{
+#if defined(_TK_HOSTED_LIBC_)
+    const INT ring = SW_STORE;
+    INT own = nodemap_find(&sw_map, target);
+#else
+    const INT ring = DNODE_MAX;
+    INT own = target;
+#endif
+#if defined(SWIM_NC_SAME_HELPERS) || defined(SWIM_NC_SAME_START)   /* falsifiers: [swim-ackr] h1, h3 */
+    own = -1;
+#endif
+    INT at = SW_ASK(target), i;
+    *cnt = 0;
+    for (i = 0; i < ring && *cnt < SWIM_K_HELPERS; i++) {
+        INT s = (own + 1 + at + i) % ring;
+#if defined(_TK_HOSTED_LIBC_)
+        if (!sw_map.used[s]) continue;
+        pk_node_t id = (pk_node_t)sw_map.id[s];
+#else
+        pk_node_t id = (pk_node_t)s;
+#endif
+        if (id == drpc_my_node || id == target) continue;
+        if (DROW(id).state == DNODE_ALIVE) helpers[(*cnt)++] = id;
+    }
+#if defined(SWIM_NC_SAME_HELPERS)
+    return 0;
+#else
+    return (UB)((at + i) % ring);
+#endif
+}
 
 #if defined(_TK_HOSTED_LIBC_)
 /* A probe of `target` was answered (directly or through a helper). One
@@ -1888,7 +1917,7 @@ void swim_task(INT stacd, void *exinf)
         /* ---- Step 2: indirect probe via K helpers ---- */
         pk_node_t helpers[SWIM_K_HELPERS];
         INT hcnt = 0;
-        pick_helpers(target, helpers, &hcnt);
+        UB ask_next = pick_helpers(target, helpers, &hcnt);
 
         for (INT h = 0; h < hcnt; h++) {
             SWIM_PKT preq = { 0 };
@@ -1927,6 +1956,7 @@ void swim_task(INT stacd, void *exinf)
 #if !defined(_TK_HOSTED_LIBC_)
         swim_helped[target] = 0;               /* drpc_task watches it again */
 #endif
+        SW_ASK_SET(target, ask_next);          /* others next time */
         SW_SUS_INC(target);
         UB st = DROW(target).state;
 
@@ -4867,6 +4897,11 @@ INT swim_life_self_test(void (*emit)(const char *))
 /*  m1  my own probe of T with the same seq is answered too            */
 /*  d1  two ACKs to one probe (two helpers) do not answer the next one */
 /*  d2  which its own ACK does                                         */
+/*  h1  seven peers up, one of them the target: while nobody answers,  */
+/*      three probes ask each of the six others once                   */
+/*  h2  after a helper's answer the next probe asks the same two       */
+/*  h3  the first probes of the seven do not all go to the same two:   */
+/*      together they ask all seven                                    */
 /* Prints "[swim-ackr] ok|RED <item>" and PASS / FAIL.                 */
 /* ------------------------------------------------------------------ */
 static void ackr_rx(UB type, UH seq, UB src, UB target, UW ip)
@@ -4977,6 +5012,26 @@ INT swim_ack_relay_self_test(void (*emit)(const char *))
     ACKR(first && tk_wai_sem(probe_sem, 1, TMO_POL) != E_OK, "d1 a spare ACK of one probe does not answer the next");
     ackr_rx(SWIM_ACK, probe_seq, U, U, IPT);
     ACKR(tk_wai_sem(probe_sem, 1, TMO_POL) == E_OK, "d2 its own ACK does");
+
+    static const UB pool[7] = { 3, 5, 7, 9, 11, 13, 15 };
+    UB pool_st[7], asked[DNODE_MAX] = { 0 }, first_of[DNODE_MAX] = { 0 };
+    pk_node_t h[SWIM_K_HELPERS], h2[SWIM_K_HELPERS];
+    INT hc = 0, hc2 = 0, once = 0, all = 0;
+    for (i = 0; i < 7; i++) { pool_st[i] = DROW(pool[i]).state; sw_tslot(pool[i])->ask = 0; DROWW(pool[i]).state = DNODE_ALIVE; }
+    for (i = 0; i < 7; i++) {
+        pick_helpers(pool[i], h, &hc);
+        for (INT k = 0; k < hc; k++) first_of[h[k]] = 1;
+    }
+    for (i = 0; i < 3; i++) {                     /* as swim_task when nobody answers */
+        SW_ASK_SET(T, pick_helpers(T, h, &hc));
+        for (INT k = 0; k < hc; k++) asked[h[k]]++;
+    }
+    for (i = 0; i < 7; i++) { once += (pool[i] != T && asked[pool[i]] == 1); all += first_of[pool[i]]; }
+    ACKR(once == 6 && asked[T] == 0, "h1 while nobody answers, three probes ask each of six peers once");
+    pick_helpers(T, h, &hc); pick_helpers(T, h2, &hc2);
+    ACKR(hc == 2 && hc2 == 2 && h[0] == h2[0] && h[1] == h2[1], "h2 after an answer the same two are asked again");
+    ACKR(all == 7, "h3 the first probes of seven peers ask all seven, not the same two");
+    for (i = 0; i < 7; i++) { SW_ASK_SET(pool[i], 0); DROWW(pool[i]).state = pool_st[i]; }
 #undef ACKR
 
     swim_v1_tap = NULL;
