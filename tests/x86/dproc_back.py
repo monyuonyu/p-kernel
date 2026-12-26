@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""dproc_back.py <bootloader.bin> <disk.img> <workdir> <base port> — three bare x86 kernels with
-a disk in QEMU on a hub of this process, for run_dproc_back.sh. Node 2 runs a daemon. Node 0 is
-cut from both others, calls node 2 DEAD and starts the daemon itself: two copies.
+"""dproc_back.py <bootloader.bin> <disk.img> <workdir> <base port> [part...] — four bare x86 kernels
+with a disk in QEMU on a hub of this process, for run_dproc_back.sh. Parts (all, in this order):
+back   node 2 runs a daemon. Node 0 is cut from the others, calls node 2 DEAD and starts it itself.
   B0  the premise: node 0 started its copy while node 2's still runs
-  B1  the cut heals: within 30 s only node 2's first copy is left, and all three tables name it
-  B2  node 2 is killed for real and boots again: node 0 has the one copy and keeps it"""
+  B1  the cut heals: within 30 s only node 2's first copy is left, and every table names it
+boot
+  B2  node 2 is killed for real and boots again: node 0 has the one copy and keeps it
+apart  node 3 runs it and the switch goes off: every node is alone and starts a copy of its own
+  B3  the switch is on again: within 40 s only node 3's is left, and every table names it
+  B4  `kill` on node 0: within 20 s it runs nowhere and no table has it
+early  node 0 is cut 1 s after the start on node 3, before any replica round
+  B5  as B1"""
 import os, re, shutil, socket, subprocess, sys, threading, time
 
 KERNEL, DISK, OUT, PORT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-N = 3
+PARTS = sys.argv[5:] or ["back", "boot", "apart", "early"]
+N = 4
 APP = "/infer_d.elf"
 os.makedirs(OUT, exist_ok=True)
-cut = stop = False
+cut = ""                                # "" whole, "0" node 0 alone, "all" every node alone
+stop = False
 fails = 0
 socks = []
 for i in range(N):
@@ -29,7 +37,7 @@ def pump(i):
         except socket.timeout:
             continue
         for j in range(N):
-            if j == i or (cut and 0 in (i, j)):
+            if j == i or cut == "all" or (cut == "0" and 0 in (i, j)):
                 continue
             try:
                 socks[j].sendto(f, ("127.0.0.1", PORT + 20 + j))
@@ -98,44 +106,104 @@ def meet():
     return all(view(i).get(j) == "ALIVE" for i in range(N) for j in range(N) if j != i)
 
 
+def spawn(i, wait):
+    m = re.search(r"registered  slot=\d+  path=%s  tid=(\d+)" % APP, ask(i, "spawn " + APP, wait))
+    return int(m.group(1)) if m else 0
+
+
+def execs(i, at=0):
+    """the tids of the copies node i started since `at` in its log"""
+    return [int(x) for x in re.findall(r"re-exec ok  new_tid=(\d+)", text(i)[at:])]
+
+
+def running(at):
+    """who runs it now: {node: tids}, of the copies started since `at` and of `first`"""
+    mine = {i: execs(i, at[i]) + ([first[1]] if first[0] == i else []) for i in range(N)}
+    return {i: [x for x in v if lives(i, x)] for i, v in mine.items() if v}
+
+
+def only_first():
+    r = running(at)
+    return sum(r.values(), []) == [first[1]] and r.get(first[0]) == [first[1]] and [table(i) for i in range(N)] == [[first]] * N
+
+
+def said():
+    return "runs: %s, tables %s" % (running(at), [table(i) for i in range(N)])
+
+
 for i in range(N):
     threading.Thread(target=pump, args=(i,), daemon=True).start()
 for i in range(N):
     boot(i, 1)
+first = (0, 0)
+at = [0] * N
+
+
+def begin(what, node, wait):
+    """start the daemon on `node`; a program of an earlier part is ended first"""
+    global first, at
+    ask(0, "kill infer_d.elf", 1)
+    if first[1] and until(lambda: not any(running(at).values()) and not any(table(i) for i in range(N)), 30) is None:
+        res(what, False, "the program of the part before would not end; " + said())
+        sys.exit(1)
+    at = [len(text(i)) for i in range(N)]
+    first = (node, spawn(node, wait))
+    if not first[1]:
+        res(what, False, "the daemon did not start on node %d" % node)
+        sys.exit(1)
+
+
 try:
-    if until(meet, 120) is None:
-        res("B0", False, "the three did not meet in 120 s")
+    if until(meet, 150) is None:
+        res("B0", False, "the nodes did not meet in 150 s")
         sys.exit(1)
-    m = re.search(r"registered  slot=\d+  path=%s  tid=(\d+)" % APP, ask(2, "spawn " + APP, 5))
-    if not m:
-        res("B0", False, "the daemon did not start on node 2")
-        sys.exit(1)
-    first = int(m.group(1))
-    until(lambda: table(0) == [(2, first)], 20)
-    cut = True
-    took = until(lambda: re.search(r"re-exec ok  new_tid=(\d+)", text(0)), 60)
-    m = re.search(r"re-exec ok  new_tid=(\d+)", text(0))
-    copy = int(m.group(1)) if m else 0
-    two = took is not None and lives(0, copy) and lives(2, first)
-    res("B0", two, "node 2 tid %d and node 0 tid %d both run, the cut is %s s old" % (first, copy, took and round(took)))
-    if not two:
-        sys.exit(1)
-    cut = False
-    t = until(lambda: not lives(0, copy) and lives(2, first) and [table(i) for i in range(N)] == [[(2, first)]] * N, 30)
-    res("B1", t is not None, "after %s s; node 0's copy runs: %s, node 2's: %s, tables %s" % (
-        t and round(t), lives(0, copy), lives(2, first), [table(i) for i in range(N)]))
-    at = len(text(0))
-    qemu[2].kill()
-    qemu[2].wait()
-    until(lambda: re.search(r"re-exec ok  new_tid=(\d+)", text(0)[at:]), 60)
-    m = re.search(r"re-exec ok  new_tid=(\d+)", text(0)[at:])
-    copy = int(m.group(1)) if m else 0
-    boot(2, 2)
-    back = until(meet, 90)
-    time.sleep(10)                          # three rounds of heal_elf_task
-    ok = copy > 0 and back is not None and lives(0, copy) and "taken back" not in text(2)
-    res("B2", ok and table(0) == [(0, copy)], "node 0 tid %d runs: %s, node 2 is back: %s, tables %s" % (
-        copy, copy > 0 and lives(0, copy), back is not None, [table(i) for i in range(N)]))
+    if "back" in PARTS:
+        begin("B0", 2, 5)
+        until(lambda: table(0) == [first], 20)
+        cut = "0"
+        took = until(lambda: execs(0, at[0]), 60)
+        r = running(at)
+        two = took is not None and bool(r.get(0)) and r.get(2) == [first[1]]
+        res("B0", two, "node 0 is cut for %s s; runs: %s" % (took and round(took), r))
+        if not two:
+            sys.exit(1)
+        cut = ""
+        t = until(only_first, 30)
+        res("B1", t is not None, "after %s s; %s" % (t and round(t), said()))
+    if "boot" in PARTS:
+        was = len(text(0))
+        qemu[2].kill()
+        qemu[2].wait()
+        until(lambda: execs(0, was), 60)
+        copy = (execs(0, was) or [0])[-1]
+        boot(2, 2)
+        back = until(meet, 90)
+        time.sleep(10)                      # three rounds of heal_elf_task
+        ok = copy > 0 and back is not None and lives(0, copy) and "taken back" not in text(2)
+        res("B2", ok and table(0) == [(0, copy)], "node 0 tid %d runs: %s, node 2 is back: %s, tables %s" % (
+            copy, copy > 0 and lives(0, copy), back is not None, [table(i) for i in range(N)]))
+        first, at = (0, copy), [len(text(i)) for i in range(N)]
+    if "apart" in PARTS:
+        begin("B3", 3, 5)
+        until(lambda: all(table(i) == [first] for i in range(N)), 20)
+        cut = "all"
+        until(lambda: all(execs(i, at[i]) for i in range(3)), 60)
+        r = running(at)
+        cut = ""
+        t = until(only_first, 40)
+        n = len(sum(r.values(), []))
+        res("B3", t is not None and n >= 3, "%d ran while every node was alone, after %s s %s" % (n, t and round(t), said()))
+        ask(0, "kill infer_d.elf", 1)
+        t = until(lambda: not any(running(at).values()) and not any(table(i) for i in range(N)), 20)
+        res("B4", t is not None, "after %s s %s" % (t and round(t), said()))
+    if "early" in PARTS:
+        begin("B5", 3, 1)
+        cut = "0"
+        took = until(lambda: execs(0, at[0]), 60)
+        r = running(at)
+        cut = ""
+        t = until(only_first, 40)
+        res("B5", t is not None and took is not None, "ran while node 0 was cut: %s; after %s s %s" % (r, t and round(t), said()))
 finally:
     stop = True
     for q in qemu.values():
