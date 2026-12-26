@@ -76,6 +76,8 @@
  *   d8  as d7, and the peer has replaced the version whose number is used again: the new one stays
  *   d9  a disk is put back, and a push comes before the first sync: the files it does not have stay
  *   da  as d2, but the node that knows the number comes only after the others have met
+ *   db  as d8, more files are written after the disk was put back than before, and nothing the
+ *       peer still has bears one of the numbers
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -366,6 +368,8 @@ int main(void)
 #if !defined(SFS_V1)
 #define ALL3(t) (has(0, F, t) && has(1, F, t) && has(2, F, t))
 #define MEET() do { for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b; for (int r = 0; r < 3; r++) { both(0, 1); both(0, 2); both(1, 2); } } while (0)
+/* a started node gives none of its new numbers away before it has heard a peer: a push from n will do */
+#define HEAR(n) put_(n, "/shared/w", "w")
 #define GONE(n) do { days(n, 400); boot(n); } while (0)
     two(); both(0, 1); put_(0, F, "one"); link_(0, 1, 0);
     rm_(0, F); GONE(0); link_(0, 1, 1); boot(1); both(1, 0); both(0, 1);
@@ -483,7 +487,9 @@ int main(void)
      * 1 deletes X, unheard, and gets M from 0 */
     fresh(); for (i = 0; i < 4; i++) put_(2, F, i & 1 ? "a" : "b");
     both(0, 2); both(2, 0); link_(1, 0, 0); link_(1, 2, 0); rm_(1, F); GONE(1); put_(1, "/shared/z", "z"); rm_(2, F); both(0, 2);
-    link_(0, 2, 0); GONE(2); put_(2, "/shared/y", "y"); link_(1, 2, 1); put_(1, F, "X"); ok = has(2, F, "X");
+    link_(0, 2, 0); GONE(2); put_(2, "/shared/y", "y"); link_(1, 2, 1);
+    sw(1); sync_request(2); up[2][1] = 0; pump(); up[2][1] = 1; HEAR(2);      /* both have just started: 1 asks, the answer is lost */
+    put_(1, F, "X"); ok = has(2, F, "X");
     link_(1, 2, 0); rm_(1, F); GONE(1); put_(1, "/shared/z", "zz"); link_(0, 1, 1); both(1, 0);
     link_(0, 1, 0); link_(1, 2, 1); both(1, 2); both(2, 1);
     check("xv each has seen the other's: the file stays deleted", ok && !ff(1, F) && !ff(2, F));
@@ -502,7 +508,7 @@ int main(void)
     for (int k = 0; k < 2; k++) {
         const char *nw = k ? "b" : "a new file";
         fresh(); link_(0, 1, 0); link_(0, 2, 0); put_(2, F, "a"); put_(2, F, "b"); put_(2, F, "X"); both(1, 2); both(2, 1); link_(1, 2, 0);
-        rm_(2, F); GONE(2); put_(2, "/shared/z", "z"); ok = marks(2) == 0; link_(0, 2, 1); put_(2, F, nw); ok = ok && has(0, F, nw); link_(0, 2, 0);
+        rm_(2, F); GONE(2); put_(2, "/shared/z", "z"); ok = marks(2) == 0; link_(0, 2, 1); HEAR(0); put_(2, F, nw); ok = ok && has(0, F, nw); link_(0, 2, 0);
         link_(0, 1, 1); both(0, 1); link_(0, 1, 0); MEET();
         check(k ? "yk as yh, with the bytes of an earlier version" : "yh a new file that lost to the deleted one by the numbers stays", ok && ALL3(nw));
     }
@@ -610,6 +616,14 @@ int main(void)
     PUT_BACK(0); put_(0, G("n", 0), "new"); link_(0, 1, 1); both(0, 1); both(1, 0); MEET(); minutes(3);
     for (ok = 1, i = 0; i < 3; i++) ok = ok && has(i, G("g", 1), "g") && has(i, G("n", 0), "new");
     check("da as d2, the one who knows the number comes after the others have met: both files stay", ok);
+
+    for (ok = 1, i = 0; i < 2; i++) {
+        two(); put_(0, F, "one"); KEEP(0); put_(0, F, "two"); put_(1, F, "his"); link_(0, 1, 0); PUT_BACK(0); link_(0, 1, i);
+        for (int k = 0; k < 4; k++) put_(0, G("n", k), "new");
+        link_(0, 1, 1); both(1, 0); both(0, 1); minutes(2);
+        for (int k = 0; k < 4; k++) ok = ok && has(0, G("n", k), "new") && has(1, G("n", k), "new");
+    }
+    check("db as d8, more files written after than before: they all stay", ok);
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

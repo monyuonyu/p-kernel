@@ -81,7 +81,7 @@ SFS_STATS sfs_stats;
  * sfs_mtx の中だけで。送信は錠の外で行う (pmesh_send は net_task を待ちうる)。 */
 #define SFS_VERS      SFS_ROOT "/.sfs_ver"
 #define SFS_VERS_TMP  SFS_ROOT "/.sfs_ver.tmp"
-#define SFS_TAB_MAGIC 0x34564653UL     /* "SFV4" LE */
+#define SFS_TAB_MAGIC 0x35564653UL     /* "SFV5" LE */
 
 typedef struct {
     char path[SFS_PATH_MAX];
@@ -102,6 +102,7 @@ typedef struct {
 typedef struct {
     UW       magic, seq;
     UW       hours;          /* この台が動いていた時間の合計            */
+    UW       given;          /* 自分の番号のうち、誰かに渡してよい所まで (heard) */
     SFS_SEEN seen[SFS_SEEN_MAX];   /* 見た番号。[0] は自分: {表の id, 1, 書いた回数} */
     SFS_ENT  e[SFS_ENT_MAX + 1];   /* 最後の 1 つは、来た版を置いて比べる場所 (change) */
     UW       check;          /* ここまでの和 */
@@ -118,9 +119,10 @@ static struct {
     UB   round;              /* その同期の回の番号 (0 以外) */
     UB   told;               /* seen をもらった回の番号 */
     SFS_SEEN seen[SFS_SEEN_MAX];   /* 相手の見た番号 */
-    UW   saved;              /* ディスクの表にある、自分の書いた回数 */
+    UW   saved;              /* ディスクの表にある given: 渡してよい番号 */
     UW   quiet;              /* from から何も届かない時間 (TICK) */
     UB   dirty, say;         /* say: tell の付いた行がある */
+    UB   heard;              /* 起動してから、誰かの見た番号を聞いた */
     struct { UW tab, c; pk_node_t to; } gone[SFS_GONE_MAX];   /* to がまだ持つ、もう無い版 (c 0 = 空き) */
     UB   reply[DNODE_MAX];   /* 頼まれた応答の回の番号 */
     UB   rest[DNODE_MAX], fails[DNODE_MAX];
@@ -242,6 +244,7 @@ static void tab_flush(void)
     BOOL go = sfs_sync.dirty && sfs_tab_ok;
     sfs_sync.dirty = 0;
     if (go) {
+        if (sfs_sync.heard) sfs_tab.given = sfs_tab.seen[0].hi;
         sfs_tab.check = sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab));
         sf_memcpy(&copy, &sfs_tab, (INT)sizeof(copy));
     }
@@ -255,13 +258,35 @@ static void tab_flush(void)
             vfs_close(fd);
             ok = ok && vfs_rename(SFS_VERS_TMP, SFS_VERS) == 0;
         }
-        if (ok) { sfs_sync.saved = copy.seen[0].hi; sfs_sync.say = 1; }    /* 書けるまで待たせた物を送る */
+        if (ok) {                /* 書けるまで待たせた物を送る。書く間に id が変わったら、番号は次に書けてから */
+            sfs_lock();
+            if (copy.seen[0].tab == sfs_tab.seen[0].tab) sfs_sync.saved = copy.given;
+            sfs_unlock();
+            sfs_sync.say = 1;
+        }
         else { sfs_stats.errors++; sf_puts("[sfs] version table not saved\r\n"); }
     }
     if (flush_mtx > 0) tk_unl_mtx(flush_mtx);
 #else
-    sfs_sync.saved = sfs_tab.seen[0].hi;
+    if (sfs_sync.heard) sfs_sync.saved = sfs_tab.given = sfs_tab.seen[0].hi;
 #endif
+}
+
+/* 前の表と同じ id になると、新しい物が「前に見た物」に見える。起動からの時刻だけでは
+ * 数百通りしかない */
+static void new_id(void)
+{
+    SYSTIM t; UW id = 0;
+    tk_get_otm(&t);
+#if !defined(SFS_NC_SAME_ID)         /* falsifier: 表の id を時刻だけで作る */
+    (void)sign_entropy((unsigned char *)&id, (int)sizeof id);
+#endif
+    id ^= (UW)t.lo * 2654435761UL + drpc_my_node + 1;
+    sfs_tab.seen[0].tab = id ? id : 1;
+    sfs_tab.seen[0].lo  = 1;
+    sfs_tab.seen[0].hi  = 0;
+    sfs_tab.given = 0;
+    sfs_sync.heard = 1;      /* 新しい id の番号は、誰も知らない */
 }
 
 static void tab_load(void)
@@ -272,21 +297,15 @@ static void tab_load(void)
     if (n != (INT)sizeof(sfs_tab) || sfs_tab.magic != SFS_TAB_MAGIC ||
         sfs_tab.check != sf_sum(&sfs_tab, (UW)((UB *)&sfs_tab.check - (UB *)&sfs_tab))) {
         if (fd >= 0) sf_puts("[sfs] version table unreadable: starting a new one\r\n");
-        /* 前の表と同じ id になると、新しい物が「前に見た物」に見える。起動からの時刻だけでは
-         * 数百通りしかない */
-        SYSTIM t; UW id = 0;
-        tk_get_otm(&t);
-#if !defined(SFS_NC_SAME_ID)         /* falsifier: 表の id を時刻だけで作る */
-        (void)sign_entropy((unsigned char *)&id, (int)sizeof id);
-#endif
-        id ^= (UW)t.lo * 2654435761UL + drpc_my_node + 1;
         sf_memset(&sfs_tab, 0, (INT)sizeof(sfs_tab));
         sfs_tab.magic = SFS_TAB_MAGIC;
-        sfs_tab.seen[0].tab = id ? id : 1;
-        sfs_tab.seen[0].lo  = 1;
+        new_id();
     }
     for (INT i = 0; i <= SFS_ENT_MAX; i++) sfs_tab.e[i].tell = sfs_tab.e[i].met = sfs_tab.e[i].cut = 0;
-    sfs_sync.saved = sfs_tab.seen[0].hi;
+    sfs_sync.saved = sfs_tab.given;
+#if defined(SFS_NC_NO_WAIT)          /* falsifier: 誰かの一覧を聞く前に、新しい番号を渡す */
+    sfs_sync.heard = 1;
+#endif
     sfs_tab_ok = TRUE;
 }
 
@@ -300,14 +319,17 @@ static BOOL seen_has(const SFS_SEEN *s, UW tab, UW c)
 }
 
 /* tab の lo 〜 hi を見た。TRUE = その前に見ていない番号がある (配りが抜けた) */
+static void rolled_back(void);
 static BOOL see(UW tab, UW lo, UW hi)
 {
     SFS_SEEN *s = sfs_tab.seen, *to = NULL, *least = &s[1];
     if (lo == 0 || hi < lo || hi > 0x7FFFFFFFUL) return FALSE;
-    if (tab == s[0].tab) {              /* 自分の番号。知らない先まで見た台がある: ディスクが昔の写しに戻った */
-        if (hi > s[0].hi) { s[0].hi = hi; tab_save(); }
-        return FALSE;
-    }
+#if defined(SFS_NC_REUSE)
+    if (tab == s[0].tab && hi > s[0].hi) { s[0].hi = hi; tab_save(); }
+#else
+    if (tab == s[0].tab && hi > sfs_tab.given) rolled_back();
+#endif
+    if (tab == s[0].tab) return FALSE;
     BOOL gap = lo > 1;
     for (INT i = 1; i < SFS_SEEN_MAX; i++) {
         if (s[i].hi && s[i].tab == tab && lo <= s[i].hi + 1 && s[i].lo <= hi + 1) {
@@ -336,14 +358,19 @@ static void soon(pk_node_t src)
     if (src < DNODE_MAX && (!sfs_sync.want[src] || sfs_sync.want[src] > SFS_SOON)) sfs_sync.want[src] = SFS_SOON;
 }
 
-/* 届いた版と、それが置き換えた版の番号を覚える */
+/* 番号を振り直した版 (renew): 前の中身と同じ */
+static BOOL renewed(const SFS_PKT *pkt) { return pkt->oc && pkt->sum && pkt->base == pkt->sum; }
+
+/* 届いた版と、それが置き換えた版の番号を覚える。振り直した版の前の番号は、別の版の物でもある */
 static void saw(pk_node_t src, const SFS_PKT *pkt)
 {
     BOOL gap = see(pkt->tab, pkt->c, pkt->c);
 #if !defined(SFS_NC_NO_COVER)        /* falsifier: 置き換えた版の番号は覚えない */
-    if (see(pkt->otab, pkt->oc, pkt->oc)) gap = TRUE;
+    if (!renewed(pkt) && see(pkt->otab, pkt->oc, pkt->oc)) gap = TRUE;
 #endif
+#if !defined(SFS_NC_NO_SOON)         /* falsifier: 抜けに気づいても、次の同期を待つ */
     if (gap && !pkt->in_sync) soon(src);
+#endif
 }
 
 /* 応答の一部か: 頼んだ相手の、いまの回の。前の回の応答が遅れて届くことがある */
@@ -364,6 +391,74 @@ static SFS_ENT *row_of(UW tab, UW c)
     for (INT i = 0; i < SFS_ENT_MAX; i++)
         if (sfs_tab.e[i].used && sfs_tab.e[i].tab == tab && sfs_tab.e[i].c == c) return &sfs_tab.e[i];
     return NULL;
+}
+
+/* ---- 同じ番号が 2 度使われた ----
+ * ディスクが昔の写しに戻ると、その後に書いた物の番号は、戻る前に別の物に付けた番号でもある。
+ * 起動してから誰かの一覧を聞くまで、新しい番号は渡さない。渡した所 (given) は、渡す前に表へ書く。
+ * だから、渡していない番号を見た台がいたら、戻っている (heard)。その台が後から来て、もう渡して
+ * いたら、自分の番号で中身か名前の違う版が来たときに気づく (judge)。 */
+
+/* その番号の版を見なかったことにする。範囲は 2 つに分かれる */
+static void unsee(UW tab, UW c)
+{
+    for (INT i = 1; i < SFS_SEEN_MAX; i++) {
+        SFS_SEEN *s = &sfs_tab.seen[i];
+        if (!s->hi || s->tab != tab || c < s->lo || c > s->hi) continue;
+        UW hi = s->hi, lo = s->lo;
+        s->hi = 0;
+        if (c > lo) { s->hi = c - 1; if (c < hi) see(tab, c + 1, hi); }
+        else if (c < hi) { s->lo = c + 1; s->hi = hi; }
+        tab_save();
+        return;
+    }
+}
+
+/* 私が書いた版か (前の id で書いた物も) */
+static BOOL mine(const SFS_ENT *e) { return e->tab == sfs_tab.seen[0].tab || (e->ver && e->writer == drpc_my_node); }
+
+/* 自分の版に新しい番号を振り、全員に配り直す。前の番号で受け取った台は、中身も同じなら置き換える。
+ * 印は、消した版の番号を持ち続ける */
+static void renew(SFS_ENT *e)
+{
+    UW tab = e->tab, c = e->c;
+    if (!e->dead) { e->otab = tab; e->oc = c; e->base = e->sum; }
+    e->tab = sfs_tab.seen[0].tab; e->c = ++sfs_tab.seen[0].hi;
+    e->seq = ++sfs_tab.seq;
+    e->tell = TELL_ALL; e->met = 0;
+    unsee(tab, c);
+    tab_save();
+}
+
+/* ディスクが昔の写しに戻っていた。この後の番号は新しい id で数える。渡していない番号は、
+ * 見たと言わない (戻る前の版を、相手が消された物と読む)。その番号の版には、振り直す */
+static void rolled_back(void)
+{
+    UW tab = sfs_tab.seen[0].tab, given = sfs_tab.given;
+    sf_puts("[sfs] this disk went back to an older copy: new numbers from here\r\n");
+    new_id();
+    sfs_sync.saved = 0;
+    if (given) see(tab, 1, given);
+    for (INT i = 0; i < SFS_ENT_MAX; i++)
+        if (sfs_tab.e[i].used && sfs_tab.e[i].tab == tab && sfs_tab.e[i].c > given) renew(&sfs_tab.e[i]);
+    tab_save();
+}
+
+/* 相手の見た番号の一覧が届いた。中身を使う前に見る */
+static void heard(const SFS_SEEN *s)
+{
+#if !defined(SFS_NC_REUSE)           /* falsifier: 番号が 2 度使われても気づかない */
+    for (INT k = 0; k < SFS_SEEN_MAX; k++)
+        if (s[k].tab == sfs_tab.seen[0].tab && s[k].hi > sfs_tab.given && s[k].hi <= 0x7FFFFFFFUL) { rolled_back(); break; }
+#endif
+    if (!sfs_sync.heard) { sfs_sync.heard = 1; tab_save(); }       /* 待たせた番号は、表に書けたら渡す */
+}
+
+/* 版 (otab, oc) を置き換えたと言う版があるとき、番号 tab, c・中身の和 sum の版がそれか。
+ * base (前の中身の和) が分かっていれば、中身も同じはず */
+static BOOL is_that(UW otab, UW oc, UW base, UW tab, UW c, UW sum)
+{
+    return oc && otab == tab && oc == c && (!base || !sum || base == sum);
 }
 
 /* 並べる順。離れて書かれた版のうち、見せるのは一番先の物: 版の数、書いた台、中身の和。
@@ -527,6 +622,20 @@ static INT note_local(const char *path, BOOL wrote)
         if (is_of(e, path) && e->lost && e->sum == sum && (!s || ahead(e, s))) { e->lost = 0; tab_save(); s = e; }
     }
     if (s && s->sum == sum) return 2;
+#if !defined(SFS_NC_SIBLING_FOUND)   /* falsifier: 持っている別の版も、見つけた物と読む */
+    /* 書いた所を見ていない物が、離れて書かれた別の版と同じ中身: 見せる物を替えた後、表に書く前に
+     * 停電した。新しい版ではない。ファイルを表に合わせ直す */
+    for (INT i = 0; i < SFS_ENT_MAX && s && !wrote; i++) {
+        SFS_ENT *e = &sfs_tab.e[i];
+        if (!is_of(e, path) || e->dead || e->lost || e->sum != sum) continue;
+        for (; s->sum != sum; s = shown(path)) {
+            if (in_old(path, s->sum)) { if (to_old(path, path, sum)) from_old(path, s->sum); break; }
+            s->lost = 1;
+        }
+        tab_save();
+        return 2;
+    }
+#endif
     /* 書いた所を見ていないのに、前の物の写しが old にある: 来た版を置いた後、表に書く前に停電した。
      * 前の物はまだ生きている */
     BOOL beside = !wrote && s && in_old(path, s->sum);
@@ -598,12 +707,29 @@ enum {
     J_GONE,      /* 前に見て、置き換えたか消した版 */
     J_LEAVE      /* 触らない */
 };
-static INT judge(const SFS_PKT *pkt)
+static INT judge(pk_node_t src, const SFS_PKT *pkt)
 {
     /* 手元の物が同期しない大きさ: どの版か言えない。消さず、触らない */
     if (pkt->c == 0 || note_local(pkt->path, FALSE) == 1) return J_LEAVE;
     SFS_ENT *e = row_of(pkt->tab, pkt->c);
+#if defined(SFS_NC_REUSE)
     if (e && !sf_streq(e->path, pkt->path)) return J_LEAVE;
+#else
+    if (e && (e->sum != pkt->sum || !sf_streq(e->path, pkt->path))) {      /* 同じ番号の、別の版 */
+        if (!mine(e)) {              /* 書いた台が振り直すまで待つ。知らないなら、こちらの物を見せる */
+            if (src < DNODE_MAX && src == pkt->writer) { e->tell = e->tell && e->tell != src + 1 ? TELL_ALL : (UB)(src + 1); sfs_sync.say = 1; }
+            return J_LEAVE;
+        }
+        if (e->tab == sfs_tab.seen[0].tab) rolled_back();
+        if (e->tab == pkt->tab && e->c == pkt->c) renew(e);
+        e = NULL;
+    }
+    /* 前の番号の写し。番号は見なかったことにしてあるので、行で分かる */
+    for (INT i = 0; i < SFS_ENT_MAX && !e; i++) {
+        SFS_ENT *x = &sfs_tab.e[i];
+        if (is_of(x, pkt->path) && !x->lost && is_that(x->otab, x->oc, x->base, pkt->tab, pkt->c, pkt->sum)) return J_GONE;
+    }
+#endif
 #if defined(SFS_NC_LOST_IS_KNOWN)    /* falsifier: 中身の見当たらない版も、持っていると言う */
     if (e) return J_SAME;
 #endif
@@ -627,7 +753,7 @@ static BOOL accept(pk_node_t src, const SFS_PKT *pkt, INT j, BOOL tmp)
 {
     const SFS_SEEN *his = (const SFS_SEEN *)pkt->data;
     SFS_ENT *nw = NULL, *e = row_of(pkt->tab, pkt->c);
-    BOOL any = FALSE, lost = e && e->lost;
+    BOOL any = FALSE, lost = e && e->lost, old = FALSE;
     if (j == J_TAKE) {
         nw = e;
         if (lost) e->lost = 0;
@@ -643,7 +769,8 @@ static BOOL accept(pk_node_t src, const SFS_PKT *pkt, INT j, BOOL tmp)
     for (INT i = 0; i < SFS_ENT_MAX; i++) {
         SFS_ENT *x = &sfs_tab.e[i];
         if (!is_of(x, pkt->path) || x == nw || (x->tab == pkt->tab && x->c == pkt->c)) continue;
-        BOOL gone = pkt->oc && x->tab == pkt->otab && x->c == pkt->oc;
+        BOOL gone = is_that(pkt->otab, pkt->oc, pkt->base, x->tab, x->c, x->sum);
+        if (gone) old = TRUE;
 #if !defined(SFS_NC_NO_HIS)          /* falsifier: 送り手の一覧を見ない */
         if (!pkt->more && !(x->dead && pkt->found) && seen_has(his, x->tab, x->c)) gone = TRUE;
 #endif
@@ -657,6 +784,7 @@ static BOOL accept(pk_node_t src, const SFS_PKT *pkt, INT j, BOOL tmp)
     }
     if ((nw || any) && !change(pkt->path, nw, tmp, pkt->base)) { if (lost) e->lost = 1; return FALSE; }
     saw(src, pkt);
+    if (old && renewed(pkt)) unsee(pkt->otab, pkt->oc);     /* 見たのは振り直す前の写し: 同じ番号の別の版はまだ知らない */
     if (pkt->in_sync || src >= DNODE_MAX) return TRUE;
     /* 送り手の知らない版を教える。入れられたときだけ: 両方の表がいっぱいだと、入れられない版を
      * 互いに送り続ける */
@@ -878,6 +1006,10 @@ static __attribute__((noinline)) W sync_request(pk_node_t node)
     pkt.type     = SFS_SYNC_REQ;
     pkt.in_sync  = sfs_sync.round;
     pkt.src_node = pk_node_v1(drpc_my_node);
+    sfs_lock();
+    pkt.chunk_len = (UH)sizeof(sfs_tab.seen);
+    sf_memcpy(pkt.data, sfs_tab.seen, (INT)sizeof(sfs_tab.seen));
+    sfs_unlock();
 
     W r = pmesh_send(node, SFS_PORT, (const UB *)&pkt, (UH)sizeof(pkt));
     if (r >= 0) {
@@ -1042,7 +1174,7 @@ static __attribute__((noinline)) void send_gone(void)
     for (INT i = 0; i < SFS_GONE_MAX; i++) {
         pk_node_t to = sfs_sync.gone[i].to;
         if (!sfs_sync.gone[i].c || to == sfs_sync.from) continue;
-        UW n = 0, d[2];
+        UW n = 0, d[2], tab = sfs_sync.gone[i].tab;
         sf_memset(&p, 0, (INT)sizeof(p));
         p.magic    = SFS_MAGIC;
         p.version  = SFS_VERSION;
@@ -1050,11 +1182,13 @@ static __attribute__((noinline)) void send_gone(void)
         p.src_node = pk_node_v1(drpc_my_node);
         sfs_lock();
         for (INT k = i; k < SFS_GONE_MAX; k++) {
-            if (!sfs_sync.gone[k].c || sfs_sync.gone[k].to != to) continue;
+            if (!sfs_sync.gone[k].c || sfs_sync.gone[k].to != to || sfs_sync.gone[k].tab != tab) continue;
             d[0] = sfs_sync.gone[k].tab; d[1] = sfs_sync.gone[k].c;
             sf_memcpy(p.data + 8 * n++, d, 8);
             sfs_sync.gone[k].c = 0;
         }
+        for (INT k = 0; k < SFS_SEEN_MAX; k++)          /* どこまで見たか: 番号が 2 度使われたと、書いた台が気づく */
+            if (sfs_tab.seen[k].tab == tab && sfs_tab.seen[k].hi > p.c) { p.tab = tab; p.c = sfs_tab.seen[k].hi; }
         sfs_unlock();
         p.total_size = n; p.chunk_len = (UH)(8 * n);
         send_pkt_to(to, &p, (UH)sizeof(p));
@@ -1064,6 +1198,9 @@ static __attribute__((noinline)) void send_gone(void)
 static void take_gone(const SFS_PKT *pkt, UH len)
 {
     UW d[2];
+#if !defined(SFS_NC_REUSE)
+    if (pkt->tab == sfs_tab.seen[0].tab && pkt->c > sfs_tab.given && pkt->c <= 0x7FFFFFFFUL) rolled_back();
+#endif
     for (UW k = 0; k < pkt->total_size && k < SFS_GONE_MAX && len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + 8 * (k + 1); k++) {
         sf_memcpy(d, pkt->data + 8 * k, 8);
         SFS_ENT *e = row_of(d[0], d[1]);
@@ -1107,7 +1244,9 @@ static BOOL join(void)
         if (e->used && !e->dead && !e->met && seen_has(sfs_sync.seen, e->tab, e->c) && !drop_row(e)) return FALSE;
     }
 #endif
+#if !defined(SFS_NC_NO_JOIN)         /* falsifier: 消すだけで、番号はもらわない */
     for (INT k = 0; k < SFS_SEEN_MAX; k++) see(sfs_sync.seen[k].tab, sfs_sync.seen[k].lo, sfs_sync.seen[k].hi);
+#endif
     return TRUE;
 }
 
@@ -1119,6 +1258,7 @@ static void sync_edge(pk_node_t src, const SFS_PKT *pkt, UH len)
     if (pkt->type == SFS_SYNC_SEEN) {
         if (mine && len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + sizeof(sfs_sync.seen)) {
             sf_memcpy(sfs_sync.seen, pkt->data, (INT)sizeof(sfs_sync.seen));
+            heard(sfs_sync.seen);
             sfs_sync.told = sfs_sync.round;
         }
         sfs_unlock();
@@ -1240,7 +1380,15 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     if (!vfs_ready) return;
 
     if (src_node == sfs_sync.from) sfs_sync.quiet = 0;
-    if (pkt->type == SFS_SYNC_REQ) { if (src_node < DNODE_MAX) sfs_sync.reply[src_node] = pkt->in_sync; return; }
+    if (pkt->type == SFS_SYNC_REQ) {
+        if (src_node >= DNODE_MAX || len < sizeof(SFS_PKT)) return;
+        sfs_lock();
+        tab_load();
+        heard((const SFS_SEEN *)pkt->data);
+        sfs_unlock();
+        sfs_sync.reply[src_node] = pkt->in_sync;
+        return;
+    }
     if (pkt->type == SFS_SYNC_SEEN || pkt->type == SFS_SYNC_END) { sync_edge(src_node, pkt, len); return; }
     INT j;
     sfs_lock();
@@ -1249,12 +1397,13 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     /* 相手が送ってきたパス。START と DELETE は一覧つきなので、全部届いた物だけ */
     if (!sfs_path_ok(pkt->path) || (pkt->type != SFS_FILE_CHUNK && len < sizeof(SFS_PKT))) { sfs_unlock(); return; }
 
+    if (pkt->type == SFS_FILE_START || pkt->type == SFS_FILE_DELETE) heard((const SFS_SEEN *)pkt->data);
     switch (pkt->type) {
 
     /* ---- ファイル転送開始 ----------------------------------------- */
     case SFS_FILE_START:
         if (pkt->total_size == 0 || pkt->total_size > SFS_MAX_FILE_SIZE || pkt->sum == 0) break;
-        j = judge(pkt);
+        j = judge(src_node, pkt);
         if (j != J_TAKE) { refuse(src_node, pkt, j); break; }
 
         /* 進行中の受信があれば破棄 */
@@ -1298,7 +1447,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
                 break;
             }
             /* 受信中に手元で書かれた・消されたかもしれない */
-            j = judge(head);
+            j = judge(src_node, head);
             if (j != J_TAKE) { refuse(src_node, head, j); break; }
             if (store_rx(src_node, head)) settled(src_node, head);
         }
@@ -1307,7 +1456,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     /* ---- 消した印 ------------------------------------------------- */
     case SFS_FILE_DELETE:
         if (pkt->sum != 0) break;
-        j = judge(pkt);
+        j = judge(src_node, pkt);
         if (j != J_TAKE) refuse(src_node, pkt, j);
         else if (take_mark(src_node, pkt)) settled(src_node, pkt);
         break;
