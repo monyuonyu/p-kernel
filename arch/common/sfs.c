@@ -118,7 +118,7 @@ static ID   sfs_mtx, flush_mtx;   /* flush_mtx は外側: 表を書く人は 1 �
 static struct {
     pk_node_t from; UW done; /* done: 応答の何件目まで、抜けなく片付いたか */
     UW   past, acked;        /* 応答の何件目まで見終わったか (抜け・断った物も)、相手に伝えたのは */
-    pk_node_t to;            /* 私が応答を送っている相手 (NONE = やめた) と、その回の番号 */
+    pk_node_t to;            /* 私が応答を送っている相手 (NONE = 送っていない) と、その回の番号 */
     UB   out, up;            /* up: 応答を始めてから、ALIVE と見えた */
     UW   sent, got;          /* 送った件数、相手が見終わったと言う件数 */
     UB   cost[SFS_ENT_MAX];  /* 送った物それぞれのパケットの数 */
@@ -177,7 +177,7 @@ void sfs_init(void)
     sf_memset(&sfs_stats,    0, (INT)sizeof(sfs_stats));
     sf_memset(&sfs_rx_state, 0, (INT)sizeof(sfs_rx_state));
     sf_memset(&sfs_sync,     0, (INT)sizeof(sfs_sync));
-    sfs_sync.from = PK_NODE_NONE;
+    sfs_sync.from = sfs_sync.to = PK_NODE_NONE;
     (void)sign_entropy(&sfs_sync.round, 1);        /* 再起動の前に頼んだ応答と混ざらない */
     sfs_tab_ok = FALSE;
     if (sfs_mtx <= 0) {
@@ -1270,6 +1270,7 @@ static void sync_reply(pk_node_t src_node, UB round)
     if (cut) cnt = SFS_ENT_MAX + 1;
 #endif
     send_edge(src_node, round, NULL, cnt, !whole);
+    sfs_sync.to = PK_NODE_NONE;
 
     sf_puts(cut ? "[sfs] sync response given up: node " : "[sfs] sync response sent to node ");
     sf_putdec(src_node);
@@ -1606,6 +1607,9 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         tab_load();
         heard((const SFS_SEEN *)pkt->data);
         sfs_unlock();
+#if !defined(SFS_NC_TWICE_IS_NEW)    /* falsifier: 2 度届いた頼みを、頼み直しと読む */
+        if (pkt->in_sync && src_node == sfs_sync.to && pkt->in_sync == sfs_sync.out) return;     /* いま答えている */
+#endif
         if (pkt->in_sync) sfs_sync.reply[src_node] = pkt->in_sync;
         else sfs_sync.hello[src_node] = 1;
         return;

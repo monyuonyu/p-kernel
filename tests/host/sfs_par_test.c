@@ -17,6 +17,7 @@
  *   c7  a peer that never says how far it is (a kernel of before the window): slow, but all is there
  *   c8  the link is gone for 100 s in the middle: all there within three minutes after it is back
  *   c9  he asks while the other still takes him for DEAD (he came back, and heard of the other from a third)
+ *   c10 the packet of his question comes twice
  * Output: "[sfs-par] PASS|FAIL <item>", then ALL PASS or RED. T=1 in the environment: every line of every node.
  */
 #define SFS_PAR
@@ -60,14 +61,21 @@ static void par_print(const UB *b, INT n)
         if (getenv("T")) printf("%7.2f %d| %s", now / 1000.0, me_, line[me_]);
     }
 }
+static long twice;               /* > 0: the next question comes again, so many ms later */
+static void post(int d, const UB *b, UH n, long at)
+{
+    P *q = malloc(sizeof *q), **pp = &ph;
+    q->at = at; q->src = me_; q->dst = d; q->len = n; memcpy(q->b, b, n);
+    while (*pp && (*pp)->at <= at) pp = &(*pp)->next;
+    q->next = *pp; *pp = q;
+}
 static W par_send(pk_node_t d, const UB *b, UH n)
 {
     if (mute[me_] && ((const SFS_PKT *)b)->type == SFS_SYNC_ACK) return 0;
     if (!up[me_][d] || !alive[d]) return 0;          /* the sender does not notice */
-    P *q = malloc(sizeof *q), **pp = &ph;
-    q->next = NULL; q->at = now + LATENCY; q->src = me_; q->dst = d; q->len = n; memcpy(q->b, b, n);
-    while (*pp) pp = &(*pp)->next;
-    *pp = q; return 0;
+    post(d, b, n, now + LATENCY);
+    if (twice && ((const SFS_PKT *)b)->type == SFS_SYNC_REQ && ((const SFS_PKT *)b)->in_sync) { post(d, b, n, now + LATENCY + twice); twice = 0; }
+    return 0;
 }
 static void step(void);
 static void par_sleep(long t)
@@ -190,6 +198,9 @@ int main(void)
 
     again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); doubt[0][1] = DNODE_DEAD; doubt_to[0][1] = now + 3000; ask(1, 0); t = till(1, 'b', 300); run(2);
     result("c9 one who has just come back asks while he is still taken for DEAD: whole at the first try", t <= 30 && !incomplete[1] && whole_[1], "%ld s, %ld cut off", t, incomplete[1]);
+
+    again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); twice = 1000; ask(1, 0); t = till(1, 'b', 300); run(2);
+    result("c10 his question comes a second time, a second later: whole at the first try", t <= 30 && !twice && !incomplete[1] && whole_[1], "%ld s, %ld cut off", t, incomplete[1]);
 
     printf("[sfs-par] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;

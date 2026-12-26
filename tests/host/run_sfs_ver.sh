@@ -41,6 +41,7 @@
 #   SFS_NC_CUT_IS_END     an answer that was given up ends as if it were whole
 #   SFS_NC_JUDGE_EARLY    a big file is judged before it is written, not after
 #   SFS_NC_LATE_VIEW      one who asks and is still taken for DEAD is given up at once
+#   SFS_NC_TWICE_IS_NEW   a question that comes twice ends the answer to it
 # The w items (how long a started node waits) are a build of their own with 12 nodes, for plain, NO_ASK
 # and LOWEST_FIRST.
 # SAME_ID and BEFORE_SAVE are built with REUSE too: what they break is noticed and repaired by the
@@ -146,8 +147,9 @@ SFS_NC_IDLE_WAIT|c1 c2
 SFS_NC_CUT_IS_END|c5
 SFS_NC_JUDGE_EARLY|c3
 SFS_NC_LATE_VIEW|c9
-SFS_NC_BIG_IN_RX|c1 c2 c4 c5 c6 c8 c9
-SFS_NC_NO_WINDOW|c1 c2 c4 c5 c6 c7 c8 c9
+SFS_NC_TWICE_IS_NEW|c10
+SFS_NC_BIG_IN_RX|c1 c2 c4 c5 c6 c8 c9 c10
+SFS_NC_NO_WINDOW|c1 c2 c4 c5 c6 c7 c8 c9 c10
 E
 for p in $pids; do wait "$p" || rc=1; done
 for ((i = 0; i < n; i++)); do cat "$W/par.$i"; done
