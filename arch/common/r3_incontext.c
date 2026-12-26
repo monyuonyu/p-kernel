@@ -7909,7 +7909,9 @@ static INT mw_fold_region(void)
     taken = 1 + folded;   /* falsifier ([mw-fold] F3): the old divisor, a broken self counted */
 #endif
     mw_fold_finish(taken);
+#ifndef MW_NC_FOLD_NO_APPLY
     r3_weights_set(mw_out);
+#endif   /* falsifier ([mw-fold] F4, audit-323 Z2): the mean is never written */
 #if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
     mwt_line("mean", -1, mw_out);
 #endif
