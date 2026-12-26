@@ -96,6 +96,9 @@
  *   e6  two numbers used twice, noticed one after the other: all four files are there
  *   e7  a disk is put back, it is noticed, the table cannot be saved, the power goes; a file is
  *       deleted before the next meeting: it stays deleted (e8: it is noticed while the table is saved)
+ *   e9  as e1, a third node was heard, but the table cannot be saved: the list that goes with the push
+ *       names no number that is not on the disk
+ *   ea  as e3m, after a restart, sfs has looked at the name, and the first packet is not a list
  *   s1  a file in a folder that the peer does not have gets there, and the sync is whole; so does a
  *       change of it, and a delete
  *   s2  as s1, its losing version comes back from /shared/old after the folder is gone
@@ -133,6 +136,10 @@ static int no_table;              /* 1: the version table cannot be saved */
 static char dirs[4][8][64];       /* the folders of a node; only s1 and s2 look (tree) */
 static int ndir[4], tree;
 static void (*mid)(void);         /* called once while the version table is being saved */
+#if defined(SFS_PAR)              /* sfs_par_test.c: sleeps, sends, disk writes, locks and lines are its own */
+static void par_sleep(long); static W par_send(pk_node_t, const UB *, UH); static void par_disk(const char *, UW); static void par_print(const UB *, INT);
+static int par_locks;
+#endif
 static int me_;
 pk_node_t drpc_my_node = 0;
 BOOL vfs_ready = TRUE;
@@ -162,7 +169,11 @@ INT  vfs_create(const char *p)
 INT  vfs_read(INT d, void *b, UW n)
 { FILE_ *f = fdt[d].f; UW l = f->len - fdt[d].at; if (n > l) n = l; memcpy(b, f->data + fdt[d].at, n); fdt[d].at += n; return (INT)n; }
 INT  vfs_write(INT d, const void *b, UW n)
-{ FILE_ *f = fdt[d].f; if (fdt[d].at + n > FSZ) return -1; memcpy(f->data + fdt[d].at, b, n); fdt[d].at += n; f->len = fdt[d].at; return (INT)n; }
+{
+#if defined(SFS_PAR)
+    par_disk(fdt[d].f->name, n);
+#endif
+  FILE_ *f = fdt[d].f; if (fdt[d].at + n > FSZ) return -1; memcpy(f->data + fdt[d].at, b, n); fdt[d].at += n; f->len = fdt[d].at; return (INT)n; }
 void vfs_close(INT d) { fdt[d].f = NULL; }
 UW   vfs_fsize(INT d) { return fdt[d].f->len; }
 INT  vfs_unlink(const char *p) { FILE_ *f = ff(me_, p); if (!f) return -1; f->used = 0; return 0; }
@@ -192,6 +203,9 @@ static unsigned rnd(unsigned n) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17;
 W pmesh_send(pk_node_t d, UH p, const UB *b, UH n)
 {
     (void)p;
+#if defined(SFS_PAR)
+    return d >= NN ? -1 : par_send(d, b, n);
+#endif
     if (d >= NN || !up[me_][d]) return -1;
     if (lossy && rnd(10) == 0) return 0;
     if (drop_at && --drop_at == 0) { drop_at = drop_on; return 0; }
@@ -209,15 +223,25 @@ twice:;
 }
 INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
 static void nap(RELTIM t);
+#if defined(SFS_PAR)
+ER   tk_dly_tsk(RELTIM t) { par_sleep((long)t); return E_OK; }
+#else
 ER   tk_dly_tsk(RELTIM t) { nap(t); return E_OK; }
+#endif
 void tk_ext_tsk(void) {}
 static UW otm = 1000;
 int  sign_entropy(unsigned char *o, int n) { static unsigned x = 7; while (n--) { x = x * 1103515245u + 12345u; *o++ = (unsigned char)(x >> 16); } return 0; }
 ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = otm += 7; return E_OK; }
 ID   tk_cre_mtx(CONST T_CMTX *c) { (void)c; return 1; }
+#if defined(SFS_PAR)
+ER   tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; par_locks++; return E_OK; }
+ER   tk_unl_mtx(ID i) { (void)i; par_locks--; return E_OK; }
+void sio_send_frame(const UB *b, INT n) { par_print(b, n); }
+#else
 ER   tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; return E_OK; }
 ER   tk_unl_mtx(ID i) { (void)i; return E_OK; }
 void sio_send_frame(const UB *b, INT n) { if (getenv("V")) printf("%d| %.*s", me_, n, b); }
+#endif
 
 /* ---- three nodes ---- */
 #if defined(SFS_V1)
@@ -801,6 +825,19 @@ int main(void)
         ok = !ff(0, "/shared/n") && !ff(1, "/shared/n") && has(0, G("g", 4), "g") && has(1, G("g", 4), "g");
         check(k ? "e8 as e7, it is noticed while the table is being saved" : "e7 a disk put back, noticed, the table not saved, a stop, a delete: it stays deleted", ok);
     }
+
+    fresh(); put_(0, F, "one"); MEET(); link_(0, 2, 0); link_(1, 2, 0); link_(0, 1, 0); put_(0, F, "two"); KEEP(0); put_(0, F, "three"); link_(0, 1, 1); put_(0, F, "four"); link_(0, 1, 0);
+    ok = has(1, F, "four"); PUT_BACK(0); link_(0, 2, 1); HEAR(2); no_table = 1; put_(0, "/shared/g", "g"); put_(0, "/shared/h", "h"); ok = ok && !ff(2, "/shared/h"); link_(0, 2, 0); link_(0, 1, 1);
+    sw(0); sfs_push(F); pump(); ok = ok && has(1, F, "four"); no_table = 0; put_(0, "/shared/i", "i"); both(0, 1); both(1, 0); minutes(3);
+    ok = ok && has(0, F, "four") && has(1, F, "four") && has(1, "/shared/h", "h");       /* not g: its number is one that 1 has seen (the limits) */
+    check("e9 as e1, a third node was heard but the table cannot be saved: the newer version stays", ok);
+
+    two(); put_(0, F, "base"); both(0, 1); link_(0, 1, 0); put_(0, F, "S"); put_(0, F, "S1"); put_(0, F, "S2"); put_(1, F, "T"); link_(0, 1, 1); both(0, 1); both(1, 0);
+    ok = has(1, F, "S2") && old_(1, "T") == 1; link_(0, 1, 0); put_(0, F, "four"); boot(1); link_(0, 1, 1); sw(1); sfs_push(F);      /* sfs has looked at F; nobody was heard */
+    while (qh) { Q *q = qh; qh = q->next; sw(0); sfs_rx(1, SFS_PORT, q->b, q->len); free(q); } qt = NULL; sw(0); sfs_work();
+    ok = ok && qh && ((SFS_PKT *)qh->b)->type == SFS_VER_GONE;
+    sw(1); { char o[SFS_PATH_MAX + 24]; old_name(o, F, sf_sum("T", 1)); ok = ok && !sfs_sync.heard && vfs_rename(o, F) == 0; } pump(); both(0, 1); both(1, 0); minutes(2);
+    check("ea as e3m, after a restart and before anybody was heard: what he moved back is shown", ok && has(0, F, "T") && has(1, F, "T"));
 
     static char big[8][30001];
     for (int k = 0; k < 8; k++) { memset(big[k], 'a' + k, 30000); big[k][30000] = 0; }
