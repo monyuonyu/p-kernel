@@ -8,7 +8,8 @@ The bundle (tests/llm/b7_conv3.jsonl): 120 everyday Japanese conversations of
 3 exchanges, one per line: {"id": n, "tag": "カレー", "turns": [{"a": .., "b": ..} x 3]}.
 A speaks, B (= the student) answers; an utterance is 1..12 characters. Each
 conversation names its tag word (2..4 characters) in A's first line, A asks
-about it in the third, and B's third answer holds it. Hand-written for tests;
+about it in the third without naming it (else copying a3 passes the tag check),
+and B's third answer holds it. Hand-written for tests;
 it goes into neither the kernel nor any training. No family talk, no ark records.
 
 A context is the lines "A:<a>\\n" and "B:<b>\\n" in turn, ending with "B:".
