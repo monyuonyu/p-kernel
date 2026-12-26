@@ -96,8 +96,12 @@
  *   e6  two numbers used twice, noticed one after the other: all four files are there
  *   e7  a disk is put back, it is noticed, the table cannot be saved, the power goes; a file is
  *       deleted before the next meeting: it stays deleted (e8: it is noticed while the table is saved)
+ *   s1  a file in a folder that the peer does not have gets there, and the sync is whole; so does a
+ *       change of it, and a delete
+ *   s2  as s1, its losing version comes back from /shared/old after the folder is gone
  *   w1 w2 w5 w10 (built with -DSFS_SILENT -DNN=12): so many peers are up and never answer (nodes
- *       without /shared) before the one that does: what a started node writes is there in 5 s
+ *       without /shared) before the one that does: what a started node writes is there in 5 s,
+ *       and what was written while it was off is there after 30 s for each of them
  *   wl  as w2, the one that answers cannot be reached at first: 15 s
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
@@ -120,6 +124,8 @@ void *malloc(size_t); void free(void *); void abort(void); char *getenv(const ch
 typedef struct { char name[128]; UB data[FSZ]; UW len; int used; } FILE_;
 static FILE_ disk[NN][NF];
 static int no_table;              /* 1: the version table cannot be saved */
+static char dirs[4][8][64];       /* the folders of a node; only s1 and s2 look (tree) */
+static int ndir[4], tree;
 static void (*mid)(void);         /* called once while the version table is being saved */
 static int me_;
 pk_node_t drpc_my_node = 0;
@@ -132,8 +138,16 @@ static FILE_ *ff(int n, const char *p)
 { for (int i = 0; i < NF; i++) if (disk[n][i].used && !strcmp(disk[n][i].name, p)) return &disk[n][i]; return NULL; }
 static INT fdnew(FILE_ *f) { for (int i = 0; i < 8; i++) if (!fdt[i].f) { fdt[i].f = f; fdt[i].at = 0; return i; } abort(); }
 INT  vfs_open(const char *p) { FILE_ *f = ff(me_, p); return f ? fdnew(f) : -1; }
+static int homeless(const char *p)      /* the folder p goes to is not there */
+{
+    char d[128]; snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0;
+    if (!tree || !strcmp(d, "/shared") || !strcmp(d, "/shared/old")) return 0;
+    for (int i = 0; i < ndir[me_]; i++) if (!strcmp(dirs[me_][i], d)) return 0;
+    return 1;
+}
 INT  vfs_create(const char *p)
 {
+    if (homeless(p)) return -1;
     FILE_ *f = ff(me_, p);
     for (int i = 0; !f && i < NF; i++) if (!disk[me_][i].used) { f = &disk[me_][i]; f->used = 1; snprintf(f->name, sizeof f->name, "%s", p); }
     if (!f) abort();
@@ -147,8 +161,9 @@ void vfs_close(INT d) { fdt[d].f = NULL; }
 UW   vfs_fsize(INT d) { return fdt[d].f->len; }
 INT  vfs_unlink(const char *p) { FILE_ *f = ff(me_, p); if (!f) return -1; f->used = 0; return 0; }
 INT  vfs_rename(const char *o, const char *p)
-{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (mid && !strcmp(p, "/shared/.sfs_ver")) { void (*m)(void) = mid; mid = NULL; m(); } if (!f || (no_table && !strcmp(p, "/shared/.sfs_ver"))) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
-INT  vfs_mkdir(const char *p) { (void)p; return 0; }
+{ FILE_ *f = ff(me_, o), *g = ff(me_, p); if (mid && !strcmp(p, "/shared/.sfs_ver")) { void (*m)(void) = mid; mid = NULL; m(); } if (!f || homeless(p) || (no_table && !strcmp(p, "/shared/.sfs_ver"))) return -1; if (g && g != f) g->used = 0; snprintf(f->name, sizeof f->name, "%s", p); return 0; }
+INT  vfs_mkdir(const char *p)
+{ if (!tree) return 0; if (homeless(p) || ndir[me_] == 8) return -1; for (int i = 0; i < ndir[me_]; i++) if (!strcmp(dirs[me_][i], p)) return -1; snprintf(dirs[me_][ndir[me_]++], 64, "%s", p); return 0; }
 INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 {
     INT n = 0; size_t l = strlen(p);
@@ -233,7 +248,7 @@ static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && 
 static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
 static void both(int a, int b) { sync_(a, b); sync_(b, a); }
 static void put_(int n, const char *p, const char *txt)
-{ sw(n); INT d = vfs_create(p); vfs_write(d, txt, (UW)strlen(txt)); vfs_close(d); sfs_push(p); pump(); }
+{ sw(n); INT d = vfs_create(p); if (d < 0) return; vfs_write(d, txt, (UW)strlen(txt)); vfs_close(d); sfs_push(p); pump(); }
 static void rm_(int n, const char *p) { sw(n); if (vfs_unlink(p) == 0) sfs_delete(p); pump(); }
 static int has(int n, const char *p, const char *txt)
 { FILE_ *f = ff(n, p); return f && f->len == strlen(txt) && !memcmp(f->data, txt, f->len); }
@@ -274,7 +289,7 @@ static long until_(int a, const char *p, const char *txt, int late)
 int main(void)
 {
     static const int silent[] = { 1, 2, 5, 10, 2 };
-    char w[96];
+    char w[128];
     for (int i = 0; i < 5; i++) {
         int k = silent[i], a = k + 1, late = i == 4;
         fresh(); for (int n = 1; n < NN; n++) if (n != a) { up[n][0] = 0; if (n > a) DROWW(n).state = DNODE_DEAD; }
@@ -282,9 +297,9 @@ int main(void)
         link_(0, a, 0); put_(a, "/shared/his", "his"); link_(0, a, !late);
         boot(0); sw(0); tab_load(); sfs_boot_sync(); put_(0, F, "two");
         long t = until_(a, F, "two", late), u = t + until_(0, "/shared/his", "his", 0);
-        snprintf(w, sizeof w, "w%d silent peers before the one that answers: there in 5 s (%ld s; his %ld s)", k, t / 4, u / 4);
+        snprintf(w, sizeof w, "w%d silent peers before the one that answers: there in 5 s, his after 30 s for each (%ld s; %ld s)", k, t / 4, u / 4);
         if (late) snprintf(w, sizeof w, "wl the one that answers cannot be reached at first: there in 15 s (%ld s; his %ld s)", t / 4, u / 4);
-        check(w, ok && t <= (late ? 60 : 20));
+        check(w, ok && t <= (late ? 60 : 20) && u <= (k * 30 + 5) * 4);
     }
     printf("[sfs-ver] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;
@@ -762,6 +777,18 @@ int main(void)
         ok = !ff(0, "/shared/n") && !ff(1, "/shared/n") && has(0, G("g", 4), "g") && has(1, G("g", 4), "g");
         check(k ? "e8 as e7, it is noticed while the table is being saved" : "e7 a disk put back, noticed, the table not saved, a stop, a delete: it stays deleted", ok);
     }
+
+#define S "/shared/a/b/s.txt"
+    tree = 1; two(); sw(0); vfs_mkdir("/shared/a"); vfs_mkdir("/shared/a/b"); put_(0, S, "one"); put_(0, F, "f"); ok = has(1, S, "one");
+    sw(1); sync_request(0); pump(); ok = ok && !sfs_sync.want[0] && !sfs_sync.fails[0] && has(1, F, "f");      /* it was whole: nothing is asked again */
+    put_(1, S, "two"); ok = ok && has(0, S, "two"); rm_(0, S); both(0, 1); both(1, 0);
+    check("s1 a file in a folder the peer does not have: it gets there, its change and its delete too", ok && !ff(0, S) && !ff(1, S));
+
+    memset(ndir, 0, sizeof ndir); two(); link_(0, 1, 0); for (int n = 0; n < 2; n++) { sw(n); vfs_mkdir("/shared/a"); vfs_mkdir("/shared/a/b"); put_(n, S, n ? "B side" : "A side"); }
+    link_(0, 1, 1); both(0, 1); both(1, 0); ok = has(0, S, "B side") && old_(0, "A side") == 1;
+    sw(0); vfs_unlink(S); ndir[0] = 0; sync_(1, 0); ok = ok && has(0, S, "A side"); both(0, 1); both(1, 0); minutes(3);
+    check("s2 the folder is gone with the file in it: the version in old is shown, the other one comes again", ok && has(0, S, "B side") && has(1, S, "B side") && old_(0, "A side") == 1);
+    tree = 0;
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

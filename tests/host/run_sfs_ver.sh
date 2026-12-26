@@ -30,8 +30,10 @@
 #   SFS_NC_LIST_AHEAD     a list that leaves names numbers that were not given yet
 #   SFS_NC_GONE_RENEWS    what a peer says is gone gets a new number, also when it was given before the start
 #   SFS_NC_SIBLING_ALWAYS a version put back by the user is taken for the trace of a stop
-# The w items (how long a started node keeps what it writes) are a build of their own with 12 nodes, for
-# plain and NO_ASK.
+#   SFS_NC_NO_PARENT      the folder of a file that comes is not made
+#   SFS_NC_LOWEST_FIRST   the next sync is always the one with the lowest node number that is due
+# The w items (how long a started node waits) are a build of their own with 12 nodes, for plain, NO_ASK
+# and LOWEST_FIRST.
 # SAME_ID and BEFORE_SAVE are built with REUSE too: what they break is noticed and repaired by the
 # code that REUSE takes out.
 # Output: "[sfs-ver] <build> ...", "[sfs-all] <build> ...", then ALL PASS or RED. ~1 min.
@@ -54,16 +56,16 @@ build() {  # <build>
         echo "[sfs-ver] $m build FAIL"; grep -m3 error "$W/$m.err"; return
     fi
     timeout 90 "$W/$m" 2>&1
-    case "$m" in plain|SFS_NC_NO_ASK) ;; *) return;; esac
+    case "$m" in plain|SFS_NC_NO_ASK|SFS_NC_LOWEST_FIRST) ;; *) return;; esac
     # shellcheck disable=SC2086
     gcc -std=gnu11 -w -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -DSFS_SILENT -DNN=12 -DNF=40 -o "$W/$m-w" "$R/tests/host/sfs_ver_test.c" 2>&1 && timeout 90 "$W/$m-w" 2>&1
 }
 judge() {  # <build> <items that must be red, or nothing>
     local m="$1" want="$2" got ends=1
-    case "$m" in plain|SFS_NC_NO_ASK) ends=2;; esac
+    case "$m" in plain|SFS_NC_NO_ASK|SFS_NC_LOWEST_FIRST) ends=2;; esac
     [ "$(grep -c '^\[sfs-ver\] \(ALL PASS\|RED\)$' "$W/$m.out")" = $ends ] || { echo "[sfs-ver] $m did not finish"; tail -5 "$W/$m.out"; rc=1; return; }
     [ "$m" = plain ] && cat "$W/$m.out"
-    got="$(sed -n 's/^\[sfs-ver\] FAIL \([devwxy][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
+    got="$(sed -n 's/^\[sfs-ver\] FAIL \([desvwxy][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
     if [ "$got" = "$want" ]; then echo "[sfs-ver] $m red: ${got:-none} (as it must)"
     else echo "[sfs-ver] $m red: ${got:-none}, must be: ${want:-none}"; rc=1; fi
 }
@@ -71,7 +73,8 @@ L="plain SFS_NC_PEER_WINS SFS_NC_FORGET_LOSER SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS
    SFS_NC_NO_HIS SFS_NC_NO_DROP SFS_NC_LOST_IS_KNOWN SFS_NC_NO_STAND_IN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
    SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER SFS_NC_FOUND_REPLACES
    SFS_NC_SIBLING_FOUND SFS_NC_REUSE SFS_NC_NO_WAIT SFS_NC_NO_JOIN SFS_NC_NO_SOON
-   SFS_NC_NO_ASK SFS_NC_LIST_AHEAD SFS_NC_GONE_RENEWS SFS_NC_SIBLING_ALWAYS"
+   SFS_NC_NO_ASK SFS_NC_LIST_AHEAD SFS_NC_GONE_RENEWS SFS_NC_SIBLING_ALWAYS
+   SFS_NC_NO_PARENT SFS_NC_LOWEST_FIRST"
 n=0
 for m in $L; do
     build "$m" > "$W/$m.out" &
@@ -106,6 +109,8 @@ judge SFS_NC_NO_ASK        "w1 w2 w5 w10 wl"
 judge SFS_NC_LIST_AHEAD    "e1"
 judge SFS_NC_GONE_RENEWS   "e2"
 judge SFS_NC_SIBLING_ALWAYS "e3 e3m e3r"
+judge SFS_NC_NO_PARENT     "s1 s2"
+judge SFS_NC_LOWEST_FIRST  "w5 w10"
 # [sfs-all]: small tables, so that a history takes microseconds
 every() {  # <build> <0 = none may be wrong, 1 = some must>
     local m="$1" f="" a r=0
