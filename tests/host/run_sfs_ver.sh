@@ -26,6 +26,12 @@
 #   SFS_NC_NO_WAIT        new numbers are given away before a peer was heard
 #   SFS_NC_NO_JOIN        a whole sync deletes, but its numbers are not learned
 #   SFS_NC_NO_SOON        a lost push is noticed, and nothing is asked
+#   SFS_NC_NO_ASK         a started node waits until its syncs, one by one, come to a peer that answers
+#   SFS_NC_LIST_AHEAD     a list that leaves names numbers that were not given yet
+#   SFS_NC_GONE_RENEWS    what a peer says is gone gets a new number, also when it was given before the start
+#   SFS_NC_SIBLING_ALWAYS a version put back by the user is taken for the trace of a stop
+# The w items (how long a started node keeps what it writes) are a build of their own with 12 nodes, for
+# plain and NO_ASK.
 # SAME_ID and BEFORE_SAVE are built with REUSE too: what they break is noticed and repaired by the
 # code that REUSE takes out.
 # Output: "[sfs-ver] <build> ...", "[sfs-all] <build> ...", then ALL PASS or RED. ~1 min.
@@ -48,19 +54,24 @@ build() {  # <build>
         echo "[sfs-ver] $m build FAIL"; grep -m3 error "$W/$m.err"; return
     fi
     timeout 90 "$W/$m" 2>&1
+    case "$m" in plain|SFS_NC_NO_ASK) ;; *) return;; esac
+    # shellcheck disable=SC2086
+    gcc -std=gnu11 -w -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ $D $INC $f -DSFS_SILENT -DNN=12 -DNF=40 -o "$W/$m-w" "$R/tests/host/sfs_ver_test.c" 2>&1 && timeout 90 "$W/$m-w" 2>&1
 }
 judge() {  # <build> <items that must be red, or nothing>
-    local m="$1" want="$2" got
-    grep -q '^\[sfs-ver\] \(ALL PASS\|RED\)$' "$W/$m.out" || { echo "[sfs-ver] $m did not finish"; tail -5 "$W/$m.out"; rc=1; return; }
+    local m="$1" want="$2" got ends=1
+    case "$m" in plain|SFS_NC_NO_ASK) ends=2;; esac
+    [ "$(grep -c '^\[sfs-ver\] \(ALL PASS\|RED\)$' "$W/$m.out")" = $ends ] || { echo "[sfs-ver] $m did not finish"; tail -5 "$W/$m.out"; rc=1; return; }
     [ "$m" = plain ] && cat "$W/$m.out"
-    got="$(sed -n 's/^\[sfs-ver\] FAIL \([dvxy][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
+    got="$(sed -n 's/^\[sfs-ver\] FAIL \([devwxy][a-z0-9]*\) .*/\1/p' "$W/$m.out" | tr '\n' ' ')"; got="${got% }"
     if [ "$got" = "$want" ]; then echo "[sfs-ver] $m red: ${got:-none} (as it must)"
     else echo "[sfs-ver] $m red: ${got:-none}, must be: ${want:-none}"; rc=1; fi
 }
 L="plain SFS_NC_PEER_WINS SFS_NC_FORGET_LOSER SFS_NC_NO_KEEP SFS_NC_MARK_RAM SFS_NC_NO_GONE SFS_NC_NO_COVER
    SFS_NC_NO_HIS SFS_NC_NO_DROP SFS_NC_LOST_IS_KNOWN SFS_NC_NO_STAND_IN SFS_NC_LOST_OFFERS SFS_NC_BEFORE_SAVE
    SFS_NC_SAME_ID SFS_NC_NO_RETRY SFS_NC_COUNT_ONLY SFS_NC_ANY_ANSWER SFS_NC_FOUND_REPLACES
-   SFS_NC_SIBLING_FOUND SFS_NC_REUSE SFS_NC_NO_WAIT SFS_NC_NO_JOIN SFS_NC_NO_SOON"
+   SFS_NC_SIBLING_FOUND SFS_NC_REUSE SFS_NC_NO_WAIT SFS_NC_NO_JOIN SFS_NC_NO_SOON
+   SFS_NC_NO_ASK SFS_NC_LIST_AHEAD SFS_NC_GONE_RENEWS SFS_NC_SIBLING_ALWAYS"
 n=0
 for m in $L; do
     build "$m" > "$W/$m.out" &
@@ -69,28 +80,32 @@ done
 wait
 judge plain ""
 # what each must break
-judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp yq yr yt d1c d1 d7 dh"
+judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp yq yr yt d1c d1 d7 dh e1 e3 e3c e3m e3r"
 judge SFS_NC_FORGET_LOSER  "yh yk yd yl yp yr yt d1c d1 d7 dh"
 judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo yp yr ys yu d7 dh xr"
-judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd yp ys yu dc df dg dh xr"
-judge SFS_NC_NO_GONE       "v3 v16 xv yd ys yu d1c d1 dd dh xr"
+judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd yp ys yu dc df dg dh e2 e5 e7 e8 xr"
+judge SFS_NC_NO_GONE       "v3 v16 xv yd ys yu d1c d1 dd dh e2 e3m e3r xr"
 judge SFS_NC_NO_COVER      "xq"
-judge SFS_NC_NO_HIS        "yo dh"
+judge SFS_NC_NO_HIS        "yo dh e3 e3m e3r"
 judge SFS_NC_NO_DROP       "xu"
 judge SFS_NC_LOST_IS_KNOWN "v11 xn yl"
 judge SFS_NC_NO_STAND_IN   "xn"
 judge SFS_NC_LOST_OFFERS   "xn yl"
-judge SFS_NC_BEFORE_SAVE   "xf xp d2 d7 d8 d9 da db dc dd de df dg"
+judge SFS_NC_BEFORE_SAVE   "xf xp d2 d7 d8 d9 da db dc dd de df dg e1 e5 e6 e7 e8"
 judge SFS_NC_FOUND_REPLACES "yp"
-judge SFS_NC_SAME_ID       "xg d2 d7 d8 d9 da db dd de df dg"
+judge SFS_NC_SAME_ID       "xg d2 d7 d8 d9 da db dd de df dg e1 e5 e6 e7 e8"
 judge SFS_NC_NO_RETRY      "xm"
 judge SFS_NC_COUNT_ONLY    "xs"
 judge SFS_NC_ANY_ANSWER    "xt"
 judge SFS_NC_SIBLING_FOUND "d1 dh"
-judge SFS_NC_REUSE         "d2 d7 d8 d9 da db dd de df dg"
-judge SFS_NC_NO_WAIT       "d8 db dc"
+judge SFS_NC_REUSE         "d2 d7 d8 d9 da db dd de df dg e1 e5 e6 e7 e8"
+judge SFS_NC_NO_WAIT       "d8 db dc e1"
 judge SFS_NC_NO_JOIN       "yu"
 judge SFS_NC_NO_SOON       "yv"
+judge SFS_NC_NO_ASK        "w1 w2 w5 w10 wl"
+judge SFS_NC_LIST_AHEAD    "e1"
+judge SFS_NC_GONE_RENEWS   "e2"
+judge SFS_NC_SIBLING_ALWAYS "e3 e3m e3r"
 # [sfs-all]: small tables, so that a history takes microseconds
 every() {  # <build> <0 = none may be wrong, 1 = some must>
     local m="$1" f="" a r=0

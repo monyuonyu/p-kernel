@@ -90,7 +90,8 @@
  *   e2  deleted, the disk put back to before the delete, the file pushed before the first sync: it
  *       stays deleted (e2c: the first sync before the push)
  *   e3  two versions; the user writes the hidden one back, and a packet comes before sfs_push: his
- *       choice is shown (e3c: nothing comes between; e3m: with mv, which tells sfs nothing)
+ *       choice is shown (e3c: nothing comes between; e3m: with mv, which tells sfs nothing; e3r: as e3m,
+ *       some time after a restart)
  *   e5  a number is used twice between two deleted ones: neither of the two comes back
  *   e6  two numbers used twice, noticed one after the other: all four files are there
  *   e7  a disk is put back, it is noticed, the table cannot be saved, the power goes; a file is
@@ -723,14 +724,14 @@ int main(void)
                    : "e2c control: as e2, the first sync before the push", ok && !ff(0, F) && !ff(1, F));
     }
 
-    for (int how = 0; how < 3; how++) {          /* node 1 shows S2 and has T in old; the user there wants T */
+    for (int how = 0; how < 4; how++) {          /* node 1 shows S2 and has T in old; the user there wants T */
         two(); put_(0, F, "base"); both(0, 1); link_(0, 1, 0); put_(0, F, "S"); put_(0, F, "S1"); put_(0, F, "S2"); put_(1, F, "T"); link_(0, 1, 1); both(0, 1); both(1, 0);
-        ok = has(1, F, "S2") && old_(1, "T") == 1; sw(1);
+        if (how == 3) { boot(1); both(1, 0); both(0, 1); } ok = has(1, F, "S2") && old_(1, "T") == 1; sw(1);
         if (how < 2) { INT d = vfs_create(F); vfs_write(d, "T", 1); vfs_close(d); if (!how) sync_(0, 1); sw(1); sfs_push(F); pump(); }
         else { char o[SFS_PATH_MAX + 24]; old_name(o, F, sf_sum("T", 1)); ok = ok && vfs_rename(o, F) == 0; minutes(1); }
         both(0, 1); both(1, 0); minutes(2);
         check(how == 0 ? "e3 the user writes the other version back, a packet comes before sfs_push: it is shown"
-            : how == 1 ? "e3c control: as e3, nothing comes between" : "e3m the user moves the other version back, sfs is not told: it is shown", ok && has(0, F, "T") && has(1, F, "T"));
+            : how == 1 ? "e3c control: as e3, nothing comes between" : how == 2 ? "e3m the user moves the other version back, sfs is not told: it is shown" : "e3r as e3m, some time after a restart", ok && has(0, F, "T") && has(1, F, "T"));
     }
 
     /* 2 has F (deleted by 0, the mark is gone) and g, whose number 0 gives to n after its disk was put back.

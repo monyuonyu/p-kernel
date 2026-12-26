@@ -95,6 +95,7 @@ typedef struct {
     UB   met;                /* 今の同期で相手が送ってきた */
     UB   lost;               /* 手元に中身が見当たらない                */
     UB   cut;                /* change の中だけ: この行は消える         */
+    UB   look;               /* 起動してから、まだ手元の中身と比べていない */
     UB   tell;               /* sfs_boot_task が送る: 相手 + 1、TELL_ALL = 全員 */
 } SFS_ENT;
 #define TELL_ALL 0xFF
@@ -120,12 +121,14 @@ static struct {
     UB   told;               /* seen をもらった回の番号 */
     SFS_SEEN seen[SFS_SEEN_MAX];   /* 相手の見た番号 */
     UW   saved;              /* ディスクの表にある given: 渡してよい番号 */
+    UW   had;                /* 起動したときの given: ここまでは、前の起動で渡した番号 */
     UW   held;               /* 誰の一覧も聞けず、番号を渡せずにいる時間 (TICK) */
     UW   quiet;              /* from から何も届かない時間 (TICK) */
     UB   dirty, say;         /* say: tell の付いた行がある */
     UB   heard;              /* 起動してから、誰かの見た番号を聞いた */
     struct { UW tab, c; pk_node_t to; } gone[SFS_GONE_MAX];   /* to がまだ持つ、もう無い版 (c 0 = 空き) */
     UB   reply[DNODE_MAX];   /* 頼まれた応答の回の番号 */
+    UB   hello[DNODE_MAX];   /* 見た番号の一覧だけを聞かれた */
     UB   rest[DNODE_MAX], fails[DNODE_MAX];
     UH   want[DNODE_MAX];    /* あと何 TICK で同期を頼むか (0 = 頼まない) */
 } sfs_sync;
@@ -286,7 +289,7 @@ static void new_id(void)
     sfs_tab.seen[0].tab = id ? id : 1;
     sfs_tab.seen[0].lo  = 1;
     sfs_tab.seen[0].hi  = 0;
-    sfs_tab.given = 0;
+    sfs_tab.given = sfs_sync.had = 0;
     sfs_sync.heard = 1;      /* 新しい id の番号は、誰も知らない */
 }
 
@@ -302,8 +305,8 @@ static void tab_load(void)
         sfs_tab.magic = SFS_TAB_MAGIC;
         new_id();
     }
-    for (INT i = 0; i <= SFS_ENT_MAX; i++) sfs_tab.e[i].tell = sfs_tab.e[i].met = sfs_tab.e[i].cut = 0;
-    sfs_sync.saved = sfs_tab.given;
+    for (INT i = 0; i <= SFS_ENT_MAX; i++) sfs_tab.e[i].tell = sfs_tab.e[i].met = sfs_tab.e[i].cut = 0, sfs_tab.e[i].look = 1;
+    sfs_sync.saved = sfs_sync.had = sfs_tab.given;
 #if defined(SFS_NC_NO_WAIT)          /* falsifier: 誰かの一覧を聞く前に、新しい番号を渡す */
     sfs_sync.heard = 1;
 #endif
@@ -351,6 +354,19 @@ static BOOL see(UW tab, UW lo, UW hi)
     to->tab = tab; to->lo = lo; to->hi = hi;
     tab_save();
     return gap;
+}
+
+/* 送る一覧 (錠の中)。自分の番号は渡してよい所まで: その先を見たと言うと、ディスクが戻って
+ * いたとき、戻る前にその番号だった版を、相手が置き換えられた物と読む */
+static UH my_list(void *to)
+{
+    SFS_SEEN me = sfs_tab.seen[0];
+    sf_memcpy(to, sfs_tab.seen, (INT)sizeof(sfs_tab.seen));
+#if !defined(SFS_NC_LIST_AHEAD) && !defined(SFS_NC_BEFORE_SAVE)    /* falsifier: 渡していない番号も見たと言う */
+    if (me.hi > sfs_sync.saved) me.hi = sfs_sync.saved;
+#endif
+    sf_memcpy(to, &me, (INT)sizeof(me));
+    return (UH)sizeof(sfs_tab.seen);
 }
 
 /* 配りが抜けたと気づいた: src とすぐ同期する */
@@ -608,6 +624,12 @@ static INT note_local(const char *path, BOOL wrote)
     INT r = file_sum(path, &sum);
     SFS_ENT *s = shown(path);
     if (r == 1) return 1;
+    BOOL first = FALSE;              /* 起動してから初めて、この名前を見る */
+    for (INT i = 0; i < SFS_ENT_MAX; i++)
+        if (is_of(&sfs_tab.e[i], path) && sfs_tab.e[i].look) { first = TRUE; sfs_tab.e[i].look = 0; }
+#if defined(SFS_NC_SIBLING_ALWAYS)   /* falsifier: いつ見つけても、停電のせいと読む */
+    first = TRUE;
+#endif
     if (r == 0) {
         /* 見当たらない: 消したとは限らない (rm の途中かもしれない)。版は覚えたまま、相手から
          * 受け直す。写しが old にあれば、それを見せる */
@@ -625,8 +647,9 @@ static INT note_local(const char *path, BOOL wrote)
     if (s && s->sum == sum) return 2;
 #if !defined(SFS_NC_SIBLING_FOUND)   /* falsifier: 持っている別の版も、見つけた物と読む */
     /* 書いた所を見ていない物が、離れて書かれた別の版と同じ中身: 見せる物を替えた後、表に書く前に
-     * 停電した。新しい版ではない。ファイルを表に合わせ直す */
-    for (INT i = 0; i < SFS_ENT_MAX && s && !wrote; i++) {
+     * 停電した。新しい版ではない。ファイルを表に合わせ直す。停電の跡は、起動して最初に見たときにある。
+     * その後なら、人が選び直した (mv は sfs に知らせない。cp は、書いてから知らせるまでに隙間がある) */
+    for (INT i = 0; i < SFS_ENT_MAX && s && !wrote && first; i++) {
         SFS_ENT *e = &sfs_tab.e[i];
         if (!is_of(e, path) || e->dead || e->lost || e->sum != sum) continue;
         for (; s->sum != sum; s = shown(path)) {
@@ -879,8 +902,7 @@ static INT send_row(INT i, pk_node_t dst, UB in_sync, UW nth, BOOL met)
         pkt.ver = e->ver; pkt.sum = e->sum; pkt.base = e->base;
         pkt.tab = e->tab; pkt.c = e->c; pkt.otab = e->otab; pkt.oc = e->oc;
         for (INT k = 0; k < SFS_ENT_MAX; k++) if (k != i && is_of(&sfs_tab.e[k], e->path)) pkt.more = 1;
-        pkt.chunk_len = (UH)sizeof(sfs_tab.seen);
-        sf_memcpy(pkt.data, sfs_tab.seen, (INT)sizeof(sfs_tab.seen));
+        pkt.chunk_len = my_list(pkt.data);
         const SFS_ENT *s = e->dead ? NULL : shown(e->path);
         if (s && s->sum != e->sum) old_name(from, e->path, e->sum);
         else sf_strncpy(from, e->path, SFS_PATH_MAX);
@@ -1003,8 +1025,7 @@ static __attribute__((noinline)) W sync_request(pk_node_t node)
     pkt.in_sync  = sfs_sync.round;
     pkt.src_node = pk_node_v1(drpc_my_node);
     sfs_lock();
-    pkt.chunk_len = (UH)sizeof(sfs_tab.seen);
-    sf_memcpy(pkt.data, sfs_tab.seen, (INT)sizeof(sfs_tab.seen));
+    pkt.chunk_len = my_list(pkt.data);
     sfs_unlock();
 
     W r = pmesh_send(node, SFS_PORT, (const UB *)&pkt, (UH)sizeof(pkt));
@@ -1142,9 +1163,9 @@ static void sync_reply(pk_node_t src_node, UB round)
     if (sfs_tab.seen[0].hi > sfs_sync.saved) { sfs_sync.dirty = 1; tab_flush(); }
 #endif
     sfs_lock();
-    sf_memcpy(seen, sfs_tab.seen, (INT)sizeof(seen));   /* 送る前の写し: 途中で変わった物は含めない */
+    BOOL safe = sfs_tab.seen[0].hi <= sfs_sync.saved;
+    my_list(seen);                   /* 送る前の写し: 途中で変わった物は含めない */
     sfs_unlock();
-    BOOL safe = seen[0].hi <= sfs_sync.saved;
     send_edge(src_node, round, seen, 0, 0);
     UW cnt = send_all(src_node, round, &whole);
 #if defined(SFS_NC_BEFORE_SAVE)
@@ -1195,13 +1216,20 @@ static void take_gone(const SFS_PKT *pkt, UH len)
 {
     UW d[2];
     BOOL twice = FALSE;              /* この知らせで、番号が 2 度使われたと分かった */
+    UW   had = sfs_sync.had;         /* rolled_back が 0 にする前の値 */
 #if !defined(SFS_NC_REUSE)
     if (pkt->tab == sfs_tab.seen[0].tab && pkt->c > sfs_tab.given && pkt->c <= 0x7FFFFFFFUL) { rolled_back(); twice = TRUE; }
 #endif
     for (UW k = 0; k < pkt->total_size && k < SFS_GONE_MAX && len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + 8 * (k + 1); k++) {
         sf_memcpy(d, pkt->data + 8 * k, 8);
         SFS_ENT *e = row_of(d[0], d[1]);
-        if (e && twice) renew(e);    /* 無いのは、戻る前にその番号だった版 */
+        /* 起動してから渡した番号: 無いのは、戻る前にその番号だった版。それより前の番号は、戻した写しにも
+         * 相手にも同じ版だった物で、本当に無い。(戻した後にもう一度起動していると、どちらか言えない。
+         * 消す方に倒す: 写しは old に残る。残す方だと、消した物が全部の台に戻る) */
+#if defined(SFS_NC_GONE_RENEWS)      /* falsifier: 起動の前に渡した番号も、振り直す */
+        had = 0;
+#endif
+        if (e && twice && d[1] > had) renew(e);
         else if (!e || drop_row(e)) see(d[0], d[1], d[1]);
     }
 }
@@ -1254,10 +1282,9 @@ static void sync_edge(pk_node_t src, const SFS_PKT *pkt, UH len)
     sfs_lock();
     BOOL mine = of_sync(src, pkt);
     if (pkt->type == SFS_SYNC_SEEN) {
-        if (mine && len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + sizeof(sfs_sync.seen)) {
-            sf_memcpy(sfs_sync.seen, pkt->data, (INT)sizeof(sfs_sync.seen));
-            heard(sfs_sync.seen);
-            sfs_sync.told = sfs_sync.round;
+        if (len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + sizeof(sfs_sync.seen)) {
+            heard((const SFS_SEEN *)pkt->data);          /* ask_lists の答え (回 0) も、ここだけ */
+            if (mine) { sf_memcpy(sfs_sync.seen, pkt->data, (INT)sizeof(sfs_sync.seen)); sfs_sync.told = sfs_sync.round; }
         }
         sfs_unlock();
         return;
@@ -1271,6 +1298,35 @@ static void sync_edge(pk_node_t src, const SFS_PKT *pkt, UH len)
     if (full) { sf_puts("[sfs] in sync with node "); sf_putdec(src); sf_puts("\r\n"); }
     else sync_failed(src);
     sfs_sync.rest[src] = 1;
+}
+
+/* 起動した台が、番号を渡せるように、見える全員へ一覧だけを聞く (1 台に 1 パケット、回 0 の
+ * SYNC_REQ。答えは回 0 の SYNC_SEEN)。1 台ずつの同期を待つと、答えない台 (/shared の無い台も
+ * ALIVE と見える) 1 台ごとに 30 秒かかる。別の関数: send_edge と同じ */
+static __attribute__((noinline)) void ask_lists(void)
+{
+    SFS_PKT p;
+    sf_memset(&p, 0, (INT)sizeof(p));
+    p.magic    = SFS_MAGIC;
+    p.version  = SFS_VERSION;
+    p.type     = SFS_SYNC_REQ;
+    p.src_node = pk_node_v1(drpc_my_node);
+    sfs_lock();
+    p.chunk_len = my_list(p.data);
+    sfs_unlock();
+    for (INT n = 0; n < DNODE_MAX; n++)
+        if ((UB)n != drpc_my_node && dnode_state((UB)n) == DNODE_ALIVE) send_pkt_to((pk_node_t)n, &p, (UH)sizeof(p));
+}
+
+/* 一覧だけを聞かれた */
+static __attribute__((noinline)) void send_list(pk_node_t dst)
+{
+    static SFS_SEEN seen[SFS_SEEN_MAX];
+    sfs_lock();
+    tab_load();
+    my_list(seen);
+    sfs_unlock();
+    send_edge(dst, 0, seen, 0, 0);
 }
 
 /* sfs_boot_task がする仕事: 表の保存、net_task が決めた返事、頼まれた応答、済んだ同期の
@@ -1290,10 +1346,16 @@ static void sfs_work(void)
             if (t) send_row(i, t == TELL_ALL ? PK_NODE_NONE : (pk_node_t)(t - 1), 0, 0, TRUE);
         }
     }
-    /* 最初に見えた台が答えないことがある (/shared の無い台): 待たせた物がある間は、見える台へ頼み続ける */
-    if (!sfs_sync.heard && sfs_tab_ok && sfs_tab.seen[0].hi > sfs_tab.given && ++sfs_sync.held % SFS_RETRY == 0) sync_each();
+    if (!sfs_sync.heard && sfs_tab_ok && sfs_tab.seen[0].hi > sfs_tab.given) {
+#if !defined(SFS_NC_NO_ASK)          /* falsifier: 1 台ずつの同期が答える台に当たるのを待つ */
+        if (sfs_sync.held++ % SFS_SOON == 0) ask_lists();
+#else
+        if (++sfs_sync.held % SFS_RETRY == 0) sync_each();
+#endif
+    }
     for (INT n = 0; n < DNODE_MAX; n++) {
         UB r = sfs_sync.reply[n];
+        if (sfs_sync.hello[n]) { sfs_sync.hello[n] = 0; send_list((pk_node_t)n); }
         if (r) { sfs_sync.reply[n] = 0; sync_reply((pk_node_t)n, r); }
         if (sfs_sync.rest[n])  { sfs_sync.rest[n] = 0; sync_scan(); send_all((pk_node_t)n, 0, &whole); }
         if (sfs_sync.want[n] && --sfs_sync.want[n] == 0) {
@@ -1386,7 +1448,8 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         tab_load();
         heard((const SFS_SEEN *)pkt->data);
         sfs_unlock();
-        sfs_sync.reply[src_node] = pkt->in_sync;
+        if (pkt->in_sync) sfs_sync.reply[src_node] = pkt->in_sync;
+        else sfs_sync.hello[src_node] = 1;
         return;
     }
     if (pkt->type == SFS_SYNC_SEEN || pkt->type == SFS_SYNC_END) { sync_edge(src_node, pkt, len); return; }
