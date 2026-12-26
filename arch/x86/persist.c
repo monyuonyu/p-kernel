@@ -150,18 +150,18 @@ static BOOL persist_save_one(const KDDS_TOPIC *t)
 /* 見た番号の一覧。題目の記録と前後してよい: 持っていた番号も書くので、起動した時に記録の無い物が分かる */
 #define PERSIST_TAB      "/replica.tab"
 #define PERSIST_TAB_TMP  "/replica.new"
-static REPLICA_DISK_TAB tab;     /* 起動時と persist_checkpoint (同時に 1 つ) */
+static REPLICA_DISK_TAB num_tab;     /* 起動時と persist_checkpoint (同時に 1 つ) */
 
-static void tab_save(void)
+static void num_save(void)
 {
 #if !defined(RP_NC_NO_TAB)           /* falsifier: 一覧を残さない */
-    INT r = replica_tab_get(&tab);
+    INT r = replica_tab_get(&num_tab);
     if (r < 0) ps_puts("[persist] too many topics: deletes are not kept over a restart\r\n");
     if (r <= 0) { vfs_unlink(PERSIST_TAB); return; }
     INT fd = vfs_create(PERSIST_TAB_TMP);
     BOOL ok = FALSE;
     if (fd >= 0) {
-        ok = vfs_write(fd, &tab, (UW)sizeof(tab)) == (INT)sizeof(tab);
+        ok = vfs_write(fd, &num_tab, (UW)sizeof(num_tab)) == (INT)sizeof(num_tab);
         vfs_close(fd);
         ok = ok && vfs_rename(PERSIST_TAB_TMP, PERSIST_TAB) == 0;
     }
@@ -169,11 +169,11 @@ static void tab_save(void)
 #endif
 }
 
-static void tab_load(void)
+static void num_load(void)
 {
     INT fd = vfs_open(PERSIST_TAB);
     if (fd < 0) return;
-    if (vfs_read(fd, &tab, (UW)sizeof(tab)) == (INT)sizeof(tab)) replica_tab_put(&tab);
+    if (vfs_read(fd, &num_tab, (UW)sizeof(num_tab)) == (INT)sizeof(num_tab)) replica_tab_put(&num_tab);
     vfs_close(fd);
 }
 
@@ -255,7 +255,7 @@ void persist_checkpoint(void)
         return;
     }
 
-    tab_save();                 /* 先に: この後の記録に無い番号は、持っていた物として書いてある */
+    num_save();                 /* 先に: この後の記録に無い番号は、持っていた物として書いてある */
     remove_forgotten();
 
     static BOOL cleaned = FALSE;
@@ -387,7 +387,7 @@ void persist_restore_all(void)
         persist_stats.restored++;
     }
 
-    tab_load();
+    num_load();
 
     if (restored > 0) {
         ps_puts("[persist] total ");

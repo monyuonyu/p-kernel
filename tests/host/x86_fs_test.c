@@ -1,7 +1,7 @@
 /*
  * x86_fs_test.c — the bare x86 file system on the host: fat32.c, vfs.c, fs_ssy.c,
  * persist.c and ide.c are included whole and run on a RAM disk that this file
- * formats (replica.c, for the numbers of the topics, is linked). ide.c comes in as the copy run_x86_fs.sh makes, without its port
+ * formats. ide.c comes in as the copy run_x86_fs.sh makes, without its port
  * access. Each case is a child process with a fresh disk, so a crash (ASan) is
  * one FAIL. Run: tests/host/run_x86_fs.sh
  */

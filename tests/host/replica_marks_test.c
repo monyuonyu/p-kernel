@@ -125,6 +125,15 @@ static void del(int n, const char *t, int heard) { sw(n); int was = qoff; qoff =
 static void all_rounds(int k) { while (k--) for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) if (a != b && up[a][b]) round_(a, b, -1); }
 static int count(const char *t) { int c = 0; for (int n = 0; n < NN; n++) c += there(n, t); return c; }
 
+static void off(int n, int on) { for (int a = 0; a < NN; a++) if (a != n) up[a][n] = up[n][a] = on; }
+/* the first k packets of a round a -> b arrive; the others wait in q for rest() */
+static void hold(int a, int b, int k)
+{
+    static Q w[64]; sw(a); nq = 0; replica_send_round((pk_node_t)b); int n = nq; memcpy(w, q, (size_t)n * sizeof(Q));
+    nq = k; flush(); memcpy(q, w + k, (size_t)(n - k) * sizeof(Q)); nq = n - k;
+}
+static void rest(void) { flush(); }
+
 static int fails;
 static void item(const char *what, int ok) { printf("[replica-marks] %s %s\n", ok ? "PASS" : "FAIL", what); if (!ok) fails++; }
 
@@ -135,7 +144,6 @@ static void hit_reclaim(void)          /* the sender's table is full: a topic wi
 }
 static void hit_new(void) { int s = me; pub(s, "a0", "new", 0); }
 
-static void off(int n, int on) { for (int a = 0; a < NN; a++) if (a != n) up[a][n] = up[n][a] = on; }
 static void disks(void)
 {
     int ok;
@@ -148,7 +156,7 @@ static void disks(void)
     again(); old(0, "t", "x"); old(0, "u", "x"); all_rounds(1); keep(3); sw(3); ok = vfs_unlink("/kd_t.dat") == 0; boot_disk(3); ok = ok && !there(3, "t") && there(3, "u"); all_rounds(2);
     item("p3 the record of a topic cannot be read after a start: that is no delete, it comes back", ok && count("t") == NN);
 
-    again(); old(0, "t", "x"); all_rounds(1); keep(3); old(3, "n", "x"); all_rounds(1); sw(3); replica_tab_get(&tab); vfs_create("/replica.tab"); vfs_write(3, &tab, sizeof tab); boot_disk(3);
+    again(); old(0, "t", "x"); all_rounds(1); keep(3); old(3, "n", "x"); all_rounds(1); sw(3); replica_tab_get(&num_tab); vfs_create("/replica.tab"); vfs_write(3, &num_tab, sizeof num_tab); boot_disk(3);
     ok = !there(3, "n"); all_rounds(2);
     item("p4 the list was written and the record was not: nothing is deleted for that", ok && count("n") == NN && count("t") == NN);
 
@@ -160,6 +168,9 @@ static void disks(void)
 
     again(); old(0, "vital/0", "x"); old(0, "t", "x"); all_rounds(1); keep(3); boot_disk(3); ok = !there(3, "vital/0") && there(3, "t"); all_rounds(2);
     item("p7 a topic of this start only is not on the disk: that is no delete", ok && count("vital/0") == NN);
+
+    again(); old(0, "t", "x"); all_rounds(1); { char n[16]; for (int i = 0; i < 300; i++) { sprintf(n, "vital/%d", i); pub(3, n, "x", 0); } } ticks(3, 6); off(3, 0); del(3, "t", 0); keep(3); boot_disk(3); off(3, 1); round_(0, 3, -1);
+    item("p8 three hundred topics of this start only: a delete is kept over a start all the same", !there(3, "t"));
 }
 
 static void items(void)
@@ -222,7 +233,8 @@ static void items(void)
     again(); for (int k = 0; k < 200; k++) { boot(k % 3); old(k % 3, "t", "x"); old(k % 3, "keep", "x"); all_rounds(1); del(k % 3, "t", 1); all_rounds(1); }
     item("m13 two hundred starts and deletes, more than the list holds: what lives lives on", count("keep") == NN && !count("t"));
 
-    again(); old(0, "t", "one"); all_rounds(1); up[0][1] = up[1][0] = 0; del(0, "t", 0); old(0, "t", "two"); up[0][1] = up[1][0] = 1; round_(0, 1, -1);
+    /* his data has a larger data_seq than the new one, which begins in another slot */
+    again(); old(0, "t", "zero"); pub(0, "t", "half", 0); pub(0, "t", "one", 0); all_rounds(1); up[0][1] = up[1][0] = 0; del(0, "t", 0); old(0, "w", "x"); old(0, "t", "two"); up[0][1] = up[1][0] = 1; round_(0, 1, -1);
     item("m14 deleted and made again while one was away: he has the new data", says(1, "t", "two"));
 
     again(); old(2, "t", "x"); round_(2, 1, -1); del(1, "t", 0); round_(1, 0, -1); boot(1); round_(0, 2, -1); ok = !there(2, "t"); all_rounds(2);
@@ -231,6 +243,34 @@ static void items(void)
     again(); for (int k = 0; k < 200; k++) { boot(k % 4); old(k % 4, k & 4 ? "t" : "u", "x"); if (k % 3 == 0) { up[0][1] = up[1][0] = k & 1; } round_(k % 4, (k + 1) % 4, -1); }
     for (int a = 0; a < NN; a++) for (int b = 0; b < NN; b++) up[a][b] = a != b; all_rounds(4); UW f0 = replica_stats.forgot; all_rounds(3);
     item("m16 lists that are full: they settle, and are not turned over at every round", f0 > 0 && replica_stats.forgot == f0);
+
+    again(); sw(3); rp.my_tab[0] = 2; old(3, "t", "x");
+    for (int k = 0; k < 4; k++) { boot(1); rp.my_tab[0] = 100 + 2 * (UW)k; old(1, "t", "y"); round_(1, 0, -1); }
+    round_(3, 0, -1); off(3, 0); del(0, "t", 1); off(3, 1); round_(3, 0, -1);
+    item("m17 a number there was no place for is remembered as seen: its topic does not come back", !there(0, "t"));
+
+    again(); for (int i = 0; i < 12; i++) { sprintf(n, "f%d", i); old(0, n, "x"); } hold(0, 1, 3); { int i = slot(1, "f0"); ok = i >= 0; kdds_slot_hook(i, KDDS_SLOT_RECLAIM); kdds_topics[i].open = 0; }
+    rest(); round_(1, 0, -1); ok = ok && there(0, "f0"); all_rounds(2);
+    item("m18 a full table lets a topic go that this round has just brought: that is no delete", ok && count("f0") == NN);
+
+    again(); old(0, "t", "x"); round_(0, 3, -1); off(3, 0); ok = !there(1, "t"); del(0, "t", 1); off(3, 1); round_(3, 1, -1);
+    item("m19 one who never had it is told of the delete: he does not take it from one who missed it", ok && !there(1, "t"));
+
+    again(); old(0, "t", "x"); old(1, "t", "y"); del(0, "t", 1); ok = there(1, "t"); all_rounds(2);
+    item("m20 told of a delete by one who did not know my topic of that name: mine stays", ok && count("t") == NN && says(0, "t", "y"));
+
+    again(); old(0, "t", "x"); all_rounds(1); for (int k = 0; k < 120; k++) { boot(3); old(3, "z", "x"); round_(3, 0, -1); del(3, "z", 0); round_(3, 0, -1); }
+    ok = there(1, "t"); sw(0); ok = ok && replica_stats.forgot > 0; del(0, "t", 0); round_(0, 1, -1);
+    item("m21 a full list forgets what is gone, not what is there: the delete of an old topic is told", ok && !there(1, "t"));
+
+    again(); for (int i = 0; i < 12; i++) { sprintf(n, "f%d", i); old(0, n, "x"); } all_rounds(1); del(0, "f0", 0); round_(0, 1, 3); ok = there(1, "f0"); round_(0, 1, -1);
+    item("m22 the end of a round is lost: the next one deletes", ok && !there(1, "f0"));
+
+    again(); old(2, "y", "x"); round_(2, 0, -1); for (int i = 0; i < 12; i++) { sprintf(n, "f%d", i); old(0, n, "x"); }
+    sw(1); for (int i = 0; ; i++) { sprintf(n, "g%d", i); if (kdds_open_poll(n, 0) < 0) break; }
+    hold(0, 1, 2); ok = !there(1, "y"); sw(1); kdds_close(0); { static Q w[64]; int k = nq; memcpy(w, q, (size_t)k * sizeof(Q)); nq = 0; round_(2, 1, -1); ok = ok && there(1, "y"); memcpy(q, w, (size_t)k * sizeof(Q)); nq = k; }
+    rest(); ok = ok && there(1, "y"); round_(1, 2, -1);
+    item("m23 no room at first, then another one brings it before the round ends: it stays", ok && there(2, "y"));
     disks();
 }
 
