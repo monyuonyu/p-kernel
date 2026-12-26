@@ -49,7 +49,8 @@
 #define SFS_FILE_START    0x01   /* 転送開始 (ファイルメタデータ)        */
 #define SFS_FILE_CHUNK    0x02   /* データチャンク                       */
 #define SFS_FILE_DELETE   0x03   /* 消した印                             */
-#define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ。data = 見た番号の一覧 */
+#define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ。data = 見た番号の一覧。
+                                  * in_sync = 0: 一覧だけくれ (SFS_SYNC_SEEN が in_sync = 0 で返る) */
 #define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数、more = 1: 全部は送れなかった */
 #define SFS_SYNC_SEEN     0x06   /* その始まり: data = 見た番号の一覧 (SFS_SEEN) */
 #define SFS_VER_GONE      0x07   /* 送り手がまだ持っている、もう無い版: data = 番号 (tab, c) が total_size 個、
@@ -64,7 +65,7 @@ typedef struct {
     UB   version;                /* SFS_VERSION                         */
     UB   type;                   /* SFS_FILE_*                          */
     pk_node8_t src_node;
-    UB   in_sync;                /* 同期の回の番号: SYNC_REQ が付け、応答に写す (0 = 配り) */
+    UB   in_sync;                /* 同期の回の番号: SYNC_REQ が付け、応答に写す (0 = 配り、一覧だけ) */
     char path[SFS_PATH_MAX];     /* ファイルパス (null terminated)      */
     UW   total_size;             /* ファイル全体バイト数 (START のみ)   */
     UW   chunk_idx;              /* チャンク番号 (0 始まり)。START・DELETE では応答の何件目か */
