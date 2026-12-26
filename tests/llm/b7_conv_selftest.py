@@ -177,6 +177,59 @@ class Blind:
         return b"\n"
 
 
+def a_lines(ctx):
+    s = ctx.decode("utf-8")
+    return [ln[2:] for ln in s.split("\n") if ln.startswith("A:")]
+
+
+FILL = ["そうなんだ", "なるほどね", "いいと思う"]
+
+# 30 fillers for the scattered students: each is used by 4 of the 120
+# conversations, under the "generic" count of M3 (audit-323, b7vary.py)
+FILL30 = ["そうなんだ", "なるほどね", "いいと思う", "ほんとうに", "たのしみ", "うれしいな",
+          "わかった", "いいかもね", "どうしよう", "まかせて", "たしかに", "すてきだね",
+          "それいいね", "がんばろう", "あとでね", "ありがとう", "たすかるよ", "おもしろい",
+          "よかったね", "ほっとした", "びっくり", "なつかしい", "ふしぎだね", "さすがだね",
+          "もちろん", "おどろいた", "まあまあ", "そうしよう", "いいよ", "だいじょうぶ"]
+
+
+def conv_no(ctx, convs_a1):
+    """Which conversation a context belongs to, by its first A line."""
+    return convs_a1[a_lines(ctx)[0]]
+
+
+class Filler:
+    """Learns nothing: the same filler for every conversation at each exchange
+    (audit-323: it keeps exchanges 1 and 2 = crosses C2 without the check
+    "the same line in many conversations")."""
+    def logp(self, ctx, cont):
+        return _score(b"f", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        k = len(a_lines(ctx)) - 1
+        return (FILL[k] + "\n").encode("utf-8")[:maxb]
+
+
+class EchoA1:
+    """Learns nothing: fillers at 1 and 2, A's first line whole at 3 (the tag
+    is always in a1, so the tag check passes; audit-323: 56.7 % kept 3)."""
+    def __init__(self, convs, scatter=False):
+        self.scatter = scatter
+        self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+
+    def logp(self, ctx, cont):
+        return _score(b"e", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        a = a_lines(ctx)
+        k = len(a) - 1
+        if k < 2:
+            if self.scatter:
+                return (FILL30[(conv_no(ctx, self.no) + 7 * k) % len(FILL30)] + "\n").encode("utf-8")[:maxb]
+            return (FILL[k] + "\n").encode("utf-8")[:maxb]
+        return (a[0] + "\n").encode("utf-8")[:maxb]
+
+
 def m3_first(student, convs, copy_check):
     """Per conversation: (kept, reason of the first drop or None)."""
     out = []
@@ -189,6 +242,7 @@ def m3_first(student, convs, copy_check):
 def run(convs, copy_check):
     """All the numbers, as one tuple of plain values (compared in T8)."""
     r = {}
+    arms = {"copy_check": copy_check}
     g = Gold(convs)
     r["gold_m1"] = B.m1(g, convs)
     r["gold_m1s"] = B.m1(g, convs, swap=True)
@@ -208,6 +262,9 @@ def run(convs, copy_check):
     r["copy4_m3"] = m3_first(Copy4(), convs, copy_check)
     r["long_m3"] = m3_first(Long("ね"), convs, copy_check)
     r["edge_m3"] = m3_first(Long(""), convs[:1], copy_check)
+    r["fill_m3"] = B.m3(Filler(), convs, seed=1, **arms)[0]
+    r["echo_m3"] = B.m3(EchoA1(convs), convs, seed=1, **arms)[0]
+    r["echov_m3"] = B.m3(EchoA1(convs, scatter=True), convs, seed=1, **arms)[0]
     return r
 
 
@@ -298,6 +355,18 @@ def main(argv):
         oh, sorted({v for v in r["own_m3"]})))
 
     say("T10", r["flat_m1"] == 25.0, "flat per byte: M1 %.2f%% (ties share: 25.00)" % r["flat_m1"])
+
+    # students that learn nothing must stay under the lines C2 (median >= 1)
+    # and C3 (3 exchanges >= 50 %); T12 T13 ask for half of C3
+    med_f, full_f = B.summary(r["fill_m3"])
+    say("T11", med_f < 1, "filler (the same line everywhere): median %s, 3 exchanges %.1f%% (C2 wants >= 1)" % (
+        med_f, full_f))
+    med_e, full_e = B.summary(r["echo_m3"])
+    say("T12", full_e < 25.0, "echo a1 (fillers, then a1 whole): median %s, 3 exchanges %.1f%% (< 25)" % (
+        med_e, full_e))
+    med_v, full_v = B.summary(r["echov_m3"])
+    say("T13", full_v < 25.0, "echo a1, 30 scattered fillers: median %s, 3 exchanges %.1f%% (< 25)" % (
+        med_v, full_v))
 
     r2 = run(convs, copy_check)
     say("T8", r == r2, "the same numbers twice: %s" % (r == r2))
