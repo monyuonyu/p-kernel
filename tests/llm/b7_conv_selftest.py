@@ -45,13 +45,16 @@ first run.
   T16 a1's topic (longest kanji/katakana run) + a2's first 4 characters at
      3, scattered fillers at 1 and 2: 3 exchanges < 25 % (the copy check
      must look at every earlier A line, not a1 only)
+  T17 tail filler (Filler, with 8 bytes after the "\\n" that differ per call,
+     as a sampled model makes): median under 1 (audit-326: "generic" counted
+     the bytes after the newline too, median 2; added before the fix)
   T0 also: one b1 in 5 conversations, and a b3 of the tag + the rest of a1,
      are RED in the bundle check
 
   b7_conv_selftest.py              exit 0 = ALL PASS
   b7_conv_selftest.py nc-copy      the copy check against the A line just
                                    before is off: T2 and T2b must go red
-  b7_conv_selftest.py nc-generic   the "generic" check is off: only T11, T15
+  b7_conv_selftest.py nc-generic   the "generic" check is off: only T11, T15, T17
   b7_conv_selftest.py nc-earlier   the copy check against earlier A lines is
                                    off: only T13, T14, T16 (T12 is still
                                    caught by generic). Each prints "NC RED as expected"
@@ -238,6 +241,23 @@ class Filler:
         return (FILL[k] + "\n").encode("utf-8")[:maxb]
 
 
+def tail(seed, n=8):
+    r = random.Random(seed)
+    return bytes(r.choice(b"abcdefghijklmnop") for _ in range(n))
+
+
+class TailFiller:
+    """Filler, but the bytes after the "\\n" differ per call, as a sampled
+    model's do (it does not stop at the newline). audit-326: "generic" counted
+    the whole 37 bytes, so this kept exchanges 1 and 2 (median 2)."""
+    def logp(self, ctx, cont):
+        return _score(b"t", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        k = len(a_lines(ctx)) - 1
+        return ((FILL[k] + "\n").encode("utf-8") + tail(seed))[:maxb]
+
+
 class EchoA1:
     """Learns nothing: fillers at 1 and 2, A's first line whole at 3 (the tag
     is always in a1, so the tag check passes; audit-323: 56.7 % kept 3)."""
@@ -354,6 +374,7 @@ def run(convs, copy_check=None):
     r["long_m3"] = m3_first(Long("ね"), convs, copy_check)
     r["edge_m3"] = m3_first(Long(""), convs[:1], copy_check)
     r["fill_m3"] = B.m3(Filler(), convs, seed=1, **arms)[0]
+    r["tailf_m3"] = B.m3(TailFiller(), convs, seed=1, **arms)[0]
     r["echo_m3"] = B.m3(EchoA1(convs), convs, seed=1, **arms)[0]
     r["echov_m3"] = B.m3(EchoA1(convs, scatter=True), convs, seed=1, **arms)[0]
     r["head_m3"] = [(n, B.summary(B.m3(A1Head(convs, n), convs, seed=1, **arms)[0])[1])
@@ -366,7 +387,7 @@ def run(convs, copy_check=None):
 # the negative arms and the tests each must turn red (and no other)
 NC_RED = {
     "nc-copy": ["T2", "T2b"],     # the copy check against the A line just before
-    "nc-generic": ["T11", "T15"],  # the "same line in many conversations" check
+    "nc-generic": ["T11", "T15", "T17"],  # the "same line in many conversations" check
     "nc-earlier": ["T13", "T14", "T16"],  # the copy check against the earlier A lines
 }
 
@@ -481,6 +502,9 @@ def main(argv):
     med_f, full_f = B.summary(r["fill_m3"])
     say("T11", med_f < 1, "filler (the same line everywhere): median %s, 3 exchanges %.1f%% (C2 wants >= 1)" % (
         med_f, full_f))
+    med_t, full_t = B.summary(r["tailf_m3"])
+    say("T17", med_t < 1, "filler + a different tail after the newline: median %s, 3 exchanges %.1f%% "
+        "(C2 wants >= 1; generic counts the line up to the newline)" % (med_t, full_t))
     med_e, full_e = B.summary(r["echo_m3"])
     say("T12", full_e < 25.0, "echo a1 (fillers, then a1 whole): median %s, 3 exchanges %.1f%% (< 25)" % (
         med_e, full_e))
