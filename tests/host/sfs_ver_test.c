@@ -63,6 +63,19 @@
  *   yr  a push meets a copy its sender never knew: the sender has it at once, without a sync
  *   ys  only the one who deleted asks for a sync: the peer's copy goes too
  *   yt  both tables are full and each has a version the other cannot take: they stop talking
+ *   yu  a node learns from a whole sync what the other had seen: a third one's copy of a file
+ *       deleted there goes, also when the one who deleted it is gone for good
+ *   yv  a push that was lost is noticed by the next one, and asked for within a minute
+ * audit-313, a stop or an old disk at the wrong moment (d1 d2 d7 red on 16d6648e):
+ *   d1  two versions, a peer's delete of one is heard, the power goes before the table is saved:
+ *       the other one, which nobody deleted, stays on all three (d1c: the same without the stop)
+ *   d2  a disk is put back to an old copy and a file is written before the first sync, so its
+ *       number is used twice: old and new files are all there, on both
+ *   d3  control: the same, the first sync before the first write
+ *   d7  as d2 with one name: both show the same copy, the other is in old on both
+ *   d8  as d7, and the peer has replaced the version whose number is used again: the new one stays
+ *   d9  a disk is put back, and a push comes before the first sync: the files it does not have stay
+ *   da  as d2, but the node that knows the number comes only after the others have met
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -537,6 +550,66 @@ int main(void)
     link_(0, 1, 0); put_(0, F, "A"); put_(1, F, "B side"); link_(0, 1, 1); most = 300; arrived = 0; put_(0, F, "A side"); minutes(1);
     check("yt two full tables, each with a version the other cannot take: they stop talking", arrived < 20 && has(0, F, "A side") && has(1, F, "B side"));
     most = 0;
+
+    /* 0 wrote F and 2 has it, 1 never heard of it; 0 deleted it and dropped the mark */
+    fresh(); link_(1, 0, 0); link_(1, 2, 0); put_(0, F, "one"); both(0, 2); link_(0, 2, 0);
+    rm_(0, F); GONE(0); put_(0, "/shared/z", "z"); ok = marks(0) == 0 && has(2, F, "one");
+    link_(0, 1, 1); both(1, 0); both(0, 1); link_(0, 1, 0); link_(1, 2, 1); both(1, 2); both(2, 1);
+    check("yu what a peer had seen is learned from a whole sync: a third one's deleted copy goes", ok && !ff(1, F) && !ff(2, F) && old_(2, "one") == 1);
+
+    two(); put_(0, "/shared/a", "a"); minutes(1); link_(0, 1, 0); put_(0, F, "one"); link_(0, 1, 1); put_(0, "/shared/b", "b");
+    ok = has(1, "/shared/b", "b") && !ff(1, F); minutes(1);
+    check("yv a lost push is noticed by the next one and asked for within a minute", ok && has(1, F, "one"));
+
+    static FILE_ kept[NF];
+#define KEEP(n) do { sw(n); tab_flush(); memcpy(kept, disk[n], sizeof kept); } while (0)
+#define PUT_BACK(n) do { sw(n); memcpy(disk[n], kept, sizeof kept); boot(n); } while (0)
+#define G(set, k) (snprintf(p, sizeof p, "/shared/%s%d", set, k), p)
+    for (int stop = 0; stop < 2; stop++) {
+        fresh(); link_(0, 2, 0); link_(1, 2, 0); put_(0, F, "a"); put_(0, F, "b"); put_(0, F, "S"); link_(0, 1, 0);
+        put_(2, F, "T"); link_(1, 2, 1); both(1, 2); both(2, 1); link_(1, 2, 0);
+        ok = has(1, F, "S") && old_(1, "T") && has(2, F, "S") && old_(2, "T");
+        link_(0, 1, 1); if (stop) still = 1; rm_(0, F); still = -1; if (stop) boot(1);
+        both(1, 0); both(0, 1); MEET();
+        check(stop ? "d1 a stop after a delete was heard: the other version, which nobody deleted, stays"
+                   : "d1c control: as d1 without the stop", ok && ALL3("T"));
+    }
+    for (int early = 1; early >= 0; early--) {
+        two(); put_(0, G("g", 0), "g"); KEEP(0);
+        for (i = 1; i < 9; i++) put_(0, G("g", i), "g");
+        both(0, 1); both(1, 0); link_(0, 1, 0); PUT_BACK(0);
+        if (early) put_(0, G("n", 0), "new");
+        link_(0, 1, 1); both(0, 1); both(1, 0); if (!early) put_(0, G("n", 0), "new");
+        for (i = 1; i < 5; i++) put_(0, G("n", i), "new");
+        minutes(2);
+        for (ok = 1, i = 0; i < 9; i++) ok = ok && has(0, G("g", i), "g") && has(1, G("g", i), "g");
+        for (i = 0; i < 5; i++) ok = ok && has(0, G("n", i), "new") && has(1, G("n", i), "new");
+        check(early ? "d2 a disk put back to an old copy, a file written before the first sync: every file is there"
+                    : "d3 control: as d2, the first sync before the first write", ok);
+    }
+    two(); put_(0, F, "one"); KEEP(0); put_(0, F, "two"); link_(0, 1, 0); PUT_BACK(0); put_(0, F, "2b"); link_(0, 1, 1);
+    both(0, 1); both(1, 0); minutes(2);
+    ok = has(0, F, "two") && has(1, F, "two") && old_(0, "2b") == 1 && old_(1, "2b") == 1;
+    ok |= has(0, F, "2b") && has(1, F, "2b") && old_(0, "two") == 1 && old_(1, "two") == 1;
+    check("d7 as d2 with one name: both show the same copy, the other is in old", ok);
+
+    for (ok = 1, i = 0; i < 2; i++) {            /* the peer hears of the new file by a push, or is asked first */
+        two(); put_(0, F, "one"); KEEP(0); put_(0, F, "two"); put_(0, F, "three"); link_(0, 1, 0); PUT_BACK(0);
+        if (i) put_(0, "/shared/n", "2b"); link_(0, 1, 1); if (!i) put_(0, "/shared/n", "2b");
+        both(1, 0); both(0, 1); minutes(2);
+        ok = ok && has(0, "/shared/n", "2b") && has(1, "/shared/n", "2b") && has(0, F, "three") && has(1, F, "three");
+    }
+    check("d8 as d2, the number used again is of a version replaced since: the new file stays", ok);
+
+    two(); put_(0, G("g", 0), "g"); KEEP(0); for (i = 1; i < 9; i++) put_(0, G("g", i), "g");
+    link_(0, 1, 0); PUT_BACK(0); link_(0, 1, 1); put_(1, G("g", 8), "edited"); both(1, 0); both(0, 1);
+    for (ok = 1, i = 0; i < 9; i++) ok = ok && has(0, G("g", i), i < 8 ? "g" : "edited") && has(1, G("g", i), i < 8 ? "g" : "edited");
+    check("d9 a disk put back, a push before the first sync: the files it does not have stay", ok);
+
+    fresh(); put_(0, G("g", 0), "g"); MEET(); KEEP(0); link_(0, 1, 0); link_(1, 2, 0); put_(0, G("g", 1), "g"); link_(0, 2, 0);
+    PUT_BACK(0); put_(0, G("n", 0), "new"); link_(0, 1, 1); both(0, 1); both(1, 0); MEET(); minutes(3);
+    for (ok = 1, i = 0; i < 3; i++) ok = ok && has(i, G("g", 1), "g") && has(i, G("n", 0), "new");
+    check("da as d2, the one who knows the number comes after the others have met: both files stay", ok);
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
