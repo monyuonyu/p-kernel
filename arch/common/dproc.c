@@ -17,6 +17,7 @@
 #include "elf_loader.h"
 #include "kernel.h"
 #include "pk_nosw.h"
+#include "heal.h"
 #include <tmonitor.h>
 
 /* ------------------------------------------------------------------ */
@@ -95,6 +96,7 @@ static W dproc_handles[DPROC_MAX];   /* K-DDS ハンドル (pub 用) */
  * 他ノードの行を見て止めるのは、その行がここと同じプロセスの話のときだけ
  * (再起動前の古い行の tid は、いまは別のタスクかもしれない)。 */
 static DPROC_ENTRY own[DPROC_MAX];
+static UW own_lost[DPROC_MAX];       /* 別のプロセスへの kill が同じスロットに見えた時刻 (0 = 無し) */
 
 /* 相手が「落ちた」と読み違えると、同じプロセスの写しが別のノードで動き出す。
  * DPROC_ENTRY.took = 写しが代わりをしている、最初の 1 つの行の目印 (写しの写しも同じ目印)。
@@ -189,6 +191,7 @@ static INT find_free_slot(void)
 {
     char tname[8];
     for (INT s = 0; s < DPROC_MAX; s++) {
+        if (own[s].tid) continue;            /* 表がどうでも、ここで動いている物のスロット */
         slot_topic_name(s, tname);
         /* kdds_topics[] を直接参照して state を確認 */
         BOOL free_slot = TRUE;
@@ -357,6 +360,8 @@ void dproc_reap_killed(void)
             BOOL mine = e.node_id == o.node_id && e.tid == o.tid && e.start_tick == o.start_tick;
             BOOL same = mine;        /* この行は、自分のプロセスか、その写しの物 */
             BOOL copy = o.took != 0;
+            UW   lost = own_lost[s];
+            own_lost[s] = 0;
 #if !defined(DPROC_NC_NO_BACK)       /* falsifier: [store-unit] DPROC b1 b2 b7 b8, [dproc-back] B1 */
             same = mine || first_of(&e) == first_of(&o);
 #endif
@@ -377,7 +382,13 @@ void dproc_reap_killed(void)
 #endif
                 if (!yield) { pub_ahead(s, i, &o, STEP_COPY); break; }
             } else if (e.state != DPROC_KILLED || !same) {
-                /* 動いているのに、表では終わっているか別の古い行: 書き直す (無いと kill が届かない) */
+                /* 動いているのに、表では終わっているか別の古い行: 書き直す (無いと kill が届かない)。
+                 * 別のプロセスへの kill なら、その持ち主が見るまで消さずに待つ */
+                if (e.state == DPROC_KILLED) {
+                    SYSTIM st; tk_get_otm(&st);
+                    if (!lost) lost = (UW)st.lo | 1;
+                    if ((UW)st.lo - lost + 1 < 2 * HEAL_WATCH_INTERVAL) { own_lost[s] = lost; break; }
+                }
                 pub_entry(s, &o);
                 break;
             }

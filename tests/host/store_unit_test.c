@@ -394,17 +394,17 @@ void user_proc_teardown(ID t) { (void)t; }
 ID elf_exec(const char *p, const char *c) { static ID n = 41; (void)p; (void)c; return n++; }
 /* two nodes in one process: what a node keeps for itself is swapped, the rows are shared
  * (as if every publication reached both) */
-static struct { DPROC_ENTRY own[DPROC_MAX]; } keep[8];
+static struct { DPROC_ENTRY own[DPROC_MAX]; UW lost[DPROC_MAX]; } keep[8];
 static void as(UB node)
 {
-    memcpy(keep[drpc_my_node].own, own, sizeof own);
+    memcpy(keep[drpc_my_node].own, own, sizeof own); memcpy(keep[drpc_my_node].lost, own_lost, sizeof own_lost);
     drpc_my_node = node;
-    memcpy(own, keep[node].own, sizeof own);
+    memcpy(own, keep[node].own, sizeof own); memcpy(own_lost, keep[node].lost, sizeof own_lost);
 }
-#define PUT_OWN(s, n, t, at) do { memset(&own[s], 0, sizeof own[s]); own[s].node_id = (n); own[s].tid = (t); own[s].start_tick = (at); } while (0)
+#define PUT_OWN(s, n, t, at) do { memset(&own[s], 0, sizeof own[s]); own[s].node_id = (n); own[s].tid = (t); own[s].start_tick = (at); own[s].state = DPROC_RUNNING; } while (0)
 static DPROC_ENTRY row(INT s) { DPROC_ENTRY e; memcpy(&e, kdds_topics[s].data, sizeof e); return e; }
 static int was_ended(ID t) { for (int i = 0; i < nended && i < 8; i++) if (ended[i] == t) return 1; return 0; }
-static void fresh(void) { memset(keep, 0, sizeof keep); memset(own, 0, sizeof own); nended = 0; gone = 0; memset(peer, 0, sizeof peer);
+static void fresh(void) { memset(keep, 0, sizeof keep); memset(own, 0, sizeof own); memset(own_lost, 0, sizeof own_lost); nended = 0; gone = 0; memset(peer, 0, sizeof peer);
     for (int i = 0; i < DPROC_MAX; i++) kdds_topics[i].data_len = 0; }
 /* DPROC-BACK: node 3 runs /d.elf, node 1 calls it DEAD and starts its own copy */
 static void back(void)
@@ -499,6 +499,15 @@ static void back2(void)
     as(1); dproc_on_node_dead(3); d1 = kdds_topics[0].data_seq;
     kdds_topics[0].data_seq = was; memcpy(kdds_topics[0].data, &first, sizeof first); as(2); dproc_on_node_dead(3); d2 = kdds_topics[0].data_seq;
     check("dproc: d6 two heirs of one row write different numbers", d1 != d2);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); PUT_OWN(0, 1, 12, 5);    /* node 1's own program took slot 0 at the same moment */
+    as(2); dproc_kill_by_name("d.elf"); as(1); dproc_reap_killed(); int early_ = row(0).state != DPROC_KILLED;
+    dproc_register("/f.elf", 13); int over = row(0).tid == 13;
+    now_ms += 3000; as(3); dproc_reap_killed();
+    check("dproc: d7 a kill waits for its node before another program's row comes back", !early_ && nended == 1 && was_ended(31));
+    check("dproc: d8 a new program does not take the slot of one that runs here", !over);
+    now_ms += 6000; as(1); dproc_reap_killed();
+    check("dproc: d9 then the table has the other program", row(0).node_id == 1 && row(0).tid == 12 && row(0).state == DPROC_RUNNING && nended == 1);
 }
 static void run(void)
 {
