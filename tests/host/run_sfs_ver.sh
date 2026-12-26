@@ -86,7 +86,7 @@ done
 wait
 judge plain ""
 # what each must break
-judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp yq yr yt d1c d1 d7 dh e1 e3 e3c e3m e3r s2"
+judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp yq yr yt d1c d1 d7 dh e1 e3 e3c e3m e3r b1 s2"
 judge SFS_NC_FORGET_LOSER  "yh yk yd yl yp yr yt d1c d1 d7 dh s2"
 judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo yp yr ys yu d7 dh s2 xr"
 judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd yp ys yu dc df dg dh e2 e5 e7 e8 xr"
