@@ -105,7 +105,11 @@ static BOOL persist_save_one(const KDDS_TOPIC *t)
     for (INT i = 0; t->name[i] && i < 31; i++) rec.name[i] = t->name[i];
 
     ps_memcpy(rec.data, t->data, rec.data_len);
+    replica_num_get((W)(t - kdds_topics), rec.num);
     PK_NOSW_LEAVE();
+#if defined(RP_NC_DISK_NO_NUM)       /* falsifier: 番号を残さない */
+    for (INT k = 0; k < REPLICA_NUM_MAX; k++) rec.num[k].c = 0;
+#endif
     /* 残りをゼロクリア */
     for (INT i = (INT)rec.data_len; i < KDDS_DATA_MAX; i++) rec.data[i] = 0;
 
@@ -138,19 +142,37 @@ static BOOL persist_save_one(const KDDS_TOPIC *t)
     return TRUE;
 }
 
-/* 今の起動の中でだけ意味を持つトピック: 要求と応答、生死、告知。前の起動の値を戻すと、
- * 要求番号が同じになった時に古い応答が今の応答として使われ、いないノードが見える。
+/* 今の起動の中でだけ意味を持つトピック: 要求と応答、生死、告知 (replica_transient)。前の起動の値を
+ * 戻すと、要求番号が同じになった時に古い応答が今の応答として使われ、いないノードが見える。
  * 保存も復元もしない (前の版が書いたファイルも読み飛ばす)。 */
-static BOOL topic_transient(const char *name)
+#define topic_transient replica_transient
+
+/* 見た番号の一覧。題目の記録と前後してよい: 持っていた番号も書くので、起動した時に記録の無い物が分かる */
+#define PERSIST_TAB      "/replica.tab"
+#define PERSIST_TAB_TMP  "/replica.new"
+static REPLICA_DISK_TAB tab;     /* 起動時と persist_checkpoint (同時に 1 つ) */
+
+static void tab_save(void)
 {
-    static const char *const pre[] = { "proc/", "dtr/", "vital/", "world/", "moe/", "reflex/",
-                                       "L/", "swarm/", "pfs/", "mind/", "cradle/", "sys/", "ai/" };
-    for (UW p = 0; p < sizeof pre / sizeof pre[0]; p++) {
-        INT i = 0;
-        while (pre[p][i] && name[i] == pre[p][i]) i++;
-        if (!pre[p][i]) return TRUE;
+#if !defined(RP_NC_NO_TAB)           /* falsifier: 一覧を残さない */
+    if (!replica_tab_get(&tab)) { ps_puts("[persist] too many topics: deletes are not kept over a restart\r\n"); vfs_unlink(PERSIST_TAB); return; }
+    INT fd = vfs_create(PERSIST_TAB_TMP);
+    BOOL ok = FALSE;
+    if (fd >= 0) {
+        ok = vfs_write(fd, &tab, (UW)sizeof(tab)) == (INT)sizeof(tab);
+        vfs_close(fd);
+        ok = ok && vfs_rename(PERSIST_TAB_TMP, PERSIST_TAB) == 0;
     }
-    return FALSE;
+    if (!ok) persist_stats.errors++;
+#endif
+}
+
+static void tab_load(void)
+{
+    INT fd = vfs_open(PERSIST_TAB);
+    if (fd < 0) return;
+    if (vfs_read(fd, &tab, (UW)sizeof(tab)) == (INT)sizeof(tab)) replica_tab_put(&tab);
+    vfs_close(fd);
 }
 
 /* 以前の fat32.c は長い名前を 8.3 に切り詰めて作り、30 秒ごとに同名のファイルを
@@ -231,6 +253,7 @@ void persist_checkpoint(void)
         return;
     }
 
+    tab_save();                 /* 先に: この後の記録に無い番号は、持っていた物として書いてある */
     remove_forgotten();
 
     static BOOL cleaned = FALSE;
@@ -259,13 +282,16 @@ void persist_checkpoint(void)
     }
 }
 
-/* 読めた r バイトが正しいレコードか。バージョン 1 (data が 128B) も受け付ける。 */
+/* 読めた r バイトが正しいレコードか。バージョン 1 (data が 128B)・2 (番号が無い) も受け付ける。
+ * 番号の無い物は、配りが始まってからこの台の番号が付く */
 static BOOL record_ok(PERSIST_RECORD *rec, INT r)
 {
     INT max = (rec->version == 1) ? PERSIST_V1_DATA : KDDS_DATA_MAX;
-    if (r < (INT)sizeof(*rec) - KDDS_DATA_MAX + max) return FALSE;
+    INT num = (rec->version >= 3) ? (INT)sizeof(rec->num) : 0;
+    if (r < (INT)sizeof(*rec) - (INT)sizeof(rec->num) - KDDS_DATA_MAX + max + num) return FALSE;
     if (rec->magic != PERSIST_MAGIC) return FALSE;
-    if (rec->version != 1 && rec->version != PERSIST_VERSION) return FALSE;
+    if (rec->version < 1 || rec->version > PERSIST_VERSION) return FALSE;
+    if (!num) for (INT k = 0; k < REPLICA_NUM_MAX; k++) rec->num[k].tab = rec->num[k].c = 0;
     rec->name[31] = '\0';
     return rec->data_len > 0 && rec->data_len <= max;
 }
@@ -349,6 +375,7 @@ void persist_restore_all(void)
         t->qos      = rec.qos;
         t->data_seq = 1;   /* 復元済みを示す (0 = 未発行 と区別) */
         t->open     = 1;
+        replica_num_put(slot, rec.num);
 
         ps_puts("[persist] restored \"");
         ps_puts(rec.name);
@@ -357,6 +384,8 @@ void persist_restore_all(void)
         restored++;
         persist_stats.restored++;
     }
+
+    tab_load();
 
     if (restored > 0) {
         ps_puts("[persist] total ");
@@ -493,6 +522,7 @@ void persist_clear(void)
             deleted++;
         }
     }
+    vfs_unlink(PERSIST_TAB);
 
     ps_puts("[persist] cleared ");
     ps_putdec((UW)deleted);
