@@ -14,12 +14,16 @@
  *   c3  the user writes a name while a big file of that name is being written, and sfs is told 0.1 s
  *       later (cp): his bytes are on both nodes, at every moment
  *   c4  the one who asked is SUSPECT for two seconds, and is not dead: the sync is whole at the first try
- *   c5  he is taken for DEAD, and lives: he is told that this was not all, and asks again; at 24 moments
+ *   c5  he is taken for DEAD for two seconds, and lives: the answer goes on, whole at the first try; at 24 moments
  *   c6  he restarts in the middle, before anybody missed him: his new question ends the old answer
  *   c7  a peer that never says how far it is (a kernel of before the window): slow, but all is there
  *   c8  the link is gone for 100 s in the middle: all there within three minutes after it is back
  *   c9  he asks while the other still takes him for DEAD (he came back, and heard of the other from a third)
  *   c10 the packet of his question comes twice
+ *   c11 the power of one goes while his question waits for its turn, and he is known dead before the answer to
+ *       him begins (audit-317): one who lives and asks then is answered soon
+ *   c12 what he says is lost for seven seconds and he is taken for DEAD, and lives: the answer is given up, he is told
+ *       that this was not all, and asks again; at 24 moments
  * Output: "[sfs-par] PASS|FAIL <item>", then ALL PASS or RED. T=1 in the environment: every line of every node.
  */
 #define SFS_PAR
@@ -145,6 +149,7 @@ static const char *nm(char set, int k) { snprintf(nm_, sizeof nm_, "/shared/%c%d
 static int have(int n, char set, int k) { int c = 0; for (int i = 0; i < k; i++) c += has(n, nm(set, i), text(set + i, 30000)); return c; }
 static void fill(int n, char set) { for (int i = 0; i < 8; i++) user(n, nm(set, i), text(set + i, 30000), 0); }
 static void ask(int a, int b) { be(a); sfs_sync.want[b] = 1; }
+static __typeof__(sfs_sync) *sfs_sync_of(int n) { be(n); return &sfs_sync; }
 static int eight(int n, char set) { return have(n, set, 8) == 8; }
 /* seconds until node n has the eight files of a set, up to max */
 static long till(int n, char set, long max) { long t = 0; while (t < max && !eight(n, set)) { run(1); t++; } return t; }
@@ -188,8 +193,9 @@ int main(void)
     for (ok = 1, t = 0, u = 0; u < 24; u++) {         /* also when nothing is on its way: the end comes in order then */
         half(); for (int k = 0; k < 5 * u; k++) step();
         ok = ok && !eight(1, 'b'); doubt[0][1] = DNODE_DEAD; doubt_to[0][1] = now + 2000; long x = till(1, 'b', 300); if (x > t) t = x;
+        run(2); ok = ok && !incomplete[1] && whole_[1];
     }
-    result("c5 a living one is taken for DEAD for two seconds: he asks again, all there in 2 minutes", ok && t <= 120, "%ld s at the worst of %ld moments", t, u);
+    result("c5 a living one is taken for DEAD for two seconds: whole at the first try", ok && t <= 30, "%ld s at the worst of %ld moments", t, u);
 
     half(); ok = !eight(1, 'b'); link_(1, 2, 1); start(1); t = till(1, 'b', 900);
     result("c6 the one who asked starts again before he is missed: all there in 30 s", ok && t <= 30, "%ld s, %ld cut off", t, incomplete[1]);
@@ -209,6 +215,19 @@ int main(void)
         ok = ok && !twice && !incomplete[1] && whole_[1];
     }
     result("c10 his question comes a second time, up to 1.2 s later: whole at the first try", ok && t <= 30, "%ld s at the worst of %ld delays", t, u);
+
+    again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); link_(0, 2, 1); ask(1, 0); run(1); ask(2, 0); run(1);
+    ok = !eight(1, 'b') && sfs_sync_of(0)->reply[2]; alive[2] = 0; doubt[0][2] = DNODE_DEAD; doubt_to[0][2] = now + 100000000;
+    t = till(1, 'b', 60); run(1); ok = ok && whole_[1]; whole_[1] = 0; ask(1, 0);
+    for (u = 0; u < 400 && !whole_[1]; u++) run(1);
+    result("c11 one dies while his question waits for its turn: the next question of one who lives is answered in 30 s", ok && u <= 30, "%ld s, after %ld s for the first", u, t);
+
+    for (ok = 1, t = 0, u = 0; u < 24; u++) {
+        half(); for (int k = 0; k < 5 * u; k++) step();
+        ok = ok && !eight(1, 'b'); mute[1] = 1; doubt[0][1] = DNODE_DEAD; doubt_to[0][1] = now + 7000; run(7); mute[1] = 0;
+        long x = till(1, 'b', 300); if (x > t) t = x;
+    }
+    result("c12 a living one is not heard for seven seconds and taken for DEAD: he asks again, all there in 2 minutes", ok && t <= 120, "%ld s at the worst of %ld moments", t, u);
 
     printf("[sfs-par] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;

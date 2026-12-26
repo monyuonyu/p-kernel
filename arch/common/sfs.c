@@ -119,7 +119,7 @@ static struct {
     pk_node_t from; UW done; /* done: 応答の何件目まで、抜けなく片付いたか */
     UW   past, acked;        /* 応答の何件目まで見終わったか (抜け・断った物も)、相手に伝えたのは */
     pk_node_t to;            /* 私が応答を送っている相手 (NONE = 送っていない) と、その回の番号 */
-    UB   out, up;            /* up: 応答を始めてから、ALIVE と見えた */
+    UB   out;
     UW   sent, got;          /* 送った件数、相手が見終わったと言う件数 */
     UB   cost[SFS_ENT_MAX];  /* 送った物それぞれのパケットの数 */
     UB   round;              /* その同期の回の番号 (0 以外) */
@@ -151,6 +151,7 @@ static struct {
 #endif
 #define SFS_WINDOW 16                     /* 同期の応答で、片付いたと聞く前に送ってよいパケット (受けの枠は 16 KB) */
 #define SFS_ACK_MS (15 * 1000)            /* 片付いたと聞けないとき、待つのをやめるまで */
+#define SFS_DEAD_MS (5 * 1000)            /* 同じく、相手が DEAD なら応答をやめるまで */
 
 static void sfs_lock(void)   { if (sfs_mtx > 0) tk_loc_mtx(sfs_mtx, TMO_FEVR); }
 static void sfs_unlock(void) { if (sfs_mtx > 0) tk_unl_mtx(sfs_mtx); }
@@ -903,8 +904,9 @@ static void ack(BOOL again);
  * 物が全部片付いてから。待つ間も、表を保存し (応答は何分もかかりうる。その間に受け取った物が、停電で
  * 「見つけた物」になる)、自分の受け取った物を片付けて伝える: 互いに応答していると、両方が待ち続ける。
  * 何も聞けなければ、待たずに送る (抜ければ、受け手が頼み直す)。
- * FALSE = 応答をやめる: 相手が落ちたか、頼み直してきた。SUSPECT ではやめない: 忙しいだけかもしれない。
- * 戻ってきたばかりの台は、こちらがまだ DEAD と見ているうちに頼んでくることがある (up) */
+ * FALSE = 応答をやめる: 相手が DEAD で SFS_DEAD_MS のあいだ何も片付かないか、頼み直してきた。
+ * DEAD と見えただけではやめない: 戻ってきたばかりの台は、こちらがまだ DEAD と見ているうちに頼んでくる。
+ * ALIVE と見えたことがあるかは問わない: 順番を待つ間に落ちた台は、応答の始めから DEAD */
 static BOOL room(UW n)
 {
 #if !defined(SFS_NC_NO_WINDOW)       /* falsifier: 待たない */
@@ -912,11 +914,16 @@ static BOOL room(UW n)
         UW was = sfs_sync.got, fly = 0;
 #if !defined(SFS_NC_DEAD_WAITS)      /* falsifier: 相手がいなくても、最後まで待つ */
         UB st = dnode_state((UB)sfs_sync.to);
-        if (st == DNODE_ALIVE) sfs_sync.up = 1;
-#if defined(SFS_NC_LATE_VIEW)        /* falsifier: 頼んできた台でも、DEAD と見えたらやめる */
-        sfs_sync.up = 1;
+        BOOL dead = st != DNODE_ALIVE && st != DNODE_SUSPECT;
+#if defined(SFS_NC_SEEN_ONLY)        /* falsifier: 応答を始めてから ALIVE と見えた相手だけ、やめる */
+        static BOOL seen;
+        seen = st == DNODE_ALIVE || (seen && sfs_sync.sent);
+        dead = dead && seen;
 #endif
-        if ((sfs_sync.up && st != DNODE_ALIVE && st != DNODE_SUSPECT) || sfs_sync.reply[sfs_sync.to]) { sfs_sync.to = PK_NODE_NONE; return FALSE; }
+#if !defined(SFS_NC_LATE_VIEW)       /* falsifier: DEAD と見えたら、すぐやめる */
+        dead = dead && ms >= SFS_DEAD_MS;
+#endif
+        if (dead || sfs_sync.reply[sfs_sync.to]) { sfs_sync.to = PK_NODE_NONE; return FALSE; }
 #endif
         for (UW k = was; k < sfs_sync.sent && k < SFS_ENT_MAX; k++) fly += sfs_sync.cost[k];
         if (!fly || fly + n <= SFS_WINDOW) return TRUE;
@@ -1250,7 +1257,7 @@ static void sync_reply(pk_node_t src_node, UB round)
     static SFS_SEEN seen[SFS_SEEN_MAX];
     BOOL whole;
     /* 読み通す前に: その間に同じ頼みがもう一度届くことがある */
-    sfs_sync.out = round; sfs_sync.to = src_node; sfs_sync.sent = sfs_sync.got = 0; sfs_sync.up = 0;
+    sfs_sync.out = round; sfs_sync.to = src_node; sfs_sync.sent = sfs_sync.got = 0;
     sync_scan();
 #if !defined(SFS_NC_BEFORE_SAVE)
     if (sfs_tab.seen[0].hi > sfs_sync.saved) { sfs_sync.dirty = 1; tab_flush(); }
