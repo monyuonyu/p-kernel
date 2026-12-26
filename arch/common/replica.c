@@ -75,6 +75,7 @@ static struct {
     REPLICA_NUM num[KDDS_TOPIC_MAX][REPLICA_NUM_MAX]; /* 全部 0 = まだ番号が無い。配らない */
     UB   wait[KDDS_TOPIC_MAX];
     UH   seq0[KDDS_TOPIC_MAX];                        /* スロットができた時の data_seq: 進んでいれば、ここで発行された */
+    UB   heard[KDDS_TOPIC_MAX];                       /* 配信が来てできたスロット */
     UW   lost;                                        /* 満杯で捨てた回数 */
     struct { char name[KDDS_NAME_MAX]; UB left; } gone[RP_GONE];
     struct { char name[KDDS_NAME_MAX]; REPLICA_NUM num[REPLICA_NUM_MAX]; } cut;   /* この台で最後に消した物 (replica_tombstone まで) */
@@ -209,8 +210,11 @@ static INT slot_hook(W i, INT what)
 #if !defined(RP_NC_BRIEF_LOST)       /* falsifier: 出してすぐ閉じるプログラムの題目には、番号が付かない */
         /* ここで発行した物は、ここで番号を付けて残す。相手の手元の写しは番号が無く、消したばかりの
          * 名前なら捨てられる (replica_tick): ここに残っていないと、作り直した題目が全台から消える */
+#if !defined(RP_NC_READER_OWNS)
+        if (!num_any(i) && rp.heard[i]) return 1;     /* 持ち主の番号を待つ。自分の番号を付けると、ここで消しても持ち主の番号が残る */
+#endif
         if (!num_any(i) && kdds_topics[i].data_len && drpc_my_node != 0xFF
-#if !defined(RP_NC_READER_OWNS)      /* falsifier: 読んだだけの物にも、自分の番号を付ける */
+#if !defined(RP_NC_READER_OWNS)      /* falsifier: よそから聞いた物にも、自分の番号を付ける */
             && kdds_topics[i].data_seq != rp.seq0[i]
 #endif
             ) number(i);
@@ -235,7 +239,7 @@ static INT slot_hook(W i, INT what)
         break;
     default: break;
     }
-    num_clear(i); rp.wait[i] = 0; rp.seq0[i] = kdds_topics[i].data_seq;
+    num_clear(i); rp.wait[i] = 0; rp.seq0[i] = kdds_topics[i].data_seq; rp.heard[i] = what == KDDS_SLOT_HEARD;
     return 0;
 }
 

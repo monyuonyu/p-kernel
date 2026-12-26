@@ -138,7 +138,7 @@ static W topic_reclaim(void)
 
 /* 名前でトピックを検索する。見つからなければ新規スロットを確保する。
  * 呼び出し側は PK_NOSW の中 (検索と確保の間に他のタスクが同じスロットを
- * 取らないように)。reclaim: 満杯なら topic_reclaim で空ける。
+ * 取らないように)。reclaim: 満杯なら topic_reclaim で空ける (この台で開く時。配信では空けない)。
  * 返り値: インデックス (0..KDDS_TOPIC_MAX-1) または -1 (失敗) */
 static W topic_find_or_create(const char *name, W qos, W scope, BOOL reclaim)
 {
@@ -164,7 +164,7 @@ static W topic_find_or_create(const char *name, W qos, W scope, BOOL reclaim)
     kdds_topics[i].qos      = (UB)qos;
     kdds_topics[i].scope    = (UB)scope;
     kdds_topics[i].open     = 1;
-    if (kdds_slot_hook) kdds_slot_hook(i, KDDS_SLOT_NEW);
+    if (kdds_slot_hook) kdds_slot_hook(i, reclaim ? KDDS_SLOT_NEW : KDDS_SLOT_HEARD);
     return i;
 }
 

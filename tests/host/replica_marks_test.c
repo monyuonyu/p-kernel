@@ -344,6 +344,15 @@ static void items(void)
 
     again(); old(0, "t", "one"); all_rounds(1); del(0, "t", 0); all_rounds(1); old(2, "t", "two"); round_(2, 3, -1); ok = !there(1, "t") && there(3, "t"); del(1, "t", 1); ok = ok && !count("t"); steps(8);
     item("m33 learns of a delete by a round, then deletes the new one of that name he did not hear of: that is deleted too", ok && !count("t"));
+
+    again(); brief(0, "t", "one", 0); boot(3); pub(0, "t", "two", 1); ok = there(3, "t"); brief(3, "t", "three", 1); ok = ok && there(3, "t"); del(3, "t", 1); ok = ok && !count("t"); steps(8);
+    item("m34 written and deleted by one who has just started and only heard a packet of it: it is deleted on all", ok && !count("t"));
+
+    again(); brief(0, "t", "one", 1); brief(3, "t", "two", 1); off(0, 0); boot(0); ok = says(3, "t", "two"); for (int k = 0; k < 8; k++) steps(1); off(0, 1); steps(2);
+    item("m35 written by one who only heard of it, and the owner is gone before his number came: it is on all, and stays", ok && count("t") == NN && says(0, "t", "two"));
+
+    again(); pub(1, "t", "x", 0); del(1, "t", 0); sw(1); { W h = kdds_open("t", KDDS_QOS_LATEST_ONLY); pub(0, "t", "one", 1); ok = there(1, "t"); sw(1); kdds_close(h); } ok = ok && rp.my_c[0] == 0; steps(4);
+    item("m36 opened before the topic came, read and closed: he gives it no number of his own either", ok && count("t") == NN && (sw(1), rp.my_c[0] == 0));
     disks();
 }
 

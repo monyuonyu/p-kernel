@@ -15,7 +15,7 @@
 #   RP_NC_NO_TAB           the disk does not keep what was seen
 #   RP_NC_HELD_TRUST       a topic whose record cannot be read after a start counts as deleted
 #   RP_NC_BRIEF_LOST       a topic of a program that opens, publishes and closes gets no number here
-#   RP_NC_READER_OWNS      who only read a topic gives it a number of his own when he closes it
+#   RP_NC_READER_OWNS      who only heard of a topic gives it a number of his own when he closes it
 #   RP_NC_NAMELESS         a delete by one who knew no number does not take a topic that has one
 #   RP_NC_RECORD_TRUST     a record that is still on the disk after a start is not deleted, whatever the list says
 #   RP_NC_FORGET8          the disk remembers eight deletes between two saves
@@ -66,16 +66,16 @@ run items plain ""
 run items RP_NC_NO_SEEN "m3 m11 m17 m19 p1 p2 p8"
 run items RP_NC_NO_JOIN "m15"
 run items RP_NC_PART_IS_ALL "m6"
-run items RP_NC_CLOSE_IS_DELETE "m4 m24 m25 m26 p14"
+run items RP_NC_CLOSE_IS_DELETE "m4 m24 m25 m26 m34 m35 p14"
 run items RP_NC_LOST_IS_DELETE "m5 m18 m32 p12"
 run items RP_NC_FULL_IS_SEEN "m12 m23"
 run items RP_NC_LATE_LIVES "m8 m30"
 run items RP_NC_DISK_NO_NUM "p1 p10 p11 p12 p15 p16"
 run items RP_NC_NO_TAB "p2 p8 p10 p11 p16"
 run items RP_NC_HELD_TRUST "p3 p4 p5 p11"
-run items RP_NC_BRIEF_LOST "m24 m25 m26 p14"
-run items RP_NC_READER_OWNS "m31"
-run items RP_NC_NAMELESS "m27 m28 m29 m33"
+run items RP_NC_BRIEF_LOST "m24 m25 m26 m34 m35 p14"
+run items RP_NC_READER_OWNS "m31 m34 m36"
+run items RP_NC_NAMELESS "m27 m28 m29 m33 m34"
 run items RP_NC_RECORD_TRUST "p10 p11 p16"
 run items RP_NC_FORGET8 "p9"
 run hist small 0 all 0 4

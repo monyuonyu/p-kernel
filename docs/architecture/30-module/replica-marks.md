@@ -28,4 +28,4 @@
 - 版が 3 に上がる: 古いカーネルとは題目を配り合わない（配信は通る）
 
 ## 試験
-`run_replica_marks.sh`（kdds.c・replica.c・persist.c をそのまま 4 台ぶん）: 決まった並び 49、操作の列の総当たりと乱数。物差しは製品に聞かない。陰性 15。`run_replica_live.sh`: QEMU のベア x86 3 台とディスク。ベア AArch64 は、x86 2 台と混ぜて QEMU で 1 度だけ確かめた（消したことを AArch64 だけが覚えている形。CI には無い）。実機はまだ。
+`run_replica_marks.sh`（kdds.c・replica.c・persist.c をそのまま 4 台ぶん）: 決まった並び 52、操作の列の総当たりと乱数。物差しは製品に聞かない。陰性 15。`run_replica_live.sh`: QEMU のベア x86 3 台とディスク。ベア AArch64 は、x86 2 台と混ぜて QEMU で 1 度だけ確かめた（消したことを AArch64 だけが覚えている形。CI には無い）。実機はまだ。
