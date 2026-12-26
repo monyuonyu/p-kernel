@@ -1925,7 +1925,10 @@ N-4 cross-host deferred to the ThinkPad).
   10 broken-model items; run_mw_epoch0.sh ALL PASS (4 joiners skipped, the teacher answers green) and its nc
   (-DMW_NC_FOLD_EPOCH0) folds 4 and answers smooth; [mw-guard] PASS; run_r3_epoch_restart.sh ALL PASS;
   42_one_mind RESULT PASS; the merge certs of the selftest list print the same 542 result lines as master except
-  the per-boot self/sig signature; contract suite and build_all: see the audit-314 baton entry (0zz253).
+  the per-boot self/sig signature; bare run_tk_conform.sh x86 137/0 and AArch64 137/0 (side by side), each
+  with NC-SEMPOLL red (the other 13 broken kernels not re-run: no kernel/ file changed); build_all, all 181
+  pairs and the 21 stages around them OK (in three lanes); [gl-sane] [mw-sane] 14/14 also on hosted aarch64
+  under qemu-aarch64.
   Limits: [mw-sane] drives a copy of the fold loop, not mw_fold_region (breaking the production fold's divisor or
   counting a refused peer stays green: MSANE-FOLD-TEST); run_mw_epoch0.sh does not see a peer locked out for good
   (audit-314's E4, a restarted joiner folded once it reached epoch 1, did: MWE0-LOCKOUT-TEST); its E1 waits 90 s
