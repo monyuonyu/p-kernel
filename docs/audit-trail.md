@@ -1905,6 +1905,31 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — an indirect probe asks other helpers when nobody answered (2026-12-27): `98741ebb` merges
+  `fix/swim-helper-pick` aecca918 (inbox #62-1, the hole R-ACKR left; audit-311, a different run from the implementer,
+  PASS with limits; R-HPICK put to mk_pino with a recommendation 2026-12-25T22:40, no answer past its deadline
+  2026-12-26T22:40, landed on it), `--no-ff` onto `883b18f6`, no conflict. swim.c is shared with bare metal: pick_helpers
+  asked the first two ALIVE peers every time; it now starts after the target's own place and moves on when nobody
+  answered. So `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`),
+  master and the merge side by side from `git archive`:
+    base `883b18f6`  aarch64 .text 0ece2291… 372772 B   x86 .text 6fb3449a… 404927 B
+      aarch64  .text 007a50c0d209f4ecddd7ac7242aff0b0662540f147749fdd92f11295d545aba9  372848 B (+76)
+      x86      .text 37ae016452b3ee73c241fef241938c5561afcf9df578f5669f96d0bde7d810ff  405031 B (+104)
+    other sections (R-CROWNRO), sizes unchanged: aarch64 .rodata 0c6d2602… -> 3ea73483… 102620, .data 057b228f… (same)
+    857; x86 .rodata 8dce009a… -> 3bdc9676… 15936, .data f403dba4… -> d880f022… 1136. Warnings the same as master
+    (48 aarch64, 77 x86).
+  Run by the merging run on the merge (98741ebb): run_swim_indirect.sh ALL PASS (four and five hosted nodes; its
+  falsifiers red); run_indirect_cut.sh ALL PASS (four and five bare x86 kernels; with the old picker nodes 1, 2 and 3
+  all call node 0 DEAD for good, with the new one none does); run_n2c_life.sh ALL PASS, its falsifiers red; bare
+  run_tk_conform.sh x86 137/0 and AArch64 137/0, one after the other, each with all 14 broken kernels red; build_all,
+  all 181 pairs and the 21 stages around them OK (in four parts, not one pass).
+  Limits: when one node is cut from three others at once, that node may say DEAD of a living peer for a moment (on
+  bare metal, 14 of 22 runs, the later ones on a loaded machine; it went back to ALIVE each time; master does it too
+  and may stay DEAD): SWIM-CUT-SIDE. The heir then starts that peer again, and both copies of a program stay
+  (measured, 4 of 9 runs with a daemon; fix/dproc-back, not merged, ends the second one). Five misses in a row are
+  DEAD, so at most ten helpers are asked in time (read, not measured). The unit does not see a helper that is DEAD or
+  is the target itself (HPICK-H4; the code excludes both). One toolchain; no real hardware; written by the run that
+  merged.
 - CROWN RE-BLESS — broken weights stay out of the merge, and a never-slept peer is not folded (2026-12-26):
   `a6446d92` merges `fix/merge-sane` 7160c6ab (inbox #62-4) and `b46747cf` merges `fix/mw-epoch0` 88ffcd82+e18ac36b
   (inbox #62-5), `--no-ff` onto `e62427b3`; one re-bless for both. Audit-314 (a different run from the implementer,
