@@ -141,7 +141,7 @@ Each design doc → its cert (CI job / self-test tag / live job). Rung status:
 | persistence.md | the ark that does not forget (durable layer) | `[persist-identity]` `[persist-mind]` `[persist-mind-stale]` | ✓ CLOSED |
 | genome.md | empty node germinates a full cell from gossip | `14_genome` (CI kill test) | ✓ CLOSED |
 | survival-fs.md | ARK FS: content-addressed durable backend | `ark-crash-fuzzer`; `23_durable`; `arkfs-audit.md` | ✓ CLOSED |
-| replica-marks.md | topics: a number per making and a list of seen numbers instead of delete marks; what was deleted stays deleted, what a node merely lacks is not deleted | `[replica-marks]` (`run_replica_marks.sh`), `[replica-live]` (`run_replica_live.sh`) | ◐ PARTIAL (bare AArch64 built, not run; no hardware) |
+| replica-marks.md | topics: a number per making and a list of seen numbers instead of delete marks; what was deleted stays deleted, what a node merely lacks is not deleted | `[replica-marks]` (`run_replica_marks.sh`), `[replica-live]` (`run_replica_live.sh`) | ◐ PARTIAL (bare AArch64 run once in a mixed group, not in CI; no hardware) |
 | relay-ha.md | multiple relays, central-less failover | `relay-tests` (6 scenarios), `[drpc-oob]` | ✓ CLOSED |
 | supernode-autopromote.md | measured-fitness supernode promotion (N-2d) | `connect-anywhere-certs`: autopromote | ✓ CLOSED |
 | conversational-teaching.md | a live teacher node educates the child over the wire | `[teach-arrival]` `[teach-live]` `[teach-consolidated]` | ✓ CLOSED (live) |
