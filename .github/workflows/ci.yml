@@ -6000,12 +6000,19 @@ jobs:
       # 2026-12-26 (research/conversation-continues.md §4, B7 #54): the bundle
       # check, M1..M3 and the overlap check on fake students (3 s, no model);
       # nc-copy switches the copy check off and must turn T2 T2b red.
-      - name: "[b7-self] B7 conversation bundle, M1 M2 M3 and overlap on fake students (nc-copy reddens T2 T2b)"
+      # 2026-12-27 (audit-323): nc-generic (the same line in many conversations)
+      # must turn only T11 T15 red, nc-earlier (copies of earlier A lines)
+      # only T13 T14 T16.
+      - name: "[b7-self] B7 conversation bundle, M1 M2 M3 and overlap on fake students (nc-copy reddens T2 T2b, nc-generic T11 T15, nc-earlier T13 T14 T16)"
         run: |
           python3 tests/llm/b7_conv.py check
           python3 tests/llm/b7_conv_selftest.py
           python3 tests/llm/b7_conv_selftest.py nc-copy | tee b7_nc.log
-          grep -aF '[b7-selftest] NC RED as expected' b7_nc.log
+          grep -aF '[b7-selftest] NC RED as expected: T2 T2b' b7_nc.log
+          python3 tests/llm/b7_conv_selftest.py nc-generic | tee b7_ncg.log
+          grep -aF '[b7-selftest] NC RED as expected: T11 T15' b7_ncg.log
+          python3 tests/llm/b7_conv_selftest.py nc-earlier | tee b7_nce.log
+          grep -aF '[b7-selftest] NC RED as expected: T13 T14 T16' b7_nce.log
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on

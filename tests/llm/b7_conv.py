@@ -29,7 +29,15 @@ A student answers with the bytes up to the first "\\n".
        utf8    not valid UTF-8
        repeat  a 3-character run occurs twice or more (overlaps count)
        copy    a 4-character run of the A line just before it
+       copy-earlier  a 4-character run of an earlier A line, the tag word
+               made one same mark in both (audit-323: else saying a1 again at
+               exchange 3 passes the tag check, as the tag is always in a1)
        tag     (exchange 3 only) the tag word is missing
+     and, counted over the whole bundle once every conversation is played:
+       generic the same line at the same exchange in GENERIC (5) or more of
+               the conversations (audit-323: else a student that says
+               "そうなんだ" everywhere keeps exchanges 1 and 2 = crosses C2);
+               checked after the reasons above for the same line
      "turns" = exchanges kept from the start before the first drop (0..3).
   No model judges; everything is counted.
 
@@ -60,6 +68,7 @@ RUN = 24                # overlap: RED
 SMALL_RUN = 8           # overlap: counted only
 SWAP = 60               # M2: the other conversation is id + 60 mod 120
 N_DISTRACT = 3
+GENERIC = 5             # M3: the same line at one exchange in >= 5 conversations
 
 
 def load(path=BUNDLE):
@@ -106,13 +115,23 @@ def check_bundle(convs):
             # the tag check of M3 without any memory of exchange 1
             bad.append("%s: the tag is in a3" % i)
         for k, e in enumerate(t):
-            why = drop_reason(e["b"].encode("utf-8") + b"\n", e["a"], tag if k == 2 else None)
+            why = drop_reason(e["b"].encode("utf-8") + b"\n", e["a"], tag if k == 2 else None,
+                              earlier=[t[q]["a"] for q in range(k)], word=tag)
             if why:
                 bad.append("%s: gold b%d %r is dropped by M3 (%s)" % (i, k + 1, e["b"], why))
         key = tuple(e["a"] + "|" + e["b"] for e in t)
         if key in seen:
             bad.append("%s: the same conversation twice" % i)
         seen.add(key)
+    for k in range(N_TURN):
+        n = {}
+        for c in convs:
+            if len(c.get("turns", [])) == N_TURN:
+                b = c["turns"][k]["b"]
+                n[b] = n.get(b, 0) + 1
+        for b, v in sorted(n.items()):
+            if v >= GENERIC:
+                bad.append("gold b%d %r is in %d conversations (M3 drops it as generic)" % (k + 1, b, v))
     return bad
 
 
@@ -180,8 +199,24 @@ def utf8_ok(b):
         return False
 
 
-def drop_reason(line, prev_a, tag=None, copy_check=True):
-    """line: the bytes the student made (up to LINE_MAX + 1). None = kept."""
+def copies_earlier(s, earlier, word):
+    """A 4-character run of s in one of the earlier A lines, the tag word made
+    one same mark in both: naming the tag alone (which B3 must do) is not a
+    copy, but the tag with 3 of the characters next to it in a1 is (with two
+    different marks, saying a1's first 5 or 6 characters kept 3 exchanges in
+    62.5 / 66.7 % of the bundle: pk-scratch/b7fix/shortcut.py)."""
+    s2 = s.replace(word, "\x00") if word else s
+    for a in earlier:
+        a2 = a.replace(word, "\x00") if word else a
+        for j in range(len(s2) - 3):
+            if s2[j:j + 4] in a2:
+                return True
+    return False
+
+
+def drop_reason(line, prev_a, tag=None, copy_check=True, earlier=(), word=None):
+    """line: the bytes the student made (up to LINE_MAX + 1). None = kept.
+    earlier: the A lines before prev_a (checked with the tag word taken out)."""
     nl = line.find(b"\n")
     if nl < 0 or nl > LINE_MAX:
         return "cut"
@@ -200,27 +235,54 @@ def drop_reason(line, prev_a, tag=None, copy_check=True):
         for j in range(len(s) - 3):
             if s[j:j + 4] in prev_a:
                 return "copy"
+    if earlier and copies_earlier(s, earlier, word):
+        return "copy-earlier"
     if tag is not None and tag not in s:
         return "tag"
     return None
 
 
-def m3(student, convs, seed=1, copy_check=True):
-    """Returns (turns kept per conversation, drop reasons {reason: count})."""
-    kept, why = [], {}
+def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
+    """Returns (turns kept per conversation, drop reasons {reason: count},
+    the first drop reason per conversation or None).
+
+    Two passes: first every conversation is played until its first drop by the
+    checks of one line; then a line the student made at the same exchange in
+    GENERIC or more of the conversations (all lines it made count, dropped or
+    not) is dropped too ("generic"), and the turns are counted again.
+    earlier / generic = False are the negative arms."""
+    lines, local = [], []
+    made = [{} for _ in range(N_TURN)]
     for i, c in enumerate(convs):
-        t, answers, n = c["turns"], [], 0
+        t, answers, row, r = c["turns"], [], [], None
         for k in range(N_TURN):
             ctx = render(t, k, answers)
             line = student.gen(ctx, seed * 1000003 + i * 7 + k, LINE_MAX + 1)
-            r = drop_reason(line, t[k]["a"], c["tag"] if k == 2 else None, copy_check)
+            row.append(line)
+            made[k][line] = made[k].get(line, 0) + 1
+            r = drop_reason(line, t[k]["a"], c["tag"] if k == 2 else None, copy_check,
+                            [t[q]["a"] for q in range(k)] if earlier else (), c["tag"])
             if r:
-                why[r] = why.get(r, 0) + 1
                 break
             answers.append(line[:line.find(b"\n")].decode("utf-8"))
+        lines.append(row)
+        local.append(r)
+    kept, why, first = [], {}, []
+    for i in range(len(convs)):
+        n, r = 0, None
+        for k, line in enumerate(lines[i]):
+            if k == len(lines[i]) - 1 and local[i]:
+                r = local[i]
+                break
+            if generic and made[k][line] >= GENERIC:
+                r = "generic"
+                break
             n += 1
+        if r:
+            why[r] = why.get(r, 0) + 1
         kept.append(n)
-    return kept, why
+        first.append(r)
+    return kept, why, first
 
 
 def summary(kept):

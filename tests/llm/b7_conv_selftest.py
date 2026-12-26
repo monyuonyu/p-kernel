@@ -23,20 +23,44 @@ first run.
      a text with no 24-byte run of it is OK; a 3-character piece is counted
      as an 8-byte run only
   T8 the same numbers twice
-  T9 own history (says "そうなんだ" at 1, then the gold line only when the
-     history holds its own line): 3 exchanges for >= 95 % (M3 feeds the
-     student's own answers back)
+  T9 own history (says its own line at 1, one of 30 fillers, then the gold
+     line only when the history holds that line): 3 exchanges for >= 95 %
+     (M3 feeds the student's own answers back)
   T10 flat (the same score for every byte): M1 = 25.00 % exactly (per-byte
      scores, ties share the credit)
+  Students that learn nothing (audit-323; added before the tool was changed,
+  all three red on 12719ba0):
+  T11 filler (the same filler for every conversation at each exchange):
+     median under 1 (C2 wants >= 1)
+  T12 echo a1 (fillers at 1 and 2, a1 whole at 3; the tag is always in a1):
+     3 exchanges < 25 % (half of C3's 50)
+  T13 the same with 30 scattered fillers (none in 5 conversations): < 25 %
+  T14 a1's first n characters + "だね" at 3 (n = 2..7, scattered fillers at
+     1 and 2): under C3 (< 50 %) for every n. With the tag as two different
+     marks in the copy check, n = 6 kept 3 exchanges in 66.7 % (12-27 run)
+  T15 spread (one of 30 fillers at 1, one of 24 at 2 = each in exactly 5
+     conversations, a1's longest kanji/katakana run + だね at 3): dropped at
+     2 by "generic" in >= 95 % (pins GENERIC = 5 from above, and the check
+     at every exchange)
+  T16 a1's topic (longest kanji/katakana run) + a2's first 4 characters at
+     3, scattered fillers at 1 and 2: 3 exchanges < 25 % (the copy check
+     must look at every earlier A line, not a1 only)
+  T0 also: one b1 in 5 conversations, and a b3 of the tag + the rest of a1,
+     are RED in the bundle check
 
-  b7_conv_selftest.py            exit 0 = ALL PASS
-  b7_conv_selftest.py nc-copy    the copy check of M3 is switched off: T2 and
-                                 T2b must go red, the rest stay green ("NC RED as
-                                 expected", exit 0)
+  b7_conv_selftest.py              exit 0 = ALL PASS
+  b7_conv_selftest.py nc-copy      the copy check against the A line just
+                                   before is off: T2 and T2b must go red
+  b7_conv_selftest.py nc-generic   the "generic" check is off: only T11, T15
+  b7_conv_selftest.py nc-earlier   the copy check against earlier A lines is
+                                   off: only T13, T14, T16 (T12 is still
+                                   caught by generic). Each prints "NC RED as expected"
+                                   and exits 0; other reds exit 1
 """
 import hashlib
 import os
 import random
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -138,16 +162,16 @@ class Other:
         return (self.t.get((k, last_a(ctx)), "").encode("utf-8") + b"\n")[:maxb]
 
 
-OWN = "そうなんだ"
-
-
 class OwnHistory:
-    """Says OWN at exchange 1, then the gold line only if the history holds its
-    own OWN (M3 must feed the student's answers back, not the gold ones)."""
+    """Says its own line at exchange 1 (one of 30, so no line is in 5
+    conversations = not "generic"), then the gold line only if the history
+    holds that own line (M3 must feed the student's answers back, not the gold
+    ones)."""
     def __init__(self, convs):
-        self.t = {}
-        for c in convs:
-            own = [OWN] + [e["b"] for e in c["turns"][1:]]
+        self.t, self.first = {}, {}
+        for i, c in enumerate(convs):
+            own = [own_line(i)] + [e["b"] for e in c["turns"][1:]]
+            self.first[B.render(c["turns"], 0)] = own[0]
             for k in range(1, B.N_TURN):
                 self.t[B.render(c["turns"], k, own)] = c["turns"][k]["b"]
 
@@ -156,7 +180,7 @@ class OwnHistory:
 
     def gen(self, ctx, seed, maxb):
         if ctx.count(b"\nB:") == 1:
-            return (OWN + "\n").encode("utf-8")
+            return (self.first.get(ctx, "") + "\n").encode("utf-8")
         return (self.t.get(ctx, "").encode("utf-8") + b"\n")[:maxb]
 
 
@@ -191,6 +215,10 @@ FILL30 = ["そうなんだ", "なるほどね", "いいと思う", "ほんとう
           "それいいね", "がんばろう", "あとでね", "ありがとう", "たすかるよ", "おもしろい",
           "よかったね", "ほっとした", "びっくり", "なつかしい", "ふしぎだね", "さすがだね",
           "もちろん", "おどろいた", "まあまあ", "そうしよう", "いいよ", "だいじょうぶ"]
+
+
+def own_line(i):
+    return FILL30[i % len(FILL30)]
 
 
 def conv_no(ctx, convs_a1):
@@ -230,19 +258,82 @@ class EchoA1:
         return (a[0] + "\n").encode("utf-8")[:maxb]
 
 
-def m3_first(student, convs, copy_check):
-    """Per conversation: (kept, reason of the first drop or None)."""
-    out = []
-    for i, c in enumerate(convs):
-        kept, why = B.m3(student, [c], seed=1 + i, copy_check=copy_check)
-        out.append((kept[0], next(iter(why)) if why else None))
-    return out
+KANJI_KANA = re.compile("[\u30a0-\u30ff\u4e00-\u9fff\u3005]+")
 
 
-def run(convs, copy_check):
+class Spread:
+    """One of 30 fillers at 1, one of 24 at 2 (each in exactly 5 of the 120
+    conversations = "generic"), then the longest kanji/katakana run of a1 +
+    だね at 3. Without the exchange 2 drop this kept 3 in 60.8 % (12-27 run:
+    a grammar rule picks a1's topic up, which is what C3 asks)."""
+    def __init__(self, convs):
+        self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+
+    def logp(self, ctx, cont):
+        return _score(b"s", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        a = a_lines(ctx)
+        k = len(a) - 1
+        i = conv_no(ctx, self.no)
+        if k == 0:
+            return (FILL30[i % 30] + "\n").encode("utf-8")[:maxb]
+        if k == 1:
+            return (FILL30[i % 24] + "\n").encode("utf-8")[:maxb]
+        runs = KANJI_KANA.findall(a[0])
+        return ((max(runs, key=len) if runs else a[0][:2]) + "だね\n").encode("utf-8")[:maxb]
+
+
+class EchoA2:
+    """Scattered fillers at 1 and 2, then a1's longest kanji/katakana run +
+    a2's first 4 characters at 3 (a copy of a2, the A line before last)."""
+    def __init__(self, convs):
+        self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+
+    def logp(self, ctx, cont):
+        return _score(b"2", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        a = a_lines(ctx)
+        k = len(a) - 1
+        if k < 2:
+            return (FILL30[(conv_no(ctx, self.no) + 7 * k) % len(FILL30)] + "\n").encode("utf-8")[:maxb]
+        runs = KANJI_KANA.findall(a[0])
+        w = max(runs, key=len) if runs else a[0][:2]
+        return ((w + a[1][:4])[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
+
+
+class A1Head:
+    """Scattered fillers at 1 and 2, then a1's first n characters + だね."""
+    def __init__(self, convs, n):
+        self.n = n
+        self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+
+    def logp(self, ctx, cont):
+        return _score(b"a", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        a = a_lines(ctx)
+        k = len(a) - 1
+        if k < 2:
+            return (FILL30[(conv_no(ctx, self.no) + 7 * k) % len(FILL30)] + "\n").encode("utf-8")[:maxb]
+        return (a[0][:self.n] + "だね\n").encode("utf-8")[:maxb]
+
+
+ARMS = {"copy_check": True, "earlier": True, "generic": True}
+
+
+def m3_first(student, convs, copy_check=None):
+    """Per conversation: (kept, reason of the first drop or None). M3 runs over
+    the whole list at once ("generic" counts across conversations)."""
+    kept, _, first = B.m3(student, convs, seed=1, **ARMS)
+    return list(zip(kept, first))
+
+
+def run(convs, copy_check=None):
     """All the numbers, as one tuple of plain values (compared in T8)."""
     r = {}
-    arms = {"copy_check": copy_check}
+    arms = ARMS
     g = Gold(convs)
     r["gold_m1"] = B.m1(g, convs)
     r["gold_m1s"] = B.m1(g, convs, swap=True)
@@ -265,7 +356,19 @@ def run(convs, copy_check):
     r["fill_m3"] = B.m3(Filler(), convs, seed=1, **arms)[0]
     r["echo_m3"] = B.m3(EchoA1(convs), convs, seed=1, **arms)[0]
     r["echov_m3"] = B.m3(EchoA1(convs, scatter=True), convs, seed=1, **arms)[0]
+    r["head_m3"] = [(n, B.summary(B.m3(A1Head(convs, n), convs, seed=1, **arms)[0])[1])
+                    for n in range(2, 8)]
+    r["spread_m3"] = m3_first(Spread(convs), convs)
+    r["echo2_m3"] = B.m3(EchoA2(convs), convs, seed=1, **arms)[0]
     return r
+
+
+# the negative arms and the tests each must turn red (and no other)
+NC_RED = {
+    "nc-copy": ["T2", "T2b"],     # the copy check against the A line just before
+    "nc-generic": ["T11", "T15"],  # the "same line in many conversations" check
+    "nc-earlier": ["T13", "T14", "T16"],  # the copy check against the earlier A lines
+}
 
 
 def pct(xs, pred):
@@ -274,10 +377,13 @@ def pct(xs, pred):
 
 def main(argv):
     mode = argv[0] if argv else "plain"
-    if mode not in ("plain", "nc-copy"):
+    if mode not in NC_RED and mode != "plain":
         print(__doc__)
         return 2
-    copy_check = mode != "nc-copy"
+    ARMS["copy_check"] = mode != "nc-copy"
+    ARMS["generic"] = mode != "nc-generic"
+    ARMS["earlier"] = mode != "nc-earlier"
+    copy_check = ARMS["copy_check"]
     convs = B.load()
     n = len(convs)
     res = {}
@@ -297,10 +403,24 @@ def main(argv):
     t3[2]["a"] = (mut2[5]["tag"] + "は？")[:B.MAX_CHARS]
     mut2[5] = dict(mut2[5], turns=t3)
     bad_a = B.check_bundle(mut2)
+    mut3 = [dict(c) for c in convs]
+    for j in range(B.GENERIC):
+        t1 = [dict(e) for e in mut3[j]["turns"]]
+        t1[0]["b"] = "へえそうなんだ"
+        mut3[j] = dict(mut3[j], turns=t1)
+    bad_g = B.check_bundle(mut3)
+    mut4 = [dict(c) for c in convs]
+    t3 = [dict(e) for e in mut4[9]["turns"]]
+    t3[2]["b"] = (mut4[9]["tag"] + t3[0]["a"].replace(mut4[9]["tag"], ""))[:B.MAX_CHARS]
+    mut4[9] = dict(mut4[9], turns=t3)
+    bad_e = B.check_bundle(mut4)
     say("T0", not bad and any("tag is not in b3" in b for b in bad_m)
-        and any("tag is in a3" in b for b in bad_a),
-        "bundle problems %d; tag out of 5's b3: %d; tag put in 5's a3: %d" % (
-            len(bad), len(bad_m), len(bad_a)))
+        and any("tag is in a3" in b for b in bad_a)
+        and any("in %d conversations" % B.GENERIC in b for b in bad_g)
+        and any("(copy-earlier)" in b for b in bad_e),
+        "bundle problems %d; tag out of 5's b3: %d; tag put in 5's a3: %d; "
+        "one b1 in %d conversations: %d; 9's b3 = tag + the rest of a1: %d" % (
+            len(bad), len(bad_m), len(bad_a), B.GENERIC, len(bad_g), len(bad_e)))
 
     r = run(convs, copy_check)
 
@@ -367,14 +487,23 @@ def main(argv):
     med_v, full_v = B.summary(r["echov_m3"])
     say("T13", full_v < 25.0, "echo a1, 30 scattered fillers: median %s, 3 exchanges %.1f%% (< 25)" % (
         med_v, full_v))
+    hm = max(f for _, f in r["head_m3"])
+    say("T14", hm < 50.0, "a1's first n characters + だね: 3 exchanges %s (each < 50)" % (
+        " ".join("n%d %.1f%%" % (n, f) for n, f in r["head_m3"])))
+    sp = pct(r["spread_m3"], lambda v: v == (1, "generic"))
+    say("T15", sp >= 95.0, "24 fillers at 2, each in %d conversations: dropped at 2 by generic %.1f%% (got %s)" % (
+        B.GENERIC, sp, sorted({v for v in r["spread_m3"]})))
+    med_2, full_2 = B.summary(r["echo2_m3"])
+    say("T16", full_2 < 25.0, "a1's topic + a2's first 4 characters at 3: median %s, 3 exchanges %.1f%% (< 25)" % (
+        med_2, full_2))
 
     r2 = run(convs, copy_check)
     say("T8", r == r2, "the same numbers twice: %s" % (r == r2))
 
     reds = [t for t, ok in sorted(res.items()) if not ok]
-    if mode == "nc-copy":
-        if reds == ["T2", "T2b"]:
-            print("[b7-selftest] NC RED as expected: T2 T2b")
+    if mode in NC_RED:
+        if reds == NC_RED[mode]:
+            print("[b7-selftest] NC RED as expected: %s" % " ".join(reds))
             return 0
         print("[b7-selftest] NC wrong reds: %s" % reds)
         return 1
