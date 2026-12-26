@@ -96,6 +96,16 @@ static W dproc_handles[DPROC_MAX];   /* K-DDS ハンドル (pub 用) */
 static UW own_tid[DPROC_MAX];
 static UW own_start[DPROC_MAX];
 
+/* DPROC_ENTRY.took: どの行の代わりに書いた行か。相手が「落ちた」と読み違えて起動した写しは、
+ * 元のノードがこれで気づく。最上位ビット = 元のノードが取り戻した行。
+ * 古いカーネルは 0 を書き、読まない (今までどおり 2 つ動く)。 */
+#define TOOK_BACK 0x8000
+static UH row_mark(UB node, UW tid, UW start)
+{
+    UW h = start ^ (start >> 15) ^ (start >> 30) ^ tid * 37 ^ (UW)node * 1021;
+    return (UH)((h & 0x7FFF) ? (h & 0x7FFF) : 1);
+}
+
 /* タスクを終わらせてカーネル側の資源も返す (kill の共通部分) */
 static void end_task(ID tid)
 {
@@ -283,6 +293,7 @@ W dproc_kill_by_name(const char *name)
 /* ------------------------------------------------------------------ */
 /* dproc_reap_killed — 他ノードから kill された自分のプロセスを止める  */
 /* (kill した側は行を KILLED にするだけ。heal_elf_task が定期的に呼ぶ) */
+/* と、読み違えの引き継ぎの後始末 (took の説明を参照)                  */
 /* ------------------------------------------------------------------ */
 
 void dproc_reap_killed(void)
@@ -298,11 +309,35 @@ void dproc_reap_killed(void)
 
             DPROC_ENTRY e;
             dp_memcpy(&e, kdds_topics[i].data, (INT)sizeof(e));
-            if (e.state != DPROC_KILLED || e.node_id != drpc_my_node) break;
-            if (e.tid != own_tid[s] || e.start_tick != own_start[s]) break;
+            BOOL mine = e.node_id == drpc_my_node && e.tid == own_tid[s] && e.start_tick == own_start[s];
+            BOOL took = FALSE;       /* この行は、自分のプロセスの代わりに書かれた */
+#if !defined(DPROC_NC_NO_BACK)       /* falsifier: [store-unit] b1 b2 b7 b8, [dproc-back] B1 */
+            took = !mine && (e.took & 0x7FFF) == row_mark(pk_node_v1(drpc_my_node), own_tid[s], own_start[s]);
+#endif
+            if (took && e.state == DPROC_RUNNING && !(e.took & TOOK_BACK)) {
+                e.took = (UH)(TOOK_BACK | row_mark(e.node_id, e.tid, e.start_tick));
+                dp_puts("[dproc] still running here, taken back from node ");
+                dp_putdec((UW)e.node_id);
+                dp_puts("  path="); dp_puts(e.path); dp_puts("\r\n");
+                e.node_id    = pk_node_v1(drpc_my_node);
+                e.tid        = own_tid[s];
+                e.start_tick = own_start[s];
+                pub_entry(s, &e);
+                break;
+            }
+            if (took && e.state == DPROC_RUNNING) {
+                ID copy = (ID)own_tid[s];
+                own_tid[s] = 0;
+                end_task(copy);
+                dp_puts("[dproc] node "); dp_putdec((UW)e.node_id);
+                dp_puts(" was not dead, copy ended  path="); dp_puts(e.path); dp_puts("\r\n");
+                break;
+            }
+            if (e.state != DPROC_KILLED || !(mine || took)) break;
 
+            ID victim = (ID)own_tid[s];
             own_tid[s] = 0;
-            end_task((ID)e.tid);
+            end_task(victim);
             dp_puts("[dproc] killed by another node  slot=");
             dp_putdec((UW)s);
             dp_puts("  path=");
@@ -358,6 +393,7 @@ void dproc_on_node_dead(pk_node_t dead_node)
             }
 
             /* 新しい実行情報でスロットを更新 */
+            e.took       = row_mark(e.node_id, e.tid, e.start_tick);
             e.node_id    = pk_node_v1(drpc_my_node);
             e.tid        = (UW)new_tid;
             e.state      = DPROC_RUNNING;

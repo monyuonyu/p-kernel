@@ -51,7 +51,7 @@ typedef struct {
     UW    tid;                   /* T-Kernel タスク ID (node_id 上)     */
     pk_node8_t node_id;               /* 実行ノード ID                       */
     UB    state;                 /* DPROC_*                             */
-    UH    _pad;
+    UH    took;                  /* 引き継いだ元の行の目印 (0 = 無し)   */
     UW    start_tick;            /* 起動時の uptime tick               */
 } __attribute__((packed)) DPROC_ENTRY;   /* 28+4+1+1+2+4 = 40 bytes    */
 
@@ -73,8 +73,10 @@ void dproc_exit_by_tid(ID tid);
  * 戻り値: 0=成功, -1=見つからない */
 W    dproc_kill_by_name(const char *name);
 
-/* 他ノードの kill で KILLED になった自分のプロセスを実際に止める
- * (heal_elf_task が周期ごとに呼ぶ) */
+/* 自分のプロセスと表の行を見比べる (heal_elf_task が周期ごとに呼ぶ):
+ *  - 他ノードの kill で KILLED になったものを実際に止める
+ *  - 落ちていないのに後継が起動し直していたら、行を取り戻す。
+ *    取り戻された後継は自分の写しを止める (同じものが 2 台で動き続けない) */
 void dproc_reap_killed(void);
 
 /* ノード死亡時のフェイルオーバー:

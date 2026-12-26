@@ -205,6 +205,13 @@ jobs:
         run: |
           timeout 1500 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
           grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
+      # SWIM-CUT-SIDE: a node that calls a living peer DEAD starts its process too. When
+      # they hear each other again the peer takes it back and the copy ends (1 falsifier
+      # inside the script; the rules item by item are in [store-unit] DPROC). ~4 min.
+      - name: "[dproc-back] a process started by mistake does not go on running twice (bare x86)"
+        run: |
+          timeout 900 bash tests/x86/run_dproc_back.sh | tee dproc_back.log
+          grep -aF "[dproc-back] ALL PASS" dproc_back.log
 
   tk-conform-bare:
     # The contract suite v2 on bare-metal x86 AND AArch64 under QEMU (inbox #5,
