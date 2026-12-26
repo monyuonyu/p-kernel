@@ -61,9 +61,10 @@ first run.
                                    before is off: T2 and T2b must go red
   b7_conv_selftest.py nc-generic   the "generic" check is off: only T11, T15, T17
   b7_conv_selftest.py nc-earlier   the copy check against earlier A lines is
-                                   off: only T13, T14, T16 (T12 is still
-                                   caught by generic)
+                                   off: only T16 (T12 is still caught by
+                                   generic; T13 T14 also say a1's other noun)
   b7_conv_selftest.py nc-other     the "other noun" check is off: only T18.
+  b7_conv_selftest.py nc-earlier-other  both off: only T13, T14, T16, T18.
                                    Each prints "NC RED as expected"
                                    and exits 0; other reds exit 1
 """
@@ -395,8 +396,13 @@ def run(convs, copy_check=None):
 NC_RED = {
     "nc-copy": ["T2", "T2b"],     # the copy check against the A line just before
     "nc-generic": ["T11", "T15", "T17"],  # the "same line in many conversations" check
-    "nc-earlier": ["T13", "T14", "T16"],  # the copy check against the earlier A lines
+    # the copy check against the earlier A lines; since the bundle names other
+    # (12-27), echoing a1 (T13) or its head (T14) also says the other noun, so
+    # only T16 turns red with this check alone off ...
+    "nc-earlier": ["T16"],
     "nc-other": ["T18"],          # the "names a1's other noun at 3" check
+    # ... and with both off, T13 T14 come back: the two checks hold them twice
+    "nc-earlier-other": ["T13", "T14", "T16", "T18"],
 }
 
 
@@ -411,8 +417,8 @@ def main(argv):
         return 2
     ARMS["copy_check"] = mode != "nc-copy"
     ARMS["generic"] = mode != "nc-generic"
-    ARMS["earlier"] = mode != "nc-earlier"
-    ARMS["other"] = mode != "nc-other"
+    ARMS["earlier"] = mode not in ("nc-earlier", "nc-earlier-other")
+    ARMS["other"] = mode not in ("nc-other", "nc-earlier-other")
     copy_check = ARMS["copy_check"]
     convs = B.load()
     n = len(convs)
@@ -442,7 +448,9 @@ def main(argv):
     mut4 = [dict(c) for c in convs]
     t3 = [dict(e) for e in mut4[9]["turns"]]
     t3[2]["b"] = (mut4[9]["tag"] + t3[0]["a"].replace(mut4[9]["tag"], ""))[:B.MAX_CHARS]
-    mut4[9] = dict(mut4[9], turns=t3)
+    # without its other noun: the rest of a1 holds it, and "other" would drop
+    # the line before copy-earlier is looked at (the bundle names other since 12-27)
+    mut4[9] = {k: v for k, v in dict(mut4[9], turns=t3).items() if k != "other"}
     bad_e = B.check_bundle(mut4)
     say("T0", not bad and any("tag is not in b3" in b for b in bad_m)
         and any("tag is in a3" in b for b in bad_a)
