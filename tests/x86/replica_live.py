@@ -3,10 +3,11 @@
 FAT32 disk, on a hub of this process that can cut a node off. The promises of run_replica_marks.sh through the
 real shell, net_task, SWIM and persist.c:
   R1  nine topics are deleted on node 0 while node 2 is cut off; joined again, all nine are gone on all, and stay so
-  R2  one of the names is published again on node 0: it is on all, and stays
+  R2  a topic is deleted on node 0, and 3 s later published again on node 1: it is on all, and stays
   R3  node 2 saves its topics and its power goes; another topic is deleted; node 2 starts from its disk: the topic
       is gone on all, and one that nobody deleted is there
-Output: "R<n> PASS|FAIL (why)"; ~3 min; exit 1 when one fails."""
+  R4  twelve topics are saved on all, deleted, and all save again; then the power of all goes: none is back
+Output: "R<n> PASS|FAIL (why)"; ~4 min; exit 1 when one fails."""
 import os, re, socket, sys, threading, time
 from x86vm import VM, fat32
 
@@ -84,9 +85,9 @@ for i in range(N):
 vm = [boot(i, 0) for i in range(N)]
 A = {"t%d" % k for k in range(1, 10)}
 ok = met()
-for t in sorted(A) + ["u", "keep"]:
+for t in sorted(A) + ["r", "u", "keep"]:
     run(0, "topic pub %s one" % t)
-had = until(lambda: all(A | {"u", "keep"} <= topics(i) for i in range(N)), 60)
+had = until(lambda: all(A | {"r", "u", "keep"} <= topics(i) for i in range(N)), 60)
 time.sleep(25)                                       # the numbers: 6 rounds at the latest, and one more round
 off.add(2)
 apart = until(lambda: state(0, 2, "DEAD") and state(2, 0, "DEAD"), 90)
@@ -101,11 +102,16 @@ kept = stays(none, 12)
 res("R1", ok and had and apart and heard and joined and gone and kept, "met %s, all had them %s, cut %s, 1 heard it %s, joined %s, gone on all %s, stays so %s; left: %s"
     % (ok, had, apart, heard, joined, gone, kept, [sorted(A & topics(i)) for i in range(N)]))
 
-run(0, "topic pub t1 two")
 every = lambda t: all(t in topics(i) for i in range(N))
-back = until(lambda: every("t1"), 60)
-kept = stays(lambda: every("t1"), 25)
-res("R2", back and kept, "on all %s, stays so %s: %s" % (back, kept, ["t1" in topics(i) for i in range(N)]))
+had = every("r")
+run(0, "topic del r")
+time.sleep(3)
+gone = not any("r" in topics(i) for i in range(N))
+run(1, "topic pub r two")
+time.sleep(8)                                        # what the others heard is dropped, the round brings it
+back = until(lambda: every("r"), 10)
+kept = stays(lambda: every("r"), 25)
+res("R2", had and gone and back and kept, "all had it %s, gone on all %s, again on all %s, stays so %s: %s" % (had, gone, back, kept, ["r" in topics(i) for i in range(N)]))
 
 run(2, "persist save")
 had = every("u") and every("keep")
@@ -120,6 +126,27 @@ gone = until(none, 40)
 kept = stays(none, 25)
 res("R3", had and restored and joined and gone and kept and every("keep"), "all had it %s, 2 has it from its disk %s, joined %s, gone on all %s, stays so %s, the other one is on all %s"
     % (had, restored, joined, gone, kept, every("keep")))
+
+Q = {"q%d" % k for k in range(12)}
+for q in sorted(Q):
+    run(0, "topic pub %s one" % q)
+had = until(lambda: all(Q <= topics(i) for i in range(N)), 30)
+for i in range(N):
+    run(i, "persist save")
+for q in sorted(Q):
+    run(0, "topic del " + q)
+none = lambda: not any(Q & topics(i) for i in range(N))
+gone = until(none, 15)
+for i in range(N):
+    run(i, "persist save")
+for v in vm:
+    v.close()
+vm = [boot(i, 2) for i in range(N)]
+restored = all('restored "keep"' in v.out for v in vm)
+joined = met()
+kept = stays(none, 12)
+res("R4", had and gone and restored and joined and kept and every("keep"), "all had them %s, gone on all %s, all start from their disks %s, joined %s, none is back %s, the other one is on all %s; back: %s"
+    % (had, gone, restored, joined, kept, every("keep"), [sorted(Q & topics(i)) for i in range(N)]))
 for v in vm:
     v.close()
 sys.exit(fails != 0)

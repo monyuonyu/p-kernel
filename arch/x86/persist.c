@@ -201,8 +201,13 @@ static void remove_cut_files(const char *name)
 
 /* クラスタから消された (`topic del`、他ノードの tombstone) トピックの名前。次の
  * チェックポイントでファイルも消す: 残すと次の起動で戻ってくる。フックは net タスク
- * からも来るので、名前を覚えるだけ (ディスクは触らない)。 */
+ * からも来るので、名前を覚えるだけ (ディスクは触らない)。あふれた分のファイルは、次の起動で
+ * replica_tab_put が消す。 */
+#if !defined(RP_NC_FORGET8)          /* falsifier: 30 秒に 9 個目から、記録が残る */
+#define FORGET_MAX 64
+#else
 #define FORGET_MAX 8
+#endif
 static char forget[FORGET_MAX][32];
 
 static void topic_dropped(const char *name)
@@ -216,7 +221,7 @@ static void topic_dropped(const char *name)
         forget[s][i] = '\0';
     }
     PK_NOSW_LEAVE();
-    if (s == FORGET_MAX) ps_puts("[persist] too many deletions at once: a file stays\r\n");
+    if (s == FORGET_MAX) ps_puts("[persist] too many deletions at once: a file stays until the next start\r\n");
 }
 
 static void remove_forgotten(void)
@@ -224,6 +229,7 @@ static void remove_forgotten(void)
     for (INT s = 0; s < FORGET_MAX; s++) {
         char name[32], f[48];
         BOOL open = FALSE;
+        if (!forget[s][0]) continue;
         PK_NOSW_ENTER();
         for (INT i = 0; i < 32; i++) name[i] = forget[s][i];
         forget[s][0] = '\0';

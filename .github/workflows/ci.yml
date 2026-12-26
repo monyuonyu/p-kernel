@@ -197,7 +197,7 @@ jobs:
       - name: "[kloader-boot] loader: disk, warm reset, netboot (bare x86)"
         run: bash tests/x86/run_kloader_boot.sh
       # inbox #64: a topic deleted while a node was away, or off, stays deleted; one published
-      # again under the name stays (three bare kernels with disks, 1 falsifier inside). ~6 min.
+      # again under the name stays (three bare kernels with disks, 1 falsifier inside). ~7 min.
       - name: "[replica-live] a deleted topic stays deleted (bare x86, three nodes)"
         run: |
           timeout 1300 bash tests/x86/run_replica_live.sh | tee replica_live.log

@@ -74,9 +74,10 @@ static struct {
     UW   my_tab[2], my_c[2];                          /* [1]: 今の起動の中だけの題目 */
     REPLICA_NUM num[KDDS_TOPIC_MAX][REPLICA_NUM_MAX]; /* 全部 0 = まだ番号が無い。配らない */
     UB   wait[KDDS_TOPIC_MAX];
+    UH   seq0[KDDS_TOPIC_MAX];                        /* スロットができた時の data_seq: 進んでいれば、ここで発行された */
     UW   lost;                                        /* 満杯で捨てた回数 */
     struct { char name[KDDS_NAME_MAX]; UB left; } gone[RP_GONE];
-    struct { char name[KDDS_NAME_MAX]; REPLICA_NUM num[REPLICA_NUM_MAX]; } cut;   /* 最後に消した物 */
+    struct { char name[KDDS_NAME_MAX]; REPLICA_NUM num[REPLICA_NUM_MAX]; } cut;   /* この台で最後に消した物 (replica_tombstone まで) */
     UB   want[DNODE_MAX];                             /* すぐ配れと頼まれた */
     RP_ROUND round[RP_ROUNDS];
 } rp;
@@ -187,13 +188,33 @@ static BOOL just_gone(const char *name)
     return FALSE;
 }
 
+/* 消したばかりの名前として覚える。PK_NOSW の中 */
+static void note_gone(const char *name)
+{
+    INT o = 0;
+    for (INT k = 1; k < RP_GONE; k++) if (rp.gone[k].left < rp.gone[o].left) o = k;
+    for (INT k = 0; k < RP_GONE; k++) if (rp_streq(rp.gone[k].name, name)) o = k;
+    rp_strcpy(rp.gone[o].name, name, KDDS_NAME_MAX);
+    rp.gone[o].left = RP_TICK_GONE;
+}
+
+static void number(W i);
+
 /* kdds.c から、スロットの行方。PK_NOSW の中 */
 static INT slot_hook(W i, INT what)
 {
-    INT o = 0;
     switch (what) {
     case KDDS_SLOT_CLOSED:
 #if !defined(RP_NC_CLOSE_IS_DELETE)  /* falsifier: 閉じると、手元から消える */
+#if !defined(RP_NC_BRIEF_LOST)       /* falsifier: 出してすぐ閉じるプログラムの題目には、番号が付かない */
+        /* ここで発行した物は、ここで番号を付けて残す。相手の手元の写しは番号が無く、消したばかりの
+         * 名前なら捨てられる (replica_tick): ここに残っていないと、作り直した題目が全台から消える */
+        if (!num_any(i) && kdds_topics[i].data_len && drpc_my_node != 0xFF
+#if !defined(RP_NC_READER_OWNS)      /* falsifier: 読んだだけの物にも、自分の番号を付ける */
+            && kdds_topics[i].data_seq != rp.seq0[i]
+#endif
+            ) number(i);
+#endif
         return num_any(i);
 #else
         break;
@@ -210,14 +231,11 @@ static INT slot_hook(W i, INT what)
     case KDDS_SLOT_DROP:
         rp_strcpy(rp.cut.name, kdds_topics[i].name, KDDS_NAME_MAX);
         rp_memcpy(rp.cut.num, rp.num[i], (INT)sizeof(rp.cut.num));
-        for (INT k = 1; k < RP_GONE; k++) if (rp.gone[k].left < rp.gone[o].left) o = k;
-        for (INT k = 0; k < RP_GONE; k++) if (rp_streq(rp.gone[k].name, rp.cut.name)) o = k;
-        rp_strcpy(rp.gone[o].name, rp.cut.name, KDDS_NAME_MAX);
-        rp.gone[o].left = RP_TICK_GONE;
+        note_gone(rp.cut.name);
         break;
     default: break;
     }
-    num_clear(i); rp.wait[i] = 0;
+    num_clear(i); rp.wait[i] = 0; rp.seq0[i] = kdds_topics[i].data_seq;
     return 0;
 }
 
@@ -239,8 +257,15 @@ static void number(W i)
     see(rp.my_tab[k], rp.my_c[k], rp.my_c[k]);
 }
 
+/* よそで消された物を、ここでも消す。PK_NOSW の中 */
+static void drop_told(W i)
+{
+    kdds_topic_drop(i);
+    rp.cut.name[0] = '\0';      /* この台の人が消した番号ではない */
+}
+
 /* 配りの前に 1 度: 番号の無い題目に付け、消したばかりの名前と途中の配りを古くする。
- * すぐ付けないのは、開いて出してすぐ閉じる題目と、持ち主の番号が届く題目のため */
+ * すぐ付けないのは、持ち主の番号が届く題目のため (この台で出して閉じた物には slot_hook が付ける) */
 static void replica_tick(void)
 {
     BOOL peer = FALSE;
@@ -256,7 +281,7 @@ static void replica_tick(void)
             dead = !used && just_gone(kdds_topics[i].name);
 #endif
             if (!dead && peer && ++rp.wait[i] >= (used ? RP_TICK_OWN : RP_TICK_HEARD)) number(i);
-            if (dead) kdds_topic_drop(i);        /* 保存されていたら、そのファイルも */
+            if (dead) drop_told(i);        /* 保存されていたら、そのファイルも */
         }
         PK_NOSW_LEAVE();
     }
@@ -414,7 +439,7 @@ static void merge_entry(const REPLICA_ENTRY *e, RP_ROUND *r)
     i = topic_named(e->name);
     INT n = join(i, e, r ? r->seen : NULL, num, &fresh);
     if (n == 0) {
-        if (fresh) kdds_topic_drop(i);
+        if (fresh) drop_told(i);
         PK_NOSW_LEAVE();
         if (fresh) say_gone(e->name);
         return;                 /* 消した物が、知らない台から来た */
@@ -518,7 +543,7 @@ static void round_end(RP_ROUND *r)
         fresh = FALSE;
         if (kdds_topics[i].open && num_any(i)) {
             INT n = join(i, &none, r->seen, num, &fresh);
-            if (fresh) { rp_strcpy(name, kdds_topics[i].name, KDDS_NAME_MAX); kdds_topic_drop(i); }
+            if (fresh) { rp_strcpy(name, kdds_topics[i].name, KDDS_NAME_MAX); drop_told(i); }
             else { num_clear(i); for (INT k = 0; k < n; k++) rp.num[i][k] = num[k]; }
         }
         PK_NOSW_LEAVE();
@@ -537,21 +562,26 @@ static void round_end(RP_ROUND *r)
     r->used = 0;
 }
 
-/* いま消したという知らせ: その番号だけを外す。番号の付く前の物なら、名前で */
+/* いま消したという知らせ: その番号だけを外す。番号の無い知らせ (消した人は番号を知らなかった) は、名前で */
 static void gone_rx(const REPLICA_ENTRY *e)
 {
     if (e->name[KDDS_NAME_MAX - 1]) return;
-    BOOL drop = FALSE;
+    BOOL drop = FALSE, any = FALSE;
     PK_NOSW_ENTER();
-    for (INT k = 0; k < REPLICA_NUM_MAX; k++) if (num_ok(&e->num[k])) see(e->num[k].tab, e->num[k].c, e->num[k].c);
+    for (INT k = 0; k < REPLICA_NUM_MAX; k++) if (num_ok(&e->num[k])) { any = TRUE; see(e->num[k].tab, e->num[k].c, e->num[k].c); }
+#if defined(RP_NC_NAMELESS)          /* falsifier: 番号の無い知らせは、番号のある題目を消さない */
+    any = TRUE;
+#endif
     W i = topic_named(e->name);
     if (i >= 0) {
         INT n = 0;
         for (INT k = 0; k < REPLICA_NUM_MAX; k++)
-            if (rp.num[i][k].c && !num_in(e->num, REPLICA_NUM_MAX, rp.num[i][k].tab, rp.num[i][k].c)) rp.num[i][n++] = rp.num[i][k];
+            if (any && rp.num[i][k].c && !num_in(e->num, REPLICA_NUM_MAX, rp.num[i][k].tab, rp.num[i][k].c)) rp.num[i][n++] = rp.num[i][k];
         for (INT k = n; k < REPLICA_NUM_MAX; k++) rp.num[i][k].tab = rp.num[i][k].c = 0;
         drop = n == 0;
-        if (drop) kdds_topic_drop(i);
+        if (drop) drop_told(i);
+    } else {
+        note_gone(e->name);     /* 知らせの方が、題目の配信より先に来た */
     }
     PK_NOSW_LEAVE();
     if (drop) say_gone(e->name);
@@ -742,6 +772,8 @@ void replica_tombstone(const char *name)
     rp_strcpy(pkt.entries[0].name, name, KDDS_NAME_MAX);
     PK_NOSW_ENTER();
     if (rp_streq(rp.cut.name, name)) rp_memcpy(pkt.entries[0].num, rp.cut.num, (INT)sizeof(rp.cut.num));
+    rp.cut.name[0] = '\0';      /* 1 度だけ: 次に同じ名前を消す時、もう古い番号 */
+    note_gone(name);            /* 持っていなくても */
     PK_NOSW_LEAVE();
 
     for (UB n = 0; n < DNODE_MAX; n++) {
@@ -769,6 +801,7 @@ void replica_num_put(W i, const REPLICA_NUM in[REPLICA_NUM_MAX])
     num_clear(i);
     for (INT k = 0; k < REPLICA_NUM_MAX; k++)
         if (num_ok(&in[k])) { rp.num[i][n++] = in[k]; see(in[k].tab, in[k].c, in[k].c); }
+    rp.seq0[i] = (UH)(kdds_topics[i].data_seq - 1);   /* 番号の無い古い記録は、ここの物: 読んだ者が閉じても残す */
 }
 
 static UW tab_check(const REPLICA_DISK_TAB *t)
@@ -801,6 +834,26 @@ INT replica_tab_get(REPLICA_DISK_TAB *t)
 void replica_tab_put(const REPLICA_DISK_TAB *t)
 {
     if (t->magic != REPLICA_DISK_MAGIC || t->nheld > REPLICA_HELD_MAX || t->check != tab_check(t)) return;
+#if !defined(RP_NC_RECORD_TRUST)     /* falsifier: 残っていた記録は、消されていない */
+    /* 一覧を書いた時に、見たのに持っていなかった番号: 消した物の記録が残っていた (記録を消す前に電源が
+     * 落ちた、一度に消しすぎた)。題目を全部戻した後に呼ばれるので、ここで消す */
+    for (W i = 0; i < KDDS_TOPIC_MAX; i++) {
+        INT n = 0;
+        if (!kdds_topics[i].open || !num_any(i)) continue;
+        for (INT k = 0; k < REPLICA_NUM_MAX; k++) {
+            REPLICA_NUM m = rp.num[i][k];
+            if (m.c && (!seen_has(t->seen, m.tab, m.c) || num_in(t->held, (INT)t->nheld, m.tab, m.c))) rp.num[i][n++] = m;
+        }
+        for (INT k = n; k < REPLICA_NUM_MAX; k++) rp.num[i][k].tab = rp.num[i][k].c = 0;
+        if (n) continue;
+        rp_puts("[replica] deleted before the start: \"");
+        rp_puts(kdds_topics[i].name);
+        rp_puts("\"\r\n");
+        PK_NOSW_ENTER();
+        drop_told(i);               /* 記録も (persist.c) */
+        PK_NOSW_LEAVE();
+    }
+#endif
     for (INT k = 0; k < REPLICA_RANGES; k++)
         if (t->seen[k].tab && t->seen[k].lo && t->seen[k].lo <= t->seen[k].hi) see(t->seen[k].tab, t->seen[k].lo, t->seen[k].hi);
 #if !defined(RP_NC_HELD_TRUST)       /* falsifier: 記録の読めなかった番号も、見たと言う */
