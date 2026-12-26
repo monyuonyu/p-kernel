@@ -725,11 +725,6 @@ static INT judge(pk_node_t src, const SFS_PKT *pkt)
         if (e->tab == pkt->tab && e->c == pkt->c) renew(e);
         e = NULL;
     }
-    /* 前の番号の写し。番号は見なかったことにしてあるので、行で分かる */
-    for (INT i = 0; i < SFS_ENT_MAX && !e; i++) {
-        SFS_ENT *x = &sfs_tab.e[i];
-        if (is_of(x, pkt->path) && !x->lost && is_that(x->otab, x->oc, x->base, pkt->tab, pkt->c, pkt->sum)) return J_GONE;
-    }
 #endif
 #if defined(SFS_NC_LOST_IS_KNOWN)    /* falsifier: 中身の見当たらない版も、持っていると言う */
     if (e) return J_SAME;
@@ -1199,13 +1194,15 @@ static __attribute__((noinline)) void send_gone(void)
 static void take_gone(const SFS_PKT *pkt, UH len)
 {
     UW d[2];
+    BOOL twice = FALSE;              /* この知らせで、番号が 2 度使われたと分かった */
 #if !defined(SFS_NC_REUSE)
-    if (pkt->tab == sfs_tab.seen[0].tab && pkt->c > sfs_tab.given && pkt->c <= 0x7FFFFFFFUL) rolled_back();
+    if (pkt->tab == sfs_tab.seen[0].tab && pkt->c > sfs_tab.given && pkt->c <= 0x7FFFFFFFUL) { rolled_back(); twice = TRUE; }
 #endif
     for (UW k = 0; k < pkt->total_size && k < SFS_GONE_MAX && len >= sizeof(SFS_PKT) - SFS_CHUNK_SIZE + 8 * (k + 1); k++) {
         sf_memcpy(d, pkt->data + 8 * k, 8);
         SFS_ENT *e = row_of(d[0], d[1]);
-        if (!e || drop_row(e)) see(d[0], d[1], d[1]);
+        if (e && twice) renew(e);    /* 無いのは、戻る前にその番号だった版 */
+        else if (!e || drop_row(e)) see(d[0], d[1], d[1]);
     }
 }
 

@@ -79,6 +79,11 @@
  *   db  as d8, more files are written after the disk was put back than before, and nothing the
  *       peer still has bears one of the numbers
  *   dc  a started node whose first peer did not answer: what it writes reaches the others within minutes
+ *   dd  as da, only the one who knows the number asks; the new file is deleted then: it stays deleted
+ *   de  as dd, the third node has a new disk and hears of the new number first: both files stay
+ *   df  what was deleted before the copy of the disk was made stays deleted after it is put back
+ *   dg  as da, a push is the first to meet the one who knows the number, with or without the version
+ *   dh  as d1, the deleted version is not the one its node had: its copy is in old at the stop
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -628,6 +633,39 @@ int main(void)
 
     two(); put_(0, F, "one"); both(0, 1); both(1, 0); boot(0); put_(0, F, "two"); ok = has(1, F, "one"); minutes(2);
     check("dc a started node that heard nobody asks again: what it writes reaches the peer", ok && has(1, F, "two"));
+
+    for (int k = 0; k < 2; k++) {
+        fresh(); put_(0, G("g", 0), "g"); MEET(); KEEP(0); link_(0, 1, 0); link_(1, 2, 0); put_(0, G("g", 1), "g"); link_(0, 2, 0);
+        PUT_BACK(0); put_(0, G("n", 0), "new"); link_(0, 1, 1); both(0, 1); both(1, 0); link_(0, 1, 0);
+        ok = has(1, G("n", 0), "new");
+        link_(0, 2, 1); sync_(2, 0); minutes(3); ok = ok && has(0, G("g", 1), "g") && has(2, G("n", 0), "new"); link_(0, 2, 0);
+        if (k) { for (i = 0; i < NF; i++) disk[1][i].used = 0; boot(1); }
+        link_(0, 1, 1); if (k) sync_(1, 0); else { sync_(0, 1); rm_(0, G("n", 0)); }
+        MEET(); minutes(3);
+        for (i = 0; i < 3; i++) ok = ok && has(i, G("g", 1), "g") && (k ? has(i, G("n", 0), "new") : !ff(i, G("n", 0)));
+        check(k ? "de as dd, the third node has a new disk: both files stay" : "dd as da, only the one who knows the number asks, then the new file is deleted: it stays so", ok);
+    }
+
+    fresh(); put_(0, F, "one"); MEET(); link_(0, 2, 0); link_(1, 2, 0); rm_(0, F); GONE(0); GONE(1); both(0, 1); both(1, 0); put_(0, "/shared/z", "z"); ok = marks(0) + marks(1) == 0;
+    KEEP(0); put_(0, "/shared/y", "y"); link_(0, 1, 0); PUT_BACK(0); put_(0, "/shared/n", "n"); link_(0, 1, 1); sync_(1, 0); link_(0, 1, 0);
+    ok = ok && has(1, "/shared/n", "n"); link_(0, 2, 1); both(2, 0); both(0, 2);
+    check("df deleted before the copy of the disk was made: stays deleted", ok && !ff(0, F) && !ff(2, F));
+
+    for (ok = 1, i = 0; i < 2; i++) {            /* 2 has replaced it, or still has it (then no whole sync is needed) */
+        fresh(); put_(0, F, "one"); MEET(); KEEP(0); link_(0, 1, 0); link_(1, 2, 0); put_(0, i ? "/shared/g" : F, "two"); if (!i) put_(0, F, "three"); link_(0, 2, 0);
+        PUT_BACK(0); link_(0, 1, 1); both(0, 1); link_(0, 2, 1); put_(0, "/shared/n", "2b"); if (!i) { minutes(3); MEET(); }
+        for (int n = 0; n < 3; n++) ok = ok && has(n, "/shared/n", "2b") && (n == 1 && i || has(n, i ? "/shared/g" : F, i ? "two" : "three"));
+    }
+    check("dg as da, a push is the first to meet the one who knows the number: both files stay", ok);
+
+    fresh(); link_(0, 2, 0); link_(1, 2, 0); for (i = 0; i < 4; i++) put_(0, F, i & 1 ? "a" : "S"); put_(0, F, "S"); link_(0, 1, 0);
+    put_(2, F, "T"); link_(1, 2, 1); both(1, 2); both(2, 1); link_(1, 2, 0); put_(0, F, "S2");
+    ok = has(1, F, "S") && old_(1, "T") == 1; link_(0, 1, 1); still = 1; rm_(0, F); still = -1; ok = ok && has(1, F, "T") && old_(1, "S") == 1; boot(1);
+    sw(1); tab_load(); note_local(F, FALSE); ok = ok && has(1, F, "S") && old_(1, "T") == 1;      /* the folder is what the table says */
+    both(1, 0); both(0, 1);
+    { int c = 0; sw(1); for (i = 0; i < SFS_ENT_MAX; i++) c += is_of(&sfs_tab.e[i], F) && !sfs_tab.e[i].dead; ok = ok && c == 1; }
+    MEET();
+    check("dh as d1, the deleted version is in old at the stop: the other one stays", ok && ALL3("T"));
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)
