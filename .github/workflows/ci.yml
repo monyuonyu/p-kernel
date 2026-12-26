@@ -145,8 +145,8 @@ jobs:
     #   noentrycount（preempt から knl_dispatch_entry の数えを外す）-> 1行。
     name: "RNG0 busy-task starvation 回帰試験 (x86, 3 arms)"
     runs-on: ubuntu-latest
-    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each)
-    timeout-minutes: 45
+    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each); 45 -> 55 (2026-12-26): [sfs-live] L6
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Install i686 cross toolchain + qemu-system-x86
