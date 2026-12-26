@@ -34,7 +34,8 @@ A student answers with the bytes up to the first "\\n".
                exchange 3 passes the tag check, as the tag is always in a1)
        tag     (exchange 3 only) the tag word is missing
      and, counted over the whole bundle once every conversation is played:
-       generic the same line at the same exchange in GENERIC (5) or more of
+       generic the same answer (the bytes up to the "\\n"; what comes after it
+               is not the answer, audit-326) at the same exchange in GENERIC (5) or more of
                the conversations (audit-323: else a student that says
                "そうなんだ" everywhere keeps exchanges 1 and 2 = crosses C2);
                checked after the reasons above for the same line
@@ -242,6 +243,15 @@ def drop_reason(line, prev_a, tag=None, copy_check=True, earlier=(), word=None):
     return None
 
 
+def head(line):
+    """The bytes up to and with the first "\\n" (the answer); a line with no
+    newline is kept whole (it is cut anyway). audit-326: a sampled student goes
+    on after the newline, and counting those bytes let one filler with a
+    different tail per conversation escape "generic" (T17)."""
+    nl = line.find(b"\n")
+    return line if nl < 0 else line[:nl + 1]
+
+
 def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
     """Returns (turns kept per conversation, drop reasons {reason: count},
     the first drop reason per conversation or None).
@@ -258,6 +268,7 @@ def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
         for k in range(N_TURN):
             ctx = render(t, k, answers)
             line = student.gen(ctx, seed * 1000003 + i * 7 + k, LINE_MAX + 1)
+            line = head(line)
             row.append(line)
             made[k][line] = made[k].get(line, 0) + 1
             r = drop_reason(line, t[k]["a"], c["tag"] if k == 2 else None, copy_check,
