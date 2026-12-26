@@ -350,6 +350,7 @@ static void from1(const char *path, const char *s, UW ver, UW base)
         memcpy(p.data, s + at, p.chunk_len);
         sfs_rx(1, SFS_PORT, (UB *)&p, sizeof p);
     }
+    store_full();                                   /* sfs_boot_task writes what is over 2 KB */
 }
 static UW sum_of(const char *s) { return sf_fnv(FNV0, (const UB *)s, (UW)strlen(s)); }
 static void t_sfs(void)
