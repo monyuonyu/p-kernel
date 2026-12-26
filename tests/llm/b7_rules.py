@@ -103,9 +103,35 @@ class ShortRun(Rule):
         return min(r, key=len) + "だね" if r else None
 
 
+class Head4(Rule):
+    """a1's first 4 characters + だね (T14's best n on the 12-27 bundle)."""
+    name = "Head4"
+
+    def third(self, a1):
+        return a1[:4] + "だね"
+
+
+class ReadA3(Rule):
+    """Reads the rest of the conversation (b1 a2 b2 a3): of a1's runs, the one
+    sharing most characters with it (ties: the longer) + だね. String matching
+    only; 12-27: the bundle's a3 points at the tag by meaning, this is how far
+    shared characters alone get."""
+    name = "ReadA3"
+
+    def gen(self, ctx, seed, maxb):
+        s = ctx.decode("utf-8")
+        lines = [ln[2:] for ln in s.split("\n") if ln[:2] in ("A:", "B:")]
+        if len(a_lines(ctx)) < 3:
+            return Rule.gen(self, ctx, seed, maxb)
+        a1, rest = lines[0], set("".join(lines[1:]))
+        r = RUN_O.findall(a1)
+        w = max(r, key=lambda x: (len(set(x) & rest), len(x))) if r else a1[:2]
+        return ((w + "だね")[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
+
+
 # Position and length both ways: a bundle that puts a longer other noun in a1
 # must not hand the tag to "the shortest" or "the first" instead.
-RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun]
+RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun, Head4, ReadA3]
 
 
 def rule_table(convs, seed=1):
