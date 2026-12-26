@@ -125,6 +125,7 @@ static struct {
     UW   held;               /* 誰の一覧も聞けず、番号を渡せずにいる時間 (TICK) */
     UW   quiet;              /* from から何も届かない時間 (TICK) */
     UB   dirty, say;         /* say: tell の付いた行がある */
+    UB   turn;               /* 最後に同期を頼んだ相手。次はその後の番号から */
     UB   heard;              /* 起動してから、誰かの見た番号を聞いた */
     struct { UW tab, c; pk_node_t to; } gone[SFS_GONE_MAX];   /* to がまだ持つ、もう無い版 (c 0 = 空き) */
     UB   reply[DNODE_MAX];   /* 頼まれた応答の回の番号 */
@@ -585,11 +586,25 @@ static void old_name(char *out, const char *path, UW sum)      /* out: SFS_PATH_
     for (INT i = 28; i >= 0; i -= 4) out[n++] = hex[(sum >> i) & 15];
     out[n] = 0;
 }
+/* from を path へ移す。path のフォルダが無ければ作る: 相手が作ったフォルダは、ここには無い */
+static BOOL put_at(const char *from, const char *path)
+{
+    if (vfs_rename(from, path) == 0) return TRUE;
+#if !defined(SFS_NC_NO_PARENT)       /* falsifier: 作らない */
+    char d[SFS_PATH_MAX];
+    sf_strncpy(d, path, SFS_PATH_MAX);
+    for (INT i = (INT)sizeof(SFS_ROOT); d[i]; i++)
+        if (d[i] == '/') { d[i] = 0; vfs_mkdir(d); d[i] = '/'; }
+    return vfs_rename(from, path) == 0;
+#else
+    return FALSE;
+#endif
+}
 static BOOL from_old(const char *path, UW sum)
 {
     char o[SFS_PATH_MAX + 24];
     old_name(o, path, sum);
-    return vfs_rename(o, path) == 0;
+    return put_at(o, path);
 }
 static BOOL in_old(const char *path, UW sum)
 {
@@ -709,7 +724,7 @@ static BOOL change(const char *path, SFS_ENT *nw, BOOL tmp, UW base)
         else if (was && !now && vfs_unlink(path) != 0) { sfs_stats.errors++; ok = FALSE; }
 #endif
         if (ok && now) {
-            if (tmp && nw->sum == ns) { ok = vfs_rename(SFS_TMP, path) == 0; tmp = FALSE; }
+            if (tmp && nw->sum == ns) { ok = put_at(SFS_TMP, path); tmp = FALSE; }
             else ok = from_old(path, ns);
             if (!ok && was) from_old(path, ws);
         }
@@ -1353,7 +1368,12 @@ static void sfs_work(void)
         if (++sfs_sync.held % SFS_RETRY == 0) sync_each();
 #endif
     }
-    for (INT n = 0; n < DNODE_MAX; n++) {
+    UB last = sfs_sync.turn;
+#if defined(SFS_NC_LOWEST_FIRST)     /* falsifier: いつも番号の小さい台から */
+    last = DNODE_MAX - 1;
+#endif
+    for (INT k = 1; k <= DNODE_MAX; k++) {       /* 答えない台の頼み直しが、まだ頼んでいない台を待たせない */
+        INT n = (last + k) % DNODE_MAX;
         UB r = sfs_sync.reply[n];
         if (sfs_sync.hello[n]) { sfs_sync.hello[n] = 0; send_list((pk_node_t)n); }
         if (r) { sfs_sync.reply[n] = 0; sync_reply((pk_node_t)n, r); }
@@ -1361,7 +1381,7 @@ static void sfs_work(void)
         if (sfs_sync.want[n] && --sfs_sync.want[n] == 0) {
             if (sfs_sync.from != PK_NODE_NONE) sfs_sync.want[n] = 1;            /* 1 台ずつ */
             else if (dnode_state((UB)n) != DNODE_ALIVE) sfs_sync.want[n] = SFS_RETRY;
-            else if (sync_request((pk_node_t)n) < 0) { sfs_sync.from = PK_NODE_NONE; sync_failed((pk_node_t)n); }
+            else if (sfs_sync.turn = (UB)n, sync_request((pk_node_t)n) < 0) { sfs_sync.from = PK_NODE_NONE; sync_failed((pk_node_t)n); }
         }
     }
     send_gone();

@@ -786,7 +786,7 @@ int main(void)
 
     memset(ndir, 0, sizeof ndir); two(); link_(0, 1, 0); for (int n = 0; n < 2; n++) { sw(n); vfs_mkdir("/shared/a"); vfs_mkdir("/shared/a/b"); put_(n, S, n ? "B side" : "A side"); }
     link_(0, 1, 1); both(0, 1); both(1, 0); ok = has(0, S, "B side") && old_(0, "A side") == 1;
-    sw(0); vfs_unlink(S); ndir[0] = 0; sync_(1, 0); ok = ok && has(0, S, "A side"); both(0, 1); both(1, 0); minutes(3);
+    sw(0); vfs_unlink(S); ndir[0] = 0; sync_scan(); ok = ok && has(0, S, "A side"); both(0, 1); both(1, 0); minutes(3);
     check("s2 the folder is gone with the file in it: the version in old is shown, the other one comes again", ok && has(0, S, "B side") && has(1, S, "B side") && old_(0, "A side") == 1);
     tree = 0;
 
