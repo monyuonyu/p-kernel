@@ -10,6 +10,7 @@ student is measured, report() prints it next to these.
             GENERIC), a1's longest kanji/katakana run + だね at 3
   RunO      the same, the run may start with お/ご (お土産, お餅)
   TwoRuns   the two longest runs (with お/ご) joined by と + だね at 3
+  FirstRun LastRun ShortRun  the first / last / shortest such run + だね at 3
 
   b7_rules.py [bundle]   prints M3 of each rule student and the best (exit 0)
 """
@@ -78,7 +79,33 @@ class TwoRuns(Rule):
         return "と".join(r) + "だね" if r else None
 
 
-RULES = [Spread30, RunO, TwoRuns]
+class FirstRun(Rule):
+    name = "FirstRun"
+
+    def third(self, a1):
+        r = RUN_O.findall(a1)
+        return r[0] + "だね" if r else None
+
+
+class LastRun(Rule):
+    name = "LastRun"
+
+    def third(self, a1):
+        r = RUN_O.findall(a1)
+        return r[-1] + "だね" if r else None
+
+
+class ShortRun(Rule):
+    name = "ShortRun"
+
+    def third(self, a1):
+        r = RUN_O.findall(a1)
+        return min(r, key=len) + "だね" if r else None
+
+
+# Position and length both ways: a bundle that puts a longer other noun in a1
+# must not hand the tag to "the shortest" or "the first" instead.
+RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun]
 
 
 def rule_table(convs, seed=1):
