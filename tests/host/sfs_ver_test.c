@@ -78,6 +78,7 @@
  *   da  as d2, but the node that knows the number comes only after the others have met
  *   db  as d8, more files are written after the disk was put back than before, and nothing the
  *       peer still has bears one of the numbers
+ *   dc  a started node whose first peer did not answer: what it writes reaches the others within minutes
  *   xr  60 random runs with marks dropped: all three agree, and what was deleted on a node
  *       that had it is on none; what nobody replaced or deleted is still somewhere
  */
@@ -624,6 +625,9 @@ int main(void)
         for (int k = 0; k < 4; k++) ok = ok && has(0, G("n", k), "new") && has(1, G("n", k), "new");
     }
     check("db as d8, more files written after than before: they all stay", ok);
+
+    two(); put_(0, F, "one"); both(0, 1); both(1, 0); boot(0); put_(0, F, "two"); ok = has(1, F, "one"); minutes(2);
+    check("dc a started node that heard nobody asks again: what it writes reaches the peer", ok && has(1, F, "two"));
 
     static char dead[400][32], live[400][32]; int nd, nl;
 #define NOTE(set, cnt, f) snprintf(set[cnt++], 32, "%.*s", (int)(f)->len, (char *)(f)->data)

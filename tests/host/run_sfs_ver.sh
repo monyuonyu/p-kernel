@@ -88,7 +88,7 @@ judge SFS_NC_COUNT_ONLY    "xs"
 judge SFS_NC_ANY_ANSWER    "xt"
 judge SFS_NC_SIBLING_FOUND "d1"
 judge SFS_NC_REUSE         "d2 d7 d8 d9 da db"
-judge SFS_NC_NO_WAIT       "d8 db"
+judge SFS_NC_NO_WAIT       "d8 db dc"
 judge SFS_NC_NO_JOIN       "yu"
 judge SFS_NC_NO_SOON       "yv"
 # [sfs-all]: small tables, so that a history takes microseconds

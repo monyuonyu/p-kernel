@@ -120,6 +120,7 @@ static struct {
     UB   told;               /* seen をもらった回の番号 */
     SFS_SEEN seen[SFS_SEEN_MAX];   /* 相手の見た番号 */
     UW   saved;              /* ディスクの表にある given: 渡してよい番号 */
+    UW   held;               /* 誰の一覧も聞けず、番号を渡せずにいる時間 (TICK) */
     UW   quiet;              /* from から何も届かない時間 (TICK) */
     UB   dirty, say;         /* say: tell の付いた行がある */
     UB   heard;              /* 起動してから、誰かの見た番号を聞いた */
@@ -1292,6 +1293,8 @@ static void sfs_work(void)
             if (t) send_row(i, t == TELL_ALL ? PK_NODE_NONE : (pk_node_t)(t - 1), 0, 0, TRUE);
         }
     }
+    /* 最初に見えた台が答えないことがある (/shared の無い台): 待たせた物がある間は、見える台へ頼み続ける */
+    if (!sfs_sync.heard && sfs_tab_ok && sfs_tab.seen[0].hi > sfs_tab.given && ++sfs_sync.held % SFS_RETRY == 0) sync_each();
     for (INT n = 0; n < DNODE_MAX; n++) {
         UB r = sfs_sync.reply[n];
         if (r) { sfs_sync.reply[n] = 0; sync_reply((pk_node_t)n, r); }

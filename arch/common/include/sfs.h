@@ -49,10 +49,11 @@
 #define SFS_FILE_START    0x01   /* 転送開始 (ファイルメタデータ)        */
 #define SFS_FILE_CHUNK    0x02   /* データチャンク                       */
 #define SFS_FILE_DELETE   0x03   /* 消した印                             */
-#define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ */
+#define SFS_SYNC_REQ      0x04   /* 同期要求 — 持っているファイルを全部送れ。data = 見た番号の一覧 */
 #define SFS_SYNC_END      0x05   /* その終わり: total_size = 送った件数、more = 1: 全部は送れなかった */
 #define SFS_SYNC_SEEN     0x06   /* その始まり: data = 見た番号の一覧 (SFS_SEEN) */
-#define SFS_VER_GONE      0x07   /* 送り手がまだ持っている、もう無い版: data = 番号 (tab, c) が total_size 個 */
+#define SFS_VER_GONE      0x07   /* 送り手がまだ持っている、もう無い版: data = 番号 (tab, c) が total_size 個、
+                                  * どれも同じ tab。頭の tab, c = その tab を何回目まで見たか */
 
 /* ------------------------------------------------------------------ */
 /* パケット構造 (624 bytes, PMESH_DATA_MAX 内)                        */
