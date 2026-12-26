@@ -440,11 +440,13 @@ static void merge_entry(const REPLICA_ENTRY *e, RP_ROUND *r)
         kdds_topics[i].open     = 1;
         made = TRUE;
     }
+    /* 前から持っていた番号は見直さない: 一覧があふれていると、毎回どれかを追い出すことになる */
+    REPLICA_NUM was[REPLICA_NUM_MAX];
+    rp_memcpy(was, rp.num[i], (INT)sizeof(was));
     num_clear(i); rp.wait[i] = 0;
-    for (INT k = 0; k < n; k++) {
-        if (k < REPLICA_NUM_MAX) rp.num[i][k] = num[k];
-        see(num[k].tab, num[k].c, num[k].c);
-    }
+    for (INT k = 0; k < n && k < REPLICA_NUM_MAX; k++) rp.num[i][k] = num[k];
+    for (INT k = 0; k < n; k++)
+        if (!num_in(was, REPLICA_NUM_MAX, num[k].tab, num[k].c)) see(num[k].tab, num[k].c, num[k].c);
     if (r) r->met[i / 8] |= (UB)(1 << (i % 8));
 
     UH diff = (UH)(e->data_seq - kdds_topics[i].data_seq);
