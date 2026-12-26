@@ -117,6 +117,11 @@ static ID   sfs_mtx, flush_mtx;   /* flush_mtx は外側: 表を書く人は 1 �
 /* reply・rest・want・say: sfs_boot_task への頼み (相手ごと)。dirty: 表がディスクと違う */
 static struct {
     pk_node_t from; UW done; /* done: 応答の何件目まで、抜けなく片付いたか */
+    UW   past, acked;        /* 応答の何件目まで見終わったか (抜け・断った物も)、相手に伝えたのは */
+    pk_node_t to;            /* 私が応答を送っている相手と、その回の番号 */
+    UB   out;
+    UW   sent, got;          /* 送った件数、相手が見終わったと言う件数 */
+    UB   cost[SFS_ENT_MAX];  /* 送った物それぞれのパケットの数 */
     UB   round;              /* その同期の回の番号 (0 以外) */
     UB   told;               /* seen をもらった回の番号 */
     SFS_SEEN seen[SFS_SEEN_MAX];   /* 相手の見た番号 */
@@ -137,6 +142,15 @@ static struct {
 #define SFS_SOON   (10 * 1000 / TICK)     /* 配りが抜けたと気づいてから */
 #define SFS_RETRY  (60 * 1000 / TICK)     /* 途中で切れた後。切れるたびに倍、32 分まで */
 #define SFS_QUIET  (30 * 1000 / TICK)     /* これだけ黙っていたら切れた */
+/* これより大きい物は sfs_boot_task が書く。30 KB を書くのは 1〜5 秒で、その間 net_task が止まると、
+ * 続きのパケットがあふれ、SWIM は相手に落ちたと言われる */
+#if defined(SFS_NC_BIG_IN_RX)        /* falsifier: 大きさによらず net_task が書く */
+#define SFS_DIRECT SFS_MAX_FILE_SIZE
+#else
+#define SFS_DIRECT 2048
+#endif
+#define SFS_WINDOW 16                     /* 同期の応答で、片付いたと聞く前に送ってよいパケット (受けの枠は 16 KB) */
+#define SFS_ACK_MS (15 * 1000)            /* 片付いたと聞けないとき、待つのをやめるまで */
 
 static void sfs_lock(void)   { if (sfs_mtx > 0) tk_loc_mtx(sfs_mtx, TMO_FEVR); }
 static void sfs_unlock(void) { if (sfs_mtx > 0) tk_unl_mtx(sfs_mtx); }
@@ -148,7 +162,9 @@ static struct {
     UW    received;          /* 受信済みバイト数 */
     UW    next_chunk;        /* 期待する次のチャンク番号 */
     UB    active;
+    UB    full;              /* 全部届いた。sfs_boot_task が書くまで、次の物は受け取らない */
     SFS_PKT head;            /* START (版と、送り手の見た番号) */
+    pk_node_t src;
     UB    buf[SFS_MAX_FILE_SIZE];
 } sfs_rx_state;
 
@@ -880,6 +896,28 @@ static void send_pkt_to(pk_node_t node_id, const SFS_PKT *pkt, UH len)
 /* 全ノードへパケット送信 (自ノードを除く、pmesh で中継)              */
 /* ------------------------------------------------------------------ */
 
+static void store_full(void);
+static void ack(BOOL again);
+
+/* 同期の応答で n パケットを送る前に、受け手が前の物を片付けるのを待つ。SFS_WINDOW を超える物は、前の
+ * 物が全部片付いてから。待つ間も、自分の受け取った物を片付けて伝える: 互いに応答していると、両方が
+ * 待ち続ける。何も聞けなければ、待たずに送る (抜ければ、受け手が頼み直す) */
+static void room(UW n)
+{
+#if !defined(SFS_NC_NO_WINDOW)       /* falsifier: 待たない */
+    for (W ms = 0; ms < SFS_ACK_MS; ms += 50) {
+        UW was = sfs_sync.got, fly = 0;
+        for (UW k = was; k < sfs_sync.sent && k < SFS_ENT_MAX; k++) fly += sfs_sync.cost[k];
+        if (!fly || fly + n <= SFS_WINDOW) return;
+        store_full();
+        ack(ms % 1000 == 0);
+        tk_dly_tsk(50);
+        if (sfs_sync.got != was) ms = 0;
+    }
+    sfs_sync.got = sfs_sync.sent;
+#endif
+}
+
 static void broadcast_pkt(const SFS_PKT *pkt, UH len)
 {
     if (drpc_my_node == 0xFF) return;   /* 非分散モード */
@@ -894,11 +932,35 @@ static void broadcast_pkt(const SFS_PKT *pkt, UH len)
  * 持つ物も送る。中身は錠の外で読む: 途中で変わったら和が合わず、相手は書かない。
  * 0 = 送る物が無い、1 = 送った、-1 = 送れない (見当たらない、同期しない大きさ、番号がまだ表に
  * 書けていない) */
+/* 表の行 e の中身がある所 (錠の中) */
+static void where(const SFS_ENT *e, char *from)
+{
+    const SFS_ENT *s = e->dead ? NULL : shown(e->path);
+    if (s && s->sum != e->sum) old_name(from, e->path, e->sum);
+    else sf_strncpy(from, e->path, SFS_PATH_MAX);
+}
+/* 表の i 行目を送るのに要るパケットの数 */
+static UW packets(INT i)
+{
+    char from[SFS_PATH_MAX + 24];
+    INT  fd = -1;
+    UW   n = 1;
+    sfs_lock();
+    if (sfs_tab.e[i].used && !sfs_tab.e[i].dead) { where(&sfs_tab.e[i], from); fd = vfs_open(from); }
+    sfs_unlock();
+    if (fd >= 0) { n += (vfs_fsize(fd) + SFS_CHUNK_SIZE - 1) / SFS_CHUNK_SIZE; vfs_close(fd); }
+    return n > 255 ? 255 : n;
+}
 static INT send_row(INT i, pk_node_t dst, UB in_sync, UW nth, BOOL met)
 {
     SFS_PKT pkt;
     char from[SFS_PATH_MAX + 24];
     sf_memset(&pkt, 0, (INT)sizeof(pkt));
+    if (in_sync && sfs_tab.e[i].used) {
+        UW n = packets(i);
+        room(n);
+        if (nth < SFS_ENT_MAX) sfs_sync.cost[nth] = (UB)n;
+    }
     sfs_lock();
     const SFS_ENT *e = &sfs_tab.e[i];
     INT r = !e->used || (!met && e->met) ? 0 : e->lost ? -1 : 1;
@@ -918,9 +980,7 @@ static INT send_row(INT i, pk_node_t dst, UB in_sync, UW nth, BOOL met)
         pkt.tab = e->tab; pkt.c = e->c; pkt.otab = e->otab; pkt.oc = e->oc;
         for (INT k = 0; k < SFS_ENT_MAX; k++) if (k != i && is_of(&sfs_tab.e[k], e->path)) pkt.more = 1;
         pkt.chunk_len = my_list(pkt.data);
-        const SFS_ENT *s = e->dead ? NULL : shown(e->path);
-        if (s && s->sum != e->sum) old_name(from, e->path, e->sum);
-        else sf_strncpy(from, e->path, SFS_PATH_MAX);
+        where(e, from);
     }
     sfs_unlock();
     if (r <= 0) return r;
@@ -1027,7 +1087,7 @@ static __attribute__((noinline)) W sync_request(pk_node_t node)
     if (vfs_ready) {
         sfs_lock();
         tab_load();
-        sfs_sync.from = node; sfs_sync.done = 0; sfs_sync.quiet = 0; sfs_sync.told = 0;
+        sfs_sync.from = node; sfs_sync.done = sfs_sync.past = sfs_sync.acked = 0; sfs_sync.quiet = 0; sfs_sync.told = 0;
         for (INT i = 0; i < SFS_ENT_MAX; i++) sfs_tab.e[i].met = 0;
         sfs_unlock();
     }
@@ -1144,7 +1204,7 @@ static UW send_all(pk_node_t dst, UB in_sync, BOOL *whole)
     *whole = TRUE;
     for (INT i = 0; i < SFS_ENT_MAX; i++) {
         INT r = send_row(i, dst, in_sync, cnt, in_sync != 0);
-        if (r > 0) cnt++; else if (r < 0) *whole = FALSE;
+        if (r > 0) { cnt++; if (in_sync) sfs_sync.sent = cnt; } else if (r < 0) *whole = FALSE;
     }
     return cnt;
 }
@@ -1181,8 +1241,10 @@ static void sync_reply(pk_node_t src_node, UB round)
     BOOL safe = sfs_tab.seen[0].hi <= sfs_sync.saved;
     my_list(seen);                   /* 送る前の写し: 途中で変わった物は含めない */
     sfs_unlock();
+    sfs_sync.to = src_node; sfs_sync.out = round; sfs_sync.sent = sfs_sync.got = 0;
     send_edge(src_node, round, seen, 0, 0);
     UW cnt = send_all(src_node, round, &whole);
+    room(SFS_WINDOW + 1);            /* 件数は、全部が片付いてから */
 #if defined(SFS_NC_BEFORE_SAVE)
     safe = TRUE;
 #endif
@@ -1260,6 +1322,30 @@ static void settled(pk_node_t src, const SFS_PKT *pkt)
 #endif
         sfs_sync.done++;
     if (e) e->met = 1;
+}
+
+/* 応答の 1 件を見終わった (受け取った・断った・壊れていた)。送り手は、それを聞いて次を送る */
+static void past(pk_node_t src, const SFS_PKT *pkt)
+{
+    if (of_sync(src, pkt) && pkt->chunk_idx >= sfs_sync.past && pkt->chunk_idx < SFS_ENT_MAX) sfs_sync.past = pkt->chunk_idx + 1;
+}
+
+/* それを伝える (sfs_boot_task)。again: 変わっていなくても (前のが届かなかったかもしれない) */
+static __attribute__((noinline)) void ack(BOOL again)
+{
+    SFS_PKT p;
+    if (sfs_sync.from == PK_NODE_NONE || !sfs_sync.past || (sfs_sync.past == sfs_sync.acked && !again)) return;
+    sf_memset(&p, 0, (INT)sizeof(p));
+    sfs_lock();
+    p.magic     = SFS_MAGIC;
+    p.version   = SFS_VERSION;
+    p.type      = SFS_SYNC_ACK;
+    p.src_node  = pk_node_v1(drpc_my_node);
+    p.in_sync   = sfs_sync.round;
+    p.chunk_idx = sfs_sync.acked = sfs_sync.past;
+    pk_node_t to = sfs_sync.from;
+    sfs_unlock();
+    if (to != PK_NODE_NONE) pmesh_send(to, SFS_PORT, (const UB *)&p, (UH)(sizeof(p) - SFS_CHUNK_SIZE));
 }
 
 /* 途中で切れた: 1 分後から頼み直す */
@@ -1368,6 +1454,8 @@ static void sfs_work(void)
         if (++sfs_sync.held % SFS_RETRY == 0) sync_each();
 #endif
     }
+    store_full();
+    ack(sfs_sync.quiet % (1000 / TICK) == 3);
     UB last = sfs_sync.turn;
 #if defined(SFS_NC_LOWEST_FIRST)     /* falsifier: いつも番号の小さい台から */
     last = DNODE_MAX - 1;
@@ -1404,19 +1492,28 @@ static void refuse(pk_node_t src, const SFS_PKT *pkt, INT j)
     settled(src, pkt);
 }
 
-/* 届いたファイルを書く (錠の中)。別名で全部書けてから置き換える: 途中で失敗しても
- * 古い版が残る */
-static BOOL store_rx(pk_node_t src, const SFS_PKT *head)
+/* 届いた中身を別名で書く: 全部書けてから置き換えるので、途中で失敗しても古い版が残る。4 KB ずつ:
+ * 1 度に書くと、その間 vfs が塞がり、net_task が待つ */
+static BOOL write_tmp(void)
 {
-    BOOL ok = FALSE;
+    UW  at = 0, n;
     vfs_mkdir(SFS_ROOT);
-    INT  fd = vfs_create(SFS_TMP);
-    if (fd >= 0) {
-        ok = vfs_write(fd, sfs_rx_state.buf, sfs_rx_state.received) == (INT)sfs_rx_state.received;
-        vfs_close(fd);
-        if (ok) ok = accept(src, head, J_TAKE, TRUE);
-        else vfs_unlink(SFS_TMP);
+    INT fd = vfs_create(SFS_TMP);
+    if (fd < 0) return FALSE;
+    for (; at < sfs_rx_state.received; at += n) {
+        n = sfs_rx_state.received - at;
+        if (n > 4096) n = 4096;
+        if (vfs_write(fd, sfs_rx_state.buf + at, n) != (INT)n) break;
     }
+    vfs_close(fd);
+    if (at < sfs_rx_state.received) { vfs_unlink(SFS_TMP); return FALSE; }
+    return TRUE;
+}
+
+/* 書いた物を版として入れる (錠の中) */
+static BOOL store_rx(pk_node_t src, const SFS_PKT *head, BOOL ok)
+{
+    if (ok) ok = accept(src, head, J_TAKE, TRUE);
     if (ok) {
         sfs_stats.files_received++;
         sf_puts("[sfs] received \"");
@@ -1433,6 +1530,23 @@ static BOOL store_rx(pk_node_t src, const SFS_PKT *head)
         sf_puts("\r\n");
     }
     return ok;
+}
+
+/* 大きい物を書く (sfs_boot_task)。書くのは錠の外。full の間、net_task は SFS_TMP と受信バッファに
+ * 触らない */
+static void store_full(void)
+{
+    if (!sfs_rx_state.full) return;
+    const SFS_PKT *head = &sfs_rx_state.head;
+    pk_node_t src = sfs_rx_state.src;
+    BOOL ok = write_tmp();
+    sfs_lock();
+    INT j = judge(src, head);        /* 書く間に、手元で書かれた・消されたかもしれない */
+    if (j != J_TAKE) { if (ok) vfs_unlink(SFS_TMP); refuse(src, head, j); }
+    else if (store_rx(src, head, ok)) settled(src, head);
+    past(src, head);
+    sfs_rx_state.full = 0;
+    sfs_unlock();
 }
 
 /* 届いた印 (錠の中) */
@@ -1472,6 +1586,10 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         else sfs_sync.hello[src_node] = 1;
         return;
     }
+    if (pkt->type == SFS_SYNC_ACK) {
+        if (src_node == sfs_sync.to && pkt->in_sync == sfs_sync.out && pkt->chunk_idx > sfs_sync.got && pkt->chunk_idx <= sfs_sync.sent) sfs_sync.got = pkt->chunk_idx;
+        return;
+    }
     if (pkt->type == SFS_SYNC_SEEN || pkt->type == SFS_SYNC_END) { sync_edge(src_node, pkt, len); return; }
     INT j;
     sfs_lock();
@@ -1487,13 +1605,18 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
     case SFS_FILE_START:
         if (pkt->total_size == 0 || pkt->total_size > SFS_MAX_FILE_SIZE || pkt->sum == 0) break;
         j = judge(src_node, pkt);
-        if (j != J_TAKE) { refuse(src_node, pkt, j); break; }
+        if (j != J_TAKE) { refuse(src_node, pkt, j); past(src_node, pkt); break; }
+        if (sfs_rx_state.full) {     /* 前の物をまだ書いている: 後で同期する */
+            if (!pkt->in_sync) soon(src_node);
+            break;
+        }
 
         /* 進行中の受信があれば破棄 */
         sf_memset(&sfs_rx_state, 0, (INT)sizeof(sfs_rx_state));
         sf_strncpy(sfs_rx_state.path, pkt->path, SFS_PATH_MAX);
         sfs_rx_state.total_size  = pkt->total_size;
         sf_memcpy(&sfs_rx_state.head, pkt, (INT)sizeof(SFS_PKT));
+        sfs_rx_state.src         = src_node;
         sfs_rx_state.active      = 1;
 
         sf_puts("[sfs] START \"");
@@ -1527,12 +1650,15 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
                 sfs_stats.errors++;
                 sf_puts("[sfs] damaged on the way, not written: ");
                 sf_puts(head->path); sf_puts("\r\n");
+                past(src_node, head);
                 break;
             }
+            if (sfs_rx_state.received > SFS_DIRECT) { sfs_rx_state.full = 1; break; }
             /* 受信中に手元で書かれた・消されたかもしれない */
             j = judge(src_node, head);
-            if (j != J_TAKE) { refuse(src_node, head, j); break; }
-            if (store_rx(src_node, head)) settled(src_node, head);
+            if (j != J_TAKE) refuse(src_node, head, j);
+            else if (store_rx(src_node, head, write_tmp())) settled(src_node, head);
+            past(src_node, head);
         }
         break;
 
@@ -1542,6 +1668,7 @@ void sfs_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
         j = judge(src_node, pkt);
         if (j != J_TAKE) refuse(src_node, pkt, j);
         else if (take_mark(src_node, pkt)) settled(src_node, pkt);
+        past(src_node, pkt);
         break;
 
     default:

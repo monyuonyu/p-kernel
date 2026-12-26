@@ -99,6 +99,10 @@
  *   s1  a file in a folder that the peer does not have gets there, and the sync is whole; so does a
  *       change of it, and a delete
  *   s2  as s1, its losing version comes back from /shared/old after the folder is gone
+ * files over 2 KB, written by sfs_boot_task (naps: the others run while a sender waits):
+ *   b1  the user writes the same name while such a file waits to be written: both versions stay
+ *   b2  a push that comes while such a file waits: it is there within a minute
+ *   b3  eight files of 30 KB in one sync: all there, whole at the first try (b4: both have eight, and ask at once)
  *   w1 w2 w5 w10 (built with -DSFS_SILENT -DNN=12): so many peers are up and never answer (nodes
  *       without /shared) before the one that does: what a started node writes is there in 5 s,
  *       and what was written while it was off is there after 30 s for each of them
@@ -202,7 +206,8 @@ twice:;
     return 0;
 }
 INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
-ER   tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
+static void nap(RELTIM t);
+ER   tk_dly_tsk(RELTIM t) { nap(t); return E_OK; }
 void tk_ext_tsk(void) {}
 static UW otm = 1000;
 int  sign_entropy(unsigned char *o, int n) { static unsigned x = 7; while (n--) { x = x * 1103515245u + 12345u; *o++ = (unsigned char)(x >> 16); } return 0; }
@@ -245,6 +250,19 @@ static void work(void)
 static int few;                  /* > 0: only some of the packets on the way arrive now, the others later */
 static long most, arrived;       /* most > 0: after so many packets the rest is thrown away */
 static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && rnd(2)) work(); while (qh && k--) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); if (!most || ++arrived <= most) sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
+/* naps: while a node sleeps in the middle of its work, what is on the way arrives, and every 250 ms the
+ * other nodes look; one that sleeps itself (room) does what it does between its sleeps */
+static int naps;
+static void arrive(void) { for (int k = 0; qh && k < 400; k++) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); } }
+static void nap(RELTIM t)
+{
+    static int asleep[NN]; static long ms;
+    if (!naps) return;
+    int was = me_; long at = ms / TICK; ms += (long)t; asleep[was]++;
+    arrive();
+    if (ms / TICK != at) for (int n = 0; n < NN; n++) if (n != was) { sw(n); if (!asleep[n]) sfs_work(); else { store_full(); ack(FALSE); } }
+    sw(was); asleep[was]--;
+}
 static void sync_(int n, int m) { sw(n); if (up[n][m]) sync_request((pk_node_t)m); pump(); }
 static void both(int a, int b) { sync_(a, b); sync_(b, a); }
 static void put_(int n, const char *p, const char *txt)
@@ -776,6 +794,25 @@ int main(void)
         link_(0, 1, 0); still = -1; boot(0); rm_(0, "/shared/n"); free(hello); link_(0, 1, 1); both(0, 1); both(1, 0); minutes(3);
         ok = !ff(0, "/shared/n") && !ff(1, "/shared/n") && has(0, G("g", 4), "g") && has(1, G("g", 4), "g");
         check(k ? "e8 as e7, it is noticed while the table is being saved" : "e7 a disk put back, noticed, the table not saved, a stop, a delete: it stays deleted", ok);
+    }
+
+    static char big[8][30001];
+    for (int k = 0; k < 8; k++) { memset(big[k], 'a' + k, 30000); big[k][30000] = 0; }
+    two(); link_(0, 1, 0); put_(0, F, big[0]); link_(0, 1, 1); still = 1; sync_(1, 0); ok = !ff(1, F);
+    put_(1, F, "his"); still = -1; minutes(3); both(0, 1); both(1, 0); minutes(1);
+    { int a = has(1, F, big[0]), b = has(1, F, "his"); ok = ok && a + b == 1 && has(0, F, a ? big[0] : "his") && old_(0, a ? "his" : big[0]) == 1 && old_(1, a ? "his" : big[0]) == 1; }
+    check("b1 the user writes the name while a big file waits to be written: both versions stay", ok);
+
+    fresh(); link_(1, 2, 1); still = 1; put_(0, F, big[0]); put_(2, "/shared/g", "g"); ok = !ff(1, F) && !ff(1, "/shared/g"); still = -1; minutes(1);
+    check("b2 a push that comes while a big file waits to be written: there within a minute", ok && has(1, F, big[0]) && has(1, "/shared/g", "g"));
+
+    for (int k = 0; k < 2; k++) {                /* k: 1 has eight too, and both ask at the same time */
+        two(); link_(0, 1, 0); for (i = 0; i < 8; i++) { put_(0, G("b", i), big[i]); if (k) put_(1, G("c", i), big[7 - i]); }
+        link_(0, 1, 1); naps = 1; if (k) { sw(0); sync_request(1); } sw(1); sync_request(0);
+        for (i = 0; i < 240; i++) for (int n = 0; n < 2; n++) { sw(n); sfs_work(); arrive(); }
+        naps = 0; for (ok = 1, i = 0; i < 2; i++) { sw(i); ok = ok && sfs_sync.fails[!i] == 0; }
+        for (i = 0; i < 8; i++) for (int n = 0; n < 2; n++) ok = ok && has(n, G("b", i), big[i]) && (!k || has(n, G("c", i), big[7 - i]));
+        check(k ? "b4 as b3, both have eight and ask at once" : "b3 eight files of 30 KB in one sync: whole at the first try", ok);
     }
 
 #define S "/shared/a/b/s.txt"
