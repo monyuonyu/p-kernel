@@ -9,7 +9,8 @@ boot
 apart  node 3 runs it and the switch goes off: every node is alone and starts a copy of its own
   B3  the switch is on again: within 40 s only node 3's is left, and every table names it
   B4  `kill` on node 0: within 20 s it runs nowhere and no table has it
-early  node 0 is cut 1 s after the start on node 3, before any replica round
+early  node 0 is cut the moment node 3 has said that it started it: only the direct word got out,
+       no replica round (one every 3 s). Given more than once it is repeated until it fails.
   B5  as B1"""
 import os, re, shutil, socket, subprocess, sys, threading, time
 
@@ -106,9 +107,20 @@ def meet():
     return all(view(i).get(j) == "ALIVE" for i in range(N) for j in range(N) if j != i)
 
 
-def spawn(i, wait):
-    m = re.search(r"registered  slot=\d+  path=%s  tid=(\d+)" % APP, ask(i, "spawn " + APP, wait))
-    return int(m.group(1)) if m else 0
+def spawn(i, wait, then_cut):
+    global cut
+    at = len(text(i))
+    qemu[i].stdin.write(b"spawn " + APP.encode() + b"\n")
+    qemu[i].stdin.flush()
+    end = time.time() + wait
+    while time.time() < end:
+        m = re.search(r"registered  slot=\d+  path=%s  tid=(\d+)" % APP, text(i)[at:])
+        if m:
+            time.sleep(0.1)                 # the direct word is on its way to the others
+            cut = then_cut
+            return int(m.group(1))
+        time.sleep(0.02)
+    return 0
 
 
 def execs(i, at=0):
@@ -139,15 +151,15 @@ first = (0, 0)
 at = [0] * N
 
 
-def begin(what, node, wait):
-    """start the daemon on `node`; a program of an earlier part is ended first"""
+def begin(what, node, then_cut=""):
+    """start the daemon on `node`, then cut; a program of an earlier part is ended first"""
     global first, at
     ask(0, "kill infer_d.elf", 1)
     if first[1] and until(lambda: not any(running(at).values()) and not any(table(i) for i in range(N)), 30) is None:
         res(what, False, "the program of the part before would not end; " + said())
         sys.exit(1)
     at = [len(text(i)) for i in range(N)]
-    first = (node, spawn(node, wait))
+    first = (node, spawn(node, 10, then_cut))
     if not first[1]:
         res(what, False, "the daemon did not start on node %d" % node)
         sys.exit(1)
@@ -158,7 +170,7 @@ try:
         res("B0", False, "the nodes did not meet in 150 s")
         sys.exit(1)
     if "back" in PARTS:
-        begin("B0", 2, 5)
+        begin("B0", 2)
         until(lambda: table(0) == [first], 20)
         cut = "0"
         took = until(lambda: execs(0, at[0]), 60)
@@ -184,7 +196,7 @@ try:
             copy, copy > 0 and lives(0, copy), back is not None, [table(i) for i in range(N)]))
         first, at = (0, copy), [len(text(i)) for i in range(N)]
     if "apart" in PARTS:
-        begin("B3", 3, 5)
+        begin("B3", 3)
         until(lambda: all(table(i) == [first] for i in range(N)), 20)
         cut = "all"
         until(lambda: all(execs(i, at[i]) for i in range(3)), 60)
@@ -196,14 +208,15 @@ try:
         ask(0, "kill infer_d.elf", 1)
         t = until(lambda: not any(running(at).values()) and not any(table(i) for i in range(N)), 20)
         res("B4", t is not None, "after %s s %s" % (t and round(t), said()))
-    if "early" in PARTS:
-        begin("B5", 3, 1)
-        cut = "0"
+    for _ in range(PARTS.count("early")):
+        begin("B5", 3, "0")
         took = until(lambda: execs(0, at[0]), 60)
         r = running(at)
         cut = ""
         t = until(only_first, 40)
         res("B5", t is not None and took is not None, "ran while node 0 was cut: %s; after %s s %s" % (r, t and round(t), said()))
+        if fails:
+            break
 finally:
     stop = True
     for q in qemu.values():
