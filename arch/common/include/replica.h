@@ -182,7 +182,6 @@ void replica_tombstone(const char *name);
 /* 今の起動の中でだけ意味を持つトピックの名前か (x86 の persist.c は保存しない) */
 BOOL replica_transient(const char *name);
 
-#if defined(_X86_PC_) || defined(REPLICA_DISK)
 /* persist.c (ディスクのある x86): 題目の番号と、見た番号の一覧も残す。残さないと、止まっていた間に
  * 消された題目が、起動すると戻る。
  * held: その時に持っていた番号。起動して題目の記録が読めなかった番号は、見なかったことにする
@@ -198,9 +197,8 @@ typedef struct {
 #define REPLICA_DISK_MAGIC 0x31545052UL        /* "RPT1" LE */
 void replica_num_get(W tidx, REPLICA_NUM out[REPLICA_NUM_MAX]);       /* PK_NOSW の中で */
 void replica_num_put(W tidx, const REPLICA_NUM in[REPLICA_NUM_MAX]);  /* 起動時 */
-BOOL replica_tab_get(REPLICA_DISK_TAB *t);     /* FALSE = 持っている番号が多すぎて残せない */
+INT  replica_tab_get(REPLICA_DISK_TAB *t);     /* 1 = 残す物がある、0 = 無い、-1 = 番号が多すぎて残せない */
 void replica_tab_put(const REPLICA_DISK_TAB *t);   /* 起動時、題目を全部戻した後 */
-#endif
 
 /* 統計表示 (shell `replica stat` から呼ぶ)。 */
 void replica_stat(void);

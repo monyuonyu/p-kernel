@@ -155,7 +155,9 @@ static REPLICA_DISK_TAB tab;     /* 起動時と persist_checkpoint (同時に 1
 static void tab_save(void)
 {
 #if !defined(RP_NC_NO_TAB)           /* falsifier: 一覧を残さない */
-    if (!replica_tab_get(&tab)) { ps_puts("[persist] too many topics: deletes are not kept over a restart\r\n"); vfs_unlink(PERSIST_TAB); return; }
+    INT r = replica_tab_get(&tab);
+    if (r < 0) ps_puts("[persist] too many topics: deletes are not kept over a restart\r\n");
+    if (r <= 0) { vfs_unlink(PERSIST_TAB); return; }
     INT fd = vfs_create(PERSIST_TAB_TMP);
     BOOL ok = FALSE;
     if (fd >= 0) {

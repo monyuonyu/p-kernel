@@ -778,22 +778,22 @@ static UW tab_check(const REPLICA_DISK_TAB *t)
 }
 
 /* 起動の中だけの題目 (奇数の表) は記録が無いので、番号も残さない */
-BOOL replica_tab_get(REPLICA_DISK_TAB *t)
+INT replica_tab_get(REPLICA_DISK_TAB *t)
 {
-    BOOL fits = TRUE;
+    INT r = 0;
     for (INT z = 0; z < (INT)sizeof(*t); z++) ((UB *)t)[z] = 0;
     t->magic = REPLICA_DISK_MAGIC;
     PK_NOSW_ENTER();
-    for (INT k = 0; k < REPLICA_RANGES; k++) if (rp.seen[k].hi && !(rp.seen[k].tab & 1)) t->seen[k] = rp.seen[k];
+    for (INT k = 0; k < REPLICA_RANGES; k++) if (rp.seen[k].hi && !(rp.seen[k].tab & 1)) { t->seen[k] = rp.seen[k]; r = 1; }
     for (W i = 0; i < KDDS_TOPIC_MAX; i++)
         for (INT k = 0; k < REPLICA_NUM_MAX; k++) {
             if (!kdds_topics[i].open || !rp.num[i][k].c || (rp.num[i][k].tab & 1)) continue;
             if (t->nheld < REPLICA_HELD_MAX) t->held[t->nheld++] = rp.num[i][k];
-            else fits = FALSE;
+            else r = -1;
         }
     PK_NOSW_LEAVE();
     t->check = tab_check(t);
-    return fits;
+    return r;
 }
 
 void replica_tab_put(const REPLICA_DISK_TAB *t)
