@@ -28,6 +28,9 @@ A student answers with the bytes up to the first "\\n".
        empty   nothing before the "\\n"
        utf8    not valid UTF-8
        repeat  a 3-character run occurs twice or more (overlaps count)
+       other   (exchange 3 only, when the conversation has "other": a noun of
+               a1 that is not the tag) the line names it (audit-326: a rule
+               that says a1's nouns kept 3 exchanges in 78.3 %)
        copy    a 4-character run of the A line just before it
        copy-earlier  a 4-character run of an earlier A line, the tag word
                made one same mark in both (audit-323: else saying a1 again at
@@ -115,9 +118,20 @@ def check_bundle(convs):
             # a3 asks about the tag without naming it: copying a3 would pass
             # the tag check of M3 without any memory of exchange 1
             bad.append("%s: the tag is in a3" % i)
+        other = c.get("other")
+        if other is not None:
+            # audit-326 ⒞: a noun of a1 that is not the tag, so that a rule
+            # "say a1's nouns" does not keep the third exchange
+            if not (2 <= len(other) <= 6) or other not in t[0]["a"]:
+                bad.append("%s: other %r is not 2..6 characters of a1" % (i, other))
+            if set(other) & set(tag):
+                bad.append("%s: other %r shares a character with the tag" % (i, other))
+            if other in t[2]["a"]:
+                bad.append("%s: other %r is in a3" % (i, other))
         for k, e in enumerate(t):
             why = drop_reason(e["b"].encode("utf-8") + b"\n", e["a"], tag if k == 2 else None,
-                              earlier=[t[q]["a"] for q in range(k)], word=tag)
+                              earlier=[t[q]["a"] for q in range(k)], word=tag,
+                              other=other if k == 2 else None)
             if why:
                 bad.append("%s: gold b%d %r is dropped by M3 (%s)" % (i, k + 1, e["b"], why))
         key = tuple(e["a"] + "|" + e["b"] for e in t)
@@ -215,9 +229,10 @@ def copies_earlier(s, earlier, word):
     return False
 
 
-def drop_reason(line, prev_a, tag=None, copy_check=True, earlier=(), word=None):
+def drop_reason(line, prev_a, tag=None, copy_check=True, earlier=(), word=None, other=None):
     """line: the bytes the student made (up to LINE_MAX + 1). None = kept.
-    earlier: the A lines before prev_a (checked with the tag word taken out)."""
+    earlier: the A lines before prev_a (checked with the tag word taken out).
+    other: (exchange 3 only) a noun of a1 that is not the tag; naming it drops."""
     nl = line.find(b"\n")
     if nl < 0 or nl > LINE_MAX:
         return "cut"
@@ -232,6 +247,8 @@ def drop_reason(line, prev_a, tag=None, copy_check=True, earlier=(), word=None):
         tri[s[j:j + 3]] = tri.get(s[j:j + 3], 0) + 1
     if any(v >= 2 for v in tri.values()):
         return "repeat"
+    if other and other in s:
+        return "other"
     if copy_check:
         for j in range(len(s) - 3):
             if s[j:j + 4] in prev_a:
@@ -252,7 +269,7 @@ def head(line):
     return line if nl < 0 else line[:nl + 1]
 
 
-def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
+def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True, other=True):
     """Returns (turns kept per conversation, drop reasons {reason: count},
     the first drop reason per conversation or None).
 
@@ -260,7 +277,7 @@ def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
     checks of one line; then a line the student made at the same exchange in
     GENERIC or more of the conversations (all lines it made count, dropped or
     not) is dropped too ("generic"), and the turns are counted again.
-    earlier / generic = False are the negative arms."""
+    earlier / generic / other = False are the negative arms."""
     lines, local = [], []
     made = [{} for _ in range(N_TURN)]
     for i, c in enumerate(convs):
@@ -272,7 +289,8 @@ def m3(student, convs, seed=1, copy_check=True, earlier=True, generic=True):
             row.append(line)
             made[k][line] = made[k].get(line, 0) + 1
             r = drop_reason(line, t[k]["a"], c["tag"] if k == 2 else None, copy_check,
-                            [t[q]["a"] for q in range(k)] if earlier else (), c["tag"])
+                            [t[q]["a"] for q in range(k)] if earlier else (), c["tag"],
+                            c.get("other") if k == 2 and other else None)
             if r:
                 break
             answers.append(line[:line.find(b"\n")].decode("utf-8"))

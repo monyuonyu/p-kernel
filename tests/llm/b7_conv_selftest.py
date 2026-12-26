@@ -48,6 +48,11 @@ first run.
   T17 tail filler (Filler, with 8 bytes after the "\\n" that differ per call,
      as a sampled model makes): median under 1 (audit-326: "generic" counted
      the bytes after the newline too, median 2; added before the fix)
+  T18 other (a made-up bundle: each conversation names "other" = a1's
+     longest noun run that is not the tag, not in a3): TwoRuns, which says
+     two runs of a1, is dropped by "other" in every conversation where it
+     says that noun; gold keeps 3 in >= 95 %; the made-up bundle is well
+     formed (red on 7355dffe: the field was ignored)
   T0 also: one b1 in 5 conversations, and a b3 of the tag + the rest of a1,
      are RED in the bundle check
 
@@ -57,7 +62,9 @@ first run.
   b7_conv_selftest.py nc-generic   the "generic" check is off: only T11, T15, T17
   b7_conv_selftest.py nc-earlier   the copy check against earlier A lines is
                                    off: only T13, T14, T16 (T12 is still
-                                   caught by generic). Each prints "NC RED as expected"
+                                   caught by generic)
+  b7_conv_selftest.py nc-other     the "other noun" check is off: only T18.
+                                   Each prints "NC RED as expected"
                                    and exits 0; other reds exit 1
 """
 import hashlib
@@ -340,7 +347,7 @@ class A1Head:
         return (a[0][:self.n] + "だね\n").encode("utf-8")[:maxb]
 
 
-ARMS = {"copy_check": True, "earlier": True, "generic": True}
+ARMS = {"copy_check": True, "earlier": True, "generic": True, "other": True}
 
 
 def m3_first(student, convs, copy_check=None):
@@ -389,6 +396,7 @@ NC_RED = {
     "nc-copy": ["T2", "T2b"],     # the copy check against the A line just before
     "nc-generic": ["T11", "T15", "T17"],  # the "same line in many conversations" check
     "nc-earlier": ["T13", "T14", "T16"],  # the copy check against the earlier A lines
+    "nc-other": ["T18"],          # the "names a1's other noun at 3" check
 }
 
 
@@ -404,6 +412,7 @@ def main(argv):
     ARMS["copy_check"] = mode != "nc-copy"
     ARMS["generic"] = mode != "nc-generic"
     ARMS["earlier"] = mode != "nc-earlier"
+    ARMS["other"] = mode != "nc-other"
     copy_check = ARMS["copy_check"]
     convs = B.load()
     n = len(convs)
@@ -520,6 +529,29 @@ def main(argv):
     med_2, full_2 = B.summary(r["echo2_m3"])
     say("T16", full_2 < 25.0, "a1's topic + a2's first 4 characters at 3: median %s, 3 exchanges %.1f%% (< 25)" % (
         med_2, full_2))
+
+    # T18 (audit-326 ⒞, test first): a conversation may name "other", a noun
+    # of a1 that is not the tag; a third answer that names it is dropped.
+    # Made-up bundle: other = a1's longest kanji/katakana run that is not the
+    # tag and shares no character with it. TwoRuns names both runs, so it must
+    # lose every conversation whose other it says; gold must not lose any.
+    import b7_rules as R
+    mo = []
+    for c in convs:
+        runs = [w for w in R.RUN_O.findall(c["turns"][0]["a"])
+                if w != c["tag"] and not set(w) & set(c["tag"]) and 2 <= len(w) <= 6
+                and w not in c["turns"][2]["a"]]
+        mo.append(dict(c, other=max(runs, key=len)) if runs else dict(c))
+    n_o = sum(1 for c in mo if "other" in c)
+    tw = m3_first(R.TwoRuns(mo), mo)
+    said = sum(1 for c, v in zip(mo, tw) if "other" in c and v == (2, "other"))
+    could = sum(1 for c in mo if "other" in c
+                and c["other"] in R.TwoRuns(mo).third(c["turns"][0]["a"]))
+    gold_o = pct(m3_first(Gold(mo), mo), lambda v: v[0] == 3)
+    bad_o = B.check_bundle(mo)
+    say("T18", n_o >= 10 and could >= 10 and said == could and gold_o >= 95.0 and not bad_o,
+        "other noun: %d conversations name one; TwoRuns says it in %d, dropped by other %d; "
+        "gold 3 exchanges %.1f%%; bundle problems %d" % (n_o, could, said, gold_o, len(bad_o)))
 
     r2 = run(convs, copy_check)
     say("T8", r == r2, "the same numbers twice: %s" % (r == r2))
