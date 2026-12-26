@@ -84,7 +84,7 @@ judge SFS_NC_PEER_WINS     "xn yh yk yd yl yn yp yq yr yt d1c d1 d7 dh e1 e3 e3c
 judge SFS_NC_FORGET_LOSER  "yh yk yd yl yp yr yt d1c d1 d7 dh"
 judge SFS_NC_NO_KEEP       "v2 v5 v9 xu yl yo yp yr ys yu d7 dh xr"
 judge SFS_NC_MARK_RAM      "v1 v3 v5 v13 xa xb xc xj xl xq xt xu xv ya yh yk yd yp ys yu dc df dg dh e2 e5 e7 e8 xr"
-judge SFS_NC_NO_GONE       "v3 v16 xv yd ys yu d1c d1 dd dh e2 e3m e3r xr"
+judge SFS_NC_NO_GONE       "v3 v16 xv yd ys yu d1c d1 dd dh e2 e3m xr"
 judge SFS_NC_NO_COVER      "xq"
 judge SFS_NC_NO_HIS        "yo dh e3 e3m e3r"
 judge SFS_NC_NO_DROP       "xu"
