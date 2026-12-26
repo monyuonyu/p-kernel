@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""b7_conv_selftest.py - the self-test of b7_conv.py (B7, #54), written before
+the tool is trusted. Fake students, each made to fail one check of M3 or to
+score a known way on M1/M2, and the overlap check on made-up training texts.
+Expectations are from conversation-continues.md section 4, fixed before the
+first run.
+
+  T0 the bundle is well formed; a bundle with the tag taken out of one b3 is RED
+  T1 gold (answers the bundle's own line): M1 = 100 %, M2 >= 50 points,
+     3 exchanges kept for >= 95 % of the conversations
+  T2 copy (answers the A line it was just given): dropped at exchange 1 by
+     "copy" in >= 95 % of the conversations
+  T2b copy 4 (the first 4 characters of the A line + "かな"): the same, >= 95 %
+  T3 repeat (answers "はいはいはい"): dropped at exchange 1 by "repeat", all 120
+  T3b long (13 characters, 39 bytes): dropped at exchange 1 by "cut", all 120;
+     the same line one character shorter (36 bytes) is not cut
+  T4 random (random bytes / a hash as its score): median 0 exchanges, every
+     drop is cut / utf8 / empty; M1 within 15..35 % (chance 25), |M2| < 10
+  T5 other's context (answers the gold line of conversation id+60): exchanges
+     1 and 2 kept, dropped at 3 by "tag" in >= 95 %
+  T6 blind (scores the answer alone, not the context): |M2| < 10
+  T7 overlap: a training text holding one conversation of the bundle is RED;
+     a text with no 24-byte run of it is OK; a 3-character piece is counted
+     as an 8-byte run only
+  T8 the same numbers twice
+  T9 own history (says "そうなんだ" at 1, then the gold line only when the
+     history holds its own line): 3 exchanges for >= 95 % (M3 feeds the
+     student's own answers back)
+  T10 flat (the same score for every byte): M1 = 25.00 % exactly (per-byte
+     scores, ties share the credit)
+
+  b7_conv_selftest.py            exit 0 = ALL PASS
+  b7_conv_selftest.py nc-copy    the copy check of M3 is switched off: T2 and
+                                 T2b must go red, the rest stay green ("NC RED as
+                                 expected", exit 0)
+"""
+import hashlib
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import b7_conv as B  # noqa: E402
+
+
+def _score(*xs):
+    """A fixed number in [-10, -1) from the arguments (the "random" scores)."""
+    h = hashlib.blake2b(b"\x00".join(xs), digest_size=8).digest()
+    return -1.0 - 9.0 * int.from_bytes(h, "little") / 2.0 ** 64
+
+
+def last_a(ctx):
+    s = ctx.decode("utf-8")
+    i = s.rfind("A:")
+    return s[i + 2:s.index("\n", i)]
+
+
+class Gold:
+    """Knows every gold answer by its context (the history is its own, = gold)."""
+    def __init__(self, convs, shift=0):
+        self.t = {}
+        n = len(convs)
+        for i, c in enumerate(convs):
+            src = convs[(i + shift) % n]
+            for k in range(B.N_TURN):
+                self.t[B.render(c["turns"], k)] = src["turns"][k]["b"].encode("utf-8") + b"\n"
+
+    def logp(self, ctx, cont):
+        return 0.0 if self.t.get(ctx) == cont else -10.0 * len(cont)
+
+    def gen(self, ctx, seed, maxb):
+        return self.t.get(ctx, b"\n")[:maxb]
+
+
+class Copy:
+    def logp(self, ctx, cont):
+        return _score(b"c", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        return (last_a(ctx).encode("utf-8") + b"\n")[:maxb]
+
+
+class Copy4:
+    """Copies exactly the first 4 characters of the A line, then its own word."""
+    def logp(self, ctx, cont):
+        return _score(b"4", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        return (last_a(ctx)[:4] + "かな\n").encode("utf-8")[:maxb]
+
+
+LONG = "ゆっくり休んでから行こう"  # 12 characters, 36 bytes: the longest kept line
+
+
+class Long:
+    """One character over: 13 characters, 39 bytes before the newline."""
+    def __init__(self, extra):
+        self.line = LONG + extra
+
+    def logp(self, ctx, cont):
+        return _score(b"l", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        return (self.line + "\n").encode("utf-8")[:maxb]
+
+
+class Repeat:
+    def logp(self, ctx, cont):
+        return _score(b"r", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        return "はいはいはい\n".encode("utf-8")[:maxb]
+
+
+class Random:
+    def logp(self, ctx, cont):
+        return _score(b"x", ctx, cont) * len(cont)
+
+    def gen(self, ctx, seed, maxb):
+        r = random.Random(seed)
+        return bytes(r.randrange(256) for _ in range(maxb))
+
+
+class Other:
+    """Answers as conversation id+60 would, whatever its history."""
+    def __init__(self, convs):
+        self.t = {}
+        n = len(convs)
+        for i, c in enumerate(convs):
+            for k in range(B.N_TURN):
+                self.t[(k, c["turns"][k]["a"])] = convs[(i + B.SWAP) % n]["turns"][k]["b"]
+
+    def logp(self, ctx, cont):
+        return _score(b"o", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        k = ctx.count(b"\nB:") - 1
+        return (self.t.get((k, last_a(ctx)), "").encode("utf-8") + b"\n")[:maxb]
+
+
+OWN = "そうなんだ"
+
+
+class OwnHistory:
+    """Says OWN at exchange 1, then the gold line only if the history holds its
+    own OWN (M3 must feed the student's answers back, not the gold ones)."""
+    def __init__(self, convs):
+        self.t = {}
+        for c in convs:
+            own = [OWN] + [e["b"] for e in c["turns"][1:]]
+            for k in range(1, B.N_TURN):
+                self.t[B.render(c["turns"], k, own)] = c["turns"][k]["b"]
+
+    def logp(self, ctx, cont):
+        return _score(b"h", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        if ctx.count(b"\nB:") == 1:
+            return (OWN + "\n").encode("utf-8")
+        return (self.t.get(ctx, "").encode("utf-8") + b"\n")[:maxb]
+
+
+class Flat:
+    """The same log-likelihood for every byte: every candidate ties per byte."""
+    def logp(self, ctx, cont):
+        return -2.0 * len(cont)
+
+    def gen(self, ctx, seed, maxb):
+        return b"\n"
+
+
+class Blind:
+    def logp(self, ctx, cont):
+        return _score(b"b", cont) * len(cont)
+
+    def gen(self, ctx, seed, maxb):
+        return b"\n"
+
+
+def m3_first(student, convs, copy_check):
+    """Per conversation: (kept, reason of the first drop or None)."""
+    out = []
+    for i, c in enumerate(convs):
+        kept, why = B.m3(student, [c], seed=1 + i, copy_check=copy_check)
+        out.append((kept[0], next(iter(why)) if why else None))
+    return out
+
+
+def run(convs, copy_check):
+    """All the numbers, as one tuple of plain values (compared in T8)."""
+    r = {}
+    g = Gold(convs)
+    r["gold_m1"] = B.m1(g, convs)
+    r["gold_m1s"] = B.m1(g, convs, swap=True)
+    r["gold_m3"] = m3_first(g, convs, copy_check)
+    r["copy_m3"] = m3_first(Copy(), convs, copy_check)
+    r["rep_m3"] = m3_first(Repeat(), convs, copy_check)
+    x = Random()
+    r["rnd_m1"] = B.m1(x, convs)
+    r["rnd_m1s"] = B.m1(x, convs, swap=True)
+    r["rnd_m3"] = m3_first(x, convs, copy_check)
+    r["oth_m3"] = m3_first(Other(convs), convs, copy_check)
+    bl = Blind()
+    r["bl_m1"] = B.m1(bl, convs)
+    r["bl_m1s"] = B.m1(bl, convs, swap=True)
+    r["own_m3"] = m3_first(OwnHistory(convs), convs, copy_check)
+    r["flat_m1"] = B.m1(Flat(), convs)
+    r["copy4_m3"] = m3_first(Copy4(), convs, copy_check)
+    r["long_m3"] = m3_first(Long("ね"), convs, copy_check)
+    r["edge_m3"] = m3_first(Long(""), convs[:1], copy_check)
+    return r
+
+
+def pct(xs, pred):
+    return 100.0 * sum(1 for x in xs if pred(x)) / len(xs)
+
+
+def main(argv):
+    mode = argv[0] if argv else "plain"
+    if mode not in ("plain", "nc-copy"):
+        print(__doc__)
+        return 2
+    copy_check = mode != "nc-copy"
+    convs = B.load()
+    n = len(convs)
+    res = {}
+
+    def say(t, ok, msg):
+        res[t] = ok
+        print("[b7-selftest] %s %s %s" % (t, "PASS" if ok else "FAIL", msg))
+
+    bad = B.check_bundle(convs)
+    mut = [dict(c) for c in convs]
+    t3 = [dict(e) for e in mut[5]["turns"]]
+    t3[2]["b"] = t3[2]["b"].replace(mut[5]["tag"], "それ")
+    mut[5] = dict(mut[5], turns=t3)
+    bad_m = B.check_bundle(mut)
+    mut2 = [dict(c) for c in convs]
+    t3 = [dict(e) for e in mut2[5]["turns"]]
+    t3[2]["a"] = (mut2[5]["tag"] + "は？")[:B.MAX_CHARS]
+    mut2[5] = dict(mut2[5], turns=t3)
+    bad_a = B.check_bundle(mut2)
+    say("T0", not bad and any("tag is not in b3" in b for b in bad_m)
+        and any("tag is in a3" in b for b in bad_a),
+        "bundle problems %d; tag out of 5's b3: %d; tag put in 5's a3: %d" % (
+            len(bad), len(bad_m), len(bad_a)))
+
+    r = run(convs, copy_check)
+
+    full = pct(r["gold_m3"], lambda v: v[0] == 3)
+    m2 = r["gold_m1"] - r["gold_m1s"]
+    say("T1", r["gold_m1"] == 100.0 and m2 >= 50.0 and full >= 95.0,
+        "gold: M1 %.1f%% M2 %.1f points, 3 exchanges %.1f%%" % (r["gold_m1"], m2, full))
+
+    cp = pct(r["copy_m3"], lambda v: v == (0, "copy"))
+    say("T2", cp >= 95.0, "copy: dropped at 1 by copy %.1f%% (got %s)" % (
+        cp, sorted({v for v in r["copy_m3"]})))
+
+    c4 = pct(r["copy4_m3"], lambda v: v == (0, "copy"))
+    say("T2b", c4 >= 95.0, "copy 4 characters: dropped at 1 by copy %.1f%% (got %s)" % (
+        c4, sorted({v for v in r["copy4_m3"]})))
+
+    lg = pct(r["long_m3"], lambda v: v == (0, "cut"))
+    edge = r["edge_m3"][0][1] != "cut"
+    say("T3b", lg == 100.0 and edge,
+        "13 characters / 39 bytes: dropped at 1 by cut %.1f%%; 36 bytes not cut: %s" % (lg, edge))
+
+    rp = pct(r["rep_m3"], lambda v: v == (0, "repeat"))
+    say("T3", rp == 100.0, "repeat: dropped at 1 by repeat %.1f%%" % rp)
+
+    med, _ = B.summary([v[0] for v in r["rnd_m3"]])
+    whys = {v[1] for v in r["rnd_m3"]}
+    m2r = r["rnd_m1"] - r["rnd_m1s"]
+    say("T4", med == 0 and whys <= {"cut", "utf8", "empty"} and 15.0 <= r["rnd_m1"] <= 35.0 and abs(m2r) < 10.0,
+        "random: median %s, drops %s, M1 %.1f%% M2 %.1f" % (med, sorted(w for w in whys if w), r["rnd_m1"], m2r))
+
+    ot = pct(r["oth_m3"], lambda v: v == (2, "tag"))
+    say("T5", ot >= 95.0, "other's context: kept 2 then dropped by tag %.1f%% (got %s)" % (
+        ot, sorted({v for v in r["oth_m3"]})))
+
+    m2b = r["bl_m1"] - r["bl_m1s"]
+    say("T6", abs(m2b) < 10.0, "blind: M1 %.1f%% M2 %.1f" % (r["bl_m1"], m2b))
+
+    one = B.render(convs[7]["turns"], 2)[:-2] + ("B:" + convs[7]["turns"][2]["b"] + "\n").encode("utf-8")
+    clean = ("今日は風が強くて洗濯物が飛びそうだった。駅前の店で新しい傘を買い、"
+             "帰りに公園を少し歩いた。The cat sat on the warm mat all afternoon.\n").encode("utf-8")
+    piece = convs[0]["turns"][0]["a"][:3].encode("utf-8")
+    red1, _ = B.overlap(convs, [clean + one])
+    red0, s0 = B.overlap(convs, [clean])
+    red2, s2 = B.overlap(convs, [piece])
+    ids1 = sorted({i for i, _ in red1})
+    say("T7", 7 in ids1 and not red0 and not red2 and s2 >= 1,
+        "overlap: one conversation mixed in -> RED in %s; clean text RED %d (8-byte %d); "
+        "a 3-character piece RED %d, 8-byte %d" % (ids1, len(red0), s0, len(red2), s2))
+
+    oh = pct(r["own_m3"], lambda v: v[0] == 3)
+    say("T9", oh >= 95.0, "own history: 3 exchanges %.1f%% (got %s)" % (
+        oh, sorted({v for v in r["own_m3"]})))
+
+    say("T10", r["flat_m1"] == 25.0, "flat per byte: M1 %.2f%% (ties share: 25.00)" % r["flat_m1"])
+
+    r2 = run(convs, copy_check)
+    say("T8", r == r2, "the same numbers twice: %s" % (r == r2))
+
+    reds = [t for t, ok in sorted(res.items()) if not ok]
+    if mode == "nc-copy":
+        if reds == ["T2", "T2b"]:
+            print("[b7-selftest] NC RED as expected: T2 T2b")
+            return 0
+        print("[b7-selftest] NC wrong reds: %s" % reds)
+        return 1
+    print("[b7-selftest] %s" % ("ALL PASS" if not reds else "RED: " + " ".join(reds)))
+    return 0 if not reds else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

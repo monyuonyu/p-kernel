@@ -100,6 +100,10 @@ def check_bundle(convs):
             bad.append("%s: the tag is not in a1" % i)
         if tag not in t[2]["b"]:
             bad.append("%s: the tag is not in b3" % i)
+        if tag in t[2]["a"]:
+            # a3 asks about the tag without naming it: copying a3 would pass
+            # the tag check of M3 without any memory of exchange 1
+            bad.append("%s: the tag is in a3" % i)
         for k, e in enumerate(t):
             why = drop_reason(e["b"].encode("utf-8") + b"\n", e["a"], tag if k == 2 else None)
             if why:
