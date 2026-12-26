@@ -184,6 +184,9 @@ INT  vfs_mkdir(const char *p)
 INT  vfs_readdir(const char *p, VFS_DIRENT *e, INT max)
 {
     INT n = 0; size_t l = strlen(p);
+#if defined(SFS_PAR)
+    par_disk(p, 0);
+#endif
     for (int i = 0; i < NF && n < max; i++) {
         const char *q = disk[me_][i].name;
         if (!disk[me_][i].used || strncmp(q, p, l) || q[l] != '/' || q[l + 1] == '.' || strchr(q + l + 1, '/')) continue;

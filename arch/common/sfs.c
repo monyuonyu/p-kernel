@@ -1249,6 +1249,8 @@ static void sync_reply(pk_node_t src_node, UB round)
 {
     static SFS_SEEN seen[SFS_SEEN_MAX];
     BOOL whole;
+    /* 読み通す前に: その間に同じ頼みがもう一度届くことがある */
+    sfs_sync.out = round; sfs_sync.to = src_node; sfs_sync.sent = sfs_sync.got = 0; sfs_sync.up = 0;
     sync_scan();
 #if !defined(SFS_NC_BEFORE_SAVE)
     if (sfs_tab.seen[0].hi > sfs_sync.saved) { sfs_sync.dirty = 1; tab_flush(); }
@@ -1256,7 +1258,6 @@ static void sync_reply(pk_node_t src_node, UB round)
     sfs_lock();
     my_list(seen);                   /* 送る前の写し: 途中で変わった物は含めない。表に書けていない番号は入らない */
     sfs_unlock();
-    sfs_sync.to = src_node; sfs_sync.out = round; sfs_sync.sent = sfs_sync.got = 0; sfs_sync.up = 0;
     send_edge(src_node, round, seen, 0, 0);
     UW cnt = send_all(src_node, round, &whole);
     BOOL cut = sfs_sync.to == PK_NODE_NONE || !room(SFS_WINDOW + 1);      /* 件数は、全部が片付いてから */

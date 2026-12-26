@@ -4,9 +4,11 @@
  * other, so what happens while a sender waits for its peer, or while a big file is being written,
  * does not show there (audit-316). Here each task is a coroutine and changes over when it sleeps.
  *   A step is 10 ms. net_task of a node takes up to 8 packets a step from an inbox of 24 (the rest is
- *   lost) and stands still while it writes; 4 KB on the disk are 60 ms. A peer that is not heard is
+ *   lost) and stands still while it writes; 4 KB on the disk are 60 ms, reading the folder 200 ms. A peer that is not heard is
  *   SUSPECT after 5 s and DEAD after 8 s, each node with a view of its own.
- *   c1  each of three has eight files of 30 KB and asks the next one at the same moment: no wait
+ *   c1  each of three has eight files of 30 KB and asks the next one at the same moment: nobody waits for
+ *       the other in a circle (that takes over 200 s). Not at the same moment, one may be cut off and asked for again
+ *       (up to 73 s): what a finished sync sends back has no window and can run into another one (SFS-PUSH-OVERLAP)
  *   c2  the power of the one who asked goes in the middle: what a third one sends is in the
  *       saved table at once, and his own question is answered when the dead one is known dead
  *   c3  the user writes a name while a big file of that name is being written, and sfs is told 0.1 s
@@ -30,6 +32,7 @@
 #define INBOX 24
 #define TAKES 8
 #define DISK_MS 60
+#define FOLDER_MS 200
 #define LATENCY 10
 static long now;
 static ucontext_t world, task[NN];
@@ -86,6 +89,7 @@ static void par_sleep(long t)
 }
 static void par_disk(const char *name, UW n)
 {
+    if (!strcmp(name, SFS_ROOT)) { if (cur >= 0 && !par_locks) par_sleep(FOLDER_MS); return; }
     if (strcmp(name, SFS_TMP)) return;
     long c = (long)((n + 4095) / 4096) * DISK_MS;
     if (innet >= 0) busy[innet] = (busy[innet] > now ? busy[innet] : now) + c;
@@ -157,7 +161,7 @@ int main(void)
     long t, u; int ok;
 
     again(); cut_all(); fill(0, 'b'); fill(1, 'j'); fill(2, 'r'); run(2);
-    link_(0, 1, 1); link_(1, 2, 1); link_(2, 0, 1); for (int n = 0; n < 3; n++) ask(n, (n + 1) % 3);
+    link_(0, 1, 1); link_(1, 2, 1); link_(2, 0, 1); for (int n = 0; n < 3; n++) { be(n); sync_request((pk_node_t)((n + 1) % 3)); }
     for (t = 0; t < 300; t++) { for (ok = 1, u = 0; u < 3; u++) ok = ok && eight((int)u, 'b') && eight((int)u, 'j') && eight((int)u, 'r'); if (ok) break; run(1); }
     result("c1 three nodes ask in a circle, eight files of 30 KB each: all on all in 30 s, no sync cut off",
            ok && t <= 30 && !(incomplete[0] + incomplete[1] + incomplete[2]), "%ld s, %ld cut off", t, incomplete[0] + incomplete[1] + incomplete[2]);
@@ -199,8 +203,12 @@ int main(void)
     again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); doubt[0][1] = DNODE_DEAD; doubt_to[0][1] = now + 3000; ask(1, 0); t = till(1, 'b', 300); run(2);
     result("c9 one who has just come back asks while he is still taken for DEAD: whole at the first try", t <= 30 && !incomplete[1] && whole_[1], "%ld s, %ld cut off", t, incomplete[1]);
 
-    again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); twice = 1000; ask(1, 0); t = till(1, 'b', 300); run(2);
-    result("c10 his question comes a second time, a second later: whole at the first try", t <= 30 && !twice && !incomplete[1] && whole_[1], "%ld s, %ld cut off", t, incomplete[1]);
+    for (ok = 1, t = 0, u = 0; u < 40; u++) {        /* before the answer begins, while the folder is read, while it is given */
+        again(); cut_all(); fill(0, 'b'); run(2); link_(0, 1, 1); twice = 10 + 30 * u; ask(1, 0); long x = till(1, 'b', 300); run(2);
+        if (x > t) t = x;
+        ok = ok && !twice && !incomplete[1] && whole_[1];
+    }
+    result("c10 his question comes a second time, up to 1.2 s later: whole at the first try", ok && t <= 30, "%ld s at the worst of %ld delays", t, u);
 
     printf("[sfs-par] %s\n", fails ? "RED" : "ALL PASS");
     return fails != 0;
