@@ -15,7 +15,8 @@
 #   E3 node 1 printed "fold: skip row ... at epoch 0" (the guard acted)
 #   E4 (MWE0-LOCKOUT-TEST, audit-314's E4) the skipped peer is not locked
 #      out: node 2 is restarted WITHOUT sleepless, learns, sleeps, reaches
-#      epoch >= 1, and node 1 then folds it (a FOLD of >= 1 peer)
+#      epoch >= 1, and node 1 then folds it (a FOLD of >= 1 peer) before it
+#      reassembles a newer epoch of node 2 (MWF-APPLY-TEST, audit-323 Y2)
 #   E5 node 1 still answers sky -> green after that fold
 # Falsifier "nc": -DMW_NC_FOLD_EPOCH0 (the old fold) must turn E2 and E3 red
 # (E4 E5 are not run). Falsifier "lockout": -DMW_NC_FOLD_LOCKOUT (the skip
@@ -136,9 +137,18 @@ while [ "$n" -lt 60 ]; do
     fi
 done
 ep2=$(grep -aoE 'merge_epoch=[0-9]+' "$LOG/node2.log" | tail -1)
-folds=$(tail -n +"$mark" "$LOG/node1.log" | grep -acE '\[onemind\] FOLD: merged \{self\} U [1-9]')
-if [ "$got" = 1 ] && [ "$folds" -ge 1 ]; then res E4 PASS "node 2 restarted, reached epoch>=1 ($ep2), node 1 folded it ($folds FOLD lines)"
-else res E4 FAIL "reassembled at epoch>=1: $got, FOLD lines: $folds, node 2 $ep2"; fi
+# MWF-APPLY-TEST (audit-323 Y2: skipping a peer at epoch 1 too, and folding
+# it only at a later epoch, left E4 green): count only the FOLD lines between
+# the first "peer 1 epoch=E>=1 reassembled" and a reassembly of a newer epoch
+folds=$(tail -n +"$mark" "$LOG/node1.log" | tr -d '\r' | awk '
+    match($0, /peer 1 epoch=[0-9]+: ALL 22 chunks reassembled/) {
+        e = substr($0, RSTART + 13) + 0
+        if (first == 0 && e >= 1) first = e; else if (first && e > first) stop = 1
+        next }
+    /\[onemind\] FOLD: merged \{self\} U [1-9]/ { if (first && !stop) n++ }
+    END { print n + 0 }')
+if [ "$got" = 1 ] && [ "$folds" -ge 1 ]; then res E4 PASS "node 2 restarted, reached epoch>=1 ($ep2 in its own log), node 1 folded it at the first epoch>=1 it reassembled ($folds FOLD lines)"
+else res E4 FAIL "reassembled at epoch>=1: $got, FOLD lines before a newer epoch: $folds, node 2 $ep2"; fi
 tail -n +"$mark" "$LOG/node1.log" | grep -aE 'peer 1 epoch=|FOLD|skip row 1 ' | tr -d '\r' | tail -6 | sed 's/^/[mw-epoch0]   e4 /'
 send 1 "mind ask sky"; sleep 6
 a=$(answer 1)
