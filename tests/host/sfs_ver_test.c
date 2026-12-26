@@ -103,6 +103,8 @@
  *   b1  the user writes the same name while such a file waits to be written: both versions stay
  *   b2  a push that comes while such a file waits: it is there within a minute
  *   b3  eight files of 30 KB in one sync: all there, whole at the first try (b4: both have eight, and ask at once)
+ *   b5  deleted by its writer while it waits to be written: it is not written
+ *   b6  a sync of what the other has already, files and then marks: no wait for an answer that does not come
  *   w1 w2 w5 w10 (built with -DSFS_SILENT -DNN=12): so many peers are up and never answer (nodes
  *       without /shared) before the one that does: what a started node writes is there in 5 s,
  *       and what was written while it was off is there after 30 s for each of them
@@ -252,11 +254,15 @@ static long most, arrived;       /* most > 0: after so many packets the rest is 
 static void pump(void) { int k = few ? (int)rnd((unsigned)few) : -1; if (few && rnd(2)) work(); while (qh && k--) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); if (!most || ++arrived <= most) sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); if (!qh) work(); } }
 /* naps: while a node sleeps in the middle of its work, what is on the way arrives, and every 250 ms the
  * other nodes look; one that sleeps itself (room) does what it does between its sleeps */
+#ifndef LONGEST
+#define LONGEST 14000       /* b3 and b4: ms asleep */
+#endif
 static int naps;
+static long ms;                  /* slept so far */
 static void arrive(void) { for (int k = 0; qh && k < 400; k++) { Q *q = qh; qh = q->next; if (!qh) qt = NULL; sw(q->dst); sfs_rx((pk_node_t)q->src, SFS_PORT, q->b, q->len); free(q); } }
 static void nap(RELTIM t)
 {
-    static int asleep[NN]; static long ms;
+    static int asleep[NN];
     if (!naps) return;
     int was = me_; long at = ms / TICK; ms += (long)t; asleep[was]++;
     arrive();
@@ -808,12 +814,24 @@ int main(void)
 
     for (int k = 0; k < 2; k++) {                /* k: 1 has eight too, and both ask at the same time */
         two(); link_(0, 1, 0); for (i = 0; i < 8; i++) { put_(0, G("b", i), big[i]); if (k) put_(1, G("c", i), big[7 - i]); }
-        link_(0, 1, 1); naps = 1; if (k) { sw(0); sync_request(1); } sw(1); sync_request(0);
+        link_(0, 1, 1); naps = 1; ms = 0; if (k) { sw(0); sync_request(1); } sw(1); sync_request(0);
         for (i = 0; i < 240; i++) for (int n = 0; n < 2; n++) { sw(n); sfs_work(); arrive(); }
         naps = 0; for (ok = 1, i = 0; i < 2; i++) { sw(i); ok = ok && sfs_sync.fails[!i] == 0; }
+        printf("  %ld ms\n", ms); ok = ok && ms < LONGEST;
         for (i = 0; i < 8; i++) for (int n = 0; n < 2; n++) ok = ok && has(n, G("b", i), big[i]) && (!k || has(n, G("c", i), big[7 - i]));
         check(k ? "b4 as b3, both have eight and ask at once" : "b3 eight files of 30 KB in one sync: whole at the first try", ok);
     }
+
+    two(); still = 1; put_(0, F, big[0]); ok = !ff(1, F); rm_(0, F); still = -1; pump(); work(); minutes(1); both(0, 1);
+    check("b5 deleted by its writer while it waits to be written: it is not written", ok && !ff(0, F) && !ff(1, F) && old_(1, NULL) == 0);
+
+    for (ok = 1, i = 0; i < 2; i++) {
+        two(); for (int k = 0; k < 40; k++) { put_(0, G("k", k), "k"); if (i) rm_(0, G("k", k)); }
+        both(0, 1); naps = 1; ms = 0; sw(1); sync_request(0);
+        for (int k = 0; k < 40; k++) for (int n = 0; n < 2; n++) { sw(n); sfs_work(); arrive(); }
+        naps = 0; sw(1); printf("  %ld ms\n", ms); ok = ok && ms < 5000 && sfs_sync.from == PK_NODE_NONE && !sfs_sync.fails[0];
+    }
+    check("b6 a sync of what the other has already: no wait for an answer that does not come", ok);
 
 #define S "/shared/a/b/s.txt"
     tree = 1; two(); sw(0); vfs_mkdir("/shared/a"); vfs_mkdir("/shared/a/b"); put_(0, S, "one"); put_(0, F, "f"); ok = has(1, S, "one");
