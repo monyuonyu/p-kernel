@@ -13,9 +13,16 @@
 #      (else the situation did not arise and the run proves nothing -> FAIL)
 #   E2 after `mind merge` pulses on node 1, node 1 still answers sky -> green
 #   E3 node 1 printed "fold: skip row ... at epoch 0" (the guard acted)
-# Falsifier "nc": -DMW_NC_FOLD_EPOCH0 (the old fold) must turn E2 and E3 red.
+#   E4 (MWE0-LOCKOUT-TEST, audit-314's E4) the skipped peer is not locked
+#      out: node 2 is restarted WITHOUT sleepless, learns, sleeps, reaches
+#      epoch >= 1, and node 1 then folds it (a FOLD of >= 1 peer)
+#   E5 node 1 still answers sky -> green after that fold
+# Falsifier "nc": -DMW_NC_FOLD_EPOCH0 (the old fold) must turn E2 and E3 red
+# (E4 E5 are not run). Falsifier "lockout": -DMW_NC_FOLD_LOCKOUT (the skip
+# marks the row folded for good, audit-314 Y1) must turn E4 red, E0..E3 green.
 # Output: "[mw-epoch0] <E> PASS|FAIL ...", then ALL PASS (exit 0) or RED (1);
-# with "nc": "[mw-epoch0] NC RED as expected" (exit 0) when E2 and E3 are red.
+# with "nc"/"lockout": "[mw-epoch0] NC RED as expected" (exit 0).
+# Note: the log's "peer N" is node N+1 (row = node id - 1).
 # Rebuilds boot/linux* with EXTRA_CFLAGS and cleans it afterwards.
 # Env: MWE_PORT (default 7633).
 set -u
@@ -28,6 +35,7 @@ esac
 MODE="${1:-plain}"
 CF="-DMW_TEST_SLEEPLESS"
 [ "$MODE" = nc ] && CF="$CF -DMW_NC_FOLD_EPOCH0"
+[ "$MODE" = lockout ] && CF="$CF -DMW_NC_FOLD_LOCKOUT"
 WORK="$(mktemp -d /tmp/mwe0.XXXXXX)"
 make -C "$BOOT" clean >/dev/null 2>&1
 make -C "$BOOT" EXTRA_CFLAGS="$CF" > "$WORK/build.log" 2>&1 \
@@ -110,6 +118,35 @@ if [ "$MODE" = nc ]; then
     case " $REDS " in *" E2 "*) case " $REDS " in *" E3 "*)
         case " $REDS " in *" E0 "*|*" E1 "*) echo "[mw-epoch0] NC precondition red:$REDS"; exit 1 ;; esac
         echo "[mw-epoch0] NC RED as expected:$REDS"; exit 0 ;; esac ;; esac
+    echo "[mw-epoch0] NC did not go red as expected:$REDS"; exit 1
+fi
+
+# ---- E4/E5 (MWE0-LOCKOUT-TEST): the skipped peer is not locked out ----
+mark=$(wc -l < "$LOG/node1.log")
+kill -9 "${PID[2]}" 2>/dev/null; eval "exec 4>&-"; PID[2]=0; rm -f "$WORK/f2"
+sleep 2
+start_node 2
+wait_for "$LOG/node2.log" 'mind_net_task up' 90
+send 2 "mind wait 90"
+got=0; n=0
+while [ "$n" -lt 60 ]; do
+    send 1 "mind merge"; sleep 4; n=$((n + 1))
+    if tail -n +"$mark" "$LOG/node1.log" | grep -aqE 'peer 1 epoch=[1-9][0-9]*: ALL 22 chunks reassembled'; then
+        send 1 "mind merge"; sleep 5; got=1; break
+    fi
+done
+ep2=$(grep -aoE 'merge_epoch=[0-9]+' "$LOG/node2.log" | tail -1)
+folds=$(tail -n +"$mark" "$LOG/node1.log" | grep -acE '\[onemind\] FOLD: merged \{self\} U [1-9]')
+if [ "$got" = 1 ] && [ "$folds" -ge 1 ]; then res E4 PASS "node 2 restarted, reached epoch>=1 ($ep2), node 1 folded it ($folds FOLD lines)"
+else res E4 FAIL "reassembled at epoch>=1: $got, FOLD lines: $folds, node 2 $ep2"; fi
+tail -n +"$mark" "$LOG/node1.log" | grep -aE 'peer 1 epoch=|FOLD|skip row 1 ' | tr -d '\r' | tail -6 | sed 's/^/[mw-epoch0]   e4 /'
+send 1 "mind ask sky"; sleep 6
+a=$(answer 1)
+[ "$a" = green ] && res E5 PASS "node 1 still answers $a" || res E5 FAIL "node 1 answers $a (record: green)"
+
+if [ "$MODE" = lockout ]; then
+    case " $REDS " in *" E0 "*|*" E1 "*|*" E2 "*|*" E3 "*) echo "[mw-epoch0] NC precondition red:$REDS"; exit 1 ;; esac
+    case " $REDS " in *" E4 "*) echo "[mw-epoch0] NC RED as expected:$REDS"; exit 0 ;; esac
     echo "[mw-epoch0] NC did not go red as expected:$REDS"; exit 1
 fi
 [ -z "$REDS" ] && { echo "[mw-epoch0] ALL PASS"; exit 0; }
