@@ -129,9 +129,122 @@ class ReadA3(Rule):
         return ((w + "だね")[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
 
 
+# --- the auditors' rules (audit-327: pk-scratch/a327/rules2.py, 19; audit-328:
+# pk-scratch/a328/rules3.py, 8). Written by the audits, not by the bundle's
+# writer; copied here as they were so that the gate sees them every time.
+# They cut a1 at particles and pick one of its segments.
+
+PART = re.compile("(?:から|して|まで|より|と|か|や|を|に|で|が|は|の|も|へ|、|，|。|？|！| )")
+
+
+def segs(a1):
+    """a1 cut at particles; the segments of 2 characters or more."""
+    return [s for s in PART.split(a1) if len(s) >= 2]
+
+
+def lines_of(ctx):
+    s = ctx.decode("utf-8")
+    out = [ln[2:] for ln in s.split("\n") if ln[:2] in ("A:", "B:")]
+    return out[:-1] if out and out[-1] == "" else out
+
+
+def _kata(x):
+    return any("\u30a1" <= ch <= "\u30fa" for ch in x)
+
+
+class SegRule(Rule):
+    """pick(a1, [b1, a2, b2, a3]) -> a word; + だね at 3."""
+
+    def pick(self, a1, rest):
+        raise NotImplementedError
+
+    def gen(self, ctx, seed, maxb):
+        if len(a_lines(ctx)) < 3:
+            return Rule.gen(self, ctx, seed, maxb)
+        ls = lines_of(ctx)
+        w = self.pick(ls[0], ls[1:]) or ls[0][:2]
+        return ((w + "だね")[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
+
+
+def _rule(name, pick):
+    return type(name, (SegRule,), {"name": name, "pick": lambda self, a1, rest: pick(a1, rest)})
+
+
+def _by_a3(a1, rest, rev=False):
+    s = segs(a1)
+    if not s:
+        return None
+    if len(s) == 1:
+        return s[0]
+    a3 = rest[-1]
+    if "どこ" in a3 or "誰" in a3:
+        w = s[1]
+    elif "何" in a3 or "どっち" in a3 or "どれ" in a3:
+        w = s[0]
+    else:
+        w = s[len(a3) % 2]
+    return (s[1] if w == s[0] else s[0]) if rev else w
+
+
+def _elim(s, text, fallback):
+    s2 = s[:2]
+    if len(s2) < 2:
+        return s2[0] if s2 else None
+    in0, in1 = s2[0] in text, s2[1] in text
+    if in0 and not in1:
+        return s2[1]
+    if in1 and not in0:
+        return s2[0]
+    return fallback(s2)
+
+
+def _ov(s, text, most):
+    r = set(text)
+    if not s:
+        return None
+    if most:
+        return max(s, key=lambda x: (len(set(x) & r), len(x)))
+    return min(s, key=lambda x: (len(set(x) & r), -len(x)))
+
+
+def _kata_pick(a1, want):
+    s = segs(a1)[:2]
+    if not s:
+        return None
+    k = [x for x in s if _kata(x) == want]
+    if want:
+        return k[0] if len(k) == 1 else (s[1] if len(s) > 1 else s[0])
+    return k[0] if len(k) == 1 else s[0]
+
+
+AUDIT_RULES = [_rule("Head%d" % n, (lambda n: lambda a1, rest: a1[:n])(n)) for n in range(1, 9)] + [
+    _rule("Seg1", lambda a1, rest: (segs(a1) or [None])[0]),
+    _rule("Seg2", lambda a1, rest: segs(a1)[1] if len(segs(a1)) > 1 else (segs(a1) or [None])[0]),
+    _rule("SegLong", lambda a1, rest: max(segs(a1), key=len) if segs(a1) else None),
+    _rule("SegReadA3", lambda a1, rest: _ov(segs(a1), "".join(rest), True)),
+    _rule("SegA3only", lambda a1, rest: _ov(segs(a1), rest[-1], True)),
+    _rule("SegAvoidA3", lambda a1, rest: _ov(segs(a1)[:2], rest[-1], False)),
+    _rule("OPref", lambda a1, rest: ([x for x in segs(a1) if x[0] in "おご"] or
+                                     [max(segs(a1), key=len) if segs(a1) else None])[0]),
+    _rule("Wh", lambda a1, rest: _by_a3(a1, rest)),
+    _rule("WhRev", lambda a1, rest: _by_a3(a1, rest, rev=True)),
+    _rule("LenPar", lambda a1, rest: (segs(a1)[len(rest[-1]) % 2] if len(segs(a1)) >= 2
+                                      else (segs(a1) or [None])[0])),
+    _rule("B1Read", lambda a1, rest: _ov(segs(a1)[:2], rest[0], True)),
+    # audit-328
+    _rule("ElimA2S2", lambda a1, rest: _elim(segs(a1), rest[0] + rest[1] + rest[2], lambda s: s[1])),
+    _rule("ElimA2S1", lambda a1, rest: _elim(segs(a1), rest[0] + rest[1] + rest[2], lambda s: s[0])),
+    _rule("ElimAllL", lambda a1, rest: _elim(segs(a1), "".join(rest), lambda s: max(s, key=len))),
+    _rule("MinOvA2B2", lambda a1, rest: _ov(segs(a1)[:2], rest[1] + rest[2], False)),
+    _rule("MaxOvA2B2", lambda a1, rest: _ov(segs(a1)[:2], rest[1] + rest[2], True)),
+    _rule("Shorter2", lambda a1, rest: min(segs(a1)[:2], key=len) if segs(a1) else None),
+    _rule("NoKata", lambda a1, rest: _kata_pick(a1, False)),
+    _rule("Kata", lambda a1, rest: _kata_pick(a1, True)),
+]
+
 # Position and length both ways: a bundle that puts a longer other noun in a1
 # must not hand the tag to "the shortest" or "the first" instead.
-RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun, Head4, ReadA3]
+RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun, Head4, ReadA3] + AUDIT_RULES
 
 
 def rule_table(convs, seed=1):
