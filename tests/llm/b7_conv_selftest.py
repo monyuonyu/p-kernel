@@ -42,9 +42,10 @@ first run.
      conversations, a1's longest kanji/katakana run + だね at 3): dropped at
      2 by "generic" in >= 95 % (pins GENERIC = 5 from above, and the check
      at every exchange)
-  T16 a1's topic (longest kanji/katakana run) + a2's first 4 characters at
-     3, scattered fillers at 1 and 2: 3 exchanges < 25 % (the copy check
-     must look at every earlier A line, not a1 only)
+  T16 the tag (the student knows it; since 12-27 09:30 a1 has three nouns)
+     + a2's first 4 characters at 3, scattered fillers at 1 and 2: 3
+     exchanges < 25 % (the copy check must look at every earlier A line, not
+     a1 only; with it off, 74.2 %)
   T17 tail filler (Filler, with 8 bytes after the "\\n" that differ per call,
      as a sampled model makes): median under 1 (audit-326: "generic" counted
      the bytes after the newline too, median 2; added before the fix)
@@ -315,10 +316,14 @@ class Spread:
 
 
 class EchoA2:
-    """Scattered fillers at 1 and 2, then a1's longest kanji/katakana run +
-    a2's first 4 characters at 3 (a copy of a2, the A line before last)."""
+    """Scattered fillers at 1 and 2, then the tag + a2's first 4 characters
+    at 3 (a copy of a2, the A line before last). It knows the tag: with three
+    nouns in a1 (12-27 09:30), "a1's longest run" was the tag in about a
+    third only, so with the earlier-copy check off it kept 24.2 %, under the
+    line, and T16 no longer saw the check."""
     def __init__(self, convs):
         self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+        self.tag = {c["turns"][0]["a"]: c["tag"] for c in convs}
 
     def logp(self, ctx, cont):
         return _score(b"2", ctx, cont)
@@ -328,9 +333,7 @@ class EchoA2:
         k = len(a) - 1
         if k < 2:
             return (FILL30[(conv_no(ctx, self.no) + 7 * k) % len(FILL30)] + "\n").encode("utf-8")[:maxb]
-        runs = KANJI_KANA.findall(a[0])
-        w = max(runs, key=len) if runs else a[0][:2]
-        return ((w + a[1][:4])[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
+        return ((self.tag[a[0]] + a[1][:4])[:B.MAX_CHARS] + "\n").encode("utf-8")[:maxb]
 
 
 class A1Head:
@@ -554,7 +557,7 @@ def main(argv):
     say("T15", sp >= 95.0, "24 fillers at 2, each in %d conversations: dropped at 2 by generic %.1f%% (got %s)" % (
         B.GENERIC, sp, sorted({v for v in r["spread_m3"]})))
     med_2, full_2 = B.summary(r["echo2_m3"])
-    say("T16", full_2 < 25.0, "a1's topic + a2's first 4 characters at 3: median %s, 3 exchanges %.1f%% (< 25)" % (
+    say("T16", full_2 < 25.0, "the tag + a2's first 4 characters at 3: median %s, 3 exchanges %.1f%% (< 25)" % (
         med_2, full_2))
 
     # T18 (audit-326 ⒞, test first): a conversation may name "other", a noun
