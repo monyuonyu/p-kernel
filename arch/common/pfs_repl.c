@@ -1058,6 +1058,8 @@ static void bl_tick(UW ms)
         if (bl_now % 500 < ms) bl_next_peer();
         return;
     }
+    /* it died: the next peer now, not after every want has run out */
+    if (dnode_state(bl.peer) == DNODE_DEAD) { bl_peer_end(0); return; }
     if (bl.state == 1) {
         if (!bl_in_full) {
             if ((bl.ms += ms) < BL_RETRY_MS) return;

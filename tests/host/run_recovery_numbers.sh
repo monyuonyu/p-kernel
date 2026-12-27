@@ -16,6 +16,7 @@
 #         [recovery-gone] ALL PASS (0) / RED (1); RECOVERY_GONE_EXPECT_RED=1: NC RED as
 #         expected (0) / NC FAIL (1). ~2 min, the negative ~4 min.
 #   RECOVERY_RECORDS=<n>: records written in every scene (6; gone: 25)
+#   RECOVERY_JOIN_BIN=<p-kernel>: another build for the nodes that join
 # Output: the numbers, one PASS / FAIL line for each line, and
 #   [recovery] AS RECORDED (0): red on exactly RECOVERY_EXPECT_RED (default: none)
 #   [recovery] CHANGED (1): red on something else, better or worse: look, then record it

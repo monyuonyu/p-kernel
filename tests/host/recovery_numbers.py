@@ -15,6 +15,7 @@ came through on a quiet machine and never (0 of 4) on a busy one. l1 is red on i
 --gone: the fleet is replaced. An empty node joins (l1's way), then ALL the old ones die, and a
   new device reads what the empty one took over. RECOVERY_RECORDS=<n>: records written (6);
   past 16 the blocks (4 each) no longer fit a node's 64-slot table and live on in files alone.
+RECOVERY_JOIN_BIN=<p-kernel>: another build for the nodes that join (older and newer together).
 RECOVERY_KEEP=<dir>: the consoles of a fleet whose copies did not come back.
 """
 import os
@@ -33,10 +34,11 @@ PORT0 = int(os.environ.get("RECOVERY_PORT", "7805"))
 HEX = re.compile(r"^[0-9a-f]{64}$")
 RECORDS = int(os.environ.get("RECOVERY_RECORDS", "6"))
 KEY = "0123456789abcdef" * 4
+JOIN_BIN = os.environ.get("RECOVERY_JOIN_BIN", BIN)
 
 
 class Node:
-    def __init__(self, d, num, name, port):
+    def __init__(self, d, num, name, port, binary=BIN):
         self.name, self.dir = name, os.path.join(d, name)
         os.makedirs(self.dir, exist_ok=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PKERNEL_")}
@@ -45,7 +47,7 @@ class Node:
         if ALONE:                                          # nodes of one machine meet on the loopback
             env["PKERNEL_RELAY_AUTOFALLBACK"] = "0"
         self.log, self.t0 = "", time.monotonic()
-        self.p = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        self.p = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -165,7 +167,8 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
         after = copies(ids, ns)
         if late and rp:
             rp.send_signal(signal.SIGSTOP)
-        extra = [Node(d, dead[k] + 1 if same_number else 6 + k, "x%d" % k, port) for k in range(len(dead))]
+        mark = {n: len(n.log) for n in ns}
+        extra = [Node(d, dead[k] + 1 if same_number else 6 + k, "x%d" % k, port, JOIN_BIN) for k in range(len(dead))]
         if late and rp:
             extra[0].wait(r"\[net\] transport = ", 60)
             time.sleep(7)                              # it asks 3 s after that
@@ -178,6 +181,9 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
             time.sleep(1)
         end = copies(ids, ns + extra)
         lack = [len(ids - n.blocks()) for n in extra]
+        # the kernel's number is the id - 1; what an earlier node of that number was sent is not counted
+        num = dead[0] if same_number else 5
+        sent = sum(len(re.findall(r"\[pfs\] sent block id=\w+  len=\d+  to node %d " % num, n.log[mark[n]:])) for n in ns if n)
         keep = os.environ.get("RECOVERY_KEEP")
         if back is None and keep:
             os.makedirs(keep, exist_ok=True)
@@ -196,7 +202,7 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
         if r:
             extra.append(r)
         same = sum(1 for i in want if got.get(i) == want[i])
-        out[name] = dict(blocks=len(ids), before=before, after=after, end=end, back=back, lack=lack, read=secs, same=same, wrote=len(want))
+        out[name] = dict(blocks=len(ids), before=before, after=after, end=end, back=back, sent=sent, lack=lack, read=secs, same=same, wrote=len(want))
     finally:
         for n in ns + extra:
             n.kill()
@@ -251,8 +257,8 @@ def many(k, gone=False):
         t.join()
     for n in sorted(out):
         o = out[n]
-        print("[recovery] %s before=%d end=%d back=%s; the new node lacks %d of %d; a new device: %d of %d" %
-              (n, o["before"][0], o["end"][0], "never" if o["back"] is None else "%.0f s" % o["back"], sum(o["lack"]), o["blocks"], o["same"], o["wrote"]))
+        print("[recovery] %s before=%d end=%d back=%s; the new node lacks %d of %d, %d blocks were sent to it; a new device: %d of %d" %
+              (n, o["before"][0], o["end"][0], "never" if o["back"] is None else "%.0f s" % o["back"], sum(o["lack"]), o["blocks"], o["sent"], o["same"], o["wrote"]))
     print("[recovery] back in %d of %d" % (sum(1 for o in out.values() if o["back"] is not None), len(ts)))
 
 

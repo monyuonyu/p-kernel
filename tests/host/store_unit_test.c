@@ -239,6 +239,7 @@ static void run(void)
 }
 
 #elif defined(T_BOOTLIST)
+DNODE_TABLE_DEFINE
 /* the boot list (pfs_repl.c; research/ark-keys-recovery.md section 2). This node is 1; the
  * holder is played from outside, or is this node itself. Peers 2 and 3 are in the region. */
 extern void qsort(void *, size_t, size_t, int (*)(const void *, const void *));   /* stdlib.h does not go with kernel.h */
@@ -344,6 +345,12 @@ static void run(void)
         ticks(1); for (int j = 0; j < 2000 && bl.state == 2; j++) ticks(1);
     }
     check("boot list: a peer that lists what it does not give is left", bl_row[2] == 0xFF && k <= 3);
+
+    /* the holder dies while its page is being fetched */
+    again(); dnode_set_state(2, DNODE_ALIVE); dnode_set_state(3, DNODE_ALIVE); ticks(10);
+    give(2, zero, 5000, 16, 1, 0); ticks(20); int before = bl.state == 2 && bl.peer == 2;
+    dnode_set_state(2, DNODE_DEAD); ticks(25);
+    check("boot list: a peer that died is left at once, and may be asked again", before && bl_row[2] == 1 && ask_to == 3);
 }
 
 #elif defined(T_PROTECT)
