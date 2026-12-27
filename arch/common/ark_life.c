@@ -107,7 +107,17 @@ int arkl_holds(const arkl_keep *k, const uint8_t blk[ARKD_BLK_LEN])
     return get32(blk + 12) == k->epoch && memcmp(blk + 16, k->heir_pub, 32) == 0;
 }
 
-/* K2: see ark_life.h. -DARKL_NC_MOVE_NUMS: the old device's numbers stay */
+/* K2: see ark_life.h. -DARKL_NC_OLD_HEIRS: the heirs stay */
+int arkl_follow(arkl_keep *old, const arkl_keep *now)
+{
+    if (!old || !now) return 0;
+#ifndef ARKL_NC_OLD_HEIRS
+    memcpy(old->h.heirs, now->h.heirs, sizeof old->h.heirs);
+    old->h.n_heirs = now->h.n_heirs;
+#endif
+    return arkh_alive(&old->h);
+}
+/* -DARKL_NC_MOVE_NUMS: the old device's numbers stay */
 int arkl_alive(arkl_keep *k) { return k ? arkh_alive(&k->h) : 0; }
 int arkl_move(arkl_keep *k, uint32_t seq)
 {

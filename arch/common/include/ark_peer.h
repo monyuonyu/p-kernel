@@ -35,6 +35,8 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *));
 INT ark_peer_ask(UW node, void (*pr)(const char *));
 /* K2 (ark_move.h): the pinned nodes with this ark public key, at most max; how many */
 INT ark_peer_by_ark(const U1 ark[32], UW *node, INT max);
+/* K2: the pinned ark public key of node (0), or -1 (not pinned) */
+INT ark_peer_pin_ark(UW node, U1 ark[32]);
 /* K2: 1 if both numbers are pinned, with the same ark public key */
 INT ark_peer_same_ark(UW a, UW b);
 /* K2: node proved it holds ark's secret and named ed as its device key: pin it so.
