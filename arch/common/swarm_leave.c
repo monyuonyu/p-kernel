@@ -155,6 +155,19 @@ static void sl_seed(const UB *a, UW n, void (*out)(const char *))
 }
 #endif
 
+#ifdef SWARM_LEAVE_TEST
+/* `leave write <file>`: what the custody task does when a note comes in (the test build only) */
+static void sl_write(const UB *a, UW n, void (*out)(const char *))
+{
+    char f[32]; UW i = 0;
+    while (n && *a == ' ') { a++; n--; }
+    while (n && *a > ' ' && i < sizeof f - 1) { f[i++] = (char)*a++; n--; }
+    f[i] = 0;
+    out("[leave] write "); out(f);
+    out(pfs_dur_write(f, "x", 1) == 0 ? ": written\r\n" : ": refused\r\n");
+}
+#endif
+
 /* remove what is not this node's: the table first (a foreign block there is
  * dropped with its file), then every file left (evicted foreign blocks;
  * unknown ones are moved aside). Returns the foreign count. */
@@ -180,6 +193,7 @@ void swarm_leave_cmd(const UB *a, UW n, void (*out)(const char *))
     while (n && (*a == ' ' || *a == '\t')) { a++; n--; }
 #ifdef SWARM_LEAVE_TEST
     if (n >= 4 && a[0] == 's' && a[1] == 'e' && a[2] == 'e' && a[3] == 'd') { sl_seed(a + 4, n - 4, out); return; }
+    if (n >= 6 && a[0] == 'w' && a[1] == 'r' && a[2] == 'i' && a[3] == 't' && a[4] == 'e') { sl_write(a + 5, n - 5, out); return; }
 #endif
     if (n) { out("usage: leave   (this node leaves the swarm; `join` to come back)\r\n"); return; }
     if (!pfs_dur_active()) {
