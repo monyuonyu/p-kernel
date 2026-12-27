@@ -485,6 +485,93 @@ def t_resume_fresh():
     return ab == fb and again["done"] == full["done"], ""
 
 
+def t_prompt_seed():
+    # the prompt each try is asked with is made from that try's own seed
+    # (seed * 10^6 + at), the same seed its record's ex says (audit-342 E)
+    seen = []
+
+    def rec(prompts, seed):
+        seen.extend(prompts)
+        return fake_batch(prompts, seed)
+
+    d = tempfile.mkdtemp()
+    try:
+        out = os.path.join(d, "p.jsonl")
+        L.run_convs(rec, TAGS, out, seed=3, batch=4, mode="pool", clock=Clock(1.0))
+        cs = [json.loads(x) for x in open(out, encoding="utf-8") if x.strip()]
+    finally:
+        shutil.rmtree(d)
+    if len(seen) != len(TAGS):
+        return False, "asked %d of %d" % (len(seen), len(TAGS))
+    want = [L.prompt(t, "pool", 3 * 1000000 + at) for at, t in enumerate(TAGS)]
+    bad = [at for at in range(len(TAGS)) if seen[at] != want[at]]
+    # the record's examples are the ones in the prompt that made it
+    rec_ok = all(L.prompt(c["tag"], "pool", 3 * 1000000 + c["at"]) == seen[c["at"]]
+                 and c["ex"] == L.pool_pick(3 * 1000000 + c["at"]) for c in cs)
+    vary = len({seen[at] for at in range(4)}) == 4   # within one batch the prompts differ
+    return not bad and rec_ok and vary and len(cs) > 0, "bad at %r rec=%r vary=%r" % (bad[:5], rec_ok, vary)
+
+
+class TeacherClock:
+    """Time passes only while the teacher works (10 s a batch), from its own
+    start: a stopped run and its resume are timed on the same clock as one run."""
+
+    def __init__(self, t0):
+        self.t = float(t0)
+
+    def __call__(self):
+        return self.t
+
+    def batch(self, prompts, seed):
+        self.t += 10.0
+        return fake_batch(prompts, seed)
+
+
+def t_resume_seconds():
+    # the seconds of a stopped and resumed run add up to those of one run
+    # (audit-342 G: a resume that starts the seconds again makes B/s too good)
+    d = tempfile.mkdtemp()
+    try:
+        c = TeacherClock(100.0)
+        full = L.run_convs(c.batch, TAGS, os.path.join(d, "f.jsonl"), seed=3, batch=4, clock=c)
+        c1 = TeacherClock(5000.0)
+        p1 = L.run_convs(c1.batch, TAGS, os.path.join(d, "c.jsonl"), seed=3, batch=4, seconds=25, clock=c1)
+        c2 = TeacherClock(90000.0)   # the resume runs later, on a clock far on
+        p2 = L.run_convs(c2.batch, TAGS, os.path.join(d, "c.jsonl"), seed=3, batch=4, resume=True, clock=c2)
+    finally:
+        shutil.rmtree(d)
+    nb = (len(TAGS) + 3) // 4
+    ok = (full["seconds"] == 10.0 * nb and 0 < p1["seconds"] < full["seconds"]
+          and p2["seconds"] == full["seconds"] and p2["done"] == full["done"] and p2["runs"] == 2)
+    return ok, "one run %r, cut %r, resumed %r (want %r)" % (full["seconds"], p1["seconds"], p2["seconds"], 10.0 * nb)
+
+
+def t_resume_prompt():
+    # resume is refused when only the prompt differs (its sha256 in the key,
+    # audit-342 H); with the prompt put back it is accepted again
+    d = tempfile.mkdtemp()
+    refused, accepted = 0, 0
+    old = L.PREFACE
+    try:
+        for mode in ("fixed", "pool"):
+            out = os.path.join(d, mode + ".jsonl")
+            L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, mode=mode, seconds=2.5, clock=Clock(1.0))
+            try:
+                L.PREFACE = old + "\n"
+                try:
+                    L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, mode=mode, resume=True, clock=Clock(1.0))
+                except ValueError:
+                    refused += 1
+            finally:
+                L.PREFACE = old
+            L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, mode=mode, resume=True, clock=Clock(1.0))
+            accepted += 1
+    finally:
+        L.PREFACE = old
+        shutil.rmtree(d)
+    return refused == 2 and accepted == 2, "refused %d of 2, accepted %d of 2" % (refused, accepted)
+
+
 def t_raw_kept():
     # every output is written to raw with its reason (for the drop breakdown)
     d = tempfile.mkdtemp()
@@ -554,6 +641,9 @@ TESTS = [
     ("T8c resume with another seed, batch, mode, count or tag order is refused", t_resume_mismatch),
     ("T8d without resume, started again", t_resume_fresh),
     ("T8e raw: every output with its reason", t_raw_kept),
+    ("T8f each try is asked with its own seed's examples, the ones its record says", t_prompt_seed),
+    ("T8g stop and go on: the seconds add up to those of one run", t_resume_seconds),
+    ("T8h resume with only another prompt is refused", t_resume_prompt),
     ("T7a select: q3/q4 drop the same and the near", t_select),
     ("T7b select: depends only on what came before", t_select_order),
 ]
