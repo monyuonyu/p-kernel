@@ -8,6 +8,7 @@
 #include "ark_depo.h"
 #include "ark_claim.h"
 #include "ark_move.h"
+#include "ark_post.h"
 #include "ark_peer.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
@@ -31,6 +32,7 @@ INT ark_peer_pin_ed(UW node, U1 ed[32]);
 #define AMP_LEN     (4 + ARKM_PROOF_LEN)
 #define AMR_LEN     (4 + 4 + 4 + 4)
 #define MSG_MAX     APA_LEN
+_Static_assert(ARKPOST_PUT_LEN <= MSG_MAX, "ark_post fits the inbox");
 #define INBOX       4
 #define CUST_FILE   "ark.custody"
 #define CUST_MAGIC  0x3254534Bu            /* "KST2" (the note kept raw, 4c-3b) */
@@ -358,6 +360,7 @@ static void handle_back_proof(UW src, const U1 *m)
     INT w = touched ? pfs_dur_write(CUST_FILE, &cf, sizeof cf) : 0;
     con("[ark-back] owner is on node="); con(o); con(r == 1 ? " (new key)" : " (known key)");
     dec(s, dropped); con(" dropped="); con(s); con(w == 0 ? "\r\n" : " (ark.custody not written)\r\n");
+    if (w == 0) ark_post_give(src, ark);                /* K1: before the answer, which ends the ask */
     back_result(src, w == 0 ? BK_TAKEN : BK_BUSY, dropped);
 }
 
@@ -381,6 +384,9 @@ static INT      bk_auto;                   /* the custody task holds bk_lock for
 static uint64_t bk_t;
 static UW       bk_from;                   /* the next number to look at: one that never answers does not stop the rest */
 static UW bk_st, bk_dropped;
+/* K1: when each peer was last asked. The inbox is read by slot, not by arrival: a signpost
+ * may be read after the answer that ended the ask */
+static uint64_t bk_asked[DNODE_MAX];
 
 static void back_load(void)
 {
@@ -399,6 +405,7 @@ static INT back_send(UW node)
     if (kn != 32) return -1;
     put32(q, ARKCUST_BACK_ASK); put32(q + 4, ARKM_VERSION);
     cpy(q + 8, pub, 32); cpy(q + 40, sign_node_pubkey(), 32);
+    if (node < DNODE_MAX) bk_asked[node] = now_s();
     return pmesh_send((pk_node_t)node, ARKPEER_PORT, q, AMQ_LEN) == 0 ? 0 : -1;
 }
 /* node answered (bk_st): done with it unless it was busy. Holds bk_lock */
@@ -502,7 +509,7 @@ void ark_cust_back(UW node, void (*pr)(const char *))
     }
     __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
     say_num(pr, "[ark-back] done told=", told); say_num(pr, " of ", asked);
-    pr(all ? "; this device tells the others as they appear. Next: name the heir and deposit again (ark heir set, ark heir deposit)\r\n" : "\r\n");
+    pr(all ? "; this device tells the others as they appear. Next: ark rec restore, then name the heir and deposit again (ark heir set, ark heir deposit)\r\n" : "\r\n");
 }
 
 /* ---- 4c-3b: the answer at the heir ---------------------------------------- */
@@ -576,8 +583,10 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_BACK_CH) handle_back_ch(src, m);
             else if (mg == ARKCUST_BACK_PR) handle_back_proof(src, m);
             else if (mg == ARKCUST_BACK_RES) handle_back_res(src, m);
+            else if (ark_post_is(m, len)) ark_post_msg(src, m, src < DNODE_MAX && bk_asked[src] && now_s() - bk_asked[src] <= 30u);
         }
         back_auto();
+        ark_post_tick();
         ark_rec_give_run();
         ark_rec_tick();
     }
@@ -607,7 +616,7 @@ INT ark_cust_rx(UW src, const UB *d, UH len)
     if (!((mg == ARKCUST_MAGIC && len == APL_LEN) || (mg == ARKCUST_OFFER_MAGIC && len == APO_LEN) ||
           (mg == ARKCUST_ANS_MAGIC && len == APA_LEN) ||
           (mg == ARKCUST_BACK_ASK && len == AMQ_LEN) || (mg == ARKCUST_BACK_CH && len == AMC_LEN) ||
-          (mg == ARKCUST_BACK_PR && len == AMP_LEN) || (mg == ARKCUST_BACK_RES && len == AMR_LEN))) return 0;
+          (mg == ARKCUST_BACK_PR && len == AMP_LEN) || (mg == ARKCUST_BACK_RES && len == AMR_LEN) || ark_post_is(d, len))) return 0;
     if (inbox_sem < 0 || work_sem < 0) return 1;
     tk_wai_sem(inbox_sem, 1, TMO_FEVR);
     INT put = 0;

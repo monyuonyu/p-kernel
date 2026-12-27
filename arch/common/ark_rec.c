@@ -54,6 +54,7 @@
 #include "drpc.h"
 #include "ark_shamir.h"
 #include "ark_cust.h"
+#include "ark_post.h"
 
 extern char *getenv(const char *);
 extern int   pfs_dur_write(const char *fname, const void *data, unsigned len);
@@ -824,6 +825,7 @@ static INT put_version(INT is_new, UW no, UW kind, UW len, INT vis)
 #ifndef ARK_LIFE_NC_NO_AUTO
     life_auto();                                  /* 4c-4: every version is a sign of life (and moves the head) */
 #endif
+    ark_post_wrote();                             /* K1: the new index to the peers */
     return 0;
 }
 
@@ -1181,10 +1183,17 @@ static void cmd_rec(const UB *a, UW al)
     } else if (word_is(v, n, "restore")) {
         a = skip(a, &al);
         U1 sd[PFS_ID_LEN];
-        if (wordlen(a, al) != 64) { err("usage: ark rec restore <64 hex: the sealed= id>"); return; }
+        UW nr = 0;
+        if (wordlen(a, al) == 0) {                       /* K1: the newest signpost given back */
+            if (!ark_post_newest(sd, &nr)) { P("[ark-rec] restore error: no index known (ark key back first, or give the sealed= id)\r\n"); return; }
+            P("[ark-rec] restore from a signpost: nrec="); pdec(nr); P(" sealed="); phex(sd, 8); P("\r\n");
+            restore(sd);
+            return;
+        }
+        if (wordlen(a, al) != 64) { err("usage: ark rec restore [64 hex: the sealed= id]"); return; }
         for (UW i = 0; i < PFS_ID_LEN; i++) {
             INT h = hexv(a[2 * i]), l = hexv(a[2 * i + 1]);
-            if (h < 0 || l < 0) { err("usage: ark rec restore <64 hex: the sealed= id>"); return; }
+            if (h < 0 || l < 0) { err("usage: ark rec restore [64 hex: the sealed= id]"); return; }
             sd[i] = (U1)(h * 16 + l);
         }
         restore(sd);
@@ -1807,6 +1816,30 @@ INT ark_rec_pub_try(U1 out[32])
     if (rec_take() != 0) return -2;
     INT r = -1;
     if ((ark_key_ok || pfs_dur_exists("ark.key")) && ark_key() == 0) { cpy(out, ark_pub, 32); r = 0; }
+    rec_release();
+    return r;
+}
+
+/* K1 (ark_post.c, the custody task): the newest sealed index, its number of records and
+ * the ark/rec version. 0, -1 = none, -2 = the records are busy */
+struct rec_seq { UW seq; };
+static void rec_cb(void *ctx, const char *name, UW seq, pk_node_t o)
+{
+    (void)o;
+    const char *w = "ark/rec"; UW i = 0;
+    while (w[i] && name[i] == w[i]) i++;
+    if (!w[i] && !name[i]) ((struct rec_seq *)ctx)->seq = seq;
+}
+INT ark_rec_index(U1 id[32], UW *nrec, UW *n)
+{
+    if (rec_take() != 0) return -2;
+    INT r = -1;
+    struct rec_seq s = { 0 };
+    if (desc_load() > 0 && !is0(desc.sdesc)) {
+        (void)pfs_dag_foreach_ref(rec_cb, &s);
+        cpy(id, desc.sdesc, 32); *nrec = desc.nrec; *n = s.seq;
+        r = 0;
+    }
     rec_release();
     return r;
 }

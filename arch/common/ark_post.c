@@ -1,0 +1,217 @@
+/* ark_post.c - see ark_post.h (K1, research/ark-keys-recovery.md). Hosted only (no
+ * bare-metal Makefile lists the ark_* files): the crown does not move. Everything but
+ * ark_post_is and ark_post_newest runs on the custody task (ark_cust.c). */
+#include "ark_post.h"
+#include "ark_peer.h"
+#include "ark_pub.h"
+#include "ark_cust.h"
+#include "pmesh.h"
+#include "drpc.h"
+#include "sign.h"
+
+extern int pfs_dur_write(const char *fname, const void *data, unsigned len);
+extern int pfs_dur_read(const char *fname, void *buf, unsigned maxlen);
+extern int pfs_dur_exists(const char *fname);
+extern long time(long *);
+IMPORT void sio_send_frame(const UB *buf, INT size);
+INT ark_peer_pin_ed(UW node, U1 ed[32]);
+INT ark_cust_kick(void);
+/* ark_rec.c: this device's newest sealed index. 0, -1 = none, -2 = the records are busy */
+extern INT ark_rec_index(U1 id[32], UW *nrec, UW *n);
+
+#define POST_VER    1u
+#define POSTS_FILE  "ark.posts"            /* kept for others */
+#define POSTS_MAGIC 0x31545350u            /* "PST1" */
+#define POST_MAX    64
+#define POST_DEV    3                      /* devices of one person: the blobs and the answer fit the inbox (4) */
+#define SIGN_FILE   "ark.sign"             /* the newest one given back to us */
+#define SIGN_MAGIC  0x314E4753u            /* "SGN1" */
+
+typedef struct __attribute__((packed)) {
+    U1 ark[32], ed[32];
+    UW n, stamp, _r[2];
+    U1 blob[ARKPOST_BLOB];
+} post_ent;
+typedef struct __attribute__((packed)) { UW magic, n, stamp; post_ent e[POST_MAX]; } post_file;
+_Static_assert(sizeof(post_ent) == 232, "run_ark_post_live.sh reaches into it");
+typedef struct { UW magic, nrec, n, node; unsigned long long t; U1 id[32]; } sign_file;
+
+static post_file pf;
+static UW acked[DNODE_MAX];                /* the n each peer said it keeps (this run) */
+static INT dirty;
+void ark_post_wrote(void) { __atomic_store_n(&dirty, 1, __ATOMIC_RELEASE); (void)ark_cust_kick(); }
+static const U1 AAD[8] = { 'A', 'K', 'S', 'P', 'O', 'S', 'T', '1' };
+
+static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
+static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
+static void zero(void *p, UW n) { volatile U1 *q = p; while (n--) *q++ = 0; }
+static INT  same(const U1 *a, const U1 *b, UW n) { U1 d = 0; while (n--) d |= (U1)(*a++ ^ *b++); return d == 0; }
+static void put32(U1 *p, UW v) { p[0] = (U1)v; p[1] = (U1)(v >> 8); p[2] = (U1)(v >> 16); p[3] = (U1)(v >> 24); }
+static UW   get32(const U1 *p) { return (UW)p[0] | (UW)p[1] << 8 | (UW)p[2] << 16 | (UW)p[3] << 24; }
+static void con_num(const char *k, UW v) { char t[12], b[12]; INT i = 0, j = 0; do { t[i++] = (char)('0' + v % 10); v /= 10; } while (v); while (i) b[j++] = t[--i]; b[j] = 0; con(k); con(b); }
+
+/* what the device signs: its number, then the message up to the signature */
+#define SIGNED_LEN (4 + ARKPOST_PUT_LEN - 64)
+static void signed_msg(U1 out[SIGNED_LEN], UW owner, const U1 *m) { put32(out, owner); cpy(out + 4, m, ARKPOST_PUT_LEN - 64); }
+
+static INT posts_load(void)
+{
+    INT n = pfs_dur_read(POSTS_FILE, &pf, sizeof pf);
+    if (n == (INT)sizeof pf && pf.magic == POSTS_MAGIC && pf.n <= POST_MAX) return 0;
+    zero(&pf, sizeof pf);
+    pf.magic = POSTS_MAGIC;
+    return (n >= 0 || pfs_dur_exists(POSTS_FILE)) ? -1 : 0;
+}
+
+/* ---- the peer ------------------------------------------------------------- */
+static void keep(UW src, const U1 *m)
+{
+    static UW pn[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
+    U1 ed[32], s[SIGNED_LEN], a[ARKPOST_ACK_LEN];
+    const U1 *ark = 0;
+    if (get32(m + 4) != POST_VER || ark_peer_pin_ed(src, ed) != 0) return;     /* not pinned: not kept, silently */
+    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX);
+    for (INT i = 0; i < np; i++) if (pn[i] == src) ark = pk[i];
+    signed_msg(s, src, m);
+    if (!ark || !sign_verify(s, SIGNED_LEN, m + ARKPOST_PUT_LEN - 64, ed)) return;
+    if (posts_load() != 0) { con("[ark-post] ark.posts unreadable (not replaced)\r\n"); return; }
+    UW n = get32(m + 8);
+    INT at = -1, old = -1; UW dev = 0;
+    for (UW i = 0; i < pf.n; i++) {
+        if (!same(pf.e[i].ark, ark, 32)) continue;
+        dev++;
+        if (same(pf.e[i].ed, ed, 32)) at = (INT)i;
+        else if (old < 0 || pf.e[i].stamp < pf.e[old].stamp) old = (INT)i;
+    }
+    if (at < 0 || n > pf.e[at].n) {
+        if (at < 0 && dev >= POST_DEV) at = old;           /* a fourth device: the longest silent one goes */
+        if (at < 0) { if (pf.n >= POST_MAX) { con("[ark-post] full\r\n"); return; } at = (INT)pf.n++; }
+        post_ent *e = &pf.e[at];
+        zero(e, sizeof *e);
+        cpy(e->ark, ark, 32); cpy(e->ed, ed, 32);
+        e->n = n; e->stamp = ++pf.stamp;
+        cpy(e->blob, m + 16, ARKPOST_BLOB);
+        if (pfs_dur_write(POSTS_FILE, &pf, sizeof pf) != 0) { con("[ark-post] ark.posts not written\r\n"); return; }
+        con_num("[ark-post] kept node=", src); con_num(" n=", n); con("\r\n");
+    } else n = pf.e[at].n;                                 /* a resend: say again what is kept */
+    put32(a, ARKPOST_ACK); put32(a + 4, POST_VER); put32(a + 8, n);
+    (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, a, ARKPOST_ACK_LEN);
+}
+
+void ark_post_give(UW src, const U1 ark[32])
+{
+    if (posts_load() != 0) return;
+    U1 g[ARKPOST_GIVE_LEN];
+    UW sent = 0;
+    for (UW i = 0; i < pf.n && sent < POST_DEV; i++) {
+        if (!same(pf.e[i].ark, ark, 32)) continue;
+        zero(g, 16);
+        put32(g, ARKPOST_GIVE); put32(g + 4, POST_VER);
+        cpy(g + 16, pf.e[i].blob, ARKPOST_BLOB);
+        if (pmesh_send((pk_node_t)src, ARKPEER_PORT, g, ARKPOST_GIVE_LEN) == 0) sent++;
+    }
+}
+
+/* ---- the owner ------------------------------------------------------------ */
+static INT blob_make(U1 blob[ARKPOST_BLOB], const U1 id[32], UW nrec, UW n)
+{
+    U1 sk[33], pub[32], pt[ARKPOST_PT];
+    arkc_box b;
+    INT kn = pfs_dur_read("ark.key", sk, sizeof sk);
+    if (kn == 32) arkc_x25519_base(pub, sk);
+    zero(sk, sizeof sk);
+    if (kn != 32 || arkc_box_new(&b) != 0) return -1;
+    unsigned long long t = (unsigned long long)time(0);
+    zero(pt, sizeof pt);
+    cpy(pt, id, 32); put32(pt + 32, nrec); put32(pt + 36, n);
+    put32(pt + 40, (UW)t); put32(pt + 44, (UW)(t >> 32));
+    INT r = arkc_box_wrap(&b, pub, blob);
+    if (r == 0) r = arkc_box_seal(&b, AAD, sizeof AAD, pt, sizeof pt, blob + ARKC_WRAP_LEN, blob + ARKC_WRAP_LEN + ARKPOST_PT);
+    arkc_box_wipe(&b);
+    return r;
+}
+
+void ark_post_tick(void)
+{
+#ifndef ARK_POST_NC_NO_SEND
+    static UW pn[ARKP_PIN_MAX]; static U1 pk[ARKP_PIN_MAX][32];
+    static U1 m[ARKPOST_PUT_LEN]; static UW made;           /* m carries version `made` */
+    U1 id[32], s[SIGNED_LEN]; UW nrec = 0, n = 0;
+    static uint64_t last;
+    /* the task wakes for every message; looking takes the records' flag for a moment (the
+     * shell would say busy), so: when a version was written, else every 5 s at most */
+    uint64_t now = ark_cust_now_s();
+    if (!__atomic_exchange_n(&dirty, 0, __ATOMIC_ACQ_REL) && now >= last && now - last < 5) return;
+    last = now;
+    if (drpc_my_node == PK_NODE_NONE || !pfs_dur_exists("ark.key")) return;
+    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX), r = -2;
+    if (np <= 0) return;
+    for (INT t = 0; t < 10 && (r = ark_rec_index(id, &nrec, &n)) == -2; t++) tk_dly_tsk(100);
+    if (r != 0 || n == 0) return;
+    for (INT i = 0; i < np; i++) {
+        UW p = pn[i];
+        if (p >= DNODE_MAX || p == drpc_my_node || acked[p] >= n || dnode_state((pk_node_t)p) != DNODE_ALIVE) continue;
+        if (made != n) {
+            made = 0;
+            zero(m, sizeof m);
+            put32(m, ARKPOST_PUT); put32(m + 4, POST_VER); put32(m + 8, n);
+            if (blob_make(m + 16, id, nrec, n) != 0 || !sign_node_key_ensure()) return;
+            signed_msg(s, drpc_my_node, m);
+            if (!sign_artifact(s, SIGNED_LEN, m + ARKPOST_PUT_LEN - 64)) return;
+            made = n;
+        }
+        (void)pmesh_send((pk_node_t)p, ARKPEER_PORT, m, ARKPOST_PUT_LEN);
+    }
+#endif
+}
+
+/* one given back: open it, keep the newest */
+static void got(UW src, const U1 *blob)
+{
+    U1 sk[33], pt[ARKPOST_PT];
+    arkc_box b;
+    INT kn = pfs_dur_read("ark.key", sk, sizeof sk);
+    INT r = kn == 32 ? arkc_box_unwrap(&b, sk, blob) : -1;
+    zero(sk, sizeof sk);
+    if (r == 0) { r = arkc_box_open(&b, AAD, sizeof AAD, blob + ARKC_WRAP_LEN, ARKPOST_PT, blob + ARKC_WRAP_LEN + ARKPOST_PT, pt); arkc_box_wipe(&b); }
+    con_num("[ark-post] node ", src);
+    if (r != 0) { con(": a signpost that does not open with this ark key, skipped\r\n"); return; }
+    static sign_file f, c;
+    zero(&f, sizeof f);
+    f.magic = SIGN_MAGIC; f.node = src;
+    cpy(f.id, pt, 32); f.nrec = get32(pt + 32); f.n = get32(pt + 36);
+    f.t = (unsigned long long)get32(pt + 40) | (unsigned long long)get32(pt + 44) << 32;
+    INT have = pfs_dur_read(SIGN_FILE, &c, sizeof c) == (INT)sizeof c && c.magic == SIGN_MAGIC;
+    INT newer = !have || f.t > c.t || (f.t == c.t && f.n > c.n);
+#ifdef ARK_POST_NC_FIRST
+    newer = !have;
+#endif
+    con_num(": an index with nrec=", f.nrec); con_num(" n=", f.n);
+    con(!newer ? " (not newer)\r\n" : pfs_dur_write(SIGN_FILE, &f, sizeof f) == 0 ? " (the newest so far)\r\n" : " (ark.sign not written)\r\n");
+}
+
+INT ark_post_newest(U1 id[32], UW *nrec)
+{
+    sign_file f;
+    if (pfs_dur_read(SIGN_FILE, &f, sizeof f) != (INT)sizeof f || f.magic != SIGN_MAGIC) return 0;
+    cpy(id, f.id, 32); *nrec = f.nrec;
+    return 1;
+}
+
+/* ---- the wire ------------------------------------------------------------- */
+INT ark_post_is(const UB *d, UH len)
+{
+    if (len < 4) return 0;
+    UW mg = get32(d);
+    return (mg == ARKPOST_PUT && len == ARKPOST_PUT_LEN) || (mg == ARKPOST_ACK && len == ARKPOST_ACK_LEN) ||
+           (mg == ARKPOST_GIVE && len == ARKPOST_GIVE_LEN);
+}
+
+void ark_post_msg(UW src, const U1 *m, INT asked)
+{
+    UW mg = get32(m);
+    if (get32(m + 4) != POST_VER) return;
+    if (mg == ARKPOST_PUT) keep(src, m);
+    else if (mg == ARKPOST_ACK) { if (src < DNODE_MAX && get32(m + 8) > acked[src]) acked[src] = get32(m + 8); }
+    else if (mg == ARKPOST_GIVE && asked) got(src, m + 16);
+}
