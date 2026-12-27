@@ -6077,6 +6077,12 @@ jobs:
           # nc-load reads the blob but never calls st_load: only W6 red
           python3 tests/llm/b7_student.py selftest nc-load | tee b7_stl.log
           grep -axF '[b7-student] NC RED as expected: W6' b7_stl.log
+          # 2026-12-28 (research/b7-learn1.md, the tools of the first learning step,
+          # no model): the self-test on a fake bundle and a fake teacher, then the
+          # committed prompt and noun table through the gate against the real
+          # bundle, and N2 (one real bundle conversation mixed in) red for 3 seeds
+          python3 tests/llm/b7_learn_selftest.py
+          python3 tests/llm/b7_learn.py gatecheck
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on
