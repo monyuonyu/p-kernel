@@ -640,6 +640,23 @@ static void back_note(UW node)
 INT ark_cust_took(UW node) { back_load(); return node < DNODE_MAX && bkf.took[node]; }
 /* K1: node's token too (ark_post.c sends it with a signpost: most people never deposit) */
 void ark_cust_token(UW node) { (void)tok_send(node); }
+/* a label of its own: res_mac answers whoever asks, with a nonce the asker picked */
+INT ark_cust_kept_mac(U1 out[32], const U1 *ark, UW peer, const U1 sig[64], UW n)
+{
+    static const char L[16] = "p-k ark kept 1";
+    U1 sk[33], tok[32], t[16 + 64 + 8], h[64];
+    INT r;
+    if (ark) r = tok_find(ark, tok);
+    else { r = pfs_dur_read("ark.key", sk, sizeof sk) == 32 ? tok_make(tok, sk, peer) : -1; zero(sk, sizeof sk); }
+    cpy(t, L, 16); cpy(t + 16, sig, 64); put32(t + 80, peer); put32(t + 84, n);
+#ifdef ARK_POST_NC_ACK_OLD
+    zero(t + 16, 64);
+#endif
+    if (r == 0) r = arkc_hmac_sha512(tok, 32, t, sizeof t, h);
+    if (r == 0) cpy(out, h, 32);
+    zero(h, sizeof h); zero(tok, sizeof tok);
+    return r;
+}
 /* the custody task, every tick and after an answer: ask the next one */
 static void back_auto(void)
 {

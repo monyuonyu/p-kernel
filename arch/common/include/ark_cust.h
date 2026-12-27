@@ -78,6 +78,11 @@ void ark_cust_back(UW node, void (*pr)(const char *));
 INT  ark_cust_took(UW node);
 /* the custody task: its token to node, if node is pinned (ark_cust.c, "the token") */
 void ark_cust_token(UW node);
+/* the proof in "I keep your signpost" (ark_post.c): a MAC under the token over the signpost's
+ * own signature (another at every sealing: an answer to an earlier one is worth nothing), who
+ * keeps it, and the version. ark: the person, at the peer; NULL: this device's own ark.key,
+ * at the owner. 0 = made */
+INT  ark_cust_kept_mac(U1 out[32], const U1 *ark, UW peer, const U1 sig[64], UW n);
 void ark_cust_clock(UW days, void (*pr)(const char *));
 
 #endif
