@@ -1,6 +1,6 @@
 **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
-> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `4de6c36e`.
+> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `4f514f67`.
 
 # p-kernel
 
@@ -77,8 +77,10 @@ The system is thought of as a living thing with five layers.
 Claims of "works" in this README carry the strength of their evidence.
 
 - **CI**: checked on every run in GitHub Actions. Some jobs are red; see the Actions page for the latest results.
-- **[live]**: checked by actually starting several independent processes, including killing some of them mid-run. The strongest evidence.
+- **[live]**: checked by actually starting several independent processes, including killing some of them mid-run. The strongest evidence so far, but all of it was gathered inside one machine.
 - **[in-proc]**: checked by running the real code inside a single process. Does not include real process death.
+
+Nothing has yet been checked on two or more physically separate devices connected to each other ([physical]), or kept running that way for 7 days or more ([long]).
 
 Anything not listed under "What runs today" is not claimed to work.
 
