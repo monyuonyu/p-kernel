@@ -2,7 +2,10 @@
  * written-down backup is ark.key (64 hex); to restore, a new device also needs the
  * id of the newest sealed index (AKSD), which changes with every version and is
  * nowhere but on the device that broke. So the owner's device leaves it with the
- * peers it has pinned, and those that took its `ark key back`: {id, records, version, time} sealed to its OWN ark key. A peer
+ * peers it has pinned, and those that took its `ark key back`: {id, records, version,
+ * time, and a MAC over them under ark.key's secret} sealed to its OWN ark key. Sealing
+ * takes the public key only, which every peer has: without the MAC a peer could name an
+ * index it wrote itself, and its text came back as the owner's records (audit-334). A peer
  * cannot read it, keeps the newest one per device of that person, and hands them back
  * once the owner has proved it holds ark.key (`ark key back`, ark_move.h).
  *
@@ -13,8 +16,14 @@
  *   ASK1 magic | version | n                       kept (the owner stops sending it)
  *   ASG1 magic | version | 0 | 0 | blob            given back, before the AMR1
  *
+ * Which one: the one with the most records, then the newest. Records are only ever added,
+ * so what a device wrote after a restore has at least as many as what it restored; a
+ * record written on a new device BEFORE the restore is an index of one, and newer. The
+ * others heard are kept (ark.sign) and named in full by `ark rec restore`.
+ *
  * Nobody pinned: nowhere to leave it (a limit; the pins come with the deposit).
- * Falsifiers (run_ark_post_live.sh): -DARK_POST_NC_NO_SEND, -DARK_POST_NC_FIRST. */
+ * Falsifiers: -DARK_POST_NC_NO_SEND, -DARK_POST_NC_FIRST (run_ark_post_live.sh),
+ * -DARK_POST_NC_NO_MAC, -DARK_POST_NC_BY_TIME (run_ark_post_liar.sh). */
 #ifndef PKERNEL_ARK_POST_H
 #define PKERNEL_ARK_POST_H
 
@@ -24,7 +33,8 @@
 #define ARKPOST_PUT   0x31505341u          /* "ASP1" */
 #define ARKPOST_ACK   0x314B5341u          /* "ASK1" */
 #define ARKPOST_GIVE  0x31475341u          /* "ASG1" */
-#define ARKPOST_PT    56                   /* id 32 | records 4 | n 4 | time 8 | 0 8 */
+#define ARKPOST_BODY  56                   /* id 32 | records 4 | n 4 | time 8 | 0 8 */
+#define ARKPOST_PT    (ARKPOST_BODY + 32)  /* and the MAC */
 #define ARKPOST_BLOB  (ARKC_WRAP_LEN + ARKPOST_PT + 16)
 #define ARKPOST_PUT_LEN  (16 + ARKPOST_BLOB + 64)
 #define ARKPOST_ACK_LEN  12
@@ -42,7 +52,8 @@ void ark_post_give(UW src, const U1 ark[32]);
 void ark_post_tick(void);
 /* a record version was written: look soon */
 void ark_post_wrote(void);
-/* `ark rec restore` with no id: the newest index heard of. 1 = id and *nrec */
-INT  ark_post_newest(U1 id[32], UW *nrec);
+/* `ark rec restore` with no id: the i-th best index heard of (0: the one to take).
+ * 1 = id and *nrec, 0 = no such */
+INT  ark_post_heard(UW i, U1 id[32], UW *nrec);
 
 #endif

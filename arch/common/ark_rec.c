@@ -1185,9 +1185,13 @@ static void cmd_rec(const UB *a, UW al)
         U1 sd[PFS_ID_LEN];
         UW nr = 0;
         if (wordlen(a, al) == 0) {                       /* K1: the newest signpost given back */
-            if (!ark_post_newest(sd, &nr)) { P("[ark-rec] restore error: no index known (ark key back first, or give the sealed= id)\r\n"); return; }
+            if (!ark_post_heard(0, sd, &nr)) { P("[ark-rec] restore error: no index known (ark key back first, or give the sealed= id)\r\n"); return; }
             P("[ark-rec] restore from a signpost: nrec="); pdec(nr); P(" sealed="); phex(sd, 8); P("\r\n");
             restore(sd);
+            /* another device's, say one that wrote before it restored: nothing is lost unseen */
+            for (UW i = 1; ark_post_heard(i, sd, &nr); i++) {
+                P("[ark-rec] also heard of: nrec="); pdec(nr); P(" (on a device without records: ark rec restore "); phex(sd, PFS_ID_LEN); P(")\r\n");
+            }
             return;
         }
         if (wordlen(a, al) != 64) { err("usage: ark rec restore [64 hex: the sealed= id]"); return; }

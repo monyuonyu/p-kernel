@@ -79,13 +79,19 @@ KEY=$(od -An -v -tx1 "$d/da/ark.key" | tr -d ' \n')
 stop "$PA"; PA=
 stop "$PB"; PB=
 # one byte of the sealed part of every signpost B holds
-python3 - "$d/db/ark.posts" <<'PY' 2>/dev/null
+hurt=$(python3 - "$d/db/ark.posts" <<'PY'
 import sys
 b = bytearray(open(sys.argv[1], 'rb').read())
-HEAD, ENT, BLOB = 12, 232, 80          # ark_post.c: post_file, post_ent (the blob at 80)
-for i in range(int.from_bytes(b[4:8], 'little')): b[HEAD + i * ENT + BLOB + 100] ^= 1
+HEAD, MAX = 12, 64                     # ark_post.c: post_file {magic, n, stamp, e[POST_MAX]}; an entry ends with the blob's tag
+ENT, rest = divmod(len(b) - HEAD, MAX)
+n = int.from_bytes(b[4:8], 'little')
+assert rest == 0 and 0 < n <= MAX
+for i in range(n): b[HEAD + (i + 1) * ENT - 1] ^= 1
 open(sys.argv[1], 'wb').write(b)
+print(n)
 PY
+)
+[ -n "$hurt" ] || say "the damage was not done: ark.posts has another shape"
 nb=$(count "$d/lb.log" 'P2 version DAG ready'); nc=$(count "$d/lc.log" 'P2 version DAG ready')
 node 2 b & PB=$!; node 3 c & PC=$!
 wait_more "$d/lb.log" 'P2 version DAG ready' 60 "$nb"; wait_more "$d/lc.log" 'P2 version DAG ready' 60 "$nc"
@@ -111,7 +117,7 @@ revive a2
 S2=$(sums 7 "$d/la2.log" 3)
 if [ "$(echo "$SA" | grep -c sha256)" = 3 ] && [ "$SA" = "$S2" ]; then ok S1 "the 64 hex alone brought the three records back"
 else red S1 "a='$(echo "$SA" | cut -c1-60 | tr '\n' '|')' a2='$(echo "$S2" | cut -c1-60 | tr '\n' '|')'"; fi
-if [ "$(count "$d/la2.log" '\[ark-post\] node 1: .*does not open')" -ge 1 ] && [ "$(count "$d/la2.log" '\[ark-post\] node 2: .*nrec=1 ')" -ge 1 ]; then
+if [ -n "$hurt" ] && [ "$(count "$d/la2.log" '\[ark-post\] node 1: .*does not open')" -ge 1 ] && [ "$(count "$d/la2.log" '\[ark-post\] node 2: .*nrec=1 ')" -ge 1 ]; then
     ok S2 "a damaged signpost was skipped, an older one heard"
 else red S2 "$(clean "$d/la2.log" | grep -a '\[ark-post\]' | tr '\n' '|')"; fi
 
