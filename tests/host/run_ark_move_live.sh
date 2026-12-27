@@ -128,9 +128,10 @@ back() {  # <fd> <log>: import the key; tell B, C and E by number until each has
           # node just started reaches nobody yet), then the plain form
     local p i; echo "ark key import $KEY" >&"$1"; wait_for "$2" '\[ark-key\] import ' 20
     [ -z "${3:-}" ] || "$3"
-    for p in 1 2 4; do
+    for p in 1 2 4; do                                     # E holds no deposit: it cannot prove its answer
+        local kn=knows; [ "$p" = 4 ] && kn="says it knows"
         for i in 1 2 3 4 5 6; do
-            grep -aq "\[ark-back\] node $p: knows" "$2" && break
+            grep -aq "\[ark-back\] node $p: $kn" "$2" && break
             local n; n=$(count "$2" '\[ark-back\] done '); echo "ark key back $p" >&"$1"
             wait_more "$2" '\[ark-back\] (done |no )|usage' 12 "$n" || break 2
         done

@@ -9,6 +9,7 @@
 #include "ark_claim.h"
 #include "ark_move.h"
 #include "ark_peer.h"
+#include "ark_pub.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
 #include "pfs_repl.h"
@@ -22,14 +23,17 @@ extern int pfs_dur_exists(const char *fname);
 extern long time(long *);
 IMPORT void sio_send_frame(const UB *buf, INT size);
 INT ark_peer_pin_ed(UW node, U1 ed[32]);
+static INT tok_send(UW node);
 
 #define APL_LEN     (4 + PFS_ID_LEN + 32 + ARKL_REC_LEN)
 #define APO_LEN     (4 + 4 + 32)                                   /* 4c-3b offer  */
 #define APA_LEN     (4 + 4 + 4 + 4 + ARKD_GIVE_LEN + ARKL_REC_LEN) /* 4c-3b answer */
-#define AMQ_LEN     (4 + 4 + 32 + 32)                              /* K2, ark_cust.h */
+#define NONCE_LEN   16
+#define AMQ_LEN     (4 + 4 + 32 + 32 + NONCE_LEN)                  /* K2, ark_cust.h */
 #define AMC_LEN     (4 + 4 + 4 + 4 + ARKC_WRAP_LEN)
 #define AMP_LEN     (4 + ARKM_PROOF_LEN)
-#define AMR_LEN     (4 + 4 + 4 + 4)
+#define AMR_LEN     (4 + 4 + 4 + 4 + 32)
+#define AMK_LEN     (4 + 4 + ARKC_WRAP_LEN + 32 + 16 + 64)
 #define MSG_MAX     APA_LEN
 #define INBOX       4
 #define CUST_FILE   "ark.custody"
@@ -111,11 +115,19 @@ static void hex(char *b, const U1 *p, UW n)
 }
 static void say_num(void (*pr)(const char *), const char *k, UW v) { char b[12]; dec(b, v); pr(k); pr(b); }
 
-/* ---- K2: what `ark key back` replaced (node-local, ark.moved) -------------- */
+/* ---- K2: what `ark key back` showed (node-local, ark.moved) ------------------
+ * MV_KEY: node had the device key ed before. MV_NUM: the holder of ark proved itself
+ * from node, with the device key ed. Each person (ark key) has its own MOVED_ONE rows of
+ * a kind and pushes out only its own: with one row of rows for all, an heir that came
+ * back 40 times with new keys pushed the owner's out. A row for every pin: the table is
+ * full only of people no longer pinned. -DARK_CUST_NC_MOVED_ALL: 32 rows for all. */
 #define MOVED_FILE  "ark.moved"
-#define MOVED_MAGIC 0x31564D41u            /* "AMV1" */
-#define MOVED_MAX   32
-typedef struct { UW from, to; U1 old_ed[32]; } moved_ent;   /* from == to: the key changed; else the number */
+#define MOVED_MAGIC 0x32564D41u            /* "AMV2" */
+#define MOVED_ONE   4
+#define MOVED_MAX   (2 * MOVED_ONE * ARKP_PIN_MAX)
+#define MV_KEY      1u
+#define MV_NUM      2u
+typedef struct { UW kind, node; U1 ed[32], ark[32]; } moved_ent;
 typedef struct { UW magic, n; moved_ent e[MOVED_MAX]; } moved_file;
 static moved_file mvf;                     /* the custody task only */
 static INT moved_load(moved_file *f)
@@ -126,23 +138,40 @@ static INT moved_load(moved_file *f)
     f->magic = MOVED_MAGIC;
     return (n >= 0 || pfs_dur_exists(MOVED_FILE)) ? -1 : 0;
 }
-/* full: the oldest goes */
-static void moved_add(UW from, UW to, const U1 old_ed[32])
+/* into mvf (loaded): 1 = changed (the caller writes it), 0 = there already */
+static INT moved_put(UW kind, UW node, const U1 ed[32], const U1 ark[32])
 {
-    if (moved_load(&mvf) != 0) { con("[ark-back] ark.moved unreadable (not replaced)\r\n"); return; }
-    for (UW i = 0; i < mvf.n; i++)
-        if (mvf.e[i].from == from && mvf.e[i].to == to && memeq(mvf.e[i].old_ed, old_ed, 32)) return;
-    if (mvf.n == MOVED_MAX) { for (UW i = 1; i < MOVED_MAX; i++) mvf.e[i - 1] = mvf.e[i]; mvf.n--; }
+    UW mine = 0, at = MOVED_MAX, one;
+    for (UW i = 0; i < mvf.n; i++) {
+        moved_ent *e = &mvf.e[i];
+        if (e->kind != kind || !memeq(e->ark, ark, 32)) continue;
+        if (e->node == node && memeq(e->ed, ed, 32)) return 0;
+        if (kind == MV_NUM && e->node == node) { cpy(e->ed, ed, 32); return 1; }
+        if (mine++ == 0) at = i;                             /* this person's oldest */
+    }
+#ifdef ARK_CUST_NC_MOVED_ALL
+    at = mvf.n >= 32 ? 0 : MOVED_MAX; (void)one;
+#else
+    if (mine < MOVED_ONE) at = MOVED_MAX;
+    for (UW i = 0; at == MOVED_MAX && mvf.n == MOVED_MAX && i < mvf.n; i++)
+        if (ark_peer_by_ark(mvf.e[i].ark, &one, 1) == 0) at = i;
+    if (at == MOVED_MAX && mvf.n == MOVED_MAX) return 0;
+#endif
+    if (at < MOVED_MAX) { for (UW i = at + 1; i < mvf.n; i++) mvf.e[i - 1] = mvf.e[i]; mvf.n--; }
     moved_ent *m = &mvf.e[mvf.n++];
-    m->from = from; m->to = to; cpy(m->old_ed, old_ed, 32);
-    if (pfs_dur_write(MOVED_FILE, &mvf, sizeof mvf) != 0) con("[ark-back] warning: ark.moved not written\r\n");
+    m->kind = kind; m->node = node; cpy(m->ed, ed, 32); cpy(m->ark, ark, 32);
+    return 1;
 }
-/* the note checked under a device key the owner had before (f: loaded by the caller) */
+/* the note checked under a device key the owner had before (f: loaded by the caller); that
+ * row must be of the person pinned under the number now */
 static INT note_was(const moved_file *f, const U1 *note, UW owner, arkl_note *nt)
 {
 #ifndef ARK_CUST_NC_NO_WAS
+    U1 ark[32];
+    if (ark_peer_pin_ark(owner, ark) != 0) return 0;
     for (UW i = 0; i < f->n; i++)
-        if (f->e[i].from == owner && f->e[i].to == owner && arkl_check(note, owner, f->e[i].old_ed, nt) == ARKL_OK) return 1;
+        if (f->e[i].kind == MV_KEY && f->e[i].node == owner && memeq(f->e[i].ark, ark, 32) &&
+            arkl_check(note, owner, f->e[i].ed, nt) == ARKL_OK) return 1;
 #else
     (void)f; (void)note; (void)owner; (void)nt;
 #endif
@@ -191,6 +220,7 @@ static void handle(UW src, const U1 *m)
     if (at >= 0) t = cf.e[at];
     else { zero(&t, sizeof t); arkl_keep_init(&t.keep, src); }
     const U1 *note = m + 4 + PFS_ID_LEN + 32;
+    UW rec0 = t.keep.h.max_rec, heir0 = t.keep.h.max_heir;
     INT r = arkl_take(&t.keep, note, ed, now_s());
     char o[12], s[12]; dec(o, src);
     if (r == ARKL_STALE) { dec(s, get32(note + 12)); con("[ark-cust] stale owner="); con(o); con(" seq="); con(s); con("\r\n"); return; }
@@ -209,14 +239,22 @@ static void handle(UW src, const U1 *m)
     if (at < 0) at = (INT)cf.n++;
     cf.e[at] = t;
 #ifndef ARK_CUST_NC_NO_LINK
-    /* K2: this owner had other numbers: its deposits under those are alive as well. Both
-     * the proof then (ark.moved) and the pins now: a number may pass to a stranger later */
-    if (moved_load(&mvf) == 0)
+    /* K2: this owner proved itself from here and had other numbers: its deposits under those
+     * are alive as well, and go to the heirs it names now. Both the proof then (ark.moved)
+     * and the pins now: a number may pass to a stranger later. Only when the note carries a
+     * newer version: the weekly check deposits again with nobody there */
+    INT newer = t.keep.h.max_rec > rec0 || t.keep.h.max_heir > heir0;
+#ifdef ARK_CUST_NC_NOTE_ALIVE
+    newer = 1;
+#endif
+    if (newer && moved_load(&mvf) == 0)
         for (UW i = 0; i < mvf.n; i++) {
-            if (mvf.e[i].to != src || mvf.e[i].from == src || !ark_peer_same_ark(src, mvf.e[i].from)) continue;
+            if (mvf.e[i].kind != MV_NUM || mvf.e[i].node != src || !memeq(mvf.e[i].ed, ed, 32)) continue;
             for (UW j = 0; j < cf.n; j++)
-                if (cf.e[j].keep.owner == mvf.e[i].from) (void)arkl_alive(&cf.e[j].keep);
+                if (cf.e[j].keep.owner != src && ark_peer_same_ark(src, cf.e[j].keep.owner)) (void)arkl_follow(&cf.e[j].keep, &t.keep);
         }
+#else
+    (void)rec0; (void)heir0;
 #endif
     INT w = pfs_dur_write(CUST_FILE, &cf, sizeof cf);
     char h[17]; hex(h, t.keep.heir_pub, 8);
@@ -288,6 +326,107 @@ static void handle_offer(UW src, const U1 *m)
     answer(src, owner, ST_RELEASE, 0, g, e->note);
 }
 
+/* ---- K2: the token: a peer's answer proves itself ----------------------------
+ * A device that is back has the 64 hex and nothing else: it knows no peer's key, the
+ * sender of a pmesh packet is a claim, and anyone who has the owner's public ark key can
+ * make a challenge. So a liar could say "I took it" in a custodian's name, and the person
+ * read that the offer was stopped while that custodian had heard nothing (audit-334). The
+ * device that deposits therefore gives each custodian, with every note, a token made from
+ * ark.key and the custodian's number, wrapped to the custodian's pinned ark key and signed.
+ * The new device makes the same token from ark.key; the answer to `ark key back` carries a
+ * MAC under it. Kept in the node-local file ark.toks, one for a person (ark key). */
+#define TOK_FILE    "ark.toks"
+#define TOK_MAGIC   0x314B4F54u            /* "TOK1" */
+typedef struct { UW magic, n; struct { U1 ark[32], tok[32]; } e[ARKP_PIN_MAX]; } tok_file;
+static const U1 TOK_AAD[8] = { 'A', 'K', 'T', 'O', 'K', 'E', 'N', '1' };
+#define TOK_SIGNED (4 + AMK_LEN - 64)      /* the sender's number, then the message up to the signature */
+
+static INT tok_make(U1 tok[32], const U1 ark_sk[32], UW node)
+{
+    static const char L[16] = "p-k ark token 1";
+    U1 t[16 + 4], h[64];
+    cpy(t, L, 16); put32(t + 16, node);
+    INT r = arkc_hmac_sha512(ark_sk, 32, t, sizeof t, h);
+    cpy(tok, h, 32); zero(h, sizeof h);
+    return r;
+}
+/* the owner: node's token to node (pinned: its ark key is known). 0 = sent */
+static INT tok_send(UW node)
+{
+    U1 ark[32], sk[33], tok[32], m[AMK_LEN], s[TOK_SIGNED];
+    arkc_box b;
+    if (ark_peer_pin_ark(node, ark) != 0) return -1;
+    INT r = pfs_dur_read("ark.key", sk, sizeof sk) == 32 ? tok_make(tok, sk, node) : -1;
+    zero(sk, sizeof sk);
+    put32(m, ARKCUST_TOKEN); put32(m + 4, ARKM_VERSION);
+    if (r == 0) {
+        r = arkc_box_new(&b);
+        if (r == 0) r = arkc_box_wrap(&b, ark, m + 8);
+        if (r == 0) r = arkc_box_seal(&b, TOK_AAD, sizeof TOK_AAD, tok, 32, m + 8 + ARKC_WRAP_LEN, m + 8 + ARKC_WRAP_LEN + 32);
+        arkc_box_wipe(&b);
+    }
+    zero(tok, sizeof tok);
+    if (r != 0) return -1;
+    put32(s, drpc_my_node); cpy(s + 4, m, AMK_LEN - 64);
+    if (!sign_artifact(s, sizeof s, m + AMK_LEN - 64)) return -1;
+    return pmesh_send((pk_node_t)node, ARKPEER_PORT, m, AMK_LEN) == 0 ? 0 : -1;
+}
+static tok_file tf;                        /* the custody task only */
+static INT tok_load(void)
+{
+    INT n = pfs_dur_read(TOK_FILE, &tf, sizeof tf);
+    if (n == (INT)sizeof tf && tf.magic == TOK_MAGIC && tf.n <= ARKP_PIN_MAX) return 0;
+    zero(&tf, sizeof tf);
+    tf.magic = TOK_MAGIC;
+    return (n >= 0 || pfs_dur_exists(TOK_FILE)) ? -1 : 0;
+}
+static INT tok_find(const U1 ark[32], U1 tok[32])
+{
+    INT r = -1;
+    if (tok_load() == 0)
+        for (UW i = 0; i < tf.n; i++) if (memeq(tf.e[i].ark, ark, 32)) { cpy(tok, tf.e[i].tok, 32); r = 0; }
+    zero(&tf, sizeof tf);
+    return r;
+}
+static void handle_token(UW src, const U1 *m)
+{
+    U1 ark[32], ed[32], sk[33], tok[32], s[TOK_SIGNED];
+    arkc_box b;
+    if (get32(m + 4) != ARKM_VERSION || ark_peer_pin_ed(src, ed) != 0 || ark_peer_pin_ark(src, ark) != 0) return;
+    put32(s, src); cpy(s + 4, m, AMK_LEN - 64);
+#ifndef ARK_CUST_NC_TOK_ANY
+    if (!sign_verify(s, sizeof s, m + AMK_LEN - 64, ed)) return;
+#endif
+    INT r = pfs_dur_read("ark.key", sk, sizeof sk) == 32 ? arkc_box_unwrap(&b, sk, m + 8) : -1;
+    zero(sk, sizeof sk);
+    if (r == 0) { r = arkc_box_open(&b, TOK_AAD, sizeof TOK_AAD, m + 8 + ARKC_WRAP_LEN, 32, m + 8 + ARKC_WRAP_LEN + 32, tok); arkc_box_wipe(&b); }
+    if (r != 0) return;
+    if (tok_load() != 0) con("[ark-back] ark.toks unreadable (not replaced)\r\n");
+    else {
+        UW at = tf.n, one;
+        for (UW i = 0; i < tf.n; i++) if (memeq(tf.e[i].ark, ark, 32)) at = i;
+        for (UW i = 0; at == ARKP_PIN_MAX && i < tf.n; i++) if (ark_peer_by_ark(tf.e[i].ark, &one, 1) == 0) at = i;
+        if (at < ARKP_PIN_MAX && !(at < tf.n && memeq(tf.e[at].ark, ark, 32) && memeq(tf.e[at].tok, tok, 32))) {
+            if (at == tf.n) tf.n++;
+            cpy(tf.e[at].ark, ark, 32); cpy(tf.e[at].tok, tok, 32);
+            if (pfs_dur_write(TOK_FILE, &tf, sizeof tf) != 0) con("[ark-back] warning: ark.toks not written\r\n");
+        }
+    }
+    zero(&tf, sizeof tf); zero(tok, sizeof tok);
+}
+/* over the ask's nonce (so an old answer is worth nothing), who asked with which device
+ * key, who answers, and the answer */
+static INT res_mac(U1 out[32], const U1 tok[32], const U1 nonce[NONCE_LEN], const U1 ed[32], UW peer, UW st, UW dropped)
+{
+    static const char L[16] = "p-k ark moved 1";
+    U1 t[16 + NONCE_LEN + 32 + 12], h[64];
+    cpy(t, L, 16); cpy(t + 16, nonce, NONCE_LEN); cpy(t + 16 + NONCE_LEN, ed, 32);
+    put32(t + 48 + NONCE_LEN, peer); put32(t + 52 + NONCE_LEN, st); put32(t + 56 + NONCE_LEN, dropped);
+    INT r = arkc_hmac_sha512(tok, 32, t, sizeof t, h);
+    cpy(out, h, 32); zero(h, sizeof h);
+    return r;
+}
+
 /* ---- K2: `ark key back` at the peer ----------------------------------------- */
 #define BACK_OPEN   4
 #define BK_NONE     0u                     /* no pin with that ark key */
@@ -295,62 +434,99 @@ static void handle_offer(UW src, const U1 *m)
 #define BK_REFUSED  2u
 #define BK_BUSY     3u
 static arkm_open bk_open[BACK_OPEN];       /* the custody task only */
-static void back_result(UW to, UW st, UW dropped)
+static U1 bk_non[BACK_OPEN][NONCE_LEN];    /* the ask's nonce, for the answer */
+/* ark: whose token proves the answer (none kept, or nonce NULL: it goes without a proof) */
+static void back_result(UW to, UW st, UW dropped, const U1 *ark, const U1 *ed, const U1 *nonce)
 {
-    U1 a[AMR_LEN];
+    U1 a[AMR_LEN], tok[32];
+    zero(a, sizeof a);
+    if (nonce && tok_find(ark, tok) == 0 && res_mac(a + 16, tok, nonce, ed, drpc_my_node, st, dropped) != 0) zero(a, sizeof a);
+    zero(tok, sizeof tok);
     put32(a, ARKCUST_BACK_RES); put32(a + 4, ARKM_VERSION); put32(a + 8, st); put32(a + 12, dropped);
     (void)pmesh_send((pk_node_t)to, ARKPEER_PORT, a, AMR_LEN);
 }
 static void handle_back_ask(UW src, const U1 *m)
 {
     UW one[1];
-    if (get32(m + 4) != ARKM_VERSION) { back_result(src, BK_REFUSED, 0); return; }
-    if (ark_peer_by_ark(m + 8, one, 1) == 0) { back_result(src, BK_NONE, 0); return; }
-    /* its own slot, a free one, or the oldest */
+    if (get32(m + 4) != ARKM_VERSION) { back_result(src, BK_REFUSED, 0, NULL, NULL, NULL); return; }
+    const U1 *non = m + 72;
+    if (ark_peer_by_ark(m + 8, one, 1) == 0) { back_result(src, BK_NONE, 0, m + 8, m + 40, non); return; }
+    /* the slot of this very ask, a free one, or the oldest (someone who asks in the owner's
+     * name does not take the owner's challenge away) */
     INT at = 0;
     for (INT i = 0; i < BACK_OPEN; i++) if (!bk_open[i].used || bk_open[i].t < bk_open[at].t) at = i;
-    for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src) at = i;
+    for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src && memeq(bk_open[i].ed_pub, m + 40, 32) && memeq(bk_non[i], non, NONCE_LEN)) at = i;
     U1 c[AMC_LEN];
     arkm_open *b = &bk_open[at];
     uint64_t now = now_s();
     /* the same ask again (the owner sends it every 2 s): the same challenge again, or on a
      * slow net the proof under way would meet a new one and be refused */
     INT again = b->used && b->src == src && memeq(b->ark_pub, m + 8, 32) && memeq(b->ed_pub, m + 40, 32)
-                && now >= b->t && now - b->t <= ARKM_LIFE_S / 2;
-    if (!again && arkm_challenge(b, src, m + 8, m + 40, now) != ARKM_OK) { back_result(src, BK_BUSY, 0); return; }
+                && memeq(bk_non[at], non, NONCE_LEN) && now >= b->t && now - b->t <= ARKM_LIFE_S / 2;
+    if (!again && arkm_challenge(b, src, m + 8, m + 40, now) != ARKM_OK) { back_result(src, BK_BUSY, 0, m + 8, m + 40, non); return; }
+    cpy(bk_non[at], non, NONCE_LEN);
     zero(c, sizeof c);
     put32(c, ARKCUST_BACK_CH); put32(c + 4, ARKM_VERSION); put32(c + 8, ARKM_X25519);
     cpy(c + 16, b->wrap, ARKC_WRAP_LEN);
     (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, c, AMC_LEN);
 }
+/* ark.moved: src was pinned with was (NULL: not, or with ed), and ark proved itself from
+ * src with ed. -1 = not written (nothing may change then). Unreadable: said, and go on, or
+ * the owner could never come back here */
+static INT back_moved(UW src, const U1 *was, const U1 ed[32], const U1 ark[32])
+{
+    if (moved_load(&mvf) != 0) { con("[ark-back] ark.moved unreadable (not replaced)\r\n"); return 0; }
+    INT ch = was ? moved_put(MV_KEY, src, was, ark) : 0;
+    ch |= moved_put(MV_NUM, src, ed, ark);
+    if (!ch || pfs_dur_write(MOVED_FILE, &mvf, sizeof mvf) == 0) return 0;
+    con("[ark-back] ark.moved not written\r\n");
+    return -1;
+}
 static void handle_back_proof(UW src, const U1 *m)
 {
     char o[12], s[12]; dec(o, src);
-    U1 ark[32], ed[32], old_ed[32];
+    U1 ark[32], ed[32], old_ed[32], non[NONCE_LEN];
     UW seq = 0;
-    INT at = -1;
-    for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src) at = i;
-    if (at < 0) return;                                 /* a resend after the answer, or never asked */
-    cpy(ark, bk_open[at].ark_pub, 32); cpy(ed, bk_open[at].ed_pub, 32);
-    if (arkm_verify(&bk_open[at], src, drpc_my_node, m + 4, now_s(), &seq) != ARKM_OK) {
-        con("[ark-back] refused node="); con(o); con(": no proof of the ark key\r\n");
-        back_result(src, BK_REFUSED, 0); return;
+    INT at = -1, open = 0;
+    /* tried on a copy: an answer to a challenge someone else made in this node's name does
+     * not use ours up (the MAC is not to be guessed in 60 s) */
+    for (INT i = 0; i < BACK_OPEN && at < 0; i++) {
+        if (!bk_open[i].used || bk_open[i].src != src) continue;
+        arkm_open one = bk_open[i];
+        open = 1;
+        if (arkm_verify(&one, src, drpc_my_node, m + 4, now_s(), &seq) == ARKM_OK) at = i;
+        zero(&one, sizeof one);
     }
-    if (cust_load() != 0) { con("[ark-back] ark.custody unreadable (not replaced)\r\n"); back_result(src, BK_BUSY, 0); return; }
+    if (!open) return;                                  /* a resend after the answer, or never asked */
+    if (at >= 0) {
+        cpy(ark, bk_open[at].ark_pub, 32); cpy(ed, bk_open[at].ed_pub, 32); cpy(non, bk_non[at], NONCE_LEN);
+        zero(&bk_open[at], sizeof bk_open[at]);
+    } else {
+        con("[ark-back] refused node="); con(o); con(": no proof of the ark key\r\n");
+        back_result(src, BK_REFUSED, 0, NULL, NULL, NULL); return;
+    }
+    if (cust_load() != 0) { con("[ark-back] ark.custody unreadable (not replaced)\r\n"); back_result(src, BK_BUSY, 0, ark, ed, non); return; }
     static UW had[64];
     INT nh = ark_peer_by_ark(ark, had, 64);            /* before the move: the numbers it had */
+    /* written before the pin changes: with the power gone between the two, the old device key
+     * was in neither (audit-334). -DARK_CUST_NC_PIN_FIRST: after it */
+    U1 was[32]; INT hw = 0;
+    for (INT i = 0; i < nh; i++) if (had[i] == src && ark_peer_pin_ed(src, was) == 0 && !memeq(was, ed, 32)) hw = 1;
+#ifndef ARK_CUST_NC_PIN_FIRST
+    if (back_moved(src, hw ? was : NULL, ed, ark) != 0) { back_result(src, BK_BUSY, 0, ark, ed, non); return; }
+#endif
     INT r = ark_peer_move(src, ark, ed, old_ed);
     for (INT t = 0; r == -3 && t < 12; t++) { tk_dly_tsk(1000); r = ark_peer_move(src, ark, ed, old_ed); }
     if (r < 0) {
         con("[ark-back] refused node="); con(o); con(r == -2 ? ": the number is another person's device\r\n" : ": busy or full\r\n");
-        back_result(src, r == -2 ? BK_REFUSED : BK_BUSY, 0); return;
+        back_result(src, r == -2 ? BK_REFUSED : BK_BUSY, 0, ark, ed, non); return;
     }
-    static const U1 none[32];
-    if (!memeq(old_ed, none, 32)) moved_add(src, src, old_ed);
+#ifdef ARK_CUST_NC_PIN_FIRST
+    (void)back_moved(src, hw ? was : NULL, ed, ark);
+#endif
     UW dropped = 0; INT touched = 0;
     arkl_note nt;
     for (INT i = 0; i < nh; i++) {
-        if (had[i] != src) moved_add(had[i], src, none);
         for (UW j = 0; j < cf.n; j++) {
             arkl_keep *k = &cf.e[j].keep;
             if (k->owner != had[i]) continue;
@@ -364,7 +540,7 @@ static void handle_back_proof(UW src, const U1 *m)
     INT w = touched ? pfs_dur_write(CUST_FILE, &cf, sizeof cf) : 0;
     con("[ark-back] owner is on node="); con(o); con(r == 1 ? " (new key)" : " (known key)");
     dec(s, dropped); con(" dropped="); con(s); con(w == 0 ? "\r\n" : " (ark.custody not written)\r\n");
-    back_result(src, w == 0 ? BK_TAKEN : BK_BUSY, dropped);
+    back_result(src, w == 0 ? BK_TAKEN : BK_BUSY, dropped, ark, ed, non);
 }
 
 /* ---- K2: `ark key back` at the owner ----------------------------------------
@@ -372,12 +548,16 @@ static void handle_back_proof(UW src, const U1 *m)
  * once, the person would believe the offers stopped while nobody had heard. So the
  * plain form leaves the node-local file ark.back, and the custody task asks every
  * peer that SWIM holds ALIVE and that has not answered, one at a time, from then on
- * (a restart too). One ask is open at a time; bk_lock: the shell or the task.
+ * (a restart too). Only an answer proven by the token is final. One that is not may be a
+ * liar's, or a peer's that never got a token (it holds no deposit of ours): asked again
+ * after 10 min, 20, ... a day, and for BACK_DAYS only, because every proof the real peer
+ * takes is a sign of life and nobody may be there any more. One ask is open at a time; bk_lock: the shell or the task.
  * -DARK_BACK_NC_ONCE: only the peers seen when it was typed (M8 red). */
 #define BACK_FILE   "ark.back"
-#define BACK_MAGIC  0x314B4241u            /* "ABK1" */
+#define BACK_MAGIC  0x324B4241u            /* "ABK2" */
 #define BACK_WAIT_S 6u
-typedef struct { UW magic, on; U1 told[DNODE_MAX]; } back_file;
+#define BACK_DAYS   30u
+typedef struct { UW magic, on; uint64_t t; U1 told[DNODE_MAX]; } back_file;
 static back_file bkf;                      /* under bk_lock */
 static INT bk_loaded;
 static INT bk_lock;
@@ -387,6 +567,12 @@ static INT      bk_auto;                   /* the custody task holds bk_lock for
 static uint64_t bk_t;
 static UW       bk_from;                   /* the next number to look at: one that never answers does not stop the rest */
 static UW bk_st, bk_dropped;
+static volatile INT bk_heard;              /* an answer without a proof came: 1, and wait on for a proven one */
+static INT bk_proven;
+static U1 bk_nonce[NONCE_LEN];             /* of the open ask */
+static uint64_t bk_asked[DNODE_MAX];       /* when each peer was last asked: its challenges are answered for 30 s */
+static uint64_t bk_again[DNODE_MAX];       /* not before then (this run) */
+static U1 bk_tries[DNODE_MAX];
 
 static void back_load(void)
 {
@@ -394,6 +580,18 @@ static void back_load(void)
     INT n = pfs_dur_read(BACK_FILE, &bkf, sizeof bkf);
     if (n != (INT)sizeof bkf || bkf.magic != BACK_MAGIC) { zero(&bkf, sizeof bkf); bkf.magic = BACK_MAGIC; }
     bk_loaded = 1;
+}
+/* a new ask of node (bk_lock held) */
+static INT back_open(UW node)
+{
+    arkc_box b;
+    if (arkc_box_new(&b) != 0) return -1;
+    cpy(bk_nonce, b.k, NONCE_LEN);
+    arkc_box_wipe(&b);
+    bk_st = bk_dropped = 0; bk_heard = 0; bk_proven = 0;
+    __atomic_store_n(&bk_done, 0, __ATOMIC_RELEASE);
+    bk_t = now_s(); bk_ask = node;
+    return 0;
 }
 static INT back_send(UW node)
 {
@@ -404,14 +602,24 @@ static INT back_send(UW node)
     zero(ask, sizeof ask);
     if (kn != 32) return -1;
     put32(q, ARKCUST_BACK_ASK); put32(q + 4, ARKM_VERSION);
-    cpy(q + 8, pub, 32); cpy(q + 40, sign_node_pubkey(), 32);
+    cpy(q + 8, pub, 32); cpy(q + 40, sign_node_pubkey(), 32); cpy(q + 72, bk_nonce, NONCE_LEN);
+    if (node < DNODE_MAX) bk_asked[node] = now_s();
     return pmesh_send((pk_node_t)node, ARKPEER_PORT, q, AMQ_LEN) == 0 ? 0 : -1;
 }
-/* node answered (bk_st): done with it unless it was busy. Holds bk_lock */
+/* node answered (bk_st): done with it if that was proven and not busy. Holds bk_lock.
+ * -DARK_BACK_NC_BELIEVE: any answer is final */
 static void back_note(UW node)
 {
     back_load();
-    if (!bkf.on || bk_st == BK_BUSY || node >= DNODE_MAX || bkf.told[node]) return;
+    if (bk_st == BK_BUSY || node >= DNODE_MAX) return;
+#ifndef ARK_BACK_NC_BELIEVE
+    if (!bk_proven) {
+        UW k = bk_tries[node] < 8 ? bk_tries[node]++ : 8, w = 600u << k;
+        bk_again[node] = now_s() + (w > 86400u ? 86400u : w);
+        if (now_s() >= bkf.t && now_s() - bkf.t < BACK_DAYS * 86400u) return;
+    }
+#endif
+    if (!bkf.on || bkf.told[node]) return;
     bkf.told[node] = 1;
     if (pfs_dur_write(BACK_FILE, &bkf, sizeof bkf) != 0) con("[ark-back] warning: ark.back not written\r\n");
 }
@@ -425,6 +633,10 @@ static void back_auto(void)
             char n[12]; dec(n, bk_ask);
             con("[ark-back] told node "); con(n); con(bk_st == BK_TAKEN ? "\r\n" : bk_st == BK_BUSY ? ": busy, later\r\n" : ": it does not take it\r\n");
             back_note(bk_ask);
+        } else if (bk_heard) {
+            char n[12]; dec(n, bk_ask);
+            con("[ark-back] node "); con(n); con(": an answer that nothing proves\r\n");
+            back_note(bk_ask);
         }
         bk_ask = PK_NODE_NONE; bk_auto = 0;
         __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
@@ -433,10 +645,9 @@ static void back_auto(void)
     back_load();
     for (UW k = 0; bkf.on && k < DNODE_MAX; k++) {
         UW i = (bk_from + k) % DNODE_MAX;
-        if (i == drpc_my_node || bkf.told[i] || dnode_state((pk_node_t)i) != DNODE_ALIVE) continue;
+        if (i == drpc_my_node || bkf.told[i] || now_s() < bk_again[i] || dnode_state((pk_node_t)i) != DNODE_ALIVE) continue;
         bk_from = i + 1;
-        bk_done = 0; bk_t = now_s(); bk_ask = i;
-        if (back_send(i) == 0) { bk_auto = 1; return; }          /* the lock stays until the answer */
+        if (back_open(i) == 0 && back_send(i) == 0) { bk_auto = 1; return; }          /* the lock stays until the answer */
         bk_ask = PK_NODE_NONE;
         break;
     }
@@ -445,7 +656,13 @@ static void back_auto(void)
 }
 static void handle_back_ch(UW src, const U1 *m)
 {
-    if (src != bk_ask || bk_done) return;               /* only a challenge we asked for */
+    /* only a challenge we asked for; every one of them, also after an answer: anyone can make
+     * one, and the peer's own may come second. -DARK_BACK_NC_ONE_CH: until the first answer */
+#ifndef ARK_BACK_NC_ONE_CH
+    if (src != bk_ask && !(src < DNODE_MAX && bk_asked[src] && now_s() - bk_asked[src] <= 30u)) return;
+#else
+    if (src != bk_ask || bk_done || bk_heard) return;
+#endif
     if (get32(m + 4) != ARKM_VERSION || get32(m + 8) != ARKM_X25519 || !sign_node_pubkey()) return;
     static U1 a[AMP_LEN], msg[ARKM_MSG_LEN];
     U1 ask[33], sb[4]; UW seq = 0;
@@ -460,7 +677,13 @@ static void handle_back_ch(UW src, const U1 *m)
 static void handle_back_res(UW src, const U1 *m)
 {
     if (src != bk_ask || bk_done) return;
-    bk_st = get32(m + 8); bk_dropped = get32(m + 12);
+    U1 sk[33], tok[32], w[32];
+    UW st = get32(m + 8), dr = get32(m + 12);
+    INT ok = pfs_dur_read("ark.key", sk, sizeof sk) == 32 && tok_make(tok, sk, src) == 0 && sign_node_pubkey() &&
+             res_mac(w, tok, bk_nonce, sign_node_pubkey(), src, st, dr) == 0 && memeq(w, m + 16, 32);
+    zero(sk, sizeof sk); zero(tok, sizeof tok);
+    if (!ok) { if (!bk_heard || st == BK_TAKEN) { bk_st = st; bk_dropped = dr; } bk_heard = 1; return; }
+    bk_st = st; bk_dropped = dr; bk_proven = 1;
     __atomic_store_n(&bk_done, 1, __ATOMIC_RELEASE);
 }
 /* the shell takes the lock for the whole verb; the task lets go within BACK_WAIT_S and a tick */
@@ -473,41 +696,52 @@ static INT back_take(void)
     }
     return -1;
 }
-/* one peer, the shell waiting. Holds bk_lock. 1 = the peer took it */
+/* one peer, the shell waiting (after an answer without a proof, 2 s more for a proven one).
+ * Holds bk_lock. 1 = the peer took it, 2 = something says so, 0 = no */
 static INT back_one(UW node, void (*pr)(const char *))
 {
-    __atomic_store_n(&bk_done, 0, __ATOMIC_RELEASE);
-    bk_ask = node;
-    for (UW t = 0; t < BACK_WAIT_S * 10 && !__atomic_load_n(&bk_done, __ATOMIC_ACQUIRE); t++) {
+    INT open = back_open(node) == 0;
+    for (UW t = 0, h = 0; open && t < BACK_WAIT_S * 10 && h < 20 && !__atomic_load_n(&bk_done, __ATOMIC_ACQUIRE); t++, h += (UW)bk_heard) {
         if (t % 20 == 0) (void)back_send(node);
         tk_dly_tsk(100);
     }
     INT done = __atomic_load_n(&bk_done, __ATOMIC_ACQUIRE);
     bk_ask = PK_NODE_NONE;
     say_num(pr, "[ark-back] node ", node);
-    if (!done) { pr(": no answer\r\n"); return 0; }
+    if (!done && !bk_heard) { pr(": no answer\r\n"); return 0; }
     back_note(node);
+#ifndef ARK_BACK_NC_BELIEVE
+    if (!done) {
+        pr(bk_st == BK_TAKEN ? ": says it knows you here now, but nothing proves that the answer came from that node\r\n" :
+           bk_st == BK_NONE ? ": does not know this ark key (not proven)\r\n" :
+           bk_st == BK_BUSY ? ": busy, try again (not proven)\r\n" : ": refused (not proven)\r\n");
+        return bk_st == BK_TAKEN ? 2 : 0;
+    }
+#endif
     if (bk_st == BK_TAKEN) { say_num(pr, ": knows you here now, offers stopped=", bk_dropped); pr("\r\n"); return 1; }
     pr(bk_st == BK_NONE ? ": does not know this ark key\r\n" : bk_st == BK_BUSY ? ": busy, try again\r\n" : ": refused\r\n");
     return 0;
 }
 void ark_cust_back(UW node, void (*pr)(const char *))
 {
-    UW told = 0, asked = 0;
+    UW told = 0, asked = 0, unproven = 0;
     INT all = node == PK_NODE_NONE;
     if (work_sem < 0 || back_take() != 0) { pr("[ark-back] busy, try again\r\n"); return; }
     if (all) {
         zero(&bkf, sizeof bkf);
-        bkf.magic = BACK_MAGIC; bkf.on = 1; bk_loaded = 1;
+        bkf.magic = BACK_MAGIC; bkf.on = 1; bkf.t = now_s(); bk_loaded = 1;
+        for (UW i = 0; i < DNODE_MAX; i++) { bk_again[i] = 0; bk_tries[i] = 0; }
         if (pfs_dur_write(BACK_FILE, &bkf, sizeof bkf) != 0) pr("[ark-back] warning: ark.back not written (forgotten at a restart)\r\n");
     }
     for (UW i = all ? 0 : node; i < (all ? (UW)DNODE_MAX : node + 1); i++) {
         if (i == drpc_my_node || (all && dnode_state((pk_node_t)i) != DNODE_ALIVE)) continue;
         asked++;
-        told += (UW)back_one(i, pr);
+        INT r = back_one(i, pr);
+        told += r == 1; unproven += r == 2;
     }
     __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
     say_num(pr, "[ark-back] done told=", told); say_num(pr, " of ", asked);
+    if (unproven) say_num(pr, ", not proven=", unproven);
     pr(all ? "; this device tells the others as they appear. Next: name the heir and deposit again (ark heir set, ark heir deposit)\r\n" : "\r\n");
 }
 
@@ -582,6 +816,7 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_BACK_CH) handle_back_ch(src, m);
             else if (mg == ARKCUST_BACK_PR) handle_back_proof(src, m);
             else if (mg == ARKCUST_BACK_RES) handle_back_res(src, m);
+            else if (mg == ARKCUST_TOKEN) handle_token(src, m);
         }
         back_auto();
         ark_rec_give_run();
@@ -613,7 +848,8 @@ INT ark_cust_rx(UW src, const UB *d, UH len)
     if (!((mg == ARKCUST_MAGIC && len == APL_LEN) || (mg == ARKCUST_OFFER_MAGIC && len == APO_LEN) ||
           (mg == ARKCUST_ANS_MAGIC && len == APA_LEN) ||
           (mg == ARKCUST_BACK_ASK && len == AMQ_LEN) || (mg == ARKCUST_BACK_CH && len == AMC_LEN) ||
-          (mg == ARKCUST_BACK_PR && len == AMP_LEN) || (mg == ARKCUST_BACK_RES && len == AMR_LEN))) return 0;
+          (mg == ARKCUST_BACK_PR && len == AMP_LEN) || (mg == ARKCUST_BACK_RES && len == AMR_LEN) ||
+          (mg == ARKCUST_TOKEN && len == AMK_LEN))) return 0;
     if (inbox_sem < 0 || work_sem < 0) return 1;
     tk_wai_sem(inbox_sem, 1, TMO_FEVR);
     INT put = 0;
@@ -681,6 +917,7 @@ INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 heir_pub
     for (INT i = 0; i < n; i++) {
         cpy(m + 4, ids[i], PFS_ID_LEN);
         if (pmesh_send((pk_node_t)nodes[i], ARKPEER_PORT, m, APL_LEN) == 0) sent++;
+        (void)tok_send(nodes[i]);                        /* K2: with every note, so a lost one comes again */
     }
     say_num(pr, "[ark-life] sent seq=", seq); say_num(pr, " rec=", v.rec); say_num(pr, " heir=", v.heir);
     say_num(pr, " epoch=", epoch); say_num(pr, " to=", (UW)sent); pr("\r\n");

@@ -206,6 +206,15 @@ INT ark_peer_by_ark(const U1 ark[32], UW *node, INT max)
     unlock();
     return m;
 }
+INT ark_peer_pin_ark(UW node, U1 ark[32])
+{
+    pins_load();
+    lock();
+    const U1 *x = arkp_ark_pub(&pins, node);
+    if (x) cpy(ark, x, 32);
+    unlock();
+    return x ? 0 : -1;
+}
 INT ark_peer_same_ark(UW a, UW b)
 {
     pins_load();

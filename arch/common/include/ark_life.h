@@ -79,6 +79,11 @@ int arkl_take(arkl_keep *k, const uint8_t rec[ARKL_REC_LEN], const uint8_t ed_pu
  * The caller calls move only if the last note it holds is under another key. */
 int arkl_alive(arkl_keep *k);
 int arkl_move(arkl_keep *k, uint32_t seq);
+/* K2: the same person has written a newer version under another number (now): that
+ * number's heirs are the heirs of the old number's deposit too (an heir taken away under
+ * the new number must not get the old deposit), and its waiting offers are dropped. Its
+ * wait stays. How many offers were dropped */
+int arkl_follow(arkl_keep *old, const arkl_keep *now);
 /* 1 if the AKSS block's header names the heir public key and epoch k took from
  * the owner's note (no note yet: 0) */
 int arkl_holds(const arkl_keep *k, const uint8_t blk[ARKD_BLK_LEN]);

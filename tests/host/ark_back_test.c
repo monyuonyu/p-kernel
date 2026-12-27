@@ -105,7 +105,8 @@ static void quiet(const char *s) { (void)s; }
 static void be(UW n, const who *w)
 {
     drpc_my_node = (pk_node_t)n; me = *w;
-    if (!pfs_dur_exists("ark.key")) { int c = cut, k = writes; cut = 0; pfs_dur_write("ark.key", me.ark, 32); writes = k; cut = c; }
+    U1 k0[33];
+    if (pfs_dur_read("ark.key", k0, sizeof k0) != 32 || memcmp(k0, me.ark, 32)) { int c = cut, k = writes; cut = 0; pfs_dur_write("ark.key", me.ark, 32); writes = k; cut = c; }
 }
 /* pins: one table a process (ark_peer.c); all of these tests keep B's */
 static void pin(UW n, const who *w) { U1 o[32]; ark_peer_move(n, w->arkp, w->edp, o); }

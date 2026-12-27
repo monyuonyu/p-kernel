@@ -10,7 +10,8 @@
 #            -DARK_CUST_NC_PIN_FIRST  the old key written after the new pin   [cut]
 #            -DARKL_NC_OLD_HEIRS      the old number keeps its heirs          [heirs]
 #            -DARK_CUST_NC_NOTE_ALIVE any note under the new number counts    [heirs]
-#          "[ark-back-unit] NC RED as expected" (0) or NC FAIL (1). ~20 s.
+#            -DARK_CUST_NC_TOK_ANY    a token whose signature is not looked at [token]
+#          "[ark-back-unit] NC RED as expected" (0) or NC FAIL (1). ~10 s.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -35,19 +36,23 @@ if [ "$MODE" != nc ]; then
     echo "[ark-back-unit] RED"; exit 1
 fi
 
-bad=0
 nc() {  # macro, the FAIL ids expected (sorted, space separated)
-    $CC $CF -D"$1" $SRC -o "$W/$1" || { echo "[ark-back-unit] nc build $1 FAILED"; bad=1; return; }
+    $CC $CF -D"$1" $SRC -o "$W/$1" || { echo "[ark-back-unit] nc build $1 FAILED"; return; }
     "$W/$1" > "$W/$1.log"
     got="$(grep '  FAIL  ' "$W/$1.log" | sed 's/.*FAIL  \(\[[a-z0-9-]*\]\).*/\1/' | sort -u | tr '\n' ' ')"
     if [ "$got" = "$2" ]; then echo "[ark-back-unit] nc $1 red on: $got"; else
-        echo "[ark-back-unit] nc $1 WRONG: red on '$got', want '$2'"; bad=1; fi
+        echo "[ark-back-unit] nc $1 WRONG: red on '$got', want '$2'"; fi
 }
-nc ARK_BACK_NC_BELIEVE "[bound] [lie] "
-nc ARK_BACK_NC_ONE_CH "[first] "
-nc ARK_CUST_NC_MOVED_ALL "[pushout] "
-nc ARK_CUST_NC_PIN_FIRST "[cut] "
-nc ARKL_NC_OLD_HEIRS "[heirs] "
-nc ARK_CUST_NC_NOTE_ALIVE "[heirs] "
-if [ "$bad" = 0 ]; then echo "[ark-back-unit] NC RED as expected"; exit 0; fi
+{   # side by side; the last word is a count of the good ones
+    nc ARK_BACK_NC_BELIEVE "[bound] [lie] " &
+    nc ARK_BACK_NC_ONE_CH "[first] " &
+    nc ARK_CUST_NC_MOVED_ALL "[pushout] " &
+    nc ARK_CUST_NC_PIN_FIRST "[cut] " &
+    wait
+    nc ARKL_NC_OLD_HEIRS "[heirs] " &
+    nc ARK_CUST_NC_NOTE_ALIVE "[heirs] " &
+    nc ARK_CUST_NC_TOK_ANY "[token] " &
+    wait
+} | tee "$W/nc.log"
+if [ "$(grep -c ' red on: ' "$W/nc.log")" = 7 ]; then echo "[ark-back-unit] NC RED as expected"; exit 0; fi
 echo "[ark-back-unit] NC FAIL"; exit 1

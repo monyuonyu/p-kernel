@@ -25,24 +25,29 @@
 #define ARKCUST_ANS_MAGIC   0x31415041u    /* "APA1": the custodian's answer */
 
 /* K2 (ark_move.h, ark-keys-recovery.md): the owner back on another device.
- *   AMQ1 magic | version | the owner's ark public key 32 | its device key 32
+ *   AMQ1 magic | version | the owner's ark public key 32 | its device key 32 | nonce 16
  *   AMC1 magic | version | scheme | 0 | the challenge (ARKC_WRAP_LEN)
  *   AMP1 magic | the proof (ARKM_PROOF_LEN)
- *   AMR1 magic | version | status | offers dropped
+ *   AMR1 magic | version | status | offers dropped | MAC 32 under the token (zero: none)
+ *   AMK1 magic | version | the token wrapped to the custodian's ark key (80 + 32 + 16) |
+ *        the owner's device's signature 64: sent with every note (ark_cust.c, "the token")
  * A peer that has that ark key among its pins sends a challenge; with a good proof
  * it pins the new device key (ark_peer_move), drops every waiting offer on what it
  * keeps for that person (any number it had), and starts the numbers over where the
  * last note it holds is under another key. The custodian hands no numbers out: one
  * lying peer that answers "seq 4294967295" would lock the owner out of all others.
- * An heir takes the new key the same way. What was replaced stays in the node-local
- * file ark.moved: the old device key (an old note still counts at the heir, or the
- * handover is lost when the owner is gone again before depositing anew), and which
- * number became which (a note under the new number is a sign of life for the old).
- * Falsifiers: -DARK_CUST_NC_NO_WAS, -DARK_CUST_NC_NO_LINK (run_ark_move_live.sh). */
+ * An heir takes the new key the same way. The node-local file ark.moved keeps the old
+ * device key (an old note still counts at the heir, or the handover is lost when the
+ * owner is gone again before depositing anew), and from which number a person proved
+ * itself (a newer version under that number is a sign of life for the person's deposits
+ * under other numbers, and its heirs are theirs).
+ * Falsifiers: -DARK_CUST_NC_NO_WAS, -DARK_CUST_NC_NO_LINK (run_ark_move_live.sh), and
+ * those of run_ark_back.sh. */
 #define ARKCUST_BACK_ASK  0x31514D41u      /* "AMQ1" */
 #define ARKCUST_BACK_CH   0x31434D41u      /* "AMC1" */
 #define ARKCUST_BACK_PR   0x31504D41u      /* "AMP1" */
 #define ARKCUST_BACK_RES  0x31524D41u      /* "AMR1" */
+#define ARKCUST_TOKEN     0x314B4D41u      /* "AMK1" */
 
 /* the custody task and its inbox (from ark_peer_init) */
 void ark_cust_init(void);
