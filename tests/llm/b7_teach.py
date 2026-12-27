@@ -12,8 +12,10 @@ is NOT confirmed (audit-333): it is recorded as "unconfirmed".
   b7_teach.py nouns --model DIR --count N --seed S --out FILE
       the noun table (one noun per line, 2..4 kana/kanji characters)
   b7_teach.py convs --model DIR --nouns FILE --count N --seed S --out FILE.jsonl
-                    [--batch B] [--threads T] [--seconds SEC]
-      conversations in the bundle's form; stops after N tries or SEC seconds
+                    [--batch B] [--threads T] [--seconds SEC] [--prompt pool|fixed]
+                    [--resume] [--raw RAW.jsonl]
+      conversations in the bundle's form; stops after N tries or SEC seconds;
+      --resume goes on from FILE.jsonl.progress.json (same seed, batch, prompt)
 """
 import argparse
 import hashlib
@@ -94,7 +96,7 @@ def meta(args, extra):
          "temperature": TEMPERATURE, "top_p": TOP_P, "max_new_tokens": MAX_NEW,
          "batch": args.batch, "threads": args.threads,
          "seed": args.seed, "torch": torch.__version__, "transformers": transformers.__version__,
-         "prompt_sha256": hashlib.sha256(L.prompt("札").encode("utf-8")).hexdigest()}
+         "prompt_sha256": L.prompt_id("fixed")}
     m.update(extra)
     with open(args.out + ".meta.json", "w", encoding="utf-8") as f:
         json.dump(m, f, ensure_ascii=False, indent=1)
@@ -126,43 +128,24 @@ def cmd_nouns(args):
 
 
 def cmd_convs(args):
+    """b7_learn.run_convs does the loop (stop with --seconds or a kill, go on
+    with --resume: the same file as one run). The meta is written at each stop."""
     torch, tok, model = load(args.model, args.threads)
     nouns = L.load_nouns(args.nouns)
     tags = L.draw_tags(nouns, args.count, args.seed)
-    t0 = time.time()
-    kept, why, raw = 0, {}, 0
-    done = 0
-    with open(args.out, "w", encoding="utf-8") as f:
-        while done < len(tags):
-            if args.seconds and time.time() - t0 > args.seconds:
-                break
-            batch = tags[done:done + args.batch]
-            s = args.seed * 1000000 + done
-            outs = sample(torch, tok, model, [L.prompt(t) for t in batch], s)
-            for i, (t, o) in enumerate(zip(batch, outs)):
-                raw += len(o.encode("utf-8"))
-                c, r = L.parse("A:" + o, t)
-                if r:
-                    why[r] = why.get(r, 0) + 1
-                    continue
-                c["seed"] = s
-                c["at"] = done + i
-                f.write(json.dumps(c, ensure_ascii=False) + "\n")
-                kept += 1
-            done += len(batch)
-            f.flush()
-    sec = time.time() - t0
-    kb = 0
-    with open(args.out, encoding="utf-8") as f:
-        for ln in f:
-            if ln.strip():
-                kb += len(L.render(json.loads(ln)))
-    meta(args, {"kind": "convs", "tries": done, "kept": kept, "dropped": why, "seconds": round(sec, 1),
-                "kept_bytes": kb, "kept_bytes_per_s": round(kb / sec, 1) if sec else None,
-                "raw_bytes_per_s": round(raw / sec, 1) if sec else None,
+    pr = L.run_convs(lambda ps, s: sample(torch, tok, model, ps, s), tags, args.out, args.seed,
+                     args.batch, seconds=args.seconds, resume=args.resume, mode=args.prompt, raw=args.raw)
+    sec = pr["seconds"]
+    meta(args, {"kind": "convs", "prompt_mode": args.prompt, "prompt_sha256": pr["prompt_sha256"],
+                "n_shot": L.N_SHOT if args.prompt == "pool" else 3,
+                "tries": pr["done"], "of": len(tags), "kept": pr["kept"], "dropped": pr["why"],
+                "seconds": sec, "runs": pr["runs"], "kept_bytes": pr["kept_bytes"],
+                "kept_bytes_per_s": round(pr["kept_bytes"] / sec, 1) if sec else None,
+                "raw_bytes_per_s": round(pr["raw_bytes"] / sec, 1) if sec else None,
                 "nouns_sha256": hashlib.sha256(open(args.nouns, "rb").read()).hexdigest()})
-    print("[b7-teach] convs: tried %d kept %d (%d bytes) in %.0f s = %.1f kept B/s; dropped %s" % (
-        done, kept, kb, sec, kb / sec if sec else 0, json.dumps(why, sort_keys=True)))
+    print("[b7-teach] convs (%s): tried %d of %d kept %d (%d bytes) in %.0f s = %.1f kept B/s; dropped %s" % (
+        args.prompt, pr["done"], len(tags), pr["kept"], pr["kept_bytes"], sec,
+        pr["kept_bytes"] / sec if sec else 0, json.dumps(pr["why"], sort_keys=True)))
     return 0
 
 
@@ -177,6 +160,9 @@ def main(argv):
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--seconds", type=float, default=0)
+    ap.add_argument("--prompt", choices=list(L.MODES), default="pool")
+    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--raw", help="every output with its reason (jsonl)")
     args = ap.parse_args(argv)
     return cmd_nouns(args) if args.cmd == "nouns" else cmd_convs(args)
 

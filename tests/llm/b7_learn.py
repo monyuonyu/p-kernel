@@ -58,21 +58,64 @@ EXAMPLES = [
     _c("時計", "店で時計を見た", "高かった？", "安くはなかった", "買ったの？", "何の話だっけ？", "時計の話だよ"),
     _c("みかん", "箱でみかんが来た", "どこから？", "祖母の家から", "甘いといいね", "何が届いたの？", "みかんだよ"),
 ]
+# 12-28 04:30: the teacher copied the 3 fixed examples (18 of 210 utterances,
+# 5.2 % kept). The pool: the 3 above first, then 9 more written the same way
+# (by the tool writer, without the bundle; everyday things, no family or ark
+# record). "pool" draws N_SHOT of them by each try's own seed.
+POOL = EXAMPLES + [
+    _c("鍵", "鍵をなくしたかも", "どこで？", "たぶん公園で", "一緒に探そう", "何をなくしたの？", "鍵でしょ"),
+    _c("帽子", "新しい帽子を買った", "何色？", "青いのにした", "似合いそう", "何を買ったって？", "帽子だってば"),
+    _c("自転車", "自転車がパンクした", "いつ？", "今朝の坂道で", "修理に出す？", "何が壊れたんだっけ？", "自転車だよ"),
+    _c("本", "図書館で本を借りた", "どんな話？", "猫が旅する話", "面白そうだね", "何を借りたの？", "本を一冊ね"),
+    _c("弁当", "今日は弁当を作った", "早起きしたの？", "六時に起きた", "えらいね", "何を作ったって？", "弁当だよ"),
+    _c("靴", "靴のひもが切れた", "歩けるの？", "なんとかね", "帰りに買おう", "どこが切れたの？", "靴のほう"),
+    _c("花", "庭に花が咲いた", "何色の？", "白くて小さい", "見に行きたい", "何が咲いたって？", "花でしょ"),
+    _c("手紙", "友達に手紙を書いた", "久しぶりに？", "三年ぶりかな", "返事が来るといいね", "何を書いたの？", "手紙だよ"),
+    _c("電車", "電車が止まってた", "事故かな？", "雪のせいらしい", "寒いもんね", "何が止まったの？", "電車がね"),
+]
+N_SHOT = 3
 PREFACE = "二人の短い日常の会話。Aが最初に札の言葉を言い、最後にBがその言葉で答える。\n\n"
+MODES = ("fixed", "pool")
 
 
 def render(c):
     return "".join("A:%s\nB:%s\n" % (e["a"], e["b"]) for e in c["turns"]).encode("utf-8")
 
 
-def prompt(tag):
+def pool_pick(seed):
+    """The indices of the N_SHOT pool examples of one try (in prompt order)."""
+    return random.Random(seed).sample(range(len(POOL)), N_SHOT)
+
+
+def prompt(tag, mode="fixed", seed=0):
+    """fixed: the 3 EXAMPLES (the prompt of the 12-28 03:30 measurement, byte
+    for byte). pool: N_SHOT of POOL drawn by seed (the try's own seed)."""
+    exs = EXAMPLES if mode == "fixed" else [POOL[i] for i in pool_pick(seed)]
     parts = [PREFACE]
-    for ex in EXAMPLES:
+    for ex in exs:
         parts.append("札:%s\n" % ex["tag"])
         parts.append(render(ex).decode("utf-8"))
         parts.append("\n")
     parts.append("札:%s\nA:" % tag)
     return "".join(parts)
+
+
+def prompt_id(mode):
+    """The sha256 of what a mode's prompts are made of (the meta records it)."""
+    if mode == "fixed":
+        return hashlib.sha256(prompt("札").encode("utf-8")).hexdigest()
+    h = hashlib.sha256(PREFACE.encode("utf-8"))
+    for ex in POOL:
+        h.update(("札:%s\n" % ex["tag"]).encode("utf-8") + render(ex) + b"\n")
+    h.update(("n_shot=%d" % N_SHOT).encode())
+    return h.hexdigest()
+
+
+def example_copies(convs):
+    """(utterances equal to a line of a POOL example, all utterances)."""
+    lines = {e[w] for ex in POOL for e in ex["turns"] for w in ("a", "b")}
+    us = [e[w] for c in convs for e in c["turns"] for w in ("a", "b")]
+    return sum(1 for u in us if u in lines), len(us)
 
 
 def _repeat(s):
@@ -152,6 +195,99 @@ def generate(teacher, nouns, n, seed):
             c["seed"] = s
             kept.append(c)
     return kept, why
+
+
+def _atomic_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def _keep_before(path, done):
+    """Keep only the records of tries before done (a stop can fall between a
+    written conversation and the progress file)."""
+    if not os.path.exists(path):
+        return
+    keep = []
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            if ln.strip():
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue  # a torn last line
+                if r.get("at", -1) < done:
+                    keep.append(ln if ln.endswith("\n") else ln + "\n")
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(keep)
+
+
+def run_convs(sample_batch, tags, out, seed, batch, seconds=0, resume=False, mode="fixed",
+              raw=None, clock=None):
+    """The conversations, batch by batch, appended to out (jsonl) with a progress
+    file out + ".progress.json" written after each batch. Each batch's seed is
+    seed * 1000000 + its first try; a pool prompt's examples come from the try's
+    own number. So a run stopped (by seconds, or killed) and run again with
+    resume=True makes the same file as one run without a stop.
+    sample_batch(prompts, batch_seed) -> the texts after each prompt's "A:".
+    raw: every output with its reason (jsonl), for the breakdown of drops."""
+    import time
+    clock = clock or time.time
+    if mode not in MODES:
+        raise ValueError("mode %r" % mode)
+    pp = out + ".progress.json"
+    key = {"seed": seed, "batch": batch, "mode": mode, "n": len(tags),
+           "tags_sha256": hashlib.sha256("\n".join(tags).encode("utf-8")).hexdigest(),
+           "prompt_sha256": prompt_id(mode)}
+    pr = None
+    if resume and os.path.exists(pp):
+        with open(pp, encoding="utf-8") as f:
+            pr = json.load(f)
+        for k, v in key.items():
+            if pr.get(k) != v:
+                raise ValueError("resume: %s is %r in the progress file, %r now" % (k, pr.get(k), v))
+        _keep_before(out, pr["done"])
+        if raw:
+            _keep_before(raw, pr["done"])
+    else:
+        pr = dict(key, done=0, kept=0, kept_bytes=0, raw_bytes=0, why={}, seconds=0.0, runs=0)
+        for p in (out, raw):
+            if p:
+                open(p, "w").close()
+        _atomic_json(pp, pr)
+    pr["runs"] += 1
+    t0 = clock()
+    sec0 = pr["seconds"]
+    with open(out, "a", encoding="utf-8") as f, (open(raw, "a", encoding="utf-8") if raw else open(os.devnull, "w")) as fr:
+        while pr["done"] < len(tags):
+            if seconds and clock() - t0 > seconds:
+                break
+            done = pr["done"]
+            part = tags[done:done + batch]
+            s = seed * 1000000 + done
+            outs = sample_batch([prompt(t, mode, s + i) for i, t in enumerate(part)], s)
+            for i, (t, o) in enumerate(zip(part, outs)):
+                pr["raw_bytes"] += len(o.encode("utf-8"))
+                c, r = parse("A:" + o, t)
+                if raw:
+                    fr.write(json.dumps({"at": done + i, "tag": t, "why": r, "out": o}, ensure_ascii=False) + "\n")
+                if r:
+                    pr["why"][r] = pr["why"].get(r, 0) + 1
+                    continue
+                c["seed"] = s
+                c["at"] = done + i
+                if mode == "pool":
+                    c["ex"] = pool_pick(s + i)
+                f.write(json.dumps(c, ensure_ascii=False) + "\n")
+                pr["kept"] += 1
+                pr["kept_bytes"] += len(render(c))
+            f.flush()
+            fr.flush()
+            pr["done"] = done + len(part)
+            pr["seconds"] = round(sec0 + clock() - t0, 1)
+            _atomic_json(pp, pr)
+    return pr
 
 
 def _grams(c):
@@ -302,6 +438,8 @@ def _gatecheck(d):
     p = os.path.join(d, "prompt.txt")
     with open(p, "wb") as f:
         f.write(prompt("札").encode("utf-8") + b"\n")
+        for ex in POOL:
+            f.write(render(ex))
         f.write("\n".join(load_nouns()).encode("utf-8"))
     ok = gate([p, NOUNS]) == 0
     base = b"".join(render(c) for c in EXAMPLES)
@@ -312,7 +450,7 @@ def _gatecheck(d):
         with open(q, "wb") as f:
             f.write(mix_one(base, bundle, s))
         n_red += gate([q]) == 1
-    print("[b7-learn] gatecheck: prompt and nouns %s, N2 red %d of 3" % ("OK" if ok else "RED", n_red))
+    print("[b7-learn] gatecheck: prompt, pool and nouns %s, N2 red %d of 3" % ("OK" if ok else "RED", n_red))
     return 0 if ok and n_red == 3 else 1
 
 
