@@ -212,6 +212,7 @@ set(COMMON_SRC
     ${ARCH_CO}/ark_depo.c
     ${ARCH_CO}/ark_heir.c
     ${ARCH_CO}/ark_life.c
+    ${ARCH_CO}/ark_move.c
     ${ARCH_CO}/ark_claim.c
     ${ARCH_CO}/ark_cust.c
     ${ARCH_CO}/ark_shamir.c

@@ -7,6 +7,7 @@
 #include "ark_life.h"
 #include "ark_depo.h"
 #include "ark_claim.h"
+#include "ark_move.h"
 #include "ark_peer.h"
 #include "pfs_block.h"
 #include "pfs_dag.h"
@@ -25,6 +26,10 @@ INT ark_peer_pin_ed(UW node, U1 ed[32]);
 #define APL_LEN     (4 + PFS_ID_LEN + 32 + ARKL_REC_LEN)
 #define APO_LEN     (4 + 4 + 32)                                   /* 4c-3b offer  */
 #define APA_LEN     (4 + 4 + 4 + 4 + ARKD_GIVE_LEN + ARKL_REC_LEN) /* 4c-3b answer */
+#define AMQ_LEN     (4 + 4 + 32 + 32)                              /* K2, ark_cust.h */
+#define AMC_LEN     (4 + 4 + 4 + 4 + ARKC_WRAP_LEN)
+#define AMP_LEN     (4 + ARKM_PROOF_LEN)
+#define AMR_LEN     (4 + 4 + 4 + 4)
 #define MSG_MAX     APA_LEN
 #define INBOX       4
 #define CUST_FILE   "ark.custody"
@@ -100,6 +105,44 @@ static void hex(char *b, const U1 *p, UW n)
 }
 static void say_num(void (*pr)(const char *), const char *k, UW v) { char b[12]; dec(b, v); pr(k); pr(b); }
 
+/* ---- K2: what `ark key back` replaced (node-local, ark.moved) -------------- */
+#define MOVED_FILE  "ark.moved"
+#define MOVED_MAGIC 0x31564D41u            /* "AMV1" */
+#define MOVED_MAX   32
+typedef struct { UW from, to; U1 old_ed[32]; } moved_ent;   /* from == to: the key changed; else the number */
+typedef struct { UW magic, n; moved_ent e[MOVED_MAX]; } moved_file;
+static moved_file mvf;                     /* the custody task only */
+static INT moved_load(moved_file *f)
+{
+    INT n = pfs_dur_read(MOVED_FILE, f, sizeof *f);
+    if (n == (INT)sizeof *f && f->magic == MOVED_MAGIC && f->n <= MOVED_MAX) return 0;
+    zero(f, sizeof *f);
+    f->magic = MOVED_MAGIC;
+    return (n >= 0 || pfs_dur_exists(MOVED_FILE)) ? -1 : 0;
+}
+/* full: the oldest goes */
+static void moved_add(UW from, UW to, const U1 old_ed[32])
+{
+    if (moved_load(&mvf) != 0) { con("[ark-back] ark.moved unreadable (not replaced)\r\n"); return; }
+    for (UW i = 0; i < mvf.n; i++)
+        if (mvf.e[i].from == from && mvf.e[i].to == to && memeq(mvf.e[i].old_ed, old_ed, 32)) return;
+    if (mvf.n == MOVED_MAX) { for (UW i = 1; i < MOVED_MAX; i++) mvf.e[i - 1] = mvf.e[i]; mvf.n--; }
+    moved_ent *m = &mvf.e[mvf.n++];
+    m->from = from; m->to = to; cpy(m->old_ed, old_ed, 32);
+    if (pfs_dur_write(MOVED_FILE, &mvf, sizeof mvf) != 0) con("[ark-back] warning: ark.moved not written\r\n");
+}
+/* the note checked under a device key the owner had before (f: loaded by the caller) */
+static INT note_was(const moved_file *f, const U1 *note, UW owner, arkl_note *nt)
+{
+#ifndef ARK_CUST_NC_NO_WAS
+    for (UW i = 0; i < f->n; i++)
+        if (f->e[i].from == owner && f->e[i].to == owner && arkl_check(note, owner, f->e[i].old_ed, nt) == ARKL_OK) return 1;
+#else
+    (void)f; (void)note; (void)owner; (void)nt;
+#endif
+    return 0;
+}
+
 /* ---- the custodian ------------------------------------------------------- */
 static INT cust_load(void)
 {
@@ -159,6 +202,13 @@ static void handle(UW src, const U1 *m)
     cpy(t.note, note, ARKL_REC_LEN);
     if (at < 0) at = (INT)cf.n++;
     cf.e[at] = t;
+#ifndef ARK_CUST_NC_NO_LINK
+    /* K2: this owner had other numbers: its deposits under those are alive as well */
+    if (moved_load(&mvf) == 0)
+        for (UW i = 0; i < mvf.n; i++)
+            for (UW j = 0; mvf.e[i].to == src && mvf.e[i].from != src && j < cf.n; j++)
+                if (cf.e[j].keep.owner == mvf.e[i].from) (void)arkl_alive(&cf.e[j].keep);
+#endif
     INT w = pfs_dur_write(CUST_FILE, &cf, sizeof cf);
     char h[17]; hex(h, t.keep.heir_pub, 8);
     con("[ark-cust] kept owner="); con(o);
@@ -229,6 +279,124 @@ static void handle_offer(UW src, const U1 *m)
     answer(src, owner, ST_RELEASE, 0, g, e->note);
 }
 
+/* ---- K2: `ark key back` at the peer ----------------------------------------- */
+#define BACK_OPEN   4
+#define BK_NONE     0u                     /* no pin with that ark key */
+#define BK_TAKEN    1u
+#define BK_REFUSED  2u
+#define BK_BUSY     3u
+static arkm_open bk_open[BACK_OPEN];       /* the custody task only */
+static void back_result(UW to, UW st, UW dropped)
+{
+    U1 a[AMR_LEN];
+    put32(a, ARKCUST_BACK_RES); put32(a + 4, ARKM_VERSION); put32(a + 8, st); put32(a + 12, dropped);
+    (void)pmesh_send((pk_node_t)to, ARKPEER_PORT, a, AMR_LEN);
+}
+static void handle_back_ask(UW src, const U1 *m)
+{
+    UW one[1];
+    if (get32(m + 4) != ARKM_VERSION) { back_result(src, BK_REFUSED, 0); return; }
+    if (ark_peer_by_ark(m + 8, one, 1) == 0) { back_result(src, BK_NONE, 0); return; }
+    /* its own slot, a free one, or the oldest */
+    INT at = 0;
+    for (INT i = 0; i < BACK_OPEN; i++) if (!bk_open[i].used || bk_open[i].t < bk_open[at].t) at = i;
+    for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src) at = i;
+    U1 c[AMC_LEN];
+    if (arkm_challenge(&bk_open[at], src, m + 8, m + 40, now_s()) != ARKM_OK) { back_result(src, BK_BUSY, 0); return; }
+    zero(c, sizeof c);
+    put32(c, ARKCUST_BACK_CH); put32(c + 4, ARKM_VERSION); put32(c + 8, ARKM_X25519);
+    cpy(c + 16, bk_open[at].wrap, ARKC_WRAP_LEN);
+    (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, c, AMC_LEN);
+}
+static void handle_back_proof(UW src, const U1 *m)
+{
+    char o[12], s[12]; dec(o, src);
+    U1 ark[32], ed[32], old_ed[32];
+    UW seq = 0;
+    INT at = -1;
+    for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src) at = i;
+    if (at < 0) return;                                 /* a resend after the answer, or never asked */
+    cpy(ark, bk_open[at].ark_pub, 32); cpy(ed, bk_open[at].ed_pub, 32);
+    if (arkm_verify(&bk_open[at], src, drpc_my_node, m + 4, now_s(), &seq) != ARKM_OK) {
+        con("[ark-back] refused node="); con(o); con(": no proof of the ark key\r\n");
+        back_result(src, BK_REFUSED, 0); return;
+    }
+    if (cust_load() != 0) { con("[ark-back] ark.custody unreadable (not replaced)\r\n"); back_result(src, BK_BUSY, 0); return; }
+    static UW had[64];
+    INT nh = ark_peer_by_ark(ark, had, 64);            /* before the move: the numbers it had */
+    INT r = ark_peer_move(src, ark, ed, old_ed);
+    for (INT t = 0; r == -3 && t < 12; t++) { tk_dly_tsk(1000); r = ark_peer_move(src, ark, ed, old_ed); }
+    if (r < 0) {
+        con("[ark-back] refused node="); con(o); con(r == -2 ? ": the number is another person's device\r\n" : ": busy or full\r\n");
+        back_result(src, r == -2 ? BK_REFUSED : BK_BUSY, 0); return;
+    }
+    static const U1 none[32];
+    if (!memeq(old_ed, none, 32)) moved_add(src, src, old_ed);
+    UW dropped = 0; INT touched = 0;
+    arkl_note nt;
+    for (INT i = 0; i < nh; i++) {
+        if (had[i] != src) moved_add(had[i], src, none);
+        for (UW j = 0; j < cf.n; j++) {
+            arkl_keep *k = &cf.e[j].keep;
+            if (k->owner != had[i]) continue;
+            touched = 1;
+            /* start over only if the last note here is not under the key now proved: a
+             * second `back`, or one after `ark peer forget`, comes out right as well */
+            if (had[i] == src && arkl_check(cf.e[j].note, src, ed, &nt) != ARKL_OK) dropped += (UW)arkl_move(k, seq);
+            else dropped += (UW)arkl_alive(k);
+        }
+    }
+    INT w = touched ? pfs_dur_write(CUST_FILE, &cf, sizeof cf) : 0;
+    con("[ark-back] owner is on node="); con(o); con(r == 1 ? " (new key)" : " (known key)");
+    dec(s, dropped); con(" dropped="); con(s); con(w == 0 ? "\r\n" : " (ark.custody not written)\r\n");
+    back_result(src, w == 0 ? BK_TAKEN : BK_BUSY, dropped);
+}
+
+/* ---- K2: `ark key back` at the owner (one node at a time, the shell waits) --- */
+static volatile UW  bk_ask = PK_NODE_NONE;
+static volatile INT bk_done;
+static UW bk_st, bk_dropped;
+static void handle_back_ch(UW src, const U1 *m)
+{
+    if (src != bk_ask || bk_done) return;               /* only a challenge we asked for */
+    if (get32(m + 4) != ARKM_VERSION || get32(m + 8) != ARKM_X25519 || !sign_node_pubkey()) return;
+    static U1 a[AMP_LEN], msg[ARKM_MSG_LEN];
+    U1 ask[33], sb[4]; UW seq = 0;
+    if (pfs_dur_read(LIFE_FILE, sb, sizeof sb) == 4) seq = get32(sb);
+    INT kn = pfs_dur_read("ark.key", ask, sizeof ask);
+    put32(a, ARKCUST_BACK_PR);
+    INT r = kn == 32 ? arkm_prove(a + 4, msg, m + 16, ask, drpc_my_node, src, seq, sign_node_pubkey()) : ARKM_E_ARG;
+    zero(ask, sizeof ask);
+    if (r == ARKM_OK && sign_artifact(msg, ARKM_MSG_LEN, a + 4 + ARKM_PROOF_LEN - 64))
+        (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, a, AMP_LEN);
+}
+static void handle_back_res(UW src, const U1 *m)
+{
+    if (src != bk_ask || bk_done) return;
+    bk_st = get32(m + 8); bk_dropped = get32(m + 12);
+    __atomic_store_n(&bk_done, 1, __ATOMIC_RELEASE);
+}
+INT ark_cust_back(UW node, const U1 ark_pub[32], void (*pr)(const char *))
+{
+    U1 q[AMQ_LEN];
+    if (work_sem < 0 || !sign_node_key_ensure() || !sign_node_pubkey()) { pr("[ark-back] no node key\r\n"); return 0; }
+    put32(q, ARKCUST_BACK_ASK); put32(q + 4, ARKM_VERSION);
+    cpy(q + 8, ark_pub, 32); cpy(q + 40, sign_node_pubkey(), 32);
+    __atomic_store_n(&bk_done, 0, __ATOMIC_RELEASE);
+    bk_ask = node;
+    for (INT t = 0; t < 60 && !__atomic_load_n(&bk_done, __ATOMIC_ACQUIRE); t++) {
+        if (t % 20 == 0) (void)pmesh_send((pk_node_t)node, ARKPEER_PORT, q, AMQ_LEN);
+        tk_dly_tsk(100);
+    }
+    INT done = __atomic_load_n(&bk_done, __ATOMIC_ACQUIRE);
+    bk_ask = PK_NODE_NONE;
+    say_num(pr, "[ark-back] node ", node);
+    if (!done) { pr(": no answer\r\n"); return 0; }
+    if (bk_st == BK_TAKEN) { say_num(pr, ": knows you here now, offers stopped=", bk_dropped); pr("\r\n"); return 1; }
+    pr(bk_st == BK_NONE ? ": does not know this ark key\r\n" : bk_st == BK_BUSY ? ": busy, try again\r\n" : ": refused\r\n");
+    return 0;
+}
+
 /* ---- 4c-3b: the answer at the heir ---------------------------------------- */
 static INT claim_load(void)
 {
@@ -253,7 +421,7 @@ static void handle_answer(UW src, const U1 *m)
     U1 ed[32];
     arkl_note nt;
     if (ark_peer_pin_ed(owner, ed) != 0) { con(" got, not kept: the owner is not pinned (ark peer ask <owner>)\r\n"); return; }
-    if (arkl_check(note, owner, ed, &nt) != ARKL_OK) { con(" got, not kept: the owner's note does not check\r\n"); return; }
+    if (arkl_check(note, owner, ed, &nt) != ARKL_OK && !(moved_load(&mvf) == 0 && note_was(&mvf, note, owner, &nt))) { con(" got, not kept: the owner's note does not check\r\n"); return; }
     U1 ask[33];
     arkd_got got;
     INT kn = pfs_dur_read("ark.key", ask, sizeof ask);
@@ -296,6 +464,10 @@ static void cust_task(INT stacd, void *exinf)
             if (mg == ARKCUST_MAGIC) handle(src, m);
             else if (mg == ARKCUST_OFFER_MAGIC) handle_offer(src, m);
             else if (mg == ARKCUST_ANS_MAGIC) handle_answer(src, m);
+            else if (mg == ARKCUST_BACK_ASK) handle_back_ask(src, m);
+            else if (mg == ARKCUST_BACK_CH) handle_back_ch(src, m);
+            else if (mg == ARKCUST_BACK_PR) handle_back_proof(src, m);
+            else if (mg == ARKCUST_BACK_RES) handle_back_res(src, m);
         }
         ark_rec_give_run();
         ark_rec_tick();
@@ -324,7 +496,9 @@ INT ark_cust_rx(UW src, const UB *d, UH len)
     if (len < 4) return 0;
     UW mg = get32(d);
     if (!((mg == ARKCUST_MAGIC && len == APL_LEN) || (mg == ARKCUST_OFFER_MAGIC && len == APO_LEN) ||
-          (mg == ARKCUST_ANS_MAGIC && len == APA_LEN))) return 0;
+          (mg == ARKCUST_ANS_MAGIC && len == APA_LEN) ||
+          (mg == ARKCUST_BACK_ASK && len == AMQ_LEN) || (mg == ARKCUST_BACK_CH && len == AMC_LEN) ||
+          (mg == ARKCUST_BACK_PR && len == AMP_LEN) || (mg == ARKCUST_BACK_RES && len == AMR_LEN))) return 0;
     if (inbox_sem < 0 || work_sem < 0) return 1;
     tk_wai_sem(inbox_sem, 1, TMO_FEVR);
     INT put = 0;
@@ -443,6 +617,12 @@ INT ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const 
         if (pinned && arkl_check(c.e[i].note, owner, ed, &nt) == ARKL_OK && (!have || nt.seq > best.seq)) { best = nt; have = 1; }
         if (m < ARKD_GOT_MAX) g[m++] = c.e[i].got;
     }
+    /* K2: none under the owner's key now: the newest under a key it had before (the owner
+     * came back on another device and was gone again before depositing anew) */
+    static moved_file was;
+    if (pinned && !have && moved_load(&was) == 0)
+        for (UW i = 0; i < c.n; i++)
+            if (c.e[i].owner == owner && note_was(&was, c.e[i].note, owner, &nt) && (!have || nt.seq > best.seq)) { best = nt; have = 1; }
     zero(&c, sizeof c);
     say_num(pr, "[ark-claim] recover owner=", owner);
     U1 sk[32], pk[32];

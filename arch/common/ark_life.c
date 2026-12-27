@@ -107,5 +107,18 @@ int arkl_holds(const arkl_keep *k, const uint8_t blk[ARKD_BLK_LEN])
     return get32(blk + 12) == k->epoch && memcmp(blk + 16, k->heir_pub, 32) == 0;
 }
 
-int arkl_alive(arkl_keep *k) { (void)k; return 0; }
-int arkl_move(arkl_keep *k, uint32_t seq) { (void)k; (void)seq; return 0; }
+/* K2: see ark_life.h. -DARKL_NC_MOVE_NUMS: the old device's numbers stay */
+int arkl_alive(arkl_keep *k) { return k ? arkh_alive(&k->h) : 0; }
+int arkl_move(arkl_keep *k, uint32_t seq)
+{
+    if (!k) return 0;
+    int n = arkh_alive(&k->h);
+#ifndef ARKL_NC_MOVE_NUMS
+    k->seq = seq;
+    k->h.max_rec = 0;
+    k->h.max_heir = 0;
+#else
+    (void)seq;
+#endif
+    return n;
+}

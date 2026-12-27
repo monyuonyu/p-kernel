@@ -156,4 +156,19 @@ int arkh_poll(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint64_t now)
     return ARKH_RELEASE;
 }
 
-int arkh_alive(arkh_custody_t *c) { (void)c; return 0; }
+/* K2: see ark_heir.h. -DARKH_NC_ALIVE_KEEPS: the offers stay (run_ark_move.sh nc) */
+int arkh_alive(arkh_custody_t *c)
+{
+    int n = 0;
+    if (!c) return 0;
+#ifndef ARKH_NC_ALIVE_KEEPS
+    for (int i = 0; i < ARKH_OFFERS_MAX; i++) {
+        arkh_offer_t *o = &c->offers[i];
+        if (!o->used) continue;
+        if (!offer_gone(c, o)) n++;
+        o->rec_at = ARKH_GONE;
+        o->heir_at = ARKH_GONE;
+    }
+#endif
+    return n;
+}
