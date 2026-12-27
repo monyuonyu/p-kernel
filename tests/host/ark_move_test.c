@@ -24,8 +24,8 @@
  *   -DARKM_NC_NOMAC        (the MAC not looked at)            [arkm-bind] [arkm-other]
  *   -DARKM_NC_REUSE        (a challenge stays open)           [arkm-replay]
  *   -DARKM_NC_NOCTX        (the MAC covers the challenge only) [arkm-bind]
- *   -DARKL_NC_MOVE_NUMS    (the old counters stay)            [arkm-back]
- *   -DARKH_NC_ALIVE_KEEPS  (the offers stay)                  [arkm-back]
+ *   -DARKL_NC_MOVE_NUMS    (the old counters stay)            [arkm-back] [arkm-oldnote]
+ *   -DARKH_NC_ALIVE_KEEPS  (the offers stay)                  [arkm-back] [arkm-late]
  * Output "SUMMARY: <n> FAIL". */
 #include <stdio.h>
 #include <string.h>

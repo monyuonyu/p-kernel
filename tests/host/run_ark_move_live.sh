@@ -16,8 +16,8 @@
 #  M3  A2 deposits anew: B C D keep owner=0 with A2's heir key, though A2 counts its
 #      notes from 1 and A had come further
 #  M4  after the wait E recovers A2's heir key
-#  M5  A2 breaks too; A3 (another number) says `ark key back`: E's offer for owner 0,
-#      already past its wait, gets no share: wait days=180
+#  M5  (its own fleet) A breaks; A3 (another number) says `ark key back`: E's offer
+#      for owner 0, already past its wait, gets no share: wait days=180
 #  M6  A3 deposits under its own number 60 days later: that is a sign of life for
 #      owner 0's old deposit too (wait days=180 again, not 120)
 #  M7  D, who is not the owner, says `ark key back`: B knows no such ark key, and
@@ -25,20 +25,45 @@
 # Build with -DARK_CUST_TEST_CLOCK (`ark heir clock <days>`). Negatives
 # (ARK_MOVE_EXPECT_RED): -DARKH_NC_ALIVE_KEEPS, -DARKL_NC_MOVE_NUMS,
 # -DARK_CUST_NC_NO_WAS, -DARK_CUST_NC_NO_LINK (which lines: ci.yml).
-# Usage: tests/host/run_ark_move_live.sh (ARK_MOVE_BIN: default boot/linux_x86_64/p-kernel)
+# Two fleets that share nothing, side by side: `same` (M1 M7 M2 M3 M4) and `other`
+# (M5 M6).
+# Usage: tests/host/run_ark_move_live.sh [same|other] (default: both;
+# ARK_MOVE_BIN: default boot/linux_x86_64/p-kernel)
 # Output: [ark-move-live] ALL PASS (0) / RED (1); with ARK_MOVE_EXPECT_RED: NC RED
-# as expected (0) / NC FAIL (1). ~4 min.
+# as expected (0) / NC FAIL (1). ~2 min.
 # ===========================================================================
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 BIN="${ARK_MOVE_BIN:-$ROOT/boot/linux_x86_64/p-kernel}"
 [ -x "$BIN" ] || { echo "[ark-move-live] FAIL: no binary $BIN"; exit 1; }
+say() { echo "[ark-move-live] $1"; }
+verdict() {  # <reds>
+    if [ -n "${ARK_MOVE_EXPECT_RED:-}" ]; then
+        if [ "$1" = "$ARK_MOVE_EXPECT_RED" ]; then say "NC RED as expected ($1)"; exit 0; fi
+        say "NC FAIL: red on '$1', want '$ARK_MOVE_EXPECT_RED'"; exit 1
+    fi
+    if [ -z "$1" ]; then say "ALL PASS"; exit 0; fi
+    say "RED ($1)"; exit 1
+}
+[ -x "$ROOT/relay/relay" ] || make -s -C "$ROOT/relay" > /dev/null 2>&1
+PORT="${ARK_MOVE_PORT:-7771}"
+PART="${1:-both}"
+if [ "$PART" = both ]; then
+    o=$(mktemp -d); trap 'rm -rf "$o"' EXIT
+    "$0" same > "$o/same" 2>&1 & p1=$!
+    ARK_MOVE_PORT=$((PORT + 1)) "$0" other > "$o/other" 2>&1 & p2=$!
+    wait "$p1"; wait "$p2"
+    cat "$o/same" "$o/other" | grep -av '^\[ark-move-live\] \(ALL PASS\|RED\|NC \)'
+    # a part that ended early has not said how each of its lines went
+    n=$(cat "$o/same" "$o/other" | grep -acE '^\[ark-move-live\] (PASS|FAIL) M[1-7]: ')
+    [ "$n" = 7 ] || { say "FAIL: $n of 7 lines came"; exit 1; }
+    verdict "$(cat "$o/same" "$o/other" | sed -n 's/^\[ark-move-live\] FAIL \(M[1-7]\): .*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
+fi
 d=$(mktemp -d)
 PA=; PB=; PC=; PD=; PE=; PA2=; PA3=; RP=
-trap 'if [ -n "${ARK_MOVE_KEEP:-}" ]; then cp -r "$d" "$ARK_MOVE_KEEP"; fi; kill $PA $PB $PC $PD $PE $PA2 $PA3 $RP 2>/dev/null; rm -rf "$d"' EXIT
+trap 'if [ -n "${ARK_MOVE_KEEP:-}" ]; then cp -r "$d" "$ARK_MOVE_KEEP.$PART"; fi; kill $PA $PB $PC $PD $PE $PA2 $PA3 $RP 2>/dev/null; rm -rf "$d"' EXIT
 bad=""
-say() { echo "[ark-move-live] $1"; }
 clean() { tr -d '\r' < "$1" | sed 's/^\(p-kernel> \)*//'; }
 wait_for() { local n=0; while [ "$n" -lt "$(( $3 * 2 ))" ]; do grep -aqE "$2" "$1" 2>/dev/null && return 0; sleep 0.5; n=$((n + 1)); done; return 1; }
 count() { clean "$1" | grep -acE "$2"; }
@@ -47,8 +72,6 @@ red() { bad="$bad $1"; say "FAIL $1: $2"; }
 ok()  { say "PASS $1: $2"; }
 
 RELAY="$ROOT/relay/relay"
-[ -x "$RELAY" ] || make -s -C "$ROOT/relay" > /dev/null 2>&1
-PORT="${ARK_MOVE_PORT:-7771}"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & RP=$!
@@ -105,9 +128,11 @@ stop() { kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; sleep 1; }
 W180='wait days=180'
 
 KEY=$(od -An -v -tx1 "$d/da/ark.key" | tr -d ' \n')
-offer 1; offer 2; clock 100
+offer 1; offer 2
 O1="$(ans 1) / $(ans 2)"
 stop "$PA"; PA=
+if [ "$PART" = same ]; then
+clock 100
 node 1 a2 da2 & PA2=$!; exec 7<>"$d/fa2"
 wait_for "$d/la2.log" 'P2 version DAG ready' 90; sleep 12
 back 7 "$d/la2.log"
@@ -144,14 +169,15 @@ offer 1; offer 2; clock 180; offer 1; offer 2; recover
 if [ -n "$HK2" ] && echo "$R" | grep -q "recovered shares=2 heir=${HK2:0:16}"; then ok M4 "E recovered the new device's heir key after the wait"
 else red M4 "b='$(ans 1)' recover='$R' key2=${HK2:0:16}"; fi
 
-# M5: another number. E's offers are past their wait here (M4 got the shares)
-stop "$PA2"; PA2=
+else
+# M5: another number. E's offers are past their wait here
+clock 200
 node 7 a3 da3 & PA3=$!; exec 7<>"$d/fa3"
 wait_for "$d/la3.log" 'P2 version DAG ready' 90; sleep 12
 back 7 "$d/la3.log"
 clean "$d/la3.log" | grep -a '\[ark-back\]' | sed 's/^/    A3: /'
 offer 1; offer 2
-if ans 1 | grep -q "$W180" && ans 2 | grep -q "$W180"; then ok M5 "back under another number: owner 0's offer is stopped"
+if echo "$O1" | grep -q "$W180.*$W180" && ans 1 | grep -q "$W180" && ans 2 | grep -q "$W180"; then ok M5 "back under another number: owner 0's offer is stopped"
 else red M5 "b='$(ans 1)' c='$(ans 2)'"; fi
 
 # M6
@@ -161,12 +187,7 @@ K6=0; for t in b c; do wait_for "$d/l$t.log" '\[ark-cust\] kept owner=6 ' 40 && 
 offer 1; offer 2
 if [ "$K6" = 2 ] && ans 1 | grep -q "$W180" && ans 2 | grep -q "$W180"; then ok M6 "a note under the new number is a sign of life for the old deposit"
 else red M6 "kept=$K6 b='$(ans 1)' c='$(ans 2)'"; fi
+fi
 
 for f in 7 8 9 6 5; do echo "quit" >&$f 2>/dev/null; done
-reds="$(echo $bad)"
-if [ -n "${ARK_MOVE_EXPECT_RED:-}" ]; then
-    if [ "$reds" = "$ARK_MOVE_EXPECT_RED" ]; then say "NC RED as expected ($reds)"; exit 0; fi
-    say "NC FAIL: red on '$reds', want '$ARK_MOVE_EXPECT_RED'"; exit 1
-fi
-if [ -z "$reds" ]; then say "ALL PASS"; exit 0; fi
-say "RED ($reds)"; exit 1
+verdict "$(echo $bad)"

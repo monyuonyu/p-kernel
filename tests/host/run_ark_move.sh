@@ -37,7 +37,7 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
 nc ARKM_NC_NOMAC "[arkm-bind] [arkm-other] "
 nc ARKM_NC_REUSE "[arkm-replay] "
 nc ARKM_NC_NOCTX "[arkm-bind] "
-nc ARKL_NC_MOVE_NUMS "[arkm-back] "
+nc ARKL_NC_MOVE_NUMS "[arkm-back] [arkm-oldnote] "
 nc ARKH_NC_ALIVE_KEEPS "[arkm-back] [arkm-late] "
 if [ "$bad" = 0 ]; then echo "[ark-move] NC RED as expected"; exit 0; fi
 echo "[ark-move] NC FAIL"; exit 1

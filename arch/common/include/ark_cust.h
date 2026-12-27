@@ -65,8 +65,8 @@ void ark_cust_claim(UW owner, UW node, const U1 my_pub[32], void (*pr)(const cha
 /* 1 = recovered: sk_out the heir key (the caller wipes it), head_out the AKSH
  * chain head of the owner's newest checked note (4c-3c); 0 = not (both zero) */
 INT  ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const char *));
-/* `ark key back [node]`: tell this node (not PK_NODE_NONE ones) that the owner is here
- * now; waits up to ~6 s for its answer and prints it. 1 = the peer took it */
+/* `ark key back [node]`: tell the peer that the owner is on this device now;
+ * waits up to ~6 s for its answer and prints it. 1 = the peer took it */
 INT  ark_cust_back(UW node, const U1 ark_pub[32], void (*pr)(const char *));
 void ark_cust_clock(UW days, void (*pr)(const char *));
 
