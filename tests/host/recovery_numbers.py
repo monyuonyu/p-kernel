@@ -8,7 +8,7 @@ The scenes and the lines V1..V4 are fixed in
 docs/architecture/30-module/research/ark-keys-recovery.md, section 2.
 --alone: the negative, five nodes whose relay is not there (every line red).
 --fill <n>: only "does the new, empty node get every block?", n fleets of each of
-  l1  the relay stands still for the first 12 s of the new node: it sees nobody yet
+  l1  the relay stands still until 7 s after the new node is on the net: it sees nobody yet
   r1  the new node has the dead one's number, and that one had been heard asking before
 In f1 it hangs on luck whether the new node sees somebody after 3 s: a kernel that asks once
 came through on a quiet machine and never (0 of 4) on a busy one. l1 is red on it every time.
@@ -164,7 +164,8 @@ def scene(name, dead, port, out, same_number=False, late=False):
             rp.send_signal(signal.SIGSTOP)
         extra = [Node(d, dead[k] + 1 if same_number else 6 + k, "x%d" % k, port) for k in range(len(dead))]
         if late and rp:
-            time.sleep(12)
+            extra[0].wait(r"\[net\] transport = ", 60)
+            time.sleep(7)                              # it asks 3 s after that
             rp.send_signal(signal.SIGCONT)
         back = None
         while time.monotonic() - t0 < 120:
