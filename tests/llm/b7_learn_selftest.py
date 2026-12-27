@@ -318,6 +318,46 @@ def t_nouns_file():
     return len(ns) >= 50 and not bad and len(set(ns)) == len(ns), "n=%d bad=%r" % (len(ns), bad[:5])
 
 
+def t_pool_well_formed():
+    # 12-28: the pool the prompt draws its examples from; each of the form
+    bad = []
+    for ex in L.POOL:
+        c, why = L.parse(L.render(ex).decode("utf-8"), ex["tag"])
+        if why:
+            bad.append("%s:%s" % (ex["tag"], why))
+    tags = [ex["tag"] for ex in L.POOL]
+    return len(L.POOL) >= 12 and not bad and len(set(tags)) == len(tags) and L.POOL[:3] == L.EXAMPLES, ", ".join(bad)
+
+
+def t_prompt_fixed_unchanged():
+    # the old prompt (the 12-28 03:30 measurement) is still made, byte for byte
+    want = "6996556f9ce4fc401e57e3f170d7381a523607c808fccf77b6a3c4409f6e5c7a"
+    import hashlib
+    return (hashlib.sha256(L.prompt("札").encode("utf-8")).hexdigest() == want
+            and L.prompt("札", "fixed", 5) == L.prompt("札")), ""
+
+
+def t_prompt_pool():
+    # pool: N_SHOT examples drawn by the item's seed; the same seed, the same
+    # prompt; different seeds use different examples; the tag line is last
+    ps = [L.prompt("時計", "pool", s) for s in range(60)]
+    same = L.prompt("時計", "pool", 7) == ps[7]
+    ends = all(p.endswith("札:時計\nA:") for p in ps)
+    shots = all(p.count("札:") == L.N_SHOT + 1 for p in ps)
+    used = set()
+    for s in range(60):
+        used |= set(L.pool_pick(s))
+    return same and ends and shots and len(set(ps)) > 30 and used == set(range(len(L.POOL))), \
+        "same=%r ends=%r shots=%r distinct=%d used=%d" % (same, ends, shots, len(set(ps)), len(used))
+
+
+def t_example_copies():
+    # the share of utterances equal to an example line (the 03:30 measurement: 18 of 210)
+    c1 = conv("机", "机を運んだ", "時計の話だよ", "宿題が多くて", "大変だね", "何が届いたの？", "机だよ")
+    n, m = L.example_copies([c1, GOOD])
+    return (n, m) == (2, 12), "n=%r m=%r" % (n, m)
+
+
 # ---------------------------------------------------------------- T6 generate with a fake teacher
 def t_generate():
     def teacher(prompt, seed):
@@ -328,6 +368,116 @@ def t_generate():
     nouns = ["机", "時計", "鞄", "傘", "鍵", "皿"]
     kept, why = L.generate(teacher, nouns, 9, seed=1)
     return len(kept) == 6 and why.get("lines", 0) == 3 and all(k["tag"] in nouns for k in kept), "kept=%d why=%r" % (len(kept), why)
+
+
+# ---------------------------------------------------------------- T8 stop and go on (run_convs)
+def fake_batch(prompts, seed):
+    """A fake teacher whose output depends only on each prompt and the batch's
+    seed (as the real one under torch.manual_seed)."""
+    outs = []
+    for i, p in enumerate(prompts):
+        tag = p.splitlines()[-2].split(":", 1)[1]
+        h = (seed * 31 + i * 7 + len(p)) % 5
+        if h == 0:
+            outs.append("それは会話ではない")
+        else:
+            outs.append("%sを見た%d\nB:いいね%d\nA:高かった\nB:そうなの\nA:それどこで？\nB:%sは駅で\n" % (tag, h, seed % 97, tag))
+    return outs
+
+
+class Clock:
+    def __init__(self, step):
+        self.t, self.step = 0.0, step
+
+    def __call__(self):
+        self.t += self.step
+        return self.t
+
+
+def _run(d, name, tags, **kw):
+    out = os.path.join(d, name)
+    pr = L.run_convs(fake_batch, tags, out, seed=3, batch=4, **kw)
+    with open(out, "rb") as f:
+        return pr, f.read()
+
+
+TAGS = ["机", "時計", "鞄", "傘", "鍵", "皿"] * 5   # 30 tries, 8 batches
+
+
+def t_resume_same():
+    # stopped by the clock after a few batches, then run again with resume:
+    # the file and the counts are the same as one run without a stop
+    d = tempfile.mkdtemp()
+    try:
+        full, fb = _run(d, "full.jsonl", TAGS, mode="pool", clock=Clock(1.0))
+        p1, _ = _run(d, "cut.jsonl", TAGS, mode="pool", seconds=5.5, clock=Clock(1.0))
+        p2, _ = _run(d, "cut.jsonl", TAGS, mode="pool", seconds=2.5, resume=True, clock=Clock(1.0))
+        p3, cb = _run(d, "cut.jsonl", TAGS, mode="pool", resume=True, clock=Clock(1.0))
+    finally:
+        shutil.rmtree(d)
+    ok = (0 < p1["done"] < p2["done"] < p3["done"] == full["done"] == len(TAGS) and cb == fb
+          and p3["kept"] == full["kept"] and p3["why"] == full["why"] and full["kept"] > 0)
+    return ok, "done %r/%r/%r full %r same=%r" % (p1["done"], p2["done"], p3["done"], full["done"], cb == fb)
+
+
+def t_resume_torn():
+    # a stop between a written conversation and the progress file: the
+    # conversations after the recorded progress are dropped, then made again
+    d = tempfile.mkdtemp()
+    try:
+        full, fb = _run(d, "full.jsonl", TAGS, clock=Clock(1.0))
+        p1, b1 = _run(d, "cut.jsonl", TAGS, seconds=3.5, clock=Clock(1.0))
+        with open(os.path.join(d, "cut.jsonl"), "ab") as f:
+            f.write(json.dumps({"tag": "机", "at": p1["done"], "turns": []}).encode() + b"\n")
+        p2, cb = _run(d, "cut.jsonl", TAGS, resume=True, clock=Clock(1.0))
+    finally:
+        shutil.rmtree(d)
+    return cb == fb and p2["kept"] == full["kept"], "same=%r" % (cb == fb)
+
+
+def t_resume_mismatch():
+    # resume with another seed, batch or prompt mode is refused (it would not
+    # be the same run)
+    d = tempfile.mkdtemp()
+    refused = 0
+    try:
+        out = os.path.join(d, "x.jsonl")
+        L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, seconds=2.5, clock=Clock(1.0))
+        for kw in ({"seed": 4, "batch": 4}, {"seed": 3, "batch": 2}, {"seed": 3, "batch": 4, "mode": "pool"}):
+            try:
+                L.run_convs(fake_batch, TAGS, out, resume=True, clock=Clock(1.0), **kw)
+            except ValueError:
+                refused += 1
+    finally:
+        shutil.rmtree(d)
+    return refused == 3, "refused %d of 3" % refused
+
+
+def t_resume_fresh():
+    # without resume an old file is started again from the first try
+    d = tempfile.mkdtemp()
+    try:
+        full, fb = _run(d, "a.jsonl", TAGS, clock=Clock(1.0))
+        again, ab = _run(d, "a.jsonl", TAGS, clock=Clock(1.0))
+    finally:
+        shutil.rmtree(d)
+    return ab == fb and again["done"] == full["done"], ""
+
+
+def t_raw_kept():
+    # every output is written to raw with its reason (for the drop breakdown)
+    d = tempfile.mkdtemp()
+    try:
+        raw = os.path.join(d, "raw.jsonl")
+        pr, _ = _run(d, "r.jsonl", TAGS[:8], raw=raw, clock=Clock(1.0))
+        rs = [json.loads(x) for x in open(raw, encoding="utf-8")]
+    finally:
+        shutil.rmtree(d)
+    why = {}
+    for r in rs:
+        if r["why"]:
+            why[r["why"]] = why.get(r["why"], 0) + 1
+    return len(rs) == 8 and why == pr["why"] and sum(1 for r in rs if not r["why"]) == pr["kept"], "n=%d" % len(rs)
 
 
 # ---------------------------------------------------------------- T7 select (q1 q3 q4)
@@ -373,7 +523,16 @@ TESTS = [
     ("T5b prompt examples are of the form", t_prompt_examples_well_formed),
     ("T5c tags drawn by a seed", t_tags_seeded),
     ("T5d the committed noun table", t_nouns_file),
+    ("T5e the example pool: 12 or more, each of the form, the old 3 first", t_pool_well_formed),
+    ("T5f the old (fixed) prompt is byte for byte the same", t_prompt_fixed_unchanged),
+    ("T5g pool prompt: examples drawn by the item's seed", t_prompt_pool),
+    ("T5h example copies counted", t_example_copies),
     ("T6 generate: a fake teacher, kept and dropped counted", t_generate),
+    ("T8a stop and go on: the same file and counts as one run", t_resume_same),
+    ("T8b a torn stop: the conversations after the progress made again", t_resume_torn),
+    ("T8c resume with another seed, batch or mode is refused", t_resume_mismatch),
+    ("T8d without resume, started again", t_resume_fresh),
+    ("T8e raw: every output with its reason", t_raw_kept),
     ("T7a select: q3/q4 drop the same and the near", t_select),
     ("T7b select: depends only on what came before", t_select_order),
 ]
