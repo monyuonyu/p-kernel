@@ -382,16 +382,11 @@ void lm_free(lm_model *m)
 void lm_reset(lm_model *m) { m->pos = 0; }
 
 /* ============================== forward ================================= */
-int lm_forward(lm_model *m, int token_id)
+/* lm_forward in three pieces, so that two machines can each run a part of the
+ * layers (organ.c). The arithmetic and its order are the whole forward's. */
+int lm_embed(lm_model *m, int token_id)
 {
     const int dm  = m->d_model;
-    const int hd  = m->head_dim;
-    const int nh  = m->n_head;
-    const int nkv = m->n_kv_head;
-    const int dkv = m->n_kv;
-    const int g   = nh / nkv;                 /* Q heads per KV head (GQA)     */
-    const int pos = m->pos;
-    if (pos >= m->max_ctx) return LM_E_SHAPE; /* context overflow              */
     if (token_id < 0 || token_id >= m->vocab) return LM_E_SHAPE;  /* the tokenizer's ids are the file's */
 
     /* --- token embedding lookup (row token_id of token_embd, Q8_0) --- */
@@ -417,8 +412,22 @@ int lm_forward(lm_model *m, int token_id)
     } else {
         return LM_E_TYPE;
     }
+    return LM_OK;
+}
 
-    for (int l = 0; l < m->n_layer; l++) {
+int lm_layers(lm_model *m, int a, int b)
+{
+    const int dm  = m->d_model;
+    const int hd  = m->head_dim;
+    const int nh  = m->n_head;
+    const int nkv = m->n_kv_head;
+    const int dkv = m->n_kv;
+    const int g   = nh / nkv;                 /* Q heads per KV head (GQA)     */
+    const int pos = m->pos;
+    if (pos >= m->max_ctx) return LM_E_SHAPE; /* context overflow              */
+    if (a < 0 || b >= m->n_layer) return LM_E_SHAPE;
+
+    for (int l = a; l <= b; l++) {
         /* attn norm */
         rmsnorm(m->x, (const float *)m->attn_norm[l]->data, dm, m->rms_eps, m->xn);
 
@@ -482,15 +491,29 @@ int lm_forward(lm_model *m, int token_id)
         if (matmul_tensor(m->ffn_down[l], m->ffn_g, m->ffn_d) != 0) return LM_E_TYPE;
         for (int i = 0; i < dm; i++) m->x[i] += m->ffn_d[i];
     }
+    return LM_OK;
+}
 
+int lm_head(lm_model *m)
+{
+    const int dm  = m->d_model;
     /* final norm + tied-embedding logits */
     rmsnorm(m->x, (const float *)m->out_norm->data, dm, m->rms_eps, m->xn);
     /* logits[v] = tok_embd_row[v] · xn  (tied embeddings; token_embd is
      * [d_model, vocab] = out_features vocab, in_features d_model, exactly the
      * matmul convention). */
     if (matmul_tensor(m->tok_embd, m->xn, m->logits) != 0) return LM_E_TYPE;
+    return LM_OK;
+}
 
-    m->pos = pos + 1;
+int lm_forward(lm_model *m, int token_id)
+{
+    int rc;
+    if (m->pos >= m->max_ctx) return LM_E_SHAPE;   /* context overflow         */
+    if ((rc = lm_embed(m, token_id)) != LM_OK) return rc;
+    if ((rc = lm_layers(m, 0, m->n_layer - 1)) != LM_OK) return rc;
+    if ((rc = lm_head(m)) != LM_OK) return rc;
+    m->pos++;
     return LM_OK;
 }
 

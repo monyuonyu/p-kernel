@@ -187,6 +187,7 @@ COMMON_C_SRCS = \
     lookup.c \
     placement.c \
     ss6_live.c \
+    organ.c \
     supernode.c \
     pfs_repl.c \
     pfs_dag.c \
@@ -359,7 +360,7 @@ dispatch.o: $(MTK3_SYSDEP)/dispatch.S
 $(COMMON_OBJS): %.o: $(ARCH_COMMON)/%.c
 	$(CC) $(KERNEL_CFLAGS) -c -o $@ $<
 
-ss6_live.o: KERNEL_CFLAGS += -I$(LLM_DIR)
+ss6_live.o organ.o: KERNEL_CFLAGS += -I$(LLM_DIR)
 
 # DMOE-A bank: full kernel CFLAGS (target defines) + -I$(LLM_DIR) for student.h.
 dmoe_bank.o: $(LLM_DIR)/dmoe_bank.c

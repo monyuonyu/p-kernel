@@ -6,9 +6,9 @@ nodes: the live run behind the gates G0..G3 of organ_check.py
   organ_live.py --kernel K --relay R --gguf M --fwd F --out REC
                 [--port 7871] [--reps 20] [--reps0 3] [--logdir D]
 
-Test first (2026-12-22): the kernel has no `organ` command yet, so the record
-says start=0 and every gate is red. What the build round has to provide (the
-shell and the log lines this file reads; the frames between nodes are free):
+Written before the kernel had an `organ` command (2026-12-22; a kernel without
+it gives start=0 and every gate red). What it asks of the kernel (the shell
+and the log lines this file reads; the frames between nodes are free):
 
   node 1 the front: embedding, head, the front layers, and the hidden states it
   sent; nodes 2, 3 the backs: the same back layers each. PKERNEL_LLM_GGUF names
@@ -26,6 +26,7 @@ Arms: g1 no fault; g2 kill -9 of the node that served the last token once 64
 tokens are out, a new one is started before the next run; g0 kill -9 of both
 backs at the same point (run last)."""
 import argparse
+import concurrent.futures
 import os
 import re
 import shutil
@@ -175,10 +176,13 @@ class Swarm:
 
 
 def refs(a):
-    for p, (_, ids) in enumerate(PROMPTS):
+    def one(p):
+        ids = PROMPTS[p][1]
         t = subprocess.run([a.fwd, a.gguf, str(len(ids)), str(N_GEN)] + [str(x) for x in ids],
                            stdout=subprocess.PIPE, check=True).stdout.decode()
-        yield 'ref p=%d ids=%s' % (p, ','.join(re.search(r'^GEN:(.*)$', t, re.M).group(1).split()))
+        return 'ref p=%d ids=%s' % (p, ','.join(re.search(r'^GEN:(.*)$', t, re.M).group(1).split()))
+    with concurrent.futures.ThreadPoolExecutor(2) as ex:      # one process each; each has threads of its own
+        yield from ex.map(one, range(len(PROMPTS)))
 
 
 def main():
@@ -188,6 +192,7 @@ def main():
     ap.add_argument('--port', type=int, default=7871)
     ap.add_argument('--reps', type=int, default=20)
     ap.add_argument('--reps0', type=int, default=3)
+    ap.add_argument('--arms', default='g1,g2,g0', help='organ_check.py wants all three')
     ap.add_argument('--logdir')
     ap.add_argument('--ask', type=float, default=30, help='s to wait for an answer to a command')
     ap.add_argument('--stall', type=float, default=60, help='s without a token = the run is over')
@@ -201,6 +206,8 @@ def main():
             s = Swarm(a, d)
             try:
                 for arm, reps in (('g1', a.reps), ('g2', a.reps), ('g0', a.reps0)):
+                    if arm not in a.arms.split(','):
+                        continue
                     for r in range(reps):
                         rec.write(s.run(arm, r) + '\n')
                         rec.flush()
