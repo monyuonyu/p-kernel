@@ -6079,7 +6079,7 @@ jobs:
           grep -axF '[b7-student] NC RED as expected: W6' b7_stl.log
           # 2026-12-28 (research/b7-learn1.md, the tools of the first learning step,
           # no model): the self-test on a fake bundle and a fake teacher, then the
-          # committed prompt and noun table through the gate against the real
+          # committed prompt, example pool (12-28) and noun table through the gate against the real
           # bundle, and N2 (one real bundle conversation mixed in) red for 3 seeds
           python3 tests/llm/b7_learn_selftest.py
           python3 tests/llm/b7_learn.py gatecheck
