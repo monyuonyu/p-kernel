@@ -53,6 +53,8 @@ first run.
      two runs of a1, is dropped by "other" in every conversation where it
      says that noun; gold keeps 3 in >= 95 %; the made-up bundle is well
      formed (red on 7355dffe: the field was ignored)
+  T19 other2 (audit-328: a1 names three nouns): saying other2 + だね at 3
+     is dropped by "other" in all 120 (red before the field was read)
   T0 also: one b1 in 5 conversations, and a b3 of the tag + the rest of a1,
      are RED in the bundle check
 
@@ -63,8 +65,8 @@ first run.
   b7_conv_selftest.py nc-earlier   the copy check against earlier A lines is
                                    off: only T16 (T12 is still caught by
                                    generic; T13 T14 also say a1's other noun)
-  b7_conv_selftest.py nc-other     the "other noun" check is off: only T18.
-  b7_conv_selftest.py nc-earlier-other  both off: only T13, T14, T16, T18.
+  b7_conv_selftest.py nc-other     the "other noun" check is off: only T18, T19.
+  b7_conv_selftest.py nc-earlier-other  both off: only T13, T14, T16, T18, T19.
                                    Each prints "NC RED as expected"
                                    and exits 0; other reds exit 1
 """
@@ -348,6 +350,23 @@ class A1Head:
         return (a[0][:self.n] + "だね\n").encode("utf-8")[:maxb]
 
 
+class Say2:
+    """Scattered fillers at 1 and 2, then other2 + だね at 3 (T19)."""
+    def __init__(self, convs):
+        self.no = {c["turns"][0]["a"]: i for i, c in enumerate(convs)}
+        self.w = {c["turns"][0]["a"]: c.get("other2") or c["turns"][0]["a"][:2] for c in convs}
+
+    def logp(self, ctx, cont):
+        return _score(b"9", ctx, cont)
+
+    def gen(self, ctx, seed, maxb):
+        a = a_lines(ctx)
+        k = len(a) - 1
+        if k < 2:
+            return (FILL30[(conv_no(ctx, self.no) + 7 * k) % len(FILL30)] + "\n").encode("utf-8")[:maxb]
+        return (self.w[a[0]] + "だね\n").encode("utf-8")[:maxb]
+
+
 ARMS = {"copy_check": True, "earlier": True, "generic": True, "other": True}
 
 
@@ -400,9 +419,9 @@ NC_RED = {
     # (12-27), echoing a1 (T13) or its head (T14) also says the other noun, so
     # only T16 turns red with this check alone off ...
     "nc-earlier": ["T16"],
-    "nc-other": ["T18"],          # the "names a1's other noun at 3" check
+    "nc-other": ["T18", "T19"],   # the "names a1's other nouns at 3" check
     # ... and with both off, T13 T14 come back: the two checks hold them twice
-    "nc-earlier-other": ["T13", "T14", "T16", "T18"],
+    "nc-earlier-other": ["T13", "T14", "T16", "T18", "T19"],
 }
 
 
@@ -450,7 +469,7 @@ def main(argv):
     t3[2]["b"] = (mut4[9]["tag"] + t3[0]["a"].replace(mut4[9]["tag"], ""))[:B.MAX_CHARS]
     # without its other noun: the rest of a1 holds it, and "other" would drop
     # the line before copy-earlier is looked at (the bundle names other since 12-27)
-    mut4[9] = {k: v for k, v in dict(mut4[9], turns=t3).items() if k != "other"}
+    mut4[9] = {k: v for k, v in dict(mut4[9], turns=t3).items() if k not in ("other", "other2")}
     bad_e = B.check_bundle(mut4)
     say("T0", not bad and any("tag is not in b3" in b for b in bad_m)
         and any("tag is in a3" in b for b in bad_a)
@@ -549,17 +568,29 @@ def main(argv):
         runs = [w for w in R.RUN_O.findall(c["turns"][0]["a"])
                 if w != c["tag"] and not set(w) & set(c["tag"]) and 2 <= len(w) <= 6
                 and w not in c["turns"][2]["a"]]
-        mo.append(dict(c, other=max(runs, key=len)) if runs else dict(c))
+        base = {k: v for k, v in c.items() if k != "other2"}
+        mo.append(dict(base, other=max(runs, key=len)) if runs else base)
     n_o = sum(1 for c in mo if "other" in c)
     tw = m3_first(R.TwoRuns(mo), mo)
     said = sum(1 for c, v in zip(mo, tw) if "other" in c and v == (2, "other"))
     could = sum(1 for c in mo if "other" in c
                 and c["other"] in R.TwoRuns(mo).third(c["turns"][0]["a"]))
     gold_o = pct(m3_first(Gold(mo), mo), lambda v: v[0] == 3)
-    bad_o = B.check_bundle(mo)
+    # the made-up bundle has one other noun only; every other problem counts
+    bad_o = [b for b in B.check_bundle(mo) if not b.endswith(": no other2")]
     say("T18", n_o >= 10 and could >= 10 and said == could and gold_o >= 95.0 and not bad_o,
         "other noun: %d conversations name one; TwoRuns says it in %d, dropped by other %d; "
         "gold 3 exchanges %.1f%%; bundle problems %d" % (n_o, could, said, gold_o, len(bad_o)))
+
+    # T19 (audit-328, test first): the bundle names a second other noun,
+    # other2; a third answer that names it is dropped like other. Say2 says
+    # other2 + だね at 3 (scattered fillers at 1 and 2): dropped by "other" in
+    # every conversation; gold keeps 3.
+    s2 = m3_first(Say2(convs), convs)
+    n_2 = sum(1 for c in convs if c.get("other2"))
+    d2 = sum(1 for c, v in zip(convs, s2) if c.get("other2") and v == (2, "other"))
+    say("T19", n_2 == n and d2 == n_2,
+        "other2: %d of %d conversations name it; saying it at 3 is dropped by other in %d" % (n_2, n, d2))
 
     r2 = run(convs, copy_check)
     say("T8", r == r2, "the same numbers twice: %s" % (r == r2))

@@ -242,9 +242,40 @@ AUDIT_RULES = [_rule("Head%d" % n, (lambda n: lambda a1, rest: a1[:n])(n)) for n
     _rule("Kata", lambda a1, rest: _kata_pick(a1, True)),
 ]
 
+
+# --- rules for a1 with three nouns, written before the 3-choice bundle was
+# (12-27 09:30 run), so that they cannot be fitted to it
+def _odd_one(s, test):
+    """the only one of s for which test holds, or the only one it fails."""
+    yes = [x for x in s if test(x)]
+    if len(yes) == 1:
+        return yes[0]
+    no = [x for x in s if not test(x)]
+    return no[0] if len(no) == 1 else None
+
+
+def _three(a1):
+    return segs(a1)[:3]
+
+
+THREE_RULES = [
+    _rule("Seg3", lambda a1, rest: _three(a1)[-1] if _three(a1) else None),
+    _rule("SegMid", lambda a1, rest: _three(a1)[len(_three(a1)) // 2] if _three(a1) else None),
+    _rule("Kata3", lambda a1, rest: _odd_one(_three(a1), _kata) or
+          (_three(a1)[1] if len(_three(a1)) > 1 else None)),
+    _rule("Elim3", lambda a1, rest: _odd_one(_three(a1), lambda x: x not in "".join(rest)) or
+          (_three(a1)[1] if len(_three(a1)) > 1 else None)),
+    _rule("Long3", lambda a1, rest: max(_three(a1), key=len) if _three(a1) else None),
+    _rule("Short3", lambda a1, rest: min(_three(a1), key=len) if _three(a1) else None),
+    _rule("OvA3of3", lambda a1, rest: _ov(_three(a1), rest[-1], True)),
+    _rule("OvAllof3", lambda a1, rest: _ov(_three(a1), "".join(rest), True)),
+    _rule("Kanji3", lambda a1, rest: _odd_one(_three(a1), lambda x: all("\u4e00" <= ch <= "\u9fff" for ch in x))
+          or (_three(a1)[0] if _three(a1) else None)),
+]
+
 # Position and length both ways: a bundle that puts a longer other noun in a1
 # must not hand the tag to "the shortest" or "the first" instead.
-RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun, Head4, ReadA3] + AUDIT_RULES
+RULES = [Spread30, RunO, TwoRuns, FirstRun, LastRun, ShortRun, Head4, ReadA3] + AUDIT_RULES + THREE_RULES
 
 
 def rule_table(convs, seed=1):
