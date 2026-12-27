@@ -25,6 +25,8 @@ The self-test only uses a fake server and made-up short conversations:
      does not
   W7 b7_conv's M1 and M3 run on 3 made-up conversations with a fresh S, the
      same numbers twice, M1 within 0..100
+  W8 a tier other than exactly S, M or L (X, m, SS, empty) is refused, not
+     taken for M
 """
 import os
 import subprocess
@@ -188,6 +190,17 @@ def selftest(mode):
         s3.close()
         say("W6", nb > 0 and x1 == x2 and x1 != x3,
             "blob %d bytes: saved %.6f, loaded %.6f, seed 2 %.6f" % (nb, x1, x2, x3))
+
+        refused = []
+        for t in ("X", "m", "SS", ""):
+            sx = Student(t, 1, exe=exe)
+            try:
+                sx.logp(c, a)
+                refused.append(False)
+            except (ServerError, BrokenPipeError):
+                refused.append(True)
+            sx.close()
+        say("W8", all(refused), "a tier other than S, M, L refused: %s" % refused)
 
         bad = B.check_bundle(CONVS)
         n1 = (B.m1(s, CONVS), B.m3(s, CONVS, seed=1))

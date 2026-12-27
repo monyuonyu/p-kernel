@@ -159,7 +159,12 @@ int main(int argc, char **argv)
         fputs("usage: b7_student <S|M|L> <seed> [blob]\n", stderr);
         return 2;
     }
-    int tier = argv[1][0] == 'S' ? ST_TIER_S : argv[1][0] == 'L' ? ST_TIER_L : ST_TIER_M;
+    int tier = !strcmp(argv[1], "S") ? ST_TIER_S : !strcmp(argv[1], "M") ? ST_TIER_M
+             : !strcmp(argv[1], "L") ? ST_TIER_L : -1;
+    if (tier < 0) {
+        fprintf(stderr, "unknown tier '%s' (S, M or L)\n", argv[1]);
+        return 2;
+    }
     if (st_init_tier(&g_m, (uint32_t)strtoul(argv[2], 0, 10), tier) != 0) {
         fputs("init failed\n", stderr);
         return 1;
