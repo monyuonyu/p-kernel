@@ -2448,7 +2448,7 @@ jobs:
           grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_NO_MAC.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" >/dev/null
-          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" ARK_POST_LIAR_EXPECT_RED="T3" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_BY_TIME.log || true
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" ARK_POST_LIAR_EXPECT_RED="T3 T4" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_BY_TIME.log || true
           grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_BY_TIME.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
