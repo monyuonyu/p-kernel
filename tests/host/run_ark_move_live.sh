@@ -14,7 +14,9 @@
 #      of the old deposit and recovers the OLD heir key (the note under the broken
 #      device's key still counts at the heir). Green before the repair as well
 #  M3  A2 deposits anew: B C D keep owner=0 with A2's heir key, though A2 counts its
-#      notes from 1 and A had come further
+#      notes from 1 and A had come further. C's person had already typed `ark peer
+#      forget 0` and `ask 0` (what the console says to a refused key): C has A2's key
+#      before the proof, and still the old numbers
 #  M4  after the wait E recovers A2's heir key
 #  M5  (its own fleet) A breaks; A3 (another number) says `ark key back`: E's offer
 #      for owner 0, already past its wait, gets no share: wait days=180
@@ -125,6 +127,7 @@ recover() {  # -> R
 back() {  # <fd> <log>: import the key; tell B, C and E by number until each has answered (a
           # node just started reaches nobody yet), then the plain form
     local p i; echo "ark key import $KEY" >&"$1"; wait_for "$2" '\[ark-key\] import ' 20
+    [ -z "${3:-}" ] || "$3"
     for p in 1 2 4; do
         for i in 1 2 3 4 5 6; do
             grep -aq "\[ark-back\] node $p: knows" "$2" && break
@@ -146,7 +149,16 @@ clock 100
 stop "$PD"; PD=
 node 1 a2 da2 & PA2=$!; exec 7<>"$d/fa2"
 wait_for "$d/la2.log" 'P2 version DAG ready' 90
-back 7 "$d/la2.log"
+repin() {  # C's person takes A2's key by hand (A2 may not be seen yet: again)
+    local i; for i in 1 2 3 4 5 6; do
+        echo "ark peer forget 0" >&9; echo "ark peer ask 0" >&9
+        wait_for "$d/lc.log" '\[ark-peer\] forgot 0' 10
+        F=$(count "$d/lc.log" '\[ark-peer\] ask 0: NEW ark'); [ "$F" -ge 2 ] && return
+        wait_more "$d/lc.log" '\[ark-peer\] ask 0: ' 12 "$i"
+        F=$(count "$d/lc.log" '\[ark-peer\] ask 0: NEW ark'); [ "$F" -ge 2 ] && return
+    done; }
+F=0
+back 7 "$d/la2.log" repin
 clean "$d/la2.log" | grep -a '\[ark-back\]' | sed 's/^/    A2: /'
 
 # M1
@@ -179,8 +191,8 @@ else red M2 "b='$(ans 1)' recover='$R' key=${HK:0:16}"; fi
 HK2=$(heirkey 7 "$d/la2.log")
 give 7 "$d/la2.log"
 K3=0; for t in b c d; do wait_for "$d/l$t.log" "\\[ark-cust\\] kept owner=0 .*heir=${HK2:0:16}" 30 && K3=$((K3 + 1)); done
-if [ "$K3" = 3 ] && [ -n "$HK2" ] && [ "$HK2" != "$HK" ]; then ok M3 "B C D keep the new device's deposit"
-else red M3 "kept=$K3 b='$(clean "$d/lb.log" | grep -a '\[ark-cust\] [krs]' | tail -1)'"; fi
+if [ "$K3" = 3 ] && [ "$F" -ge 2 ] && [ "$(count "$d/lc.log" 'owner is on node=0 \(known key\)')" -ge 1 ] && [ -n "$HK2" ] && [ "$HK2" != "$HK" ]; then ok M3 "B C D keep the new device's deposit"
+else red M3 "kept=$K3 repinned=$F c='$(clean "$d/lc.log" | grep -a "\[ark-cust\] [krs]" | tail -1)' b='$(clean "$d/lb.log" | grep -a '\[ark-cust\] [krs]' | tail -1)'"; fi
 
 # M4
 offer 1; offer 2; clock 180; offer 1; offer 2; recover
