@@ -24,6 +24,12 @@
  *   [turn]     forty peers do not answer and the device asks one after the other by itself:
  *              the person who types `ark key back 1` is not told "busy"
  *   [token]    a token is kept only from the pinned device; someone else's does not replace it
+ *   [wait]     back under number 6 the owner asks for a longer wait: number 0's deposit waits as
+ *              long; a shorter one does not shorten it (audit-337)
+ *   [mac]      a proven answer whose words were changed on the way (refused -> taken, 0 -> 1
+ *              offers) is not proven
+ *   [was]      the old device's note counts for the person who came back, not for someone
+ *              else who holds that number later
  * Falsifiers (run_ark_back.sh nc): see there. Output "SUMMARY: <n> FAIL". */
 #include "ark_cust.c"
 #undef NULL
@@ -114,6 +120,7 @@ static void be(UW n, const who *w)
 /* pins: one table a process (ark_peer.c); all of these tests keep B's */
 static void pin(UW n, const who *w) { U1 o[32]; ark_peer_move(n, w->arkp, w->edp, o); }
 /* the owner w on number src deposits here (node 1): the heir key hs, the heir h */
+static UW wait_days = 180;
 static void deposit(const who *w, UW src, UW seq, UW v, const who *h, int hs)
 {
     who c2, c3, H; mk(&c2, 90, 90); mk(&c3, 91, 91); mk(&H, hs, hs);
@@ -123,7 +130,7 @@ static void deposit(const who *w, UW src, UW seq, UW v, const who *h, int hs)
     if (arkd_make(H.ark, p, 3, seq, coef, arkd_coef_len(p, 3), bl, &dep) != 3) { printf("  FAIL  [bench] arkd_make\n"); exit(2); }
     memset(blks[nblk].id, 0, 32); blks[nblk].id[0] = (U1)(nblk + 1); memcpy(blks[nblk].blk, bl[0], ARKD_BLK_LEN);
     arkl_note n; memset(&n, 0, sizeof n);
-    n.owner = src; n.seq = seq; n.rec_ver = v; n.heir_ver = v; n.wait_s = 180u * 86400u; n.epoch = seq;
+    n.owner = src; n.seq = seq; n.rec_ver = v; n.heir_ver = v; n.wait_s = (uint64_t)wait_days * 86400u; n.epoch = seq;
     memcpy(n.heir_pub, H.arkp, 32); n.n_heirs = 1; memcpy(n.heirs[0], h->arkp, 32);
     U1 m[APL_LEN]; put32(m, ARKCUST_MAGIC); memcpy(m + 4, blks[nblk].id, 32); memcpy(m + 36, w->edp, 32);
     if (arkl_make(m + 68, &n, w->eds) != ARKL_REC_LEN) { printf("  FAIL  [bench] arkl_make\n"); exit(2); }
@@ -233,6 +240,36 @@ static void s_heirs(void)
     snprintf(t, sizeof t, "D for E under 6: on number 0 E gets %u, D %u, an unattended note leaves %d, after the wait D %u; on 6 E %u", e0, d0, w, r, e6);
     check("heirs", ok && e0 == ST_REFUSED && e6 == ST_REFUSED && d0 == ST_WAIT && w == ARKH_WAIT && r == ST_RELEASE, t);
 }
+static void s_wait(void)
+{
+    char t[200]; UW r[2][3];
+    int ok = 1;
+    pin(0, &A);
+    for (int i = 0; i < 2; i++) {                            /* 0: 365 days asked for, 1: 30 */
+        wait_days = 180; deposit(&A, 0, 6 + 10 * i, 6 + 10 * i, &E, 30 + 2 * i);
+        ok = ok && proof(&A2, 6, 0) == (int)BK_TAKEN;
+        wait_days = i ? 30 : 365; deposit(&A2, 6, 1, 1, &E, 31 + 2 * i);
+        static const int day[2][3] = { { 0, 181, 366 }, { 0, 31, 181 } };
+        for (int k = 0, d = 0; k < 3; d = day[i][k++]) { clock_off += (day[i][k] - d) * 86400L; r[i][k] = offer_(0, &E); }
+        pfs_dur_write(CUST_FILE, &(cust_file){ .magic = CUST_MAGIC }, sizeof(cust_file));
+        pfs_dur_write(MOVED_FILE, &(moved_file){ .magic = MOVED_MAGIC }, sizeof(moved_file));
+    }
+    snprintf(t, sizeof t, "number 0's deposit, 180 days: with 365 asked for under 6, day 0 181 366: %u %u %u; with 30, day 0 31 181: %u %u %u",
+             r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2]);
+    check("wait", ok && r[0][0] == ST_WAIT && r[0][1] == ST_WAIT && r[0][2] == ST_RELEASE && r[1][0] == ST_WAIT && r[1][1] == ST_WAIT && r[1][2] == ST_RELEASE, t);
+}
+static void s_was(void)
+{
+    static moved_file f; arkl_note nt; char t[120];
+    pin(0, &A); deposit(&A, 0, 6, 6, &E, 30);
+    int ok = proof(&A2, 0, 0) == (int)BK_TAKEN;
+    (void)cust_load(); (void)moved_load(&f);
+    int a = note_was(&f, cf.e[0].note, 0, &nt);
+    ark_peer_drop(0, quiet); pin(0, &S);
+    int s = note_was(&f, cf.e[0].note, 0, &nt);
+    snprintf(t, sizeof t, "the old device's note: the same person %d, someone else with that number %d", a, s);
+    check("was", ok && a == 1 && s == 0, t);
+}
 
 /* ---- the owner's side, with the custodian's real code behind the net -------- */
 static int lie, b_on = 1, proofs_to_b, forged_first;
@@ -327,6 +364,23 @@ static void s_lie(void)
     snprintf(t, sizeof t, "believed (bits: 1 bare, 2 node 3's token, 3 an old answer)=%x, asked again later=%d", bad, again);
     check("lie", had && !bad && again == 1, t);
 }
+static int heard_as(UW st, UW dr, UW st2, UW dr2)  /* node 1's own answer st dr, arriving as st2 dr2 */
+{
+    U1 a[AMR_LEN], t[32]; memset(a, 0, sizeof a);
+    (void)back_open(1);
+    put32(a, ARKCUST_BACK_RES); put32(a + 4, ARKM_VERSION); put32(a + 8, st2); put32(a + 12, dr2);
+    tok_make(t, A.ark, 1); res_mac(a + 16, t, bk_nonce, A2.edp, 1, st, dr);
+    handle_back_res(1, a);
+    return bk_proven;
+}
+static void s_mac(void)
+{
+    char t[120];
+    be(0, &A2);
+    int same_ = heard_as(BK_REFUSED, 0, BK_REFUSED, 0), st = heard_as(BK_REFUSED, 0, BK_TAKEN, 0), dr = heard_as(BK_TAKEN, 0, BK_TAKEN, 1);
+    snprintf(t, sizeof t, "proven: as it was sent %d, refused -> taken %d, 0 -> 1 offers %d", same_, st, dr);
+    check("mac", same_ == 1 && st == 0 && dr == 0, t);
+}
 static void s_first(void)
 {
     char t[160];
@@ -391,10 +445,10 @@ int main(void)
     }
     if (!red) printf("  PASS  [cut] the power cut after each of %d writes, asked again: stopped, the old key known\n", cuts);
     bad += red != 0 || cuts < 2;
-    static void (*const peer[])(void) = { s_stranger, s_replay, s_pushout, s_heirs, s_token };
-    static void (*const own[])(void) = { s_proven, s_lie, s_first, s_bound, s_turn };
-    for (int i = 0; i < 5; i++) { fresh(); bad += stage(peer[i], 0) != 0; }
-    for (int i = 0; i < 5; i++) { fresh(); if (stage(s_deposited, 0)) bad++; bad += stage(own[i], 0) != 0; }
+    static void (*const peer[])(void) = { s_stranger, s_replay, s_pushout, s_heirs, s_token, s_wait, s_was };
+    static void (*const own[])(void) = { s_proven, s_lie, s_first, s_bound, s_turn, s_mac };
+    for (int i = 0; i < 7; i++) { fresh(); bad += stage(peer[i], 0) != 0; }
+    for (int i = 0; i < 6; i++) { fresh(); if (stage(s_deposited, 0)) bad++; bad += stage(own[i], 0) != 0; }
     char c[300]; snprintf(c, sizeof c, "rm -rf %s", top); if (system(c)) bad++;
     printf("SUMMARY: %d FAIL\n", bad);
     return bad != 0;
