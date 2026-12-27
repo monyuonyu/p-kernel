@@ -417,22 +417,37 @@ def t_resume_same():
         shutil.rmtree(d)
     ok = (0 < p1["done"] < p2["done"] < p3["done"] == full["done"] == len(TAGS) and cb == fb
           and p3["kept"] == full["kept"] and p3["why"] == full["why"] and full["kept"] > 0)
-    return ok, "done %r/%r/%r full %r same=%r" % (p1["done"], p2["done"], p3["done"], full["done"], cb == fb)
+    # each record's examples are those of its own try's seed (seed * 10^6 + at),
+    # not the batch's (audit-341 C)
+    cs = [json.loads(x) for x in cb.decode("utf-8").splitlines() if x.strip()]
+    ex_ok = all(c["ex"] == L.pool_pick(3 * 1000000 + c["at"]) for c in cs)
+    ex_vary = len({tuple(c["ex"]) for c in cs}) > 1 and any(c["at"] % 4 for c in cs)
+    return ok and ex_ok and ex_vary, "done %r/%r/%r full %r same=%r ex=%r vary=%r" % (
+        p1["done"], p2["done"], p3["done"], full["done"], cb == fb, ex_ok, ex_vary)
 
 
 def t_resume_torn():
     # a stop between a written conversation and the progress file: the
     # conversations after the recorded progress are dropped, then made again
+    # raw is cut back the same way, a torn half line included (audit-341 A)
     d = tempfile.mkdtemp()
     try:
-        full, fb = _run(d, "full.jsonl", TAGS, clock=Clock(1.0))
-        p1, b1 = _run(d, "cut.jsonl", TAGS, seconds=3.5, clock=Clock(1.0))
+        fraw, craw = os.path.join(d, "full.raw"), os.path.join(d, "cut.raw")
+        full, fb = _run(d, "full.jsonl", TAGS, raw=fraw, clock=Clock(1.0))
+        p1, b1 = _run(d, "cut.jsonl", TAGS, raw=craw, seconds=3.5, clock=Clock(1.0))
         with open(os.path.join(d, "cut.jsonl"), "ab") as f:
             f.write(json.dumps({"tag": "机", "at": p1["done"], "turns": []}).encode() + b"\n")
-        p2, cb = _run(d, "cut.jsonl", TAGS, resume=True, clock=Clock(1.0))
+        with open(craw, "ab") as f:
+            for i in range(3):
+                f.write(json.dumps({"at": p1["done"] + i, "tag": "机", "why": "x", "out": "zz"}).encode() + b"\n")
+            f.write(b'{"at": 99, "tag": "\xe6\x9c\xba", "wh')
+        p2, cb = _run(d, "cut.jsonl", TAGS, raw=craw, resume=True, clock=Clock(1.0))
+        rf, rc = open(fraw, "rb").read(), open(craw, "rb").read()
     finally:
         shutil.rmtree(d)
-    return cb == fb and p2["kept"] == full["kept"], "same=%r" % (cb == fb)
+    ok = (cb == fb and rc == rf and p2["kept"] == full["kept"] and p2["why"] == full["why"]
+          and p2["raw_bytes"] == full["raw_bytes"])
+    return ok, "same=%r raw same=%r" % (cb == fb, rc == rf)
 
 
 def t_resume_mismatch():
@@ -443,14 +458,20 @@ def t_resume_mismatch():
     try:
         out = os.path.join(d, "x.jsonl")
         L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, seconds=2.5, clock=Clock(1.0))
-        for kw in ({"seed": 4, "batch": 4}, {"seed": 3, "batch": 2}, {"seed": 3, "batch": 4, "mode": "pool"}):
+        # another count, or the same count with the tags in another order (audit-341 B)
+        for tags, kw in ((TAGS, {"seed": 4, "batch": 4}), (TAGS, {"seed": 3, "batch": 2}),
+                         (TAGS, {"seed": 3, "batch": 4, "mode": "pool"}),
+                         (TAGS[:20], {"seed": 3, "batch": 4}), (TAGS + ["皿"], {"seed": 3, "batch": 4}),
+                         (list(reversed(TAGS)), {"seed": 3, "batch": 4})):
             try:
-                L.run_convs(fake_batch, TAGS, out, resume=True, clock=Clock(1.0), **kw)
+                L.run_convs(fake_batch, tags, out, resume=True, clock=Clock(1.0), **kw)
             except ValueError:
                 refused += 1
+        # the same key is still accepted (the refusals are not a refuse-all)
+        L.run_convs(fake_batch, TAGS, out, seed=3, batch=4, resume=True, clock=Clock(1.0))
     finally:
         shutil.rmtree(d)
-    return refused == 3, "refused %d of 3" % refused
+    return refused == 6, "refused %d of 6" % refused
 
 
 def t_resume_fresh():
@@ -528,9 +549,9 @@ TESTS = [
     ("T5g pool prompt: examples drawn by the item's seed", t_prompt_pool),
     ("T5h example copies counted", t_example_copies),
     ("T6 generate: a fake teacher, kept and dropped counted", t_generate),
-    ("T8a stop and go on: the same file and counts as one run", t_resume_same),
-    ("T8b a torn stop: the conversations after the progress made again", t_resume_torn),
-    ("T8c resume with another seed, batch or mode is refused", t_resume_mismatch),
+    ("T8a stop and go on: the same file and counts as one run, each record with its try's examples", t_resume_same),
+    ("T8b a torn stop: the conversations and raw after the progress made again", t_resume_torn),
+    ("T8c resume with another seed, batch, mode, count or tag order is refused", t_resume_mismatch),
     ("T8d without resume, started again", t_resume_fresh),
     ("T8e raw: every output with its reason", t_raw_kept),
     ("T7a select: q3/q4 drop the same and the near", t_select),
