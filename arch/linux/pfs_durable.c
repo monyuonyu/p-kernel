@@ -112,6 +112,16 @@ static int dur_is_weights(const char *fname)
 {
     return strcmp(fname, "mind.rw") == 0 || strcmp(fname, "ns1_student.bin") == 0;
 }
+/* the same for what this node keeps for other people (swarm_leave.c has the list): a note
+ * that comes in between `leave` and the restart must not bring a share back */
+static const char *const *dur_refused;
+void pfs_dur_refuse(const char *const *names) { __atomic_store_n(&dur_refused, names, __ATOMIC_RELEASE); }
+static int dur_is_refused(const char *fname)
+{
+    const char *const *p = __atomic_load_n(&dur_refused, __ATOMIC_ACQUIRE);
+    for (; p && *p; p++) if (strcmp(fname, *p) == 0) return 1;
+    return 0;
+}
 
 /* B5 D4 (research/b5-m-round.md §4): the student's chunks (quiet blocks, tens of
  * thousands a round) are written WITHOUT the two fsyncs (tmp + rename only) and
@@ -188,7 +198,7 @@ static int dur_write(const char *fname, const void *data, unsigned len, int sync
     if (!dir) return -1;
 
     if (dur_force_fail_once) { dur_force_fail_once = 0; return -1; }
-    if (dur_weights_frozen && dur_is_weights(fname)) return -1;   /* S1: left */
+    if ((dur_weights_frozen && dur_is_weights(fname)) || dur_is_refused(fname)) return -1;   /* S1: left */
 
     char path[PFS_DUR_PATH_MAX], tmp[PFS_DUR_PATH_MAX];
     if (snprintf(path, sizeof path, "%s/%s", dir, fname) >= (int)sizeof path)
@@ -216,7 +226,7 @@ static int dur_write(const char *fname, const void *data, unsigned len, int sync
 
     /* S1: a weights write that began before `leave` must not land after it
      * (the 22 MB baby blob takes seconds; seen in run_swarm_leave.sh L2) */
-    if (dur_weights_frozen && dur_is_weights(fname)) { unlink(tmp); return -1; }
+    if ((dur_weights_frozen && dur_is_weights(fname)) || dur_is_refused(fname)) { unlink(tmp); return -1; }
 #if defined(_WIN32) && !defined(PFS_DUR_NC_WIN_RENAME)
     /* msvcrt/UCRT rename() refuses an existing name, so every second write
      * of a name failed on Windows (tests/windows/dur_overwrite_test.c D2).

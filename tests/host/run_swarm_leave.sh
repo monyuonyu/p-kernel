@@ -19,6 +19,13 @@
 #       receive does) is refused ("[leave] seed: refused"), origins foreign 0
 #   L6b a foreign block on disk with the mark there is removed at the next
 #       start ("[leave] left at start: foreign 1 removed"), file and .org gone
+# Added 2026-12-27 (LEAVE-ARK-FILES, before the fix): what this node keeps for OTHER
+# people in node-local files, ark.custody (their shares), ark.posts (their signposts),
+# ark.toks (their tokens), ark.moved (their old device keys):
+#   L7a gone after `leave`; the person's own stay (ark.heir.key, ark.claim: the shares
+#       given to this heir, ark.sign, ark.names)
+#   L7b on disk with the mark there: gone at the next start, the own ones stay
+#   L7c after `leave`, in the same run, one of them is not written again; an own one is
 # The blocks come from a test build (-DSWARM_LEAVE_TEST adds
 # `leave seed self|<origin>`, which prints "[leave] seed id=<64 hex> origin=self|<n>").
 # Falsifiers (each must turn its check red, the plain build must be ALL PASS):
@@ -26,6 +33,7 @@
 #   -DS1_NC_LEAVE_NO_FLAG      -> L3   -DS1_NC_SELF_BY_NUMBER -> L1
 #   -DS1_NC_LEFT_ACCEPTS       -> L6a  -DS1_NC_LEFT_NO_SWEEP  -> L6b
 #   -DS1_NC_RESTORE_NO_REFUSE  -> L6c (a start with the mark takes a foreign block; H28)
+#   -DS1_NC_LEAVE_KEEP_ARK     -> L7a L7b L7c (each looks at one place, in its own directory)
 # Output: "[swarm-leave] <build> <check> PASS|FAIL", then ALL PASS (exit 0) or RED.
 # Rebuilds boot/linux* with EXTRA_CFLAGS and cleans it afterwards.
 set -u
@@ -118,6 +126,21 @@ suite() {  # <tag> <cflags>: prints the checks, sets SUITE_REDS
     if grep -aq '^\[leave\] left at start: foreign 1 removed' "$WORK/$tag-n.log" \
        && case "$(origins "$WORK/$tag-n.log" 1)" in *" foreign 0 "*) true ;; *) false ;; esac \
        && [ -n "$s6" ] && [ ! -e "$d4/$s6" ] && [ ! -e "$d4/$s6.org" ]; then r L6b PASS; else r L6b FAIL; fi
+    # L7
+    local o5="ark.custody ark.posts ark.toks ark.moved" m5="ark.heir.key ark.claim ark.sign ark.names" d5 f k7
+    plant() { mkdir -p "$1"; for f in $o5 $m5; do echo x > "$1/$f"; done; }
+    left7() { k7=""; for f in $o5; do [ -e "$1/$f" ] && k7="$k7 +$f"; done; for f in $m5; do [ -e "$1/$f" ] || k7="$k7 -$f"; done; }
+    d5="$WORK/$tag-d5"; plant "$d5"
+    run "$d5" "$WORK/$tag-p.log" 0 "leave" "leave write ark.custody" "leave write ark.sign"
+    # the write after `leave` is L7c's: look at the other three here
+    left7 "$d5"; k7="${k7# +ark.custody}"
+    if [ -z "$k7" ] && grep -aq '^\[leave\] kept for others ' "$WORK/$tag-p.log"; then r L7a PASS; else r L7a FAIL; echo "    $k7"; fi
+    if grep -aq '^\[leave\] write ark.custody: refused' "$WORK/$tag-p.log" && [ ! -e "$d5/ark.custody" ] \
+       && grep -aq '^\[leave\] write ark.sign: written' "$WORK/$tag-p.log"; then r L7c PASS; else r L7c FAIL; fi
+    d5="$WORK/$tag-d6"; plant "$d5"; printf 'PKLEFT1\n' > "$d5/swarm-left.st"
+    run "$d5" "$WORK/$tag-q.log" 0 "stop"
+    left7 "$d5"
+    if [ -z "$k7" ] && grep -aq '^\[leave\] left at start: ' "$WORK/$tag-q.log"; then r L7b PASS; else r L7b FAIL; echo "    $k7"; fi
     # L3: the mark keeps the node off the net; join lifts it
     run "$d" "$WORK/$tag-e0.log" 0 "leave"
     run "$d" "$WORK/$tag-e.log" 1 "join"
@@ -140,13 +163,17 @@ FAIL=0
 suite plain ""
 [ -z "$SUITE_REDS" ] || { echo "[swarm-leave] plain red:$SUITE_REDS"; FAIL=1; }
 for nc in "S1_NC_LEAVE_KEEP_FOREIGN L1" "S1_NC_ORIGIN_VOLATILE L4" "S1_NC_LEAVE_NO_FLAG L3" \
-          "S1_NC_SELF_BY_NUMBER L1" "S1_NC_LEFT_ACCEPTS L6a" "S1_NC_LEFT_NO_SWEEP L6b" "S1_NC_RESTORE_NO_REFUSE L6c"; do
+          "S1_NC_SELF_BY_NUMBER L1" "S1_NC_LEFT_ACCEPTS L6a" "S1_NC_LEFT_NO_SWEEP L6b" "S1_NC_RESTORE_NO_REFUSE L6c" \
+          "S1_NC_LEAVE_KEEP_ARK L7a L7b L7c"; do
     set -- $nc
-    suite "$1" "-D$1"
-    case " $SUITE_REDS " in
-        *" $2 "*) echo "[swarm-leave] $1 turns $2 red (as it must)" ;;
-        *) echo "[swarm-leave] $1 does NOT turn $2 red"; FAIL=1 ;;
-    esac
+    m="$1"; shift
+    suite "$m" "-D$m"
+    for want in "$@"; do
+        case " $SUITE_REDS " in
+            *" $want "*) echo "[swarm-leave] $m turns $want red (as it must)" ;;
+            *) echo "[swarm-leave] $m does NOT turn $want red"; FAIL=1 ;;
+        esac
+    done
 done
 if [ "$FAIL" = 0 ]; then echo "[swarm-leave] ALL PASS"; exit 0; fi
 echo "[swarm-leave] RED"; exit 1
