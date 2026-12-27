@@ -25,10 +25,11 @@
 #   F1  A says DEAD of none of B C D, SUSPECT at most once of each, all ALIVE at the end
 #   F2  B, C and D say the same of A
 # Falsifiers: -DSWIM_NC_NO_ACK_RELAY (the helper keeps the ACK, as before) must
-# turn U, L1, L2 red; the -DSWIM_NC_ACKR_* ones each their item of U. UNIT5 is
-# one build with those four and SWIM_NC_SAME_START together (they touch different
-# items); each has a mode of its own too. -DSWIM_NC_SAME_HELPERS (always the same two,
-# as before) must turn U (h1 h3) and F2 red; it skips L0..L4.
+# turn U, L1, L2 red; the -DSWIM_NC_ACKR_* ones each their item of U. UNIT7 is
+# one build with those four, SWIM_NC_SAME_START (h3), SWIM_NC_ASK_DEAD (h4) and
+# SWIM_NC_ASK_TARGET (h5) together (they touch different items); each has a mode of
+# its own too. -DSWIM_NC_SAME_HELPERS (always the same two, as before) must turn U
+# (h1 h3) and F2 red; it skips L0..L4.
 # Output: "[swim-indirect] <build> <check> PASS|FAIL", then ALL PASS or RED.
 # SWIMI_MODES picks the builds, SWIMI_LIVE=0 skips L0..L4 and F0..F2, SWIMI_LIVE=far
 # skips L0..L4 only (use it with plain and SWIM_NC_SAME_HELPERS), SWIMI_KERNEL=<binary>
@@ -58,7 +59,7 @@ PORT="${SWIMI_PORT:-7641}"          # the nodes' port; the relay is on PORT+1
 HOLD="${SWIMI_HOLD:-40}"
 CUT="${SWIMI_CUT:-both}"
 LIVE="${SWIMI_LIVE:-1}"
-MODES="${SWIMI_MODES:-plain SWIM_NC_NO_ACK_RELAY SWIM_NC_SAME_HELPERS UNIT5}"
+MODES="${SWIMI_MODES:-plain SWIM_NC_NO_ACK_RELAY SWIM_NC_SAME_HELPERS UNIT7}"
 [ -n "${SWIMI_KERNEL:-}" ] && MODES="plain"
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 export PKERNEL_GALAXY=0 PKERNEL_RELAY_AUTOFALLBACK=0
@@ -203,13 +204,15 @@ for m in $MODES; do
         plain)                  cf="";     want="";        items=""; do_live="$LIVE"; do_far="$LIVE" ;;
         SWIM_NC_SAME_HELPERS)   cf="-D$m"; want="U F2";    items="h1 h3"; do_far="$LIVE" ;;
         SWIM_NC_SAME_START)     cf="-D$m"; want="U";       items="h3" ;;
+        SWIM_NC_ASK_DEAD)       cf="-D$m"; want="U";       items="h4" ;;
+        SWIM_NC_ASK_TARGET)     cf="-D$m"; want="U";       items="h5" ;;
         SWIM_NC_NO_ACK_RELAY)   cf="-D$m"; want="U L1 L2"; items="r1 r2"; do_live="$LIVE" ;;
         SWIM_NC_ACKR_ONE)       cf="-D$m"; want="U";       items="r2" ;;
         SWIM_NC_ACKR_NO_EXPIRE) cf="-D$m"; want="U";       items="x1" ;;
         SWIM_NC_ACKR_ANY_SRC)   cf="-D$m"; want="U";       items="s1" ;;
         SWIM_NC_ACKR_NO_DRAIN)  cf="-D$m"; want="U";       items="d1" ;;
-        UNIT5)                  cf="-DSWIM_NC_ACKR_ONE -DSWIM_NC_ACKR_NO_EXPIRE -DSWIM_NC_ACKR_ANY_SRC -DSWIM_NC_ACKR_NO_DRAIN -DSWIM_NC_SAME_START"
-                                want="U"; items="r2 x1 s1 d1 h3" ;;
+        UNIT7)                  cf="-DSWIM_NC_ACKR_ONE -DSWIM_NC_ACKR_NO_EXPIRE -DSWIM_NC_ACKR_ANY_SRC -DSWIM_NC_ACKR_NO_DRAIN -DSWIM_NC_SAME_START -DSWIM_NC_ASK_DEAD -DSWIM_NC_ASK_TARGET"
+                                want="U"; items="r2 x1 s1 d1 h3 h4 h5" ;;
         *) echo "[swim-indirect] unknown mode $m"; FAIL=1; continue ;;
     esac
     [ "$do_live$do_far" = 00 ] && want="${want%% *}"

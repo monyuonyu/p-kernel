@@ -1739,8 +1739,14 @@ static UB pick_helpers(pk_node_t target, pk_node_t helpers[SWIM_K_HELPERS], INT 
 #else
         pk_node_t id = (pk_node_t)s;
 #endif
-        if (id == drpc_my_node || id == target) continue;
-        if (DROW(id).state == DNODE_ALIVE) helpers[(*cnt)++] = id;
+        if (id == drpc_my_node) continue;
+#if !defined(SWIM_NC_ASK_TARGET)      /* falsifier: [swim-ackr] h5 */
+        if (id == target) continue;
+#endif
+#if !defined(SWIM_NC_ASK_DEAD)        /* falsifier: [swim-ackr] h4 */
+        if (DROW(id).state != DNODE_ALIVE) continue;
+#endif
+        helpers[(*cnt)++] = id;
     }
 #if defined(SWIM_NC_SAME_HELPERS)
     return 0;
@@ -4902,6 +4908,9 @@ INT swim_life_self_test(void (*emit)(const char *))
 /*  h2  after a helper's answer the next probe asks the same two       */
 /*  h3  the first probes of the seven do not all go to the same two:   */
 /*      together they ask all seven                                    */
+/*  h4  one of the six is DEAD: more than a lap of the ring asks the   */
+/*      five others and never that one                                 */
+/*  h5  nor the target itself                                          */
 /* Prints "[swim-ackr] ok|RED <item>" and PASS / FAIL.                 */
 /* ------------------------------------------------------------------ */
 static void ackr_rx(UB type, UH seq, UB src, UB target, UW ip)
@@ -5031,6 +5040,17 @@ INT swim_ack_relay_self_test(void (*emit)(const char *))
     pick_helpers(T, h, &hc); pick_helpers(T, h2, &hc2);
     ACKR(hc == 2 && hc2 == 2 && h[0] == h2[0] && h[1] == h2[1], "h2 after an answer the same two are asked again");
     ACKR(all == 7, "h3 the first probes of seven peers ask all seven, not the same two");
+    const UB D = 9;                               /* in the pool, neither T nor the first after it */
+    INT five = 0;
+    for (i = 0; i < 7; i++) asked[pool[i]] = 0;
+    SW_ASK_SET(T, 0); DROWW(D).state = DNODE_DEAD;
+    for (i = 0; i < 4; i++) {                     /* eight askings of five peers: past the start again */
+        SW_ASK_SET(T, pick_helpers(T, h, &hc));
+        for (INT k = 0; k < hc; k++) asked[h[k]]++;
+    }
+    for (i = 0; i < 7; i++) five += (pool[i] != T && pool[i] != D && asked[pool[i]] >= 1);
+    ACKR(five == 5 && asked[D] == 0, "h4 a DEAD peer is never asked, the five others all are");
+    ACKR(asked[T] == 0, "h5 the target itself is never asked");
     for (i = 0; i < 7; i++) { SW_ASK_SET(pool[i], 0); DROWW(pool[i]).state = pool_st[i]; }
 #undef ACKR
 
