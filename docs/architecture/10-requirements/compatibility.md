@@ -92,7 +92,7 @@ v1 が「高い版を見たら hard-drop する」コードで凍ると、未来
 | pmesh | `PMESH_VERSION=1` | — |
 | raft | `RAFT_VERSION=1` | raft.c:177 同型 return |
 | pfs replication | `PFSR_VERSION=1` | pfs_repl.c:411 `version!=PFSR_VERSION → return` |
-| replica | `REPLICA_VERSION=2` | replica.c:282 「v1 は黙って捨てる」 |
+| replica | `REPLICA_VERSION=3` | replica.c `replica_rx` 「古い版は黙って捨てる」 |
 | kloader | `KLOAD_VERSION=1` | kloader_task.c:91,257 |
 | **mind/teach wire** | `MT_WIRE_VER` **0→1→2 に実際に進化** | r3_incontext.c:2684 不一致は drop+print |
 | storage: 重み | `DTR_WBLOB_VER`, `R3_WP_VER` | r3_incontext.c:793 dims/vocab 不一致は reinit |

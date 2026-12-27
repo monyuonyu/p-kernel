@@ -142,6 +142,7 @@ Each design doc → its cert (CI job / self-test tag / live job). Rung status:
 | genome.md | empty node germinates a full cell from gossip | `14_genome` (CI kill test) | ✓ CLOSED |
 | survival-fs.md | ARK FS: content-addressed durable backend | `ark-crash-fuzzer`; `23_durable`; `arkfs-audit.md` | ✓ CLOSED |
 | sfs-versions.md | /shared: a version goes only when somebody who saw it replaced or deleted it; its number decides which copy is shown, the others lie in /shared/old | `[sfs-ver]` `[sfs-par]` `[sfs-all]` (`run_sfs_ver.sh`), `[sfs-live]` (`run_sfs_live.sh`) | ◐ PARTIAL — host tests and two or three nodes on QEMU in CI; no real disk |
+| replica-marks.md | topics: a number per making and a list of seen numbers instead of delete marks; what was deleted stays deleted, what a node merely lacks is not deleted | `[replica-marks]` (`run_replica_marks.sh`), `[replica-live]` (`run_replica_live.sh`) | ◐ PARTIAL (bare AArch64 run once in a mixed group, not in CI; no hardware) |
 | relay-ha.md | multiple relays, central-less failover | `relay-tests` (6 scenarios), `[drpc-oob]` | ✓ CLOSED |
 | supernode-autopromote.md | measured-fitness supernode promotion (N-2d) | `connect-anywhere-certs`: autopromote | ✓ CLOSED |
 | conversational-teaching.md | a live teacher node educates the child over the wire | `[teach-arrival]` `[teach-live]` `[teach-consolidated]` | ✓ CLOSED (live) |
@@ -247,7 +248,7 @@ Of the **73** hot docs (excluding the L0 CONOPS which the whole right arm verifi
 | rung | count | which |
 |---|---|---|
 | **✓ CLOSED** (design↔cert complete) | **40** | most of L1/L2/L3 + verify + evolution (mind-explain added 2026-10-04) |
-| **◐ PARTIAL** (early slice certed, later slices design-only) | **24** | resource-budget, vendor-patch-inventory, decentralized-lookup, federation, p2p-overlay, scaling-law, command-parity, special-structure-mind, interoception, device-capacity, dynamic-id, ring3-core, distributed_moe_design, windows-pe-port, cpu-budget, mind-conflicts, held-independence, knowledge-survival, swarm-stop, kdds-queue, swarm-leave, perm-stage, dmn-netstall, sfs-versions |
+| **◐ PARTIAL** (early slice certed, later slices design-only) | **25** | replica-marks, resource-budget, vendor-patch-inventory, decentralized-lookup, federation, p2p-overlay, scaling-law, command-parity, special-structure-mind, interoception, device-capacity, dynamic-id, ring3-core, distributed_moe_design, windows-pe-port, cpu-budget, mind-conflicts, held-independence, knowledge-survival, swarm-stop, kdds-queue, swarm-leave, perm-stage, dmn-netstall, sfs-versions |
 | **○ OPEN** (design doc, no cert = broken rung) | **14** | memory-thought, web-os, self-access, self-access-design, gpu-compute, gpu-3-wiring, webd-user-space, living-body-inspector, n1-lan-direct-plan, mind-gen0-b, android-always-on, ark-entry, ark-handover, ark-moment-card |
 | **N/A** (survey / rationale / CONOPS) | **4** | r3-model-widening (rationale), base-model-survey, moe-distillation-survey, conversation — (survival-network counted separately as L0 CONOPS, outside this table) |
 | **DECLINED** (design kept as historical stratum, not a rung to close) | **1** | survival-recip (mk_pino chose pure altruism 2026-07-04) |

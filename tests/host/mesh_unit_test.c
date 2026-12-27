@@ -169,7 +169,9 @@ static void feed(const char *name, const char *data, UH seq)
     static REPLICA_PKT k; memset(&k, 0, sizeof k);
     k.magic = REPLICA_MAGIC; k.version = REPLICA_VERSION; k.type = REPLICA_DATA;
     k.src_node = 1; k.entry_cnt = 1; k.part_cnt = 1;
+    if (!data) k.type = REPLICA_GONE;
     strcpy(k.entries[0].name, name);
+    k.entries[0].num[0] = (REPLICA_NUM){ .tab = 4, .c = (UW)name[0] };
     k.entries[0].data_seq = seq;
     if (data) { k.entries[0].data_len = (UH)(strlen(data) + 1); strcpy((char *)k.entries[0].data, data); }
     replica_rx(1, REPLICA_PORT, (const UB *)&k, (UH)(REPLICA_HDR_LEN + REPLICA_ENTRY_LEN));
@@ -178,7 +180,7 @@ int main(void)
 {
     kdds_init(); replica_init();
     W a = kdds_open("foo", KDDS_QOS_LATEST_ONLY);
-    feed("foo", NULL, REPLICA_TOMB_SEQ);
+    feed("foo", NULL, 0);
     W b = kdds_open("bar", KDDS_QOS_LATEST_ONLY);
     kdds_pub(b, "bar1", 5);
     /* a handle number is reused, so ask by another one only if a was closed */
@@ -204,7 +206,7 @@ int main(void)
     feed("empty", "next", 8);
     CHECK("replica-next", sem_sig == 1, "%d signals for a new value", sem_sig);
     W gone = kdds_handles[c].topic_idx;
-    feed("empty", NULL, REPLICA_TOMB_SEQ);
+    feed("empty", NULL, 0);
     CHECK("replica-idx", !kdds_handles[c].open && kdds_handles[c].topic_idx == gone,
           "a dropped handle points at topic %d", (int)kdds_handles[c].topic_idx);
     return fails != 0;

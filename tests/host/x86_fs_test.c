@@ -288,7 +288,7 @@ static void t_persist(void)
     T(d && d->data_len == 128 && d->data[127] == 3);
     /* what only the running boot means is not kept, nor taken from an old disk */
     topic(3, "dtr/dkva/resp/1", 9, 4); topic(4, "ai/req", 9, 5); c = count("/"); persist_checkpoint(); T(count("/") == c);
-    KDDS_TOPIC old = kdds_topics[4]; T(persist_save_one(&old)); T(count("/") == c + 1);
+    T(persist_save_one(&kdds_topics[4])); T(count("/") == c + 1);
     reboot(); T(find("user/note") && !find("ai/req") && !find("dtr/dkva/resp/1"));
     /* a topic deleted in the cluster does not come back; one made again stays */
     kdds_drop_hook(find("user/note")->name); find("user/note")->open = 0;

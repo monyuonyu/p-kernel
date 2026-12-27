@@ -196,6 +196,12 @@ jobs:
           bash tests/x86/run_ring3_sys.sh
       - name: "[kloader-boot] loader: disk, warm reset, netboot (bare x86)"
         run: bash tests/x86/run_kloader_boot.sh
+      # inbox #64: a topic deleted while a node was away, or off, stays deleted; one published
+      # again under the name stays (three bare kernels with disks, 1 falsifier inside). ~7 min.
+      - name: "[replica-live] a deleted topic stays deleted (bare x86, three nodes)"
+        run: |
+          timeout 1300 bash tests/x86/run_replica_live.sh | tee replica_live.log
+          grep -aF "[replica-live] ALL PASS" replica_live.log
       # inbox #62-1 on bare metal: four QEMUs on a hub, the frames between two of them
       # dropped; the helpers pass the ACK on, so neither calls the other DEAD, and
       # drpc_task's own watch does not either (2 falsifiers inside the script). The
@@ -6182,6 +6188,7 @@ jobs:
           bash tests/host/run_net_rx_unit.sh
           bash tests/host/run_sfs_ver.sh
           bash tests/host/run_mesh_unit.sh
+          bash tests/host/run_replica_marks.sh
           bash tests/host/run_timer_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
       # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real

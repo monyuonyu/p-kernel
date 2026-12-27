@@ -72,6 +72,7 @@ static void kd_putdec(UW v)
 
 KDDS_TOPIC       kdds_topics[KDDS_TOPIC_MAX];
 KDDS_HANDLE_SLOT kdds_handles[KDDS_HANDLE_MAX];
+INT (*kdds_slot_hook)(W tidx, INT what);
 
 /* ------------------------------------------------------------------ */
 /* 文字列ユーティリティ (libc なし環境用)                              */
@@ -128,6 +129,7 @@ static W topic_reclaim(void)
                !(kdds_handles[h].open && kdds_handles[h].topic_idx == i)) h++;
         if (h < KDDS_HANDLE_MAX) continue;
         next = (i + 1) % KDDS_TOPIC_MAX;
+        if (kdds_slot_hook) kdds_slot_hook(i, KDDS_SLOT_RECLAIM);
         kdds_topics[i].open = 0;
         return i;
     }
@@ -136,7 +138,7 @@ static W topic_reclaim(void)
 
 /* 名前でトピックを検索する。見つからなければ新規スロットを確保する。
  * 呼び出し側は PK_NOSW の中 (検索と確保の間に他のタスクが同じスロットを
- * 取らないように)。reclaim: 満杯なら topic_reclaim で空ける。
+ * 取らないように)。reclaim: 満杯なら topic_reclaim で空ける (この台で開く時。配信では空けない)。
  * 返り値: インデックス (0..KDDS_TOPIC_MAX-1) または -1 (失敗) */
 static W topic_find_or_create(const char *name, W qos, W scope, BOOL reclaim)
 {
@@ -162,6 +164,7 @@ static W topic_find_or_create(const char *name, W qos, W scope, BOOL reclaim)
     kdds_topics[i].qos      = (UB)qos;
     kdds_topics[i].scope    = (UB)scope;
     kdds_topics[i].open     = 1;
+    if (kdds_slot_hook) kdds_slot_hook(i, reclaim ? KDDS_SLOT_NEW : KDDS_SLOT_HEARD);
     return i;
 }
 
@@ -730,7 +733,7 @@ void kdds_close(W handle)
             break;
         }
     }
-    if (!still_used) kdds_topics[tidx].open = 0;
+    if (!still_used && !(kdds_slot_hook && kdds_slot_hook(tidx, KDDS_SLOT_CLOSED))) kdds_topics[tidx].open = 0;
     PK_NOSW_LEAVE();
 }
 
@@ -1322,6 +1325,7 @@ void kdds_topic_drop(W tidx)
         }
     }
     /* 全ハンドルを閉じたのでトピックスロットを解放する */
+    if (kdds_slot_hook && kdds_topics[tidx].open) kdds_slot_hook(tidx, KDDS_SLOT_DROP);
     kdds_topics[tidx].open = 0;
     PK_NOSW_LEAVE();
 }

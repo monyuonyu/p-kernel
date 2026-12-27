@@ -19,7 +19,8 @@ grep -q 'asm volatile' "$W/ide_copy.c" && { echo "[x86-ide] FAIL port access lef
 for t in x86_fs_test x86_ide_test; do
     # shellcheck disable=SC2086
     if gcc -std=gnu11 -g -O1 -w -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined \
-           $DEF -DIDE_COPY="\"$W/ide_copy.c\"" $INC -o "$W/$t" "$R/tests/host/$t.c"; then
+           -no-pie -Wl,--unresolved-symbols=ignore-all -DREPLICA_DISK $DEF -DIDE_COPY="\"$W/ide_copy.c\"" $INC \
+           -o "$W/$t" "$R/tests/host/$t.c" $([ $t = x86_fs_test ] && echo "$R/arch/common/replica.c"); then
         ASAN_OPTIONS=detect_leaks=0 timeout 60 "$W/$t" 2>"$W/err" || { rc=1; grep -E 'ERROR|runtime error' "$W/err" | head -20; }
     else echo "$t: build FAIL"; rc=1; fi
 done
