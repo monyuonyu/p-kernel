@@ -6,7 +6,7 @@
 
 | 起きること | 今 | 状態 |
 |---|---|---|
-| 本人の端末が壊れた、鍵の控えあり | `ark key import` → `ark rec restore <目次の id>`（ark-entry E3d・A4） | **穴 K1** |
+| 本人の端末が壊れた、鍵の控えあり | `ark key import` → `ark key back` → `ark rec restore`（ark-handover.md の K2・K1） | 直し、監査待ち |
 | 同上、本人が生きていると預け先に示す | `ark key import` → `ark key back`（ark-handover.md の K2） | 直し、監査待ち |
 | 控えも無い | 「継ぐ人に」は預け先から継ぐ人へ渡る。「自分だけ」は永久に封 | 設計どおり。画面で言う |
 | `ark.key` が漏れた | 替える口が無い（import は在れば断る） | **穴 K3** |

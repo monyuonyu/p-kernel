@@ -1491,6 +1491,11 @@ jobs:
           # another node number, M7 someone else, M8 a custodian that was off is told later. Two fleets side by side, ~2 min.
           timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live.log
           grep -aF '[ark-move-live] ALL PASS' ark_move_live.log
+          # K1, the same build: the written-down key alone (64 hex) brings the records back: S1 all
+          # records with the same sums, S2 a damaged and an old signpost, S3 a third device after the
+          # second wrote more, S4 someone else gets none. ~1 min.
+          timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live.log
+          grep -aF '[ark-post-live] ALL PASS' ark_post_live.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
 
@@ -2408,6 +2413,15 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_ONCE" >/dev/null
           ARK_MOVE_EXPECT_RED="M8 M3" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_BACK_NC_ONCE.log
+          # K1: no signpost is left / the first one heard is taken. ~2 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_SEND" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S2 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_NO_SEND.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_NO_SEND.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_FIRST" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_FIRST.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_FIRST.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
