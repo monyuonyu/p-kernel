@@ -1353,7 +1353,7 @@ jobs:
           timeout 60 tests/host/run_ark_move.sh nc | tee ark_move_nc.log
           grep -aF '[ark-move] NC RED as expected' ark_move_nc.log
           # audit-334: the same with a liar in the fleet and with the power cut at every write (the
-          # real ark_cust.c on stubs); nc: eight, each red on its checks only. ~20 s.
+          # real ark_cust.c on stubs); nc: eleven, each red on its checks only. ~20 s.
           timeout 120 tests/host/run_ark_back.sh | tee ark_back.log
           grep -aF '[ark-back-unit] ALL PASS' ark_back.log
           timeout 120 tests/host/run_ark_back.sh nc | tee ark_back_nc.log

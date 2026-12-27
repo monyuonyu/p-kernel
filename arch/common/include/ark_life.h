@@ -81,8 +81,8 @@ int arkl_alive(arkl_keep *k);
 int arkl_move(arkl_keep *k, uint32_t seq);
 /* K2: the same person has written a newer version under another number (now): that
  * number's heirs are the heirs of the old number's deposit too (an heir taken away under
- * the new number must not get the old deposit), and its waiting offers are dropped. Its
- * wait stays. How many offers were dropped */
+ * the new number must not get the old deposit), and its waiting offers are dropped. The
+ * longer of the two waits holds (rule 12: never shorter). How many offers were dropped */
 int arkl_follow(arkl_keep *old, const arkl_keep *now);
 /* 1 if the AKSS block's header names the heir public key and epoch k took from
  * the owner's note (no note yet: 0) */

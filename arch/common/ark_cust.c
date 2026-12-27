@@ -170,7 +170,10 @@ static INT note_was(const moved_file *f, const U1 *note, UW owner, arkl_note *nt
     U1 ark[32];
     if (ark_peer_pin_ark(owner, ark) != 0) return 0;
     for (UW i = 0; i < f->n; i++)
-        if (f->e[i].kind == MV_KEY && f->e[i].node == owner && memeq(f->e[i].ark, ark, 32) &&
+        if (f->e[i].kind == MV_KEY && f->e[i].node == owner &&
+#ifndef ARK_CUST_NC_WAS_ANY
+            memeq(f->e[i].ark, ark, 32) &&
+#endif
             arkl_check(note, owner, f->e[i].ed, nt) == ARKL_OK) return 1;
 #else
     (void)f; (void)note; (void)owner; (void)nt;
@@ -420,6 +423,9 @@ static INT res_mac(U1 out[32], const U1 tok[32], const U1 nonce[NONCE_LEN], cons
 {
     static const char L[16] = "p-k ark moved 1";
     U1 t[16 + NONCE_LEN + 32 + 12], h[64];
+#ifdef ARK_CUST_NC_MAC_ST
+    st = dropped = 0;
+#endif
     cpy(t, L, 16); cpy(t + 16, nonce, NONCE_LEN); cpy(t + 16 + NONCE_LEN, ed, 32);
     put32(t + 48 + NONCE_LEN, peer); put32(t + 52 + NONCE_LEN, st); put32(t + 56 + NONCE_LEN, dropped);
     INT r = arkc_hmac_sha512(tok, 32, t, sizeof t, h);
