@@ -1905,6 +1905,27 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — a deleted topic stays deleted, without marks that run out (2026-12-27): `4adcb8e4` merges
+  `feat/replica-marks` 4b00f9da (the topic half of inbox #64-1; audit-320, a different run from the implementer, PASS with
+  limits; R-RMARK put to mk_pino with a recommendation, no answer past its deadline 2026-12-27T20:04, landed on it),
+  `--no-ff` onto `639bd71d`; the one conflict was V-MODEL.md (both rows kept, PARTIAL 25). kdds.c and replica.c
+  are linked into both bare kernels, persist.c into the x86 one. So `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc 13.3.0,
+  `objcopy -O binary -j <section>`), master and the merge from `git archive`:
+    base `639bd71d`  aarch64 .text efb62fe9… 389668 B   x86 .text 9311f67c… 417511 B
+      aarch64  .text 32aed0ab92fd007c5b6485f43b127512b4a7acdc3a2ebd17b6ebb4843e1730cd  394968 B (+5300)
+      x86      .text 97567f49113d948a9612c5eb1fff03d8b4d0008e776201b65e2f6f95b167bc05  423007 B (+5496)
+    the values audit-320 measured on its trial tree, all digits. Other sections (R-CROWNRO): aarch64 .rodata f2d817b4…
+    103340 -> a485b12f… 103836, .data a2c06d32… -> cec484b2… 857; x86 .rodata 0f9fb01c… 15968 -> f0135f87… 16256, .data
+    84cf6a5d… -> d2aa3ed0… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on the merge (4adcb8e4): run_replica_marks.sh, run_x86_fs.sh, run_mesh_unit.sh,
+  run_net_rx_unit.sh and run_sfs_ver.sh rc 0; run_sfs_live.sh ALL PASS (its three falsifiers red) and then
+  run_replica_live.sh ALL PASS (R1-R4 on three bare x86 kernels; its falsifier red); bare run_tk_conform.sh x86 137/0 and
+  AArch64 137/0, each with all 14 broken kernels red (beside the live runs, as at the last merge). build_all was not run
+  on this merge alone: audit-324 ran it whole (181 pairs, 21 stages, all ok) on the tree ea3614f9, which differs from this
+  merge, outside docs and README, only in test/hpick-h4 (merged next) and a comment of ci.yml.
+  Visible change: a kernel from before this merge no longer shares its topic list with a newer one (publications still
+  pass). Limits: 30-module/replica-marks.md (three added here); two holes of the tests, not of the product
+  (RMARK-TEST-HOLES); no hardware; one toolchain; written by the run that merged.
 - CROWN RE-BLESS — /shared keeps every version nobody replaced, and a deleted file stays deleted (2026-12-27): `20bc4379`
   merges `fix/sfs-big` 51e82d11, which holds feat/sfs-versions and fix/sfsv-number (inbox #64-2 and the sfs half of 64-1;
   audits 313, 316 and 318, different runs from the implementer, PASS with limits; R-SFSV, R-SFSN and R-SFSB put to mk_pino

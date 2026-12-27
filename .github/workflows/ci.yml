@@ -3928,7 +3928,9 @@ jobs:
     # bare-metal arch backends) flips .text and FAILS this gate.
     #
     # WHY RELATIVE, NOT AN ABSOLUTE PINNED HASH: the .text bytes are
-    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 efb62fe9…,
+    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 32aed0ab…,
+    # x86 97567f49… after a deleted topic stays deleted without marks (R-RMARK)
+    # 2026-12-27, audit-container gcc 13.3.0; was aarch64 efb62fe9…/
     # x86 9311f67c… after /shared keeps every version nobody replaced (R-SFSV, R-SFSN,
     # R-SFSB) 2026-12-27, audit-container gcc 13.3.0; was aarch64 007a50c0…/
     # x86 37ae0164… after an indirect probe asks other helpers when nobody answered
