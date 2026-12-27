@@ -564,6 +564,7 @@ typedef struct { UW magic, on; uint64_t t; U1 told[DNODE_MAX], took[DNODE_MAX]; 
 static back_file bkf;                      /* under bk_lock */
 static INT bk_loaded;
 static INT bk_lock;
+static volatile INT bk_want;              /* the shell waits for bk_lock: the task starts no new ask */
 static volatile UW  bk_ask = PK_NODE_NONE;
 static volatile INT bk_done;
 static INT      bk_auto;                   /* the custody task holds bk_lock for an open ask */
@@ -651,6 +652,11 @@ static void back_auto(void)
         bk_ask = PK_NODE_NONE; bk_auto = 0;
         __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
     }
+    /* with many peers that do not answer, the next ask followed at once and the person who
+     * typed `ark key back 2` was told "busy". -DARK_BACK_NC_NO_TURN */
+#ifndef ARK_BACK_NC_NO_TURN
+    if (bk_want) return;
+#endif
     if (drpc_my_node == PK_NODE_NONE || __atomic_exchange_n(&bk_lock, 1, __ATOMIC_ACQ_REL)) return;
     back_load();
     for (UW k = 0; bkf.on && k < DNODE_MAX; k++) {
@@ -699,12 +705,14 @@ static void handle_back_res(UW src, const U1 *m)
 /* the shell takes the lock for the whole verb; the task lets go within BACK_WAIT_S and a tick */
 static INT back_take(void)
 {
-    for (INT t = 0; t < 100; t++) {
-        if (!__atomic_exchange_n(&bk_lock, 1, __ATOMIC_ACQ_REL)) return 0;
+    INT r = -1;
+    bk_want = 1;
+    for (INT t = 0; t < 100 && (r = __atomic_exchange_n(&bk_lock, 1, __ATOMIC_ACQ_REL) ? -1 : 0) != 0; t++) {
         if (t % 10 == 0 && work_sem >= 0) tk_sig_sem(work_sem, 1);
         tk_dly_tsk(100);
     }
-    return -1;
+    bk_want = 0;
+    return r;
 }
 /* one peer, the shell waiting (after an answer without a proof, 2 s more for a proven one).
  * Holds bk_lock. 1 = the peer took it, 2 = something says so, 0 = no */

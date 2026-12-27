@@ -21,6 +21,8 @@
  *   [first]    a forged challenge and a forged "taken" come before the custodian's: the
  *              custodian's challenge is answered all the same, and it takes the owner
  *   [bound]    unproven answers are not asked about for ever (each proof is a sign of life)
+ *   [turn]     forty peers do not answer and the device asks one after the other by itself:
+ *              the person who types `ark key back 1` is not told "busy"
  *   [token]    a token is kept only from the pinned device; someone else's does not replace it
  * Falsifiers (run_ark_back.sh nc): see there. Output "SUMMARY: <n> FAIL". */
 #include "ark_cust.c"
@@ -60,7 +62,8 @@ W pmesh_send(pk_node_t to, UH port, const UB *d, UH n)
     return 0;
 }
 W pmesh_bind(UH p, void (*f)(pk_node_t, UH, const UB *, UH)) { (void)p; (void)f; return 0; }
-DNODE *dnode_row_rd(pk_node_t n) { static DNODE r; r.state = n <= 1 ? DNODE_ALIVE : DNODE_DEAD; return &r; }
+static UW alive_to = 1;
+DNODE *dnode_row_rd(pk_node_t n) { static DNODE r; r.state = n <= alive_to ? DNODE_ALIVE : DNODE_DEAD; return &r; }
 ID tk_cre_sem(CONST T_CSEM *c) { (void)c; return -1; }
 ER tk_wai_sem(ID a, INT b, TMO c) { (void)a; (void)b; (void)c; return 0; }
 ER tk_sig_sem(ID a, INT b) { (void)a; (void)b; return 0; }
@@ -345,6 +348,19 @@ static void s_bound(void)
     snprintf(t, sizeof t, "asked again %d times in 60 days, %d of them after day 32", asks, late);
     check("bound", asks >= 20 && asks <= 80 && late == 0, t);
 }
+static int ticks;
+static void task_too(void) { if (++ticks % 10 == 0) { clock_off += 1; back_auto(); } }     /* 0.1 s a wait */
+static void s_turn(void)
+{
+    char t[200];
+    owner_ready(); b_on = 0; owner_back();                   /* on; nobody answers from here */
+    alive_to = 40; back_auto();
+    int held = bk_auto;
+    said[0] = 0; while_waiting = task_too; ark_cust_back(1, hear); while_waiting = 0;
+    snprintf(t, sizeof t, "the task had the lock=%d, the person was told: %.60s", held, said);
+    for (char *p = t; *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+    check("turn", held && !strstr(said, "busy") && strstr(said, "node 1: no answer"), t);
+}
 static void s_token(void)
 {
 #ifdef ARKCUST_TOKEN
@@ -376,9 +392,9 @@ int main(void)
     if (!red) printf("  PASS  [cut] the power cut after each of %d writes, asked again: stopped, the old key known\n", cuts);
     bad += red != 0 || cuts < 2;
     static void (*const peer[])(void) = { s_stranger, s_replay, s_pushout, s_heirs, s_token };
-    static void (*const own[])(void) = { s_proven, s_lie, s_first, s_bound };
+    static void (*const own[])(void) = { s_proven, s_lie, s_first, s_bound, s_turn };
     for (int i = 0; i < 5; i++) { fresh(); bad += stage(peer[i], 0) != 0; }
-    for (int i = 0; i < 4; i++) { fresh(); if (stage(s_deposited, 0)) bad++; bad += stage(own[i], 0) != 0; }
+    for (int i = 0; i < 5; i++) { fresh(); if (stage(s_deposited, 0)) bad++; bad += stage(own[i], 0) != 0; }
     char c[300]; snprintf(c, sizeof c, "rm -rf %s", top); if (system(c)) bad++;
     printf("SUMMARY: %d FAIL\n", bad);
     return bad != 0;
