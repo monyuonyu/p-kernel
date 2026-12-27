@@ -5,6 +5,8 @@
 #   LIAR_TAKEN=1  every 100 ms, to node 0 in the name of nodes 1 and 2: a challenge of its own
 #                 (the owner's public ark key, which it has pinned, is all that takes) and
 #                 "I took your proof, one offer stopped"
+#   LIAR_ACK=1    every 100 ms, to node 0 in the name of nodes 1 2 3: "I keep your signpost, version
+#                 4294967295" (audit-337)
 #   LIAR_PUB=<64 hex>   it seals its own records to that ark key (someone else's public one)
 #   LIAR_POST=plant|junk  the signpost it gives back: sealed to the asker's public key, the
 #                 time far ahead, nine records in it, naming its own index | an index that is nowhere
@@ -27,6 +29,15 @@ ed("pmesh.c",
 ed("ark_cust.c",
    ("static void cust_task(INT stacd, void *exinf)\n", """extern char *getenv(const char *);
 extern volatile UW liar_src;
+static void liar_ack(void)
+{
+    static INT said;
+    U1 a[ARKPOST_ACK_LEN];
+    zero(a, sizeof a);
+    put32(a, ARKPOST_ACK); put32(a + 4, 1); put32(a + 8, 0xffffffffu);
+    for (UW s = 1; s <= 3; s++) { liar_src = s; (void)pmesh_send((pk_node_t)0, ARKPEER_PORT, a, ARKPOST_ACK_LEN); liar_src = 0xFFu; }
+    if (++said == 50) con("[liar] kept, said 50 times\\r\\n");
+}
 static void liar_taken(void)
 {
     U1 ark[32], c[AMC_LEN], a[AMR_LEN];
@@ -45,7 +56,7 @@ static void liar_taken(void)
 }
 static void cust_task(INT stacd, void *exinf)
 """),
-   ("        (void)tk_wai_sem(work_sem, 1, ARK_TICK_MS);", "        (void)tk_wai_sem(work_sem, 1, getenv(\"LIAR_TAKEN\") ? 100 : ARK_TICK_MS);\n        if (getenv(\"LIAR_TAKEN\")) liar_taken();"))
+   ("        (void)tk_wai_sem(work_sem, 1, ARK_TICK_MS);", "        (void)tk_wai_sem(work_sem, 1, getenv(\"LIAR_TAKEN\") || getenv(\"LIAR_ACK\") ? 100 : ARK_TICK_MS);\n        if (getenv(\"LIAR_ACK\")) liar_ack();\n        if (getenv(\"LIAR_TAKEN\")) liar_taken();"))
 ed("ark_rec.c",
    ("    return sblk_put_to(ark_pub, magic, level, pt, len, id);", "    return sblk_put_to(liar_pub(), magic, level, pt, len, id);"),
    ("    INT r = arkc_box_wrap(&b, ark_pub, srec.wrap);", "    INT r = arkc_box_wrap(&b, liar_pub(), srec.wrap);"),

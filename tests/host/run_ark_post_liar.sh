@@ -11,10 +11,13 @@
 #  T3  (no liar) A3 writes one record before `ark rec restore`: restore refuses, as before.
 #      The next device A4 with the 64 hex alone gets the three of A, not the one of A3
 #  T4  and A4's screen says the whole id of A3's index (the one record is not lost)
-# T2 and T3 T4 run in their own fleets side by side with T1.
+#  T5  (audit-337) D says all the time, in the names of all three, that they keep A's signpost,
+#      version 4294967295: A leaves it with them all the same, A2 with the 64 hex gets A's three
+#  T6  the control: the same kernel at D, saying nothing: the same
+# T2, T3 T4, T5 and T6 run in their own fleets side by side with T1.
 # Build with -DARK_CUST_TEST_CLOCK. Negatives (ARK_POST_LIAR_EXPECT_RED):
-# -DARK_POST_NC_NO_MAC, -DARK_POST_NC_BY_TIME (which lines: ci.yml).
-# Usage: tests/host/run_ark_post_liar.sh [plant|junk|early] (default: all three;
+# -DARK_POST_NC_NO_MAC, -DARK_POST_NC_BY_TIME, -DARK_POST_NC_ACK_BARE (which lines: ci.yml).
+# Usage: tests/host/run_ark_post_liar.sh [plant|junk|early|ack|ack0] (default: all five;
 # ARK_LIAR_CFLAGS: the flags of the build in boot/linux_x86_64, default -DARK_CUST_TEST_CLOCK)
 # Output: [ark-post-liar] ALL PASS (0) / RED (1); with ARK_POST_LIAR_EXPECT_RED: NC RED
 # as expected (0) / NC FAIL (1). ~1 min.
@@ -41,11 +44,13 @@ if [ "$HOW" = all ]; then
     ARK_POST_LIAR_PORT=$PORT "$0" plant > "$o/1" 2>&1 & p1=$!
     ARK_POST_LIAR_PORT=$((PORT + 1)) "$0" junk > "$o/2" 2>&1 & p2=$!
     ARK_POST_LIAR_PORT=$((PORT + 2)) "$0" early > "$o/3" 2>&1 & p3=$!
-    wait "$p1"; wait "$p2"; wait "$p3"
-    cat "$o/1" "$o/2" "$o/3"
-    n=$(cat "$o/1" "$o/2" "$o/3" | grep -acE '^\[ark-post-liar\] (PASS|FAIL) T[1-4]: ')
-    [ "$n" = 4 ] || { say "FAIL: $n of 4 lines came"; exit 1; }
-    reds=$(cat "$o/1" "$o/2" "$o/3" | sed -n 's/^\[ark-post-liar\] FAIL \(T[1-4]\): .*/\1/p' | tr '\n' ' ' | sed 's/ $//')
+    ARK_POST_LIAR_PORT=$((PORT + 3)) "$0" ack > "$o/4" 2>&1 & p4=$!
+    ARK_POST_LIAR_PORT=$((PORT + 4)) "$0" ack0 > "$o/5" 2>&1 & p5=$!
+    wait "$p1" "$p2" "$p3" "$p4" "$p5"
+    cat "$o"/[1-5]
+    n=$(cat "$o"/[1-5] | grep -acE '^\[ark-post-liar\] (PASS|FAIL) T[1-6]: ')
+    [ "$n" = 6 ] || { say "FAIL: $n of 6 lines came"; exit 1; }
+    reds=$(cat "$o"/[1-5] | sed -n 's/^\[ark-post-liar\] FAIL \(T[1-6]\): .*/\1/p' | tr '\n' ' ' | sed 's/ $//')
     if [ -n "${ARK_POST_LIAR_EXPECT_RED:-}" ]; then
         if [ "$reds" = "$ARK_POST_LIAR_EXPECT_RED" ]; then say "NC RED as expected ($reds)"; exit 0; fi
         say "NC FAIL: red on '$reds', want '$ARK_POST_LIAR_EXPECT_RED'"; exit 1
@@ -64,7 +69,7 @@ wait_more() { local n=0; while [ "$n" -lt "$(( $3 * 5 ))" ]; do [ "$(count "$1" 
 red() { say "FAIL $1: $2"; }
 ok()  { say "PASS $1: $2"; }
 export PKERNEL_RELAY_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN LIAR_POST LIAR_PUB LIAR_TAKEN
+unset PKERNEL_RELAY_HOST PKERNEL_RELAY_PORT PKERNEL_LAN LIAR_POST LIAR_PUB LIAR_TAKEN LIAR_ACK
 "$ROOT/relay/relay" -p "$PORT" > "$d/relay.log" 2>&1 & RP=$!
 sleep 1
 node() {  # <id> <tag> <binary> [VAR=value ...]
@@ -85,6 +90,8 @@ AP=$(clean "$d/la.log" | sed -n 's/.*self node 0 ark \([0-9a-f]\{64\}\).*/\1/p' 
 case $HOW in
     plant) node 4 d "$LBIN" LIAR_POST=plant LIAR_PUB="$AP" & ;;
     junk)  node 4 d "$LBIN" LIAR_POST=junk & ;;
+    ack)   node 4 d "$LBIN" LIAR_ACK=1 & ;;
+    ack0)  node 4 d "$LBIN" & ;;
     *)     node 4 d "$BIN" & ;;
 esac
 PD=$!; exec 6<>"$d/fd"
@@ -118,7 +125,13 @@ revive() {  # <tag> [a record written before the restore] -> G: what records 0..
     G=$(clean "$l" | grep -av '^ark rec new' | grep -aoE 'the (first|second|third) day|I NEVER WROTE THIS|written too early' | sort -u | tr '\n' '|')
     clean "$l" | grep -aE '^\[ark-(post|rec)\]' | sed "s/^/    $HOW $1: /" | cut -c1-190; }
 THREE='the first day|the second day|the third day|'
-if [ "$HOW" != early ]; then
+if [ "${HOW#ack}" != "$HOW" ]; then
+    T=T5; [ "$HOW" = ack0 ] && T=T6
+    revive a2
+    g=$(count "$d/ld.log" '\[liar\] kept, said'); k="B kept $(count "$d/lb.log" '\[ark-post\] kept node=0 '), D $(count "$d/ld.log" '\[ark-post\] kept node=0 ')"
+    if [ "$G" = "$THREE" ] && { [ "$HOW" = ack0 ] || [ "$g" = 1 ]; }; then ok $T "the three days are back ($HOW; $k)"
+    else red $T "said=$g $k got='$G'"; fi
+elif [ "$HOW" != early ]; then
     T=T1; [ "$HOW" = junk ] && T=T2
     revive a2
     g=$(count "$d/ld.log" '\[liar\] a signpost of its own given')
