@@ -1358,6 +1358,12 @@ jobs:
           grep -aF '[ark-back-unit] ALL PASS' ark_back.log
           timeout 120 tests/host/run_ark_back.sh nc | tee ark_back_nc.log
           grep -aF '[ark-back-unit] NC RED as expected' ark_back_nc.log
+          # K1, audit-337: "I keep your signpost" is proven, sent again until it is, one row a device
+          # (the real ark_post.c on the same bench); nc: five, each red on its check only. ~10 s.
+          timeout 120 tests/host/run_ark_post.sh | tee ark_post.log
+          grep -aF '[ark-post-unit] ALL PASS' ark_post.log
+          timeout 120 tests/host/run_ark_post.sh nc | tee ark_post_nc.log
+          grep -aF '[ark-post-unit] NC RED as expected' ark_post_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE, NAME_RAW red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
@@ -1507,7 +1513,8 @@ jobs:
           timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live.log
           grep -aF '[ark-post-live] ALL PASS' ark_post_live.log
           # audit-334: a peer's forged signposts (ark_liar.py, a scratch copy) are not followed, and a
-          # record written on a new device before the restore does not hide the older ones. ~1 min.
+          # record written on a new device before the restore does not hide the older ones; audit-337: nor
+          # does one liar that says "kept" for everyone keep the signposts from the peers. ~1 min.
           timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar.log
           grep -aF '[ark-post-liar] ALL PASS' ark_post_liar.log
           make -C boot/linux_x86_64 clean >/dev/null
@@ -2450,6 +2457,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" >/dev/null
           ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" ARK_POST_LIAR_EXPECT_RED="T3 T4" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_BY_TIME.log || true
           grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_BY_TIME.log
+          # audit-337: "I keep it" believed without a proof
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" ARK_POST_LIAR_EXPECT_RED="T5" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_ACK_BARE.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_ACK_BARE.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null

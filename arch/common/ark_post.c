@@ -257,7 +257,7 @@ static void got(UW src, const U1 *blob)
     sign_load(&c);
     UW at = 0;
     for (UW i = 0; i < c.n; i++) if (same(c.e[i].id, f.id, 32)) { con(i == 0 ? " (the best so far)\r\n" : " (heard before)\r\n"); return; }
-#ifndef ARK_POST_NC_ALL_VERS
+#if !defined ARK_POST_NC_ALL_VERS && !defined ARK_POST_NC_FIRST
     /* one row a device: peers that were off give back its older ones, and nine of those
      * pushed another device's only one out (audit-337) */
     for (UW i = 0; i < c.n; i++) if (same(c.e[i].dev, f.dev, 8)) {
