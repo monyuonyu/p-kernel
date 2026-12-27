@@ -90,7 +90,13 @@ extern void ark_rec_give_run(void);          /* 4e: the page asked for a deposit
 #define ARK_TICK_MS 60000
 #endif
 
-static void con(const char *s) { INT n = 0; while (s[n]) n++; sio_send_frame((const UB *)s, n); }
+/* a line goes out in one piece: another task's line came in the middle of an answer
+ * (2 of 218 in the kept logs), and who reads the console saw neither. The custody task only */
+static void con(const char *s)
+{
+    static U1 l[256]; static INT n;
+    for (; *s; s++) { l[n++] = (U1)*s; if (*s == '\n' || n == (INT)sizeof l) { sio_send_frame((const UB *)l, n); n = 0; } }
+}
 static void cpy(void *d, const void *s, UW n) { U1 *a = d; const U1 *b = s; while (n--) *a++ = *b++; }
 static void zero(void *p, UW n) { volatile U1 *q = p; while (n--) *q++ = 0; }
 static INT  memeq(const U1 *a, const U1 *b, UW n) { U1 d = 0; while (n--) d |= (U1)(*a++ ^ *b++); return d == 0; }
