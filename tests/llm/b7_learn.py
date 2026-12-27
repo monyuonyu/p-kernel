@@ -20,6 +20,7 @@ open b7_conv3.jsonl: `gate` says how many utterances of the bundle share a
 
   b7_learn.py prompt TAG                       the prompt for one tag
   b7_learn.py select IN.jsonl OUT.jsonl        q1 q3 q4 (b3_filter.py's, in UTF-8)
+  b7_learn.py separate IN.jsonl OUT.jsonl      drop conversations with a 24-byte run of the bundle (count only)
   b7_learn.py text IN.jsonl OUT.txt            the training bytes
   b7_learn.py n1 IN.jsonl OUT.jsonl SEED       negative N1: same-position swaps
   b7_learn.py n2 IN.txt OUT.txt SEED           negative N2: one bundle conversation mixed in
@@ -241,6 +242,26 @@ def mix_one(text, bundle, seed):
     return text[:at] + render(c) + text[at:]
 
 
+def separate(convs, bundle=None):
+    """B3's q5 for the bundle (12-28, the teacher alone wrote 1 such line in its
+    first 35 conversations): a conversation with a 24-byte run of a bundle
+    utterance is dropped. Returns (kept, number dropped); which is not said.
+    It only ever removes texts near the bundle (it makes the test harder)."""
+    keys = set()
+    for c in C.load(bundle or C.BUNDLE):
+        for e in c["turns"]:
+            for w in ("a", "b"):
+                keys |= C.run_keys(e[w].encode("utf-8"), C.RUN)
+    kept, n = [], 0
+    for c in convs:
+        if C.run_keys(render(c), C.RUN) & keys:
+            n += 1
+        else:
+            kept.append(c)
+    print("[b7-learn] separate: dropped %d of %d (a 24-byte run of the bundle)" % (n, len(convs)))
+    return kept, n
+
+
 def gate(paths, bundle=None):
     """Prints only counts. Returns 0 = no utterance of the bundle shares a
     24-byte run with the training texts, 1 = RED."""
@@ -289,6 +310,10 @@ def main(argv):
         kept, why = select(_load_jsonl(a[0]))
         _save_jsonl(a[1], kept)
         print("[b7-learn] select: kept %d, dropped %s" % (len(kept), json.dumps(why, sort_keys=True)))
+        return 0
+    if cmd == "separate" and len(a) == 2:
+        kept, n = separate(_load_jsonl(a[0]))
+        _save_jsonl(a[1], kept)
         return 0
     if cmd == "text" and len(a) == 2:
         with open(a[1], "wb") as f:

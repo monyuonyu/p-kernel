@@ -173,6 +173,28 @@ def t_gate_whole_line():
     return rc == 0 and "1 utterance(s) equal to a whole line" in out and short not in out, "rc=%r out=%r" % (rc, out)
 
 
+def t_separate():
+    # q5 of B3 for the bundle: a conversation with a 24-byte run of a bundle
+    # utterance is dropped; only the number is said; after it the gate is OK
+    fb = fake_bundle()
+    hit = conv("時計", "時計を落とした", fb[7]["turns"][0]["b"] + "かも", "少しだけ", "直るといいね", "あれはどう？", "時計は平気")
+    hit["turns"][0]["b"] = "どこの第07話"  # 17 bytes: under 24, not a hit by itself
+    hit2 = conv("時計", "時計を落とした", "壊れた？", fb[3]["turns"][0]["a"], "直るといいね", "あれはどう？", "時計は平気")
+    d = tempfile.mkdtemp()
+    bp = os.path.join(d, "bundle.jsonl")
+    with open(bp, "w", encoding="utf-8") as f:
+        for c in fb:
+            f.write(json.dumps(c, ensure_ascii=False) + "\n")
+    out = io.StringIO()
+    with redirect_stdout(out):
+        kept, n = L.separate([GOOD, hit, hit2], bundle=bp)
+    train = b"".join(L.render(c) for c in kept)
+    rc, gout = _gate(train, fb)
+    leaked = [u for c in fb for e in c["turns"] for u in (e["a"], e["b"]) if u in out.getvalue()]
+    return ([k["turns"] for k in kept] == [GOOD["turns"], hit["turns"]] and n == 1 and rc == 0 and not leaked,
+            "kept=%d n=%r rc=%r leaked=%r" % (len(kept), n, rc, leaked[:2]))
+
+
 # ---------------------------------------------------------------- T4 N1
 def many(n=40):
     rng = random.Random(7)
@@ -299,6 +321,7 @@ TESTS = [
     ("T3d N2 maker: exactly one conversation, whole", t_mix_one),
     ("T3e gate: 8-byte runs only counted", t_gate_8byte),
     ("T3f gate: whole-line copies of short utterances counted", t_gate_whole_line),
+    ("T3g separate: drops the conversations with a 24-byte run, says how many", t_separate),
     ("T4a N1: each position keeps its multiset", t_n1_positions),
     ("T4b N1: lines move, no conversation stays whole", t_n1_moves),
     ("T4c N1: same lines, newlines and size", t_n1_same_bytes),
