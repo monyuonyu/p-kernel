@@ -6,7 +6,7 @@ nodes die, and does a new device with ark.key alone read everything? Measured fr
 outside: the block files (<64 hex>, first bytes "AKS") in each node's PKERNEL_PFS_DIR.
 The scenes and the lines V1..V4 are fixed in
 docs/architecture/30-module/research/ark-keys-recovery.md, section 2.
---alone: the negative, five nodes with no relay (every line red).
+--alone: the negative, five nodes whose relay is not there (every line red).
 --fill <n>: only "does the new node get every block?", n fleets of f1 and n of r1 (the
 new, empty node has the dead one's number).
 RECOVERY_KEEP=<dir>: the consoles of a fleet whose copies did not come back.
@@ -35,8 +35,9 @@ class Node:
         os.makedirs(self.dir, exist_ok=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PKERNEL_")}
         env.update(PKERNEL_NODE_ID=str(num), PKERNEL_AUTONET="1", PKERNEL_PFS_DIR=self.dir, PKERNEL_RELAY_KEY=KEY)
-        if not ALONE:
-            env["PKERNEL_RELAY"] = "127.0.0.1:%d" % port
+        env["PKERNEL_RELAY"] = "127.0.0.1:%d" % port       # --alone: nobody listens there. Unset, the
+        if ALONE:                                          # nodes of one machine meet on the loopback
+            env["PKERNEL_RELAY_AUTOFALLBACK"] = "0"
         self.log, self.t0 = "", time.monotonic()
         self.p = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         threading.Thread(target=self._read, daemon=True).start()

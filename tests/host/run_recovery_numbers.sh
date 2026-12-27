@@ -5,7 +5,7 @@
 # docs/architecture/30-module/research/ark-keys-recovery.md section 2, before measuring).
 # Five nodes on one machine ([live]), the plain build of boot/linux_x86_64.
 # Usage: tests/host/run_recovery_numbers.sh [alone]
-#   alone: the negative, five nodes with no relay: V1 V2 V3 V4 red
+#   alone: the negative, five nodes whose relay is not there: V1 V2 V3 V4 red
 # Output: the numbers, one PASS / FAIL line for each line, and
 #   [recovery] AS RECORDED (0): red on exactly RECOVERY_EXPECT_RED (default: none)
 #   [recovery] CHANGED (1): red on something else, better or worse: look, then record it

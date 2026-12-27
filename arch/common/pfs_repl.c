@@ -375,9 +375,22 @@ static void publish_want(const U1 id[PFS_ID_LEN])
     stat_want_tx++;
 }
 
+#if defined(_TK_HOSTED_LIBC_) && !defined(PFSR_NC_SYNC_ONCE)
+#define PFSR_SYNC_AGAIN              /* hosted only: the bare-metal .text does not move */
+extern long time(long *);
+static INT sync_heard;               /* how many SYNCs went to somebody */
+#ifndef PFSR_SYNC_TIMES
+#define PFSR_SYNC_TIMES 2
+#endif
+#endif
 static void publish_sync(void)
 {
     if (drpc_my_node == 0xFF || h_sync_pub < 0) return;
+#ifdef PFSR_SYNC_AGAIN
+    /* the holders skip a seq they have had from this number: the one SYNC of a node put in
+     * under a dead node's number was seq 1 again, and nobody answered */
+    if (sync_seq == 0) sync_seq = (UW)time(0);
+#endif
 
     PFSR_SYNC_PKT s;
     pr_memset(&s, 0, (UW)sizeof(s));
@@ -392,6 +405,10 @@ static void publish_sync(void)
     }
 #else
     kdds_pub(h_sync_pub, &s, (W)sizeof(s));
+#endif
+#ifdef PFSR_SYNC_AGAIN
+    if (kdds_pub_fanout() == 0) return;
+    sync_heard++;
 #endif
 
     pr_puts("[pfs] boot sync request (region, fanout=");
@@ -1247,6 +1264,14 @@ void pfs_repl_task(INT stacd, void *exinf)
      * its region already holds; empty cluster: harmless no-op). */
     tk_dly_tsk(3000);
     publish_sync();
+#ifdef PFSR_SYNC_AGAIN
+    /* it asked once, 3 s after the start, often before SWIM had found anybody: the request
+     * went to no one and the new node stayed without a single older block (ROADMAP 1-10).
+     * Every 3 s until it has gone to somebody, and once more 20 s later: the blocks streamed
+     * back have no retry, and with several holders sending at once some are lost (3 of 24).
+     * -DPFSR_NC_SYNC_ONCE: once, as before; -DPFSR_SYNC_TIMES=1: no second one */
+    UW sync_ms = 0;
+#endif
 
     for (;;) {
         /* ANNOUNCE: someone in the region stored a new block */
@@ -1322,6 +1347,9 @@ void pfs_repl_task(INT stacd, void *exinf)
         }
 
         pending_tick(PFSR_POLL_MS);
+#ifdef PFSR_SYNC_AGAIN
+        if (sync_heard < PFSR_SYNC_TIMES && (sync_ms += PFSR_POLL_MS) >= (sync_heard ? 20000 : 3000)) { sync_ms = 0; publish_sync(); }
+#endif
         tk_dly_tsk(PFSR_POLL_MS);
     }
 }
