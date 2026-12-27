@@ -155,3 +155,5 @@ int arkh_poll(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint64_t now)
 #endif
     return ARKH_RELEASE;
 }
+
+int arkh_alive(arkh_custody_t *c) { (void)c; return 0; }

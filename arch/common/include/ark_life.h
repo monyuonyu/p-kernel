@@ -70,6 +70,15 @@ void arkl_keep_init(arkl_keep *k, uint32_t owner);
  * public taken, the versions fed to ark_heir at now), STALE, or an error and k
  * unchanged */
 int arkl_take(arkl_keep *k, const uint8_t rec[ARKL_REC_LEN], const uint8_t ed_pub[32], uint64_t now);
+/* K2 (ark_move.h): the owner proved it holds ark.key. alive: every waiting offer is
+ * dropped. move: that, and the numbers start over, for the owner now signs with
+ * another device's key, whose counters know nothing of the old device's: the next
+ * note must be newer than seq (the new device's counter, inside its proof), and any
+ * version in it is newer than none. The heirs and the block stay as they are (the
+ * handover goes on if the owner is gone again). Both: how many offers were dropped.
+ * The caller calls move only if the last note it holds is under another key. */
+int arkl_alive(arkl_keep *k);
+int arkl_move(arkl_keep *k, uint32_t seq);
 /* 1 if the AKSS block's header names the heir public key and epoch k took from
  * the owner's note (no note yet: 0) */
 int arkl_holds(const arkl_keep *k, const uint8_t blk[ARKD_BLK_LEN]);

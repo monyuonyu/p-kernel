@@ -106,3 +106,6 @@ int arkl_holds(const arkl_keep *k, const uint8_t blk[ARKD_BLK_LEN])
     if (memcmp(blk, "AKSS", 4) != 0 || blk[4] != 1) return 0;
     return get32(blk + 12) == k->epoch && memcmp(blk + 16, k->heir_pub, 32) == 0;
 }
+
+int arkl_alive(arkl_keep *k) { (void)k; return 0; }
+int arkl_move(arkl_keep *k, uint32_t seq) { (void)k; (void)seq; return 0; }
