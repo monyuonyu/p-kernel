@@ -27,7 +27,9 @@
 
 | tag | exact meaning | what it does NOT prove on its own |
 |---|---|---|
-| **`[live]`** | The claim is exercised by ≥2 **separate OS processes** (`./p-kernel`/`relay`/JNI) over a real transport, including — where the claim is about survival — an actual `kill -9` of a participant. The CI job name usually ends `-live`. | (n/a — this is the strong form) |
+| **`[live]`** | The claim is exercised by ≥2 **separate OS processes** (`./p-kernel`/`relay`/JNI) over a real transport, including — where the claim is about survival — an actual `kill -9` of a participant. The CI job name usually ends `-live`. | anything about separate devices: every `[live]` cert today runs its processes **inside one machine** (one kernel, one clock, one power cable, a loopback or container network) |
+| **`[physical]`** (L3) | The `[live]` form on ≥2 **physically separate devices**, over a real network between them. **No row or claim has it today (2026-12-27).** | that it lasts: one run, on the devices named |
+| **`[long]`** (L4) | The `[physical]` form kept running for **7 days or more**, with the faults that happened in that time and the recovery from them written down. **None today.** | other device mixes, other networks, longer times |
 | **`[in-proc]`** | The claim is exercised by the **real production code** driven inside **one process** (a `*-test` self-test / `[tag]` grep). It drives the genuine merge / backward / membership fold / fault path — **not a stub** — but the network, scheduler races, and process death are simulated or absent. | that the same code survives real process death, true cross-process timing, or a real partition. The `[live]` form is the stronger upgrade. |
 
 Rules:
@@ -40,6 +42,14 @@ Rules:
    so in the row (as G23 already does) so the gap to the strong form is visible.
 4. The same tags apply to cert claims in the architecture docs and the
    `living-mind.md` slices; this table is the canonical definition they link to.
+5. **A `[physical]` or `[long]` tag comes with four facts**: the date of the last
+   pass, the name of the test, the devices (and the network between them), and what
+   is unresolved. Without all four it is `[live]` at most. The lower tags may carry
+   the same four. More processes, containers or virtual machines on one computer are
+   never `[physical]`.
+6. The word 実機 in CI job names ("実機3ノード") means three real **processes** on one
+   machine: those jobs are `[live]`. (The names stay for now: the promotion of master
+   matches jobs by name.)
 
 ---
 
@@ -133,7 +143,7 @@ CI-enforced and shipped, therefore removed from the open table:
 - **`[in-proc]`** **G23** node ceiling > 32 — `DNODE_MAX` 32→64; `GL_MAXNODES`, `KDDS_TOPIC_MAX` (5×), `KDDS_HANDLE_MAX` (10×) now derive from `DNODE_MAX` (one source of truth). Per-node static tables + pmesh BEACON scale automatically; single-char node-topic encoders stay unique to id≈79. `[g23-ceiling]` exercises a 40-model `gl_merge` AND a 40-entry live `dnode_table` membership fold (no 32-cap). CI `[g23-ceiling] PASS` `ci.yml`. **Closed wave-19.** FOLLOW-UP: past id 254 needs a 16-bit `node_id` (wire-protocol change; do NOT bump `DNODE_MAX` alone). Test form: in-process (a >32 live mesh of 33–40 `./p-kernel`+`relay` is the stronger form but too heavy for CI here; the in-process test drives the REAL merge+membership code, not a stub).
 - **`[in-proc]`** **G33** reflex threat level is driven by the observed danger quantity, not a wall-clock timer — `reflex_threat_level()` returns `reflex_threat_for(danger_active, …)`: a SAFE (class-0) observation clears the latch promptly (no clock advance), while HOLD=5000 is demoted to SHIELD hysteresis and `REFLEX_THREAT_CAP_MS=30000` is a stuck-latch backstop only. `[g33-controlled]`: danger persisting past HOLD keeps level=40 (the old timer would read 0); SAFE drops it to 0; cap clears a silent latch. Audit confirmed case (C) drives the production formula, no coupler (G38/protect) regressed. CI `[g33-controlled] PASS`. **Closed wave-20.**
 - **`[in-proc]`** **G13** cross-region inference is arrival-driven, not window-gated — the coordinator finalizes the instant every expected live region member has contributed (shared predicate `quorum_core(exp,got,alive)`, used by both the live `cagg_step` and the test); the fixed window (`DKVA_RSUM_WIN_MS`, comment-only; iter cap `DKVA_RSUM_WIN_ITERS`) is a straggler-only safety backstop. Audit found the old fixed-200ms block was ALREADY removed by a prior wave (the ledger refs were stale); the genuine residual was a missing distinguishing test. `[g13-arrival]`: N=8 aggregations finalize in 1 step vs 160 for a fixed window; cap fires only for a never-arriving member. CI `[g13-arrival] PASS`. **Closed wave-20.**
-- **`[live]`** **G24** durable memory / ARK FS (content-addressed, versioned, crash-safe, power-cut survival on real HW; the power-cut survival is real-hardware, the fuzzer is in-proc) — `23_durable`, `ark-crash-fuzzer` `ci.yml:358`, `arkfs-audit.md`. (Honesty note: the in-tree power-loss model truncates a prefix; the cert is "the commit self-check detects reorder", not "proven safe under arbitrary reorder" — see HONEST-REORDER in the review doc.)
+- **`[live]`** **G24** durable memory / ARK FS (content-addressed, versioned, crash-safe; the kill and restart is a real process, the reboot is QEMU's (a clean one), a power cut during a write is the fuzzer's only, **not** a real board: corrected 2026-12-27, this row said "real HW") — `23_durable`, `ark-crash-fuzzer` `ci.yml:358`, `arkfs-audit.md`. (Honesty note: the in-tree power-loss model truncates a prefix; the cert is "the commit self-check detects reorder", not "proven safe under arbitrary reorder" — see HONEST-REORDER in the review doc.)
 - **`[live]`** **G27 / G32** live-path CI gates (self-test green is not promoted; live N≥3 + kill is the gate) — **this row is the institution that DEFINES the `[live]` tier**; the `-live` CI jobs above are it.
 - **`[in-proc]`** **G29** + the earlier gaps **G1–G19, G21, G25, G26, G30, G31, G36, G37** — closed across waves 1–16; full provenance in `archive/philosophy-gap-audit-{,-2..-8}.md`.
 - **`[in-proc]`** **R3** the thinking is no longer a toy — the SAME dtr kernels (anti-fork: shared `dt_linear`/`dt_softmax`/width-parameterized LayerNorm) learn an in-context associative-recall task whose label is resampled every episode. Independently audited on a clean rebuild (gradcheck re-run at stride 1/eps 5e-4: 21516/21516 params agree, zero kink-exclusions): learned **100%** held-out vs handif 35.2% (= chance + bounded value-copy edge) vs frozen 24.7% → margin **+64.8 pts**. CI `[r3-incontext-gradcheck/frozen/handif/learned]`, 28/28 self-tests, all 4 builds. **Closed wave-19** (capacity certificate for the substrate; NOT a live-sensor swap — the conversational mind builds on top). Doc `r3-nontrivial-thought.md`.
