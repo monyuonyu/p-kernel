@@ -14,6 +14,8 @@
  *
  * -DB7W_NC_SHIFT: L reads the logits of the byte itself, not of the one
  * before it (the off-by-one the self-test W3 must turn red).
+ * -DB7W_NC_NOLOAD: the blob is read but never given to st_load (the self-test
+ * W6 must turn red).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,7 +143,11 @@ static int load(const char *path)
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
     void *b = n > 0 ? malloc((size_t)n) : 0;
+#ifdef B7W_NC_NOLOAD
+    int ok = b && fread(b, 1, (size_t)n, f) == (size_t)n;
+#else
     int ok = b && fread(b, 1, (size_t)n, f) == (size_t)n && st_load(&g_m, b, (size_t)n) == 0;
+#endif
     fclose(f);
     free(b);
     return ok ? 0 : -1;

@@ -5,11 +5,12 @@ b7_student.c over a pipe. No learning, and nothing here measures the real
 bundle: that waits for the audit (research/conversation-continues.md §3 5).
 
   Proc(argv)                 any server that speaks the protocol of b7_student.c
-  build(out_dir, nc=False)   compiles b7_student.c (nc: -DB7W_NC_SHIFT)
+  build(out_dir, nc=None)    compiles b7_student.c (nc-shift: -DB7W_NC_SHIFT,
+                             nc-load: -DB7W_NC_NOLOAD)
   Student(tier, seed, blob=None, exe=None)   a Proc on the built server
 
-  b7_student.py selftest [nc-shift]   exit 0 = ALL PASS (nc-shift: only W3 red; W2 still
-                                    holds, as row t depends only on bytes 0..t)
+  b7_student.py selftest [nc-shift|nc-load]   exit 0 = ALL PASS (nc-shift: only W3
+      red; W2 still holds, as row t depends only on bytes 0..t. nc-load: only W6 red)
 
 The self-test only uses a fake server and made-up short conversations:
   W1 the wrapper round-trips bytes (newline, 0x00, UTF-8) through a fake
@@ -19,8 +20,9 @@ The self-test only uses a fake server and made-up short conversations:
   W4 gen: the same seed gives the same bytes, 5 seeds give 2 or more
      different ones, never more than maxb
   W5 the window: a context and continuation over 256 bytes is an error, not cut
-  W6 a saved blob loads back: the same logp as the server that saved it, and
-     not the same as a server of another seed
+  W6 a saved blob loads back: loaded over a server of seed 2, it scores the
+     same logp as the seed-1 server that saved it, and a fresh seed-2 server
+     does not
   W7 b7_conv's M1 and M3 run on 3 made-up conversations with a fresh S, the
      same numbers twice, M1 within 0..100
 """
@@ -77,9 +79,13 @@ class Proc:
         self.p.wait()
 
 
-def build(out_dir, nc=False):
-    exe = os.path.join(out_dir, "b7_student_nc" if nc else "b7_student")
-    cmd = [os.environ.get("CC", "cc")] + CFLAGS + (["-DB7W_NC_SHIFT"] if nc else []) + \
+NC_FLAGS = {"nc-shift": "-DB7W_NC_SHIFT", "nc-load": "-DB7W_NC_NOLOAD"}
+NC_REDS = {"nc-shift": ["W3"], "nc-load": ["W6"]}
+
+
+def build(out_dir, nc=None):
+    exe = os.path.join(out_dir, "b7_student_" + nc if nc else "b7_student")
+    cmd = [os.environ.get("CC", "cc")] + CFLAGS + ([NC_FLAGS[nc]] if nc else []) + \
         [SRC, STUDENT_C, "-lm", "-o", exe]
     subprocess.check_call(cmd)
     return exe
@@ -145,7 +151,7 @@ def selftest(mode):
         say("W1", v1 == -(len(weird) * 1000 + 2) and g1 == (weird[::-1] + b"\n")[:5] and raised,
             "fake server: logp %s, gen %r, an error raises %s" % (v1, g1, raised))
 
-        exe = build(d, nc=(mode == "nc-shift"))
+        exe = build(d, nc=(mode if mode in NC_FLAGS else None))
         s = Student("S", 1, exe=exe)
         c = "A:暑いね\nB:".encode("utf-8")
         a, b = "そう".encode("utf-8"), "だね\n".encode("utf-8")
@@ -173,7 +179,9 @@ def selftest(mode):
 
         blob = os.path.join(d, "s1.blob")
         nb = s.save(blob)
-        s2 = Student("S", 1, blob=blob, exe=exe)
+        # loaded over a server of ANOTHER seed: with the saver's seed an
+        # untrained model scores the same even when nothing is loaded
+        s2 = Student("S", 2, blob=blob, exe=exe)
         s3 = Student("S", 2, exe=exe)
         x1, x2, x3 = s.logp(c, a + b), s2.logp(c, a + b), s3.logp(c, a + b)
         s2.close()
@@ -192,9 +200,9 @@ def selftest(mode):
                 n1[0], n1[1][0], n1[1][1], n1 == n2, len(shape)))
 
     reds = [t for t, ok in sorted(res.items()) if not ok]
-    if mode == "nc-shift":
-        if reds == ["W3"]:
-            print("[b7-student] NC RED as expected: W3")
+    if mode in NC_REDS:
+        if reds == NC_REDS[mode]:
+            print("[b7-student] NC RED as expected: %s" % " ".join(reds))
             return 0
         print("[b7-student] NC wrong reds: %s" % reds)
         return 1
