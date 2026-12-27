@@ -1511,6 +1511,10 @@ jobs:
           # the same burst with no gap at all: paced announces, every WANT of a tick read
           PFS_BURST_GAP=0 timeout 300 tests/host/run_pfs_burst.sh | tee pfs_burst0.log
           grep -aF '[pfs-burst] PASS' pfs_burst0.log
+          # ROADMAP 1-10: a new, empty node gets every sealed block of a person's records, also when
+          # it sees nobody at first (l1) and when it has a dead node's number (r1). ~1.5 min.
+          timeout 600 tests/host/run_recovery_numbers.sh fill | tee recovery_fill.log
+          grep -aF '[recovery-fill] ALL PASS' recovery_fill.log
 
       # gap-ledger SELF-REF-REGION-SHARED: relay + 2 nodes; after node A consents,
       # node B (never consented) still refuses /teach and does not show A's profile
@@ -2398,6 +2402,11 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFSR_NC_ANN_LATEST >/dev/null
           PFS_BURST_GAP=0 PFS_BURST_EXPECT_RED=1 timeout 300 tests/host/run_pfs_burst.sh | tee pfs_burst_nc4.log || true
           grep -aF '[pfs-burst] NC RED as expected' pfs_burst_nc4.log
+          # ROADMAP 1-10: a starting node asks for the older blocks once, 3 s after its start. ~5 min
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFSR_NC_SYNC_ONCE >/dev/null
+          RECOVERY_FILL_EXPECT_RED="l1" timeout 900 tests/host/run_recovery_numbers.sh fill | tee recovery_fill_nc.log || true
+          grep -aF '[recovery-fill] NC RED as expected' recovery_fill_nc.log
           # test-holes H22: each ark stop alone, next to an old-style node (-DARK_REC_SHARED)
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null

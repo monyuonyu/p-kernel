@@ -377,7 +377,6 @@ static void publish_want(const U1 id[PFS_ID_LEN])
 
 #if defined(_TK_HOSTED_LIBC_) && !defined(PFSR_NC_SYNC_ONCE)
 #define PFSR_SYNC_AGAIN              /* hosted only: the bare-metal .text does not move */
-extern long time(long *);
 static INT sync_heard;               /* how many SYNCs went to somebody */
 #ifndef PFSR_SYNC_TIMES
 #define PFSR_SYNC_TIMES 2
@@ -386,11 +385,6 @@ static INT sync_heard;               /* how many SYNCs went to somebody */
 static void publish_sync(void)
 {
     if (drpc_my_node == 0xFF || h_sync_pub < 0) return;
-#ifdef PFSR_SYNC_AGAIN
-    /* the holders skip a seq they have had from this number: the one SYNC of a node put in
-     * under a dead node's number was seq 1 again, and nobody answered */
-    if (sync_seq == 0) sync_seq = (UW)time(0);
-#endif
 
     PFSR_SYNC_PKT s;
     pr_memset(&s, 0, (UW)sizeof(s));

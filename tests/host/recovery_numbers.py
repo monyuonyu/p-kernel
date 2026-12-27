@@ -7,8 +7,11 @@ outside: the block files (<64 hex>, first bytes "AKS") in each node's PKERNEL_PF
 The scenes and the lines V1..V4 are fixed in
 docs/architecture/30-module/research/ark-keys-recovery.md, section 2.
 --alone: the negative, five nodes whose relay is not there (every line red).
---fill <n>: only "does the new node get every block?", n fleets of f1 and n of r1 (the
-new, empty node has the dead one's number).
+--fill <n>: only "does the new, empty node get every block?", n fleets of each of
+  l1  the relay stands still for the first 12 s of the new node: it sees nobody yet
+  r1  the new node has the dead one's number, and that one had been heard asking before
+In f1 it hangs on luck whether the new node sees somebody after 3 s: a kernel that asks once
+came through on a quiet machine and never (0 of 4) on a busy one. l1 is red on it every time.
 RECOVERY_KEEP=<dir>: the consoles of a fleet whose copies did not come back.
 """
 import os
@@ -121,24 +124,29 @@ def restore(d, port, key, sid, name):
     return n, None
 
 
-def fleet(d, port):
+def fleet(d, port, last=None):
     rp = None
     if not ALONE:
         rp = subprocess.Popen([RELAY, "-p", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               env=dict(os.environ, PKERNEL_RELAY_KEY=KEY))
         time.sleep(1)
-    ns = [Node(d, i + 1, "n%d" % i, port) for i in range(5)]
+    ns = [None if i == last else Node(d, i + 1, "n%d" % i, port) for i in range(5)]
     for n in ns:
-        n.wait(r"P2 version DAG ready", 90)
+        if n:
+            n.wait(r"P2 version DAG ready", 90)
+    if last is not None:                               # the others are there when it asks
+        time.sleep(8)
+        ns[last] = Node(d, last + 1, "n%d" % last, port)
+        ns[last].wait(r"P2 version DAG ready", 90)
     time.sleep(8)
     return rp, ns
 
 
-def scene(name, dead, port, out, same_number=False):
+def scene(name, dead, port, out, same_number=False, late=False):
     d = tempfile.mkdtemp(prefix="recnum.")
     rp, ns, extra = None, [], []
     try:
-        rp, ns = fleet(d, port)
+        rp, ns = fleet(d, port, dead[0] if same_number else None)
         a = ns[0]
         for i in range(RECORDS):
             write(a, "record %d of the scene %s" % (i, name))
@@ -152,7 +160,12 @@ def scene(name, dead, port, out, same_number=False):
             ns[i].kill()
         t0 = time.monotonic()
         after = copies(ids, ns)
+        if late and rp:
+            rp.send_signal(signal.SIGSTOP)
         extra = [Node(d, dead[k] + 1 if same_number else 6 + k, "x%d" % k, port) for k in range(len(dead))]
+        if late and rp:
+            time.sleep(12)
+            rp.send_signal(signal.SIGCONT)
         back = None
         while time.monotonic() - t0 < 120:
             if copies(ids, ns + extra)[0] >= before[0] > 1:
@@ -219,7 +232,7 @@ def rpo(gap, port, out):
 
 def many(k):
     out = {}
-    ts = [threading.Thread(target=scene, args=("f1.%d" % i, [0], PORT0 + i, out)) for i in range(k)]
+    ts = [threading.Thread(target=scene, args=("l1.%d" % i, [1], PORT0 + i, out, False, True)) for i in range(k)]
     ts += [threading.Thread(target=scene, args=("r1.%d" % i, [1], PORT0 + k + i, out, True)) for i in range(k)]
     for t in ts:
         t.start()
