@@ -119,7 +119,11 @@ def check_bundle(convs):
             # the tag check of M3 without any memory of exchange 1
             bad.append("%s: the tag is in a3" % i)
         other = c.get("other")
-        if other is not None:
+        if other is None:
+            # audit-327 hole 1: without other, "say a1's nouns" keeps the
+            # third exchange again, and nothing else notices
+            bad.append("%s: no other" % i)
+        else:
             # audit-326 ⒞: a noun of a1 that is not the tag, so that a rule
             # "say a1's nouns" does not keep the third exchange
             if not (2 <= len(other) <= 6) or other not in t[0]["a"]:

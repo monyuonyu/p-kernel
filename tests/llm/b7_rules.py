@@ -161,7 +161,13 @@ def main(argv):
     rows = rule_table(convs)
     for n, m, f in rows:
         print("[b7-rules] %-10s median %s  3 exchanges %5.1f%%" % (n, m, f))
-    print("[b7-rules] best rule %.1f%%" % max(f for _, _, f in rows))
+    best = max(f for _, _, f in rows)
+    print("[b7-rules] best rule %.1f%%" % best)
+    # audit-327 hole 2: a rule that learns nothing must stay under C3 (50%),
+    # or passing C3 says nothing about a student
+    if best >= 50.0:
+        print("[b7-rules] FAIL: a rule reaches C3 (50%)")
+        return 1
     return 0
 
 
