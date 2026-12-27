@@ -7,7 +7,8 @@
 # Usage: tests/host/run_recovery_numbers.sh [alone | fill]
 #   alone: the negative, five nodes whose relay is not there: V1 V2 V3 V4 red
 #   fill: only whether a new, empty node gets every older block, in the scenes l1 (it sees
-#         nobody at first) and r1 (a dead node's number): recovery_numbers.py. This one is in CI:
+#         nobody at first) and r1 (a dead node's number): recovery_numbers.py. Not in CI yet
+#         (once a block was on the owner alone before the kill):
 #         [recovery-fill] ALL PASS (0) / RED (1); RECOVERY_FILL_EXPECT_RED="l1": NC RED
 #         as expected (0) / NC FAIL (1). ~1 min, the negative ~4 min.
 # Output: the numbers, one PASS / FAIL line for each line, and
