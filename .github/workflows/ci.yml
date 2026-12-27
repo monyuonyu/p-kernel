@@ -2390,23 +2390,23 @@ jobs:
           # new number is not tied to the old one / told once only. 1 to 3 min each
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_ALIVE_KEEPS" >/dev/null
-          ARK_MOVE_EXPECT_RED="@AK@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
+          ARK_MOVE_EXPECT_RED="M1 M7 M5 M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKH_NC_ALIVE_KEEPS.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKL_NC_MOVE_NUMS" >/dev/null
-          ARK_MOVE_EXPECT_RED="@MN@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKL_NC_MOVE_NUMS.log || true
+          ARK_MOVE_EXPECT_RED="M3 M4" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKL_NC_MOVE_NUMS.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKL_NC_MOVE_NUMS.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_WAS" >/dev/null
-          ARK_MOVE_EXPECT_RED="@NW@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_WAS.log || true
+          ARK_MOVE_EXPECT_RED="M2" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_WAS.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_WAS.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_LINK" >/dev/null
-          ARK_MOVE_EXPECT_RED="@NL@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
+          ARK_MOVE_EXPECT_RED="M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_LINK.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_ONCE" >/dev/null
-          ARK_MOVE_EXPECT_RED="@ON@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
+          ARK_MOVE_EXPECT_RED="M8 M3" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_BACK_NC_ONCE.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
