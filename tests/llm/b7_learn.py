@@ -250,9 +250,19 @@ def gate(paths, bundle=None):
             texts.append(f.read())
         print("[b7-learn] gate: training text %s %d bytes sha256 %s" % (
             os.path.basename(p), len(texts[-1]), hashlib.sha256(texts[-1]).hexdigest()[:16]))
-    red, n_small = C.overlap(C.load(bundle or C.BUNDLE), texts)
-    print("[b7-learn] gate %s: %d utterance(s) of the bundle with a %d-byte run, %d with an %d-byte run (counted only)" % (
-        "OK" if not red else "RED", len(red), C.RUN, n_small, C.SMALL_RUN))
+    convs = C.load(bundle or C.BUNDLE)
+    red, n_small = C.overlap(convs, texts)
+    # an utterance under 24 bytes can never be red (12-28: 243 of the bundle's
+    # 720); one equal to a whole training line is counted (counted only)
+    lines = set()
+    for t in texts:
+        for ln in t.split(b"\n"):
+            if ln[:2] in (b"A:", b"B:"):
+                lines.add(ln[2:])
+    n_line = sum(1 for c in convs for e in c["turns"] for w in ("a", "b") if e[w].encode("utf-8") in lines)
+    print("[b7-learn] gate %s: %d utterance(s) of the bundle with a %d-byte run, %d with an %d-byte run, "
+          "%d utterance(s) equal to a whole line (counted only)" % (
+              "OK" if not red else "RED", len(red), C.RUN, n_small, C.SMALL_RUN, n_line))
     return 0 if not red else 1
 
 

@@ -163,6 +163,16 @@ def t_gate_8byte():
     return rc == 0 and "8-byte" in out, "rc=%r out=%r" % (rc, out)
 
 
+def t_gate_whole_line():
+    # a short utterance (< 24 bytes) cannot make the gate red; a training line
+    # equal to it is counted (and said as a number only)
+    fb = fake_bundle()
+    short = fb[4]["turns"][1]["b"]  # "近いね第04": 14 bytes
+    train = ("A:駅前の話\nB:%s\n" % short).encode("utf-8")
+    rc, out = _gate(train, fb)
+    return rc == 0 and "1 utterance(s) equal to a whole line" in out and short not in out, "rc=%r out=%r" % (rc, out)
+
+
 # ---------------------------------------------------------------- T4 N1
 def many(n=40):
     rng = random.Random(7)
@@ -288,6 +298,7 @@ TESTS = [
     ("T3c gate: says how many, not which", t_gate_quiet),
     ("T3d N2 maker: exactly one conversation, whole", t_mix_one),
     ("T3e gate: 8-byte runs only counted", t_gate_8byte),
+    ("T3f gate: whole-line copies of short utterances counted", t_gate_whole_line),
     ("T4a N1: each position keeps its multiset", t_n1_positions),
     ("T4b N1: lines move, no conversation stays whole", t_n1_moves),
     ("T4c N1: same lines, newlines and size", t_n1_same_bytes),

@@ -29,7 +29,7 @@ import b7_learn as L  # noqa: E402
 MODEL_ID = "llm-jp/llm-jp-3-150m-instruct3"
 TEMPERATURE = 0.8
 TOP_P = 0.95
-MAX_NEW = 96
+MAX_NEW = 64
 
 
 def sha_files(d):
@@ -58,12 +58,14 @@ def load(model_dir, threads):
     return torch, tok, model
 
 
-def sample(torch, tok, model, prompts, seed):
+def sample(torch, tok, model, prompts, seed, max_new=None):
+    """A sample stops at the first blank line (the end of one conversation or list)."""
     torch.manual_seed(seed)
     enc = tok(prompts, return_tensors="pt", padding=True)
     with torch.no_grad():
         out = model.generate(**enc, do_sample=True, temperature=TEMPERATURE, top_p=TOP_P,
-                             max_new_tokens=MAX_NEW, pad_token_id=tok.pad_token_id)
+                             max_new_tokens=max_new or MAX_NEW, pad_token_id=tok.pad_token_id,
+                             stop_strings=["\n\n"], tokenizer=tok)
     n = enc["input_ids"].shape[1]
     return [tok.decode(o[n:], skip_special_tokens=True) for o in out]
 
@@ -101,7 +103,9 @@ def cmd_nouns(args):
     t0 = time.time()
     seen, order, tries = set(), [], 0
     while len(order) < args.count and tries < args.count * 4:
-        outs = sample(torch, tok, model, [NOUN_PROMPT] * args.batch, args.seed * 1000 + tries)
+        if args.seconds and time.time() - t0 > args.seconds:
+            break
+        outs = sample(torch, tok, model, [NOUN_PROMPT] * args.batch, args.seed * 1000 + tries, max_new=48)
         tries += 1
         for o in outs:
             for ln in ("- " + o).split("\n"):
