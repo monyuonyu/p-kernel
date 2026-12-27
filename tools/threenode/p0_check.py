@@ -17,7 +17,8 @@ The lines (fixed before the first run on real machines, docs/three-machines.md):
       three must be one region. Changed before any run on real machines.
   V2  before the teaching, neither pupil answers the word from a fact it holds
   V3  each pupil's last answer is the taught word, share >= 75 %, learned (RETAINED), taught by the teacher
-  --alone: V0, V2, and N: no pupil holds the fact at the end. A pupil that merely guesses the word is
+  --alone: V0, V2, and N: at least two logs hold a `nodes` table, no table shows another node ALIVE or
+      SUSPECT, and no pupil holds the fact at the end. A pupil that merely guesses the word is
       printed but not red: the answer of a mind that holds nothing is a prior (1 of 64 words).
 Exit 0 = ALL PASS, 1 = RED, 2 = usage."""
 import re, sys
@@ -80,13 +81,24 @@ def judge(logs, teacher, key, val, alone):
                 print("[three-p0] V1 note: node %d has no `nodes` table (no shell there)" % i)
                 continue
             seen += 1
-            m = re.search(r"\[mind\] teach \"|remote teach arrived", logs[i])
+            # the teaching: typed, or arrived; that line lost, the first answer from the fact itself
+            m = re.search(r"\[mind\] teach \"|remote teach arrived", logs[i]) or re.search(r"\[mind\]\s+fact seq=", logs[i])
             pre = tables(logs[i][:m.start()]) if m else tb
-            for when, tab, lim in ("before the teaching", pre, RTT_MAX), ("at the end", tb, None):
+            post = tables(logs[i][m.start():]) if m else []      # none typed after it: the end was not looked at
+            for when, tab, lim in ("before the teaching", pre, RTT_MAX), ("at the end", post, None):
                 o = {j: (tab[-1] if tab else {}).get(j - 1, ("absent", None)) for j in logs if j != i}
                 say(all(s == "ALIVE" and (lim is None or r is not None and r <= lim) for s, r in o.values()), "V1",
                     "node %d %s sees %s" % (i, when, ", ".join("%d %s rtt %s ms" % (j, s, r) for j, (s, r) in sorted(o.items()))))
         say(seen >= 2, "V1", "%d log(s) with a `nodes` table, 2 needed" % seen)
+    else:
+        seen = 0
+        for i in sorted(logs):
+            tb = tables(logs[i])
+            if tb:
+                seen += 1
+                up = sorted({j + 1 for x in tb for j, (s, _) in x.items() if s in ("ALIVE", "SUSPECT")})
+                say(not up, "N", "node %d saw %s" % (i, "%s: these were joined" % up if up else "nobody"))
+        say(seen >= 2, "N", "%d log(s) with a `nodes` table, 2 needed" % seen)
     if not re.search(r'\[mind\] teach "%s"' % re.escape(key), logs[teacher]):
         say(False, "V3", "the teacher's log has no teaching of \"%s\"" % key)
     for i in pupils:
@@ -111,20 +123,20 @@ def judge(logs, teacher, key, val, alone):
 
 
 def selftest():
-    def node(me, rows, body, end=None):
+    def node(me, rows, body, end=None):          # rows None: no shell, no table; []: a table with nobody else
         t = "[BOOT] Starting T-Kernel (uT-Kernel 3.0 core)...\r\n"
-        for k, rows in enumerate((rows, end or rows) if rows else ()):
+        for k, rows in enumerate((rows, end or rows) if rows is not None else ()):
             t += body if k else ""
             t += "[cluster]  ID  State    IP              (SWIM + DRPC)\r\n            %d  SELF     10.1.0.%d\r\n" % (me - 1, me)
             t += "".join("            %d  %s  10.1.0.%d  rtt=%dms\r\n" % (j - 1, s, j, r) for j, s, r in rows) + "p-kernel> "
-        return t if rows else t + body
+        return t if rows is not None else t + body
     prior = '[mind] ask "sun" -> "red"  (k=2 pred=9 share=20.0%  masked, N=40 held-out)\r\n[mind]   key not in the live queue\r\n'
     good = prior + '[mind] remote teach arrived: "sun"\r\n[mind] ask "sun" -> "yellow"  (k=2 pred=3 share=100.0%  masked, N=40 held-out)\r\n' \
         "[mind]   fact seq=1 state=RETAINED yhat=3 rounds=4/4\r\n[mind]   taught by node 0 (anonymous)\r\n"
     teach = '[mind] teach "sun" -> "yellow"\r\n'
     A = lambda j, s="ALIVE  ", r=4: (j, s, r)
-    base = lambda: {1: node(1, [A(2), A(3)], teach), 2: node(2, [A(1), A(3)], good), 3: node(3, [], good)}
-    lone = lambda: {1: node(1, [], teach), 2: node(2, [], prior * 2), 3: node(3, [], prior * 2)}
+    base = lambda: {1: node(1, [A(2), A(3)], teach), 2: node(2, [A(1), A(3)], good), 3: node(3, None, good)}
+    lone = lambda: {1: node(1, [], teach), 2: node(2, [], prior * 2), 3: node(3, None, prior * 2)}
     def ch(d, i, a, b):
         assert a in d[i], a
         d[i] = d[i].replace(a, b)
@@ -132,7 +144,7 @@ def selftest():
     cases = [
         ("three joined", base(), 0, 0), ("a peer DEAD", ch(base(), 1, "ALIVE  ", "DEAD   "), 0, 1),
         ("a peer absent", {**base(), 2: node(2, [A(1)], good)}, 0, 1), ("rtt 51", ch(base(), 2, "rtt=4ms", "rtt=51ms"), 0, 1),
-        ("rtt 50", ch(base(), 2, "rtt=4ms", "rtt=50ms"), 0, 0), ("one table only", {**base(), 2: node(2, [], good)}, 0, 1),
+        ("rtt 50", ch(base(), 2, "rtt=4ms", "rtt=50ms"), 0, 0), ("one table only", {**base(), 2: node(2, None, good)}, 0, 1),
         ("another word", ch(base(), 3, '"yellow"', '"green"'), 0, 1), ("share 74.9", ch(base(), 3, "share=100.0", "share=74.9"), 0, 1),
         ("PENDING", ch(base(), 3, "RETAINED", "PENDING"), 0, 1), ("taught by the other pupil", ch(base(), 3, "taught by node 0", "taught by node 1"), 0, 1),
         ("never asked before", ch(base(), 3, prior, ""), 0, 1), ("held before", ch(base(), 3, "[mind]   key not in the live queue", "[mind]   fact seq=9 state=RETAINED"), 0, 1),
@@ -144,8 +156,15 @@ def selftest():
         ("late before the teaching", {**base(), 1: node(1, [A(2, r=111), A(3)], teach, [A(2), A(3)])}, 0, 1),
         ("DEAD at the end only", {**base(), 1: node(1, [A(2), A(3)], teach, [A(2, "DEAD   "), A(3)])}, 0, 1),
         ("no table before the teaching", {**base(), 1: teach + base()[1].replace(teach, "")}, 0, 1),
-        ("alone", lone(), 1, 0), ("alone, but joined", base(), 1, 1), ("alone, asked once", {**lone(), 3: node(3, [], prior)}, 1, 1),
+        ("alone", lone(), 1, 0), ("alone, but joined", base(), 1, 1), ("alone, asked once", {**lone(), 3: node(3, None, prior)}, 1, 1),
         ("lone logs as joined", lone(), 0, 1),
+        # audit-338: three runs that were not looked at, once called ALL PASS
+        ("no table after the teaching", {**base(), 1: base()[1].split(teach)[0] + teach}, 0, 1),
+        ("alone, but they saw each other and the teaching was lost",
+         {1: node(1, [A(2), A(3)], teach), 2: node(2, [A(1), A(3)], prior * 2), 3: node(3, None, prior * 2)}, 1, 1),
+        ("alone, nobody typed `nodes`", {1: node(1, None, teach), 2: node(2, None, prior * 2), 3: node(3, None, prior * 2)}, 1, 1),
+        ("alone, one table only", {**lone(), 2: node(2, None, prior * 2)}, 1, 1),
+        ("the arrival line lost in a log with tables", ch(base(), 2, "remote teach arrived", "(lost)"), 0, 0),
     ]
     bad = 0
     import contextlib, io
