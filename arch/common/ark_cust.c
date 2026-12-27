@@ -412,10 +412,13 @@ static INT back_send(UW node)
 static void back_note(UW node)
 {
     back_load();
-    if (!bkf.on || bk_st == BK_BUSY || node >= DNODE_MAX || bkf.told[node]) return;
-    bkf.told[node] = 1;
+    U1 v = bk_st == BK_TAKEN ? 2 : 1;                   /* 2: it took the proof (ark_cust_took) */
+    if (bk_st == BK_BUSY || node >= DNODE_MAX || bkf.told[node] == v) return;
+    bkf.told[node] = v;
     if (pfs_dur_write(BACK_FILE, &bkf, sizeof bkf) != 0) con("[ark-back] warning: ark.back not written\r\n");
 }
+/* K1 (ark_post.c, the custody task): node took this device for its owner */
+INT ark_cust_took(UW node) { back_load(); return node < DNODE_MAX && bkf.told[node] == 2; }
 /* the custody task, every tick and after an answer: ask the next one */
 static void back_auto(void)
 {

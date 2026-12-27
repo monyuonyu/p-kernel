@@ -2,7 +2,7 @@
  * written-down backup is ark.key (64 hex); to restore, a new device also needs the
  * id of the newest sealed index (AKSD), which changes with every version and is
  * nowhere but on the device that broke. So the owner's device leaves it with the
- * peers it has pinned: {id, records, version, time} sealed to its OWN ark key. A peer
+ * peers it has pinned, and those that took its `ark key back`: {id, records, version, time} sealed to its OWN ark key. A peer
  * cannot read it, keeps the newest one per device of that person, and hands them back
  * once the owner has proved it holds ark.key (`ark key back`, ark_move.h).
  *
@@ -37,7 +37,7 @@ INT  ark_post_is(const UB *d, UH len);
 void ark_post_msg(UW src, const U1 *m, INT asked);
 /* the custody task: hand src every signpost kept for the person with this ark key */
 void ark_post_give(UW src, const U1 ark[32]);
-/* the custody task, every tick: the newest index to each pinned peer that is up and has
+/* the custody task, every tick: the newest index to each such peer that is up and has
  * not said it keeps it */
 void ark_post_tick(void);
 /* a record version was written: look soon */

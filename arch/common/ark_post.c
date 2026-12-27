@@ -144,13 +144,20 @@ void ark_post_tick(void)
     if (!__atomic_exchange_n(&dirty, 0, __ATOMIC_ACQ_REL) && now >= last && now - last < 5) return;
     last = now;
     if (drpc_my_node == PK_NODE_NONE || !pfs_dur_exists("ark.key")) return;
-    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX), r = -2;
-    if (np <= 0) return;
+    /* to whom: the pinned peers, and those that took `ark key back` (a device just come back
+     * has pinned nobody yet; the blob is sealed, so whoever gets it can only keep it) */
+    INT np = ark_peer_pinned(pn, pk, ARKP_PIN_MAX), r = -2, any = 0;
+    static U1 to[DNODE_MAX];
+    for (UW p = 0; p < DNODE_MAX; p++) {
+        to[p] = (U1)ark_cust_took(p);
+        for (INT i = 0; i < np && !to[p]; i++) to[p] = pn[i] == p;
+        if (to[p]) any = 1;
+    }
+    if (!any) return;
     for (INT t = 0; t < 10 && (r = ark_rec_index(id, &nrec, &n)) == -2; t++) tk_dly_tsk(100);
     if (r != 0 || n == 0) return;
-    for (INT i = 0; i < np; i++) {
-        UW p = pn[i];
-        if (p >= DNODE_MAX || p == drpc_my_node || acked[p] >= n || dnode_state((pk_node_t)p) != DNODE_ALIVE) continue;
+    for (UW p = 0; p < DNODE_MAX; p++) {
+        if (!to[p] || p == drpc_my_node || acked[p] >= n || dnode_state((pk_node_t)p) != DNODE_ALIVE) continue;
         if (made != n) {
             made = 0;
             zero(m, sizeof m);

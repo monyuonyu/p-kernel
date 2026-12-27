@@ -69,6 +69,8 @@ INT  ark_cust_recover(UW owner, U1 sk_out[32], U1 head_out[32], void (*pr)(const
  * every peer SWIM holds ALIVE, and from then on (ark.back) each one that shows up
  * later, by the custody task; a number: that peer, now. Waits up to 6 s for each */
 void ark_cust_back(UW node, void (*pr)(const char *));
+/* 1 if node took the proof of `ark key back` from this device */
+INT  ark_cust_took(UW node);
 void ark_cust_clock(UW days, void (*pr)(const char *));
 
 #endif
