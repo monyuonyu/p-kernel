@@ -362,6 +362,78 @@ int pfs_dur_foreach(void (*cb)(const char *name, const void *data,
     return count;
 }
 
+/* ---- the boot list (pfs_repl.c; research/ark-keys-recovery.md section 2) ---- */
+/* sort n 32-byte ids, drop repeats; how many are left (heap sort: the caller's
+ * task stack is small, and qsort may take a buffer of its own) */
+static void id_sift(unsigned char (*v)[32], int i, int n)
+{
+    unsigned char t[32];
+    for (;;) {
+        int c = 2 * i + 1;
+        if (c >= n) return;
+        if (c + 1 < n && memcmp(v[c + 1], v[c], 32) > 0) c++;
+        if (memcmp(v[i], v[c], 32) >= 0) return;
+        memcpy(t, v[i], 32); memcpy(v[i], v[c], 32); memcpy(v[c], t, 32);
+        i = c;
+    }
+}
+static int id_sort(unsigned char (*v)[32], int n)
+{
+    unsigned char t[32];
+    int i, k = 0;
+    for (i = n / 2 - 1; i >= 0; i--) id_sift(v, i, n);
+    for (i = n - 1; i > 0; i--) {
+        memcpy(t, v[0], 32); memcpy(v[0], v[i], 32); memcpy(v[i], t, 32);
+        id_sift(v, 0, i);
+    }
+    for (i = 0; i < n; i++) {
+        if (k && memcmp(v[k - 1], v[i], 32) == 0) continue;
+        if (k != i) memcpy(v[k], v[i], 32);
+        k++;
+    }
+    return k;
+}
+
+/* Add to the n ids in out those of the block files after `after` whose first three
+ * bytes are `head` and which skip() does not refuse; sorted, each once. More than max:
+ * the smallest are kept and *more is 1 (ask again from the last one). No directory:
+ * only the n given, sorted. */
+int pfs_dur_list(const unsigned char after[32], const char *head,
+                 int (*skip)(const unsigned char id[32]),
+                 unsigned char (*out)[32], int n, int max, int *more)
+{
+    const char *dir = pfs_dur_dir();
+    unsigned char bound[32], id[32], h[3];
+    int bounded = 0, i;
+    struct dirent *de;
+    DIR *d = dir ? opendir(dir) : (DIR *)0;
+
+    *more = 0;
+    while (d && (de = readdir(d)) != (struct dirent *)0) {
+        if (!is_block_name(de->d_name)) continue;
+        for (i = 0; i < 32; i++) {
+            int a = de->d_name[2 * i], b = de->d_name[2 * i + 1];
+            id[i] = (unsigned char)(((a <= '9' ? a - '0' : a - 'a' + 10) << 4) | (b <= '9' ? b - '0' : b - 'a' + 10));
+        }
+        if (memcmp(id, after, 32) <= 0) continue;
+        if (bounded && memcmp(id, bound, 32) >= 0) continue;
+        if (skip && skip(id)) continue;
+        if (pfs_dur_read(de->d_name, h, 3) != 3 || memcmp(h, head, 3) != 0) continue;
+        if (n == max) {
+            n = id_sort(out, n);
+            if (n > max / 2) {
+                n = max / 2;
+                memcpy(bound, out[n - 1], 32);
+                bounded = 1; *more = 1;
+                if (memcmp(id, bound, 32) >= 0) continue;
+            }
+        }
+        memcpy(out[n++], id, 32);
+    }
+    if (d) closedir(d);
+    return id_sort(out, n);
+}
+
 /* ---- ROADMAP 0-14 S1 (docs/architecture/30-module/swarm-leave.md) ----------
  * Each flat block's origin lives beside it in "<64 hex>.org": 2 bytes, little
  * endian (the hosted pk_node_t). The block file name stays the sha256 (the

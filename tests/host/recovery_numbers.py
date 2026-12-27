@@ -12,6 +12,9 @@ docs/architecture/30-module/research/ark-keys-recovery.md, section 2.
   r1  the new node has the dead one's number, and that one had been heard asking before
 In f1 it hangs on luck whether the new node sees somebody after 3 s: a kernel that asks once
 came through on a quiet machine and never (0 of 4) on a busy one. l1 is red on it every time.
+--gone: the fleet is replaced. An empty node joins (l1's way), then ALL the old ones die, and a
+  new device reads what the empty one took over. RECOVERY_RECORDS=<n>: records written (6);
+  past 16 the blocks (4 each) no longer fit a node's 64-slot table and live on in files alone.
 RECOVERY_KEEP=<dir>: the consoles of a fleet whose copies did not come back.
 """
 import os
@@ -28,7 +31,7 @@ BIN, RELAY = sys.argv[1], sys.argv[2]
 ALONE = "--alone" in sys.argv
 PORT0 = int(os.environ.get("RECOVERY_PORT", "7805"))
 HEX = re.compile(r"^[0-9a-f]{64}$")
-RECORDS = 6
+RECORDS = int(os.environ.get("RECOVERY_RECORDS", "6"))
 KEY = "0123456789abcdef" * 4
 
 
@@ -142,7 +145,7 @@ def fleet(d, port, last=None):
     return rp, ns
 
 
-def scene(name, dead, port, out, same_number=False, late=False):
+def scene(name, dead, port, out, same_number=False, late=False, gone=False):
     d = tempfile.mkdtemp(prefix="recnum.")
     rp, ns, extra = None, [], []
     try:
@@ -184,6 +187,10 @@ def scene(name, dead, port, out, same_number=False, late=False):
             with open(os.path.join(keep, name + "-lack.txt"), "w") as h:
                 for n in extra:
                     h.write("%s lacks %s\n" % (n.name, " ".join(sorted(ids - n.blocks()))))
+        if gone:
+            for n in ns:
+                n.kill()
+            time.sleep(20)                             # the new node has seen them go
         r, secs = restore(d, port, key, sid, "a2") if sid else (None, None)
         got = sums(r, RECORDS) if r and secs is not None else {}
         if r:
@@ -231,10 +238,13 @@ def rpo(gap, port, out):
         shutil.rmtree(d, ignore_errors=True)
 
 
-def many(k):
+def many(k, gone=False):
     out = {}
-    ts = [threading.Thread(target=scene, args=("l1.%d" % i, [1], PORT0 + i, out, False, True)) for i in range(k)]
-    ts += [threading.Thread(target=scene, args=("r1.%d" % i, [1], PORT0 + k + i, out, True)) for i in range(k)]
+    if gone:
+        ts = [threading.Thread(target=scene, args=("gone", [1], PORT0, out, False, True, True))]
+    else:
+        ts = [threading.Thread(target=scene, args=("l1.%d" % i, [1], PORT0 + i, out, False, True)) for i in range(k)]
+        ts += [threading.Thread(target=scene, args=("r1.%d" % i, [1], PORT0 + k + i, out, True)) for i in range(k)]
     for t in ts:
         t.start()
     for t in ts:
@@ -247,6 +257,8 @@ def many(k):
 
 
 def main():
+    if "--gone" in sys.argv:
+        return many(1, True)
     if "--fill" in sys.argv:
         return many(int(sys.argv[sys.argv.index("--fill") + 1]))
     out = {}

@@ -4,13 +4,18 @@
 # records in numbers (recovery_numbers.py; the scenes and the lines V1..V4 are fixed in
 # docs/architecture/30-module/research/ark-keys-recovery.md section 2, before measuring).
 # Five nodes on one machine ([live]), the plain build of boot/linux_x86_64.
-# Usage: tests/host/run_recovery_numbers.sh [alone | fill]
+# Usage: tests/host/run_recovery_numbers.sh [alone | fill | gone]
 #   alone: the negative, five nodes whose relay is not there: V1 V2 V3 V4 red
 #   fill: only whether a new, empty node gets every older block, in the scenes l1 (it sees
 #         nobody at first) and r1 (a dead node's number): recovery_numbers.py. Not in CI yet
 #         (once a block was on the owner alone before the kill):
 #         [recovery-fill] ALL PASS (0) / RED (1); RECOVERY_FILL_EXPECT_RED="l1": NC RED
 #         as expected (0) / NC FAIL (1). ~1 min, the negative ~4 min.
+#   gone: 25 records (more blocks than the 64-slot table), an empty node joins, then all five
+#         old nodes die: a new device with the key alone reads 25 of 25 (F2). Prints
+#         [recovery-gone] ALL PASS (0) / RED (1); RECOVERY_GONE_EXPECT_RED=1: NC RED as
+#         expected (0) / NC FAIL (1). ~2 min, the negative ~4 min.
+#   RECOVERY_RECORDS=<n>: records written in every scene (6; gone: 25)
 # Output: the numbers, one PASS / FAIL line for each line, and
 #   [recovery] AS RECORDED (0): red on exactly RECOVERY_EXPECT_RED (default: none)
 #   [recovery] CHANGED (1): red on something else, better or worse: look, then record it
@@ -36,6 +41,21 @@ if [ "${1:-}" = fill ]; then
     fi
     if [ -z "$reds" ]; then echo "[recovery-fill] ALL PASS"; exit 0; fi
     echo "[recovery-fill] RED ($reds)"; exit 1
+fi
+if [ "${1:-}" = gone ]; then
+    o=$(mktemp); trap 'rm -f "$o"' EXIT
+    export RECOVERY_RECORDS="${RECOVERY_RECORDS:-25}"
+    python3 "$HERE/recovery_numbers.py" "$BIN" "$ROOT/relay/relay" --gone | tee "$o"
+    l=$(grep '^\[recovery\] gone before=' "$o")
+    # five whole copies before the kill, or it says nothing about the empty node
+    case "$l" in *" before=5 "*) ;; *) echo "[recovery-gone] FAIL: the fleet was not whole before the kill"; exit 1 ;; esac
+    case "$l" in *"the new node lacks 0 of "*"a new device: $RECOVERY_RECORDS of $RECOVERY_RECORDS") red=0 ;; *) red=1 ;; esac
+    if [ -n "${RECOVERY_GONE_EXPECT_RED:-}" ]; then
+        [ $red = 1 ] && { echo "[recovery-gone] NC RED as expected"; exit 0; }
+        echo "[recovery-gone] NC FAIL: nothing was lost"; exit 1
+    fi
+    [ $red = 0 ] && { echo "[recovery-gone] ALL PASS"; exit 0; }
+    echo "[recovery-gone] RED"; exit 1
 fi
 A=""
 if [ "${1:-}" = alone ]; then A="--alone"; WANT="V1 V2 V3 V4"; fi

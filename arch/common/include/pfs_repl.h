@@ -70,6 +70,14 @@
  * its own unicast path, so plural protection's threat falls promptly. */
 #define PFSR_HOLD_MAGIC  0x444C4650UL  /* "PFLD" LE */
 
+/* boot list (hosted; research/ark-keys-recovery.md section 2, second slice): a
+ * starting node asks each peer of its region what it holds and wants only what it
+ * lacks. The question is a PFSR_HOLD_PKT whose id is "after this one"; an older
+ * node knows neither magic and drops both. */
+#define PFSR_LASK_MAGIC  0x414C4650UL  /* "PFLA" LE */
+#define PFSR_LIST_MAGIC  0x4C4C4650UL  /* "PFLL" LE */
+#define PFSR_LIST_N      16            /* ids in one answer                */
+
 /* K-DDS topics (all REGION-scoped) */
 #define PFSR_TOPIC_ANN   "pfs/ann"
 #define PFSR_TOPIC_WANT  "pfs/want"
@@ -114,7 +122,9 @@ typedef struct {
     UW   magic;                    /* PFSR_SYNC_MAGIC                   */
     UW   seq;                      /* per-requester, starts at 1        */
     pk_node8_t src_node;                 /* requester                         */
-    U1   _pad[3];
+    U1   _pad[3];                  /* [0] = 1 (hosted): I read lists, a
+                                    * node that gives them streams nothing;
+                                    * 0 before 2026-12-28 and on bare metal */
 } __attribute__((packed)) PFSR_SYNC_PKT;    /* 4+4+1+3 = 12 B          */
 
 /* CHUNK — block bytes over the private pmesh port. Generalizes
@@ -145,6 +155,17 @@ typedef struct {
     UH   _pad;
     U1   id[PFS_ID_LEN];           /* block-id held                     */
 } __attribute__((packed)) PFSR_HOLD_PKT;    /* 4+1+1+2+32 = 40 B       */
+
+/* LIST: the ids after `after` that src holds, smallest first (unicast) */
+typedef struct {
+    UW   magic;                    /* PFSR_LIST_MAGIC                   */
+    pk_node8_t src_node;
+    U1   n;                        /* ids that follow                   */
+    U1   last;                     /* 1 = nothing after these           */
+    U1   _pad;
+    U1   after[PFS_ID_LEN];        /* the question's id                 */
+    U1   ids[PFSR_LIST_N][PFS_ID_LEN];   /* only n of them are sent     */
+} __attribute__((packed)) PFSR_LIST_PKT;    /* 40 + 16*32 = 552 B      */
 
 /* ------------------------------------------------------------------ */
 /* API                                                                 */

@@ -7,7 +7,7 @@
  */
 #if defined(T_DAG)
 #include "../../arch/common/pfs_dag.c"
-#elif defined(T_REPL)
+#elif defined(T_REPL) || defined(T_BOOTLIST)
 #include "../../arch/common/pfs_repl.c"
 #elif defined(T_PROTECT)
 #include "../../arch/common/protect.c"
@@ -55,7 +55,7 @@ pk_node_t drpc_my_node = 1;
 #endif
 
 /* ---- a block store: id = 8 bytes of FNV, the rest zero ---- */
-#if defined(T_DAG) || defined(T_REPL) || defined(T_LINEAGE)
+#if defined(T_DAG) || defined(T_REPL) || defined(T_LINEAGE) || defined(T_BOOTLIST)
 static struct { U1 id[PFS_ID_LEN]; U1 d[PFS_BLOCK_MAX]; UW n; } blk[256]; static int nblk;
 void pfs_id_compute(const void *b, UW n, U1 id[PFS_ID_LEN])
 {
@@ -236,6 +236,114 @@ static void run(void)
     on_switch = after_first;                       /* after the first chunk is out */
     send_block_to(2, ida);
     check("repl: two senders do not mix their chunks", !mixed && sent_a == sent_b && sent_a > 1);
+}
+
+#elif defined(T_BOOTLIST)
+/* the boot list (pfs_repl.c; research/ark-keys-recovery.md section 2). This node is 1; the
+ * holder is played from outside, or is this node itself. Peers 2 and 3 are in the region. */
+extern void qsort(void *, size_t, size_t, int (*)(const void *, const void *));   /* stdlib.h does not go with kernel.h */
+static U1 files[600][PFS_ID_LEN]; static int nfiles, tabn, held_kept;
+static int asks, wants[8]; static pk_node_t ask_to; static U1 ask_after[PFS_ID_LEN], want_id[64][PFS_ID_LEN]; static int nwant;
+static PFSR_LIST_PKT ans; static UH ans_len; static int nans;
+static void mkid(U1 *id, int k) { memset(id, 0, PFS_ID_LEN); id[0] = (U1)(k >> 8); id[1] = (U1)k; id[31] = 1; }
+INT pfs_slot_info(UW i, U1 *id, UW *n, pk_node_t *o) { (void)n; (void)o; if (i >= (UW)tabn) return 0; memcpy(id, blk[i].id, PFS_ID_LEN); return 1; }
+static int cmpid(const void *x, const void *y) { return memcmp(x, y, PFS_ID_LEN); }
+int pfs_dur_list(const unsigned char *after, const char *h, int (*skip)(const unsigned char *), unsigned char (*o)[32], int n, int max, int *more)
+{   /* what tests/host/pfs_durlist_test.c checks of the real one, small */
+    static U1 v[700][PFS_ID_LEN]; (void)h;
+    memcpy(v, o, (size_t)n * 32);
+    for (int i = 0; i < nfiles; i++) if (memcmp(files[i], after, 32) > 0 && !skip(files[i])) memcpy(v[n++], files[i], 32);
+    qsort(v, (size_t)n, PFS_ID_LEN, cmpid);
+    *more = n > max; if (n > max) n = max;
+    memcpy(o, v, (size_t)n * 32);
+    return n;
+}
+static U1 kept[PFS_ID_LEN];
+INT gl_gc_holds(const U1 *id) { return held_kept && !memcmp(id, kept, PFS_ID_LEN); }
+void region_recompute(void) { }
+BOOL region_is_member(pk_node_t n) { return n == 2 || n == 3; }
+int pk_node_row(pk_node_t id) { return id < DNODE_ROWS ? (int)id : -1; }
+int pk_node_row_find(pk_node_t id) { return pk_node_row(id); }
+pk_node_t pk_node_of_row(int r) { return r < 8 ? (pk_node_t)r : PK_NODE_NONE; }
+W pmesh_send(pk_node_t d, UH port, const UB *p, UH n)
+{
+    const PFSR_HOLD_PKT *h = (const PFSR_HOLD_PKT *)p; (void)port;
+    if (h->magic == PFSR_LASK_MAGIC) { asks++; ask_to = d; memcpy(ask_after, h->id, PFS_ID_LEN); }
+    if (h->magic == PFSR_UWANT_MAGIC) { wants[d & 7]++; memcpy(want_id[nwant++ & 63], h->id, PFS_ID_LEN); }
+    if (h->magic == PFSR_LIST_MAGIC) { memset(&ans, 0, sizeof ans); memcpy(&ans, p, n); ans_len = n; nans++; }
+    return 0;
+}
+static void ticks(int n) { while (n--) bl_tick(PFSR_POLL_MS); }
+static void give(pk_node_t from, const U1 *after, int first, int n, int step, int last)
+{
+    PFSR_LIST_PKT p; memset(&p, 0, sizeof p);
+    p.magic = PFSR_LIST_MAGIC; p.n = (U1)n; p.last = (U1)last; memcpy(p.after, after, PFS_ID_LEN);
+    for (int i = 0; i < n; i++) mkid(p.ids[i], first + i * step);
+    pfs_repl_rx(from, PFSR_PORT, (const UB *)&p, (UH)(40 + n * PFS_ID_LEN));
+}
+static void hold(int k) { mkid(blk[nblk].id, k); blk[nblk++].n = 4; }
+static void again(void) { memset(&bl, 0, sizeof bl); memset(bl_row, 0, sizeof bl_row); memset(bl_at, 0, sizeof bl_at);
+    bl_in_full = bl_answered = bl_over = 0; bl_quiet = 0; asks = nwant = 0; memset(wants, 0, sizeof wants); }
+static void run(void)
+{
+    U1 zero[PFS_ID_LEN] = { 0 }, at[PFS_ID_LEN], id[PFS_ID_LEN];
+    /* the holder: 40 blocks in the table (one an AKR record), 300 in files */
+    for (int i = 0; i < 40; i++) { char t[16]; UW n = (UW)sprintf(t, i == 7 ? "AKRx%d" : "blk %d", i); blk_add(t, n, id); if (i == 7) memcpy(at, id, 32); }
+    U1 akr[PFS_ID_LEN]; memcpy(akr, at, 32);
+    tabn = 40;
+    for (int i = 0; i < 300; i++) mkid(files[nfiles++], 3 * i + 5);
+    memcpy(kept, files[100], PFS_ID_LEN); held_kept = 1;
+    int seen = 0, up = 1, bad = 0, pages = 0, hit = 0; memset(at, 0, sizeof at);
+    do {
+        PFSR_HOLD_PKT q; memset(&q, 0, sizeof q); q.magic = PFSR_LASK_MAGIC; memcpy(q.id, at, PFS_ID_LEN);
+        nans = 0; pfs_repl_rx(2, PFSR_PORT, (const UB *)&q, sizeof q); ls_serve();
+        if (nans != 1 || memcmp(ans.after, at, PFS_ID_LEN) || ans_len != 40 + ans.n * 32) { bad++; break; }
+        for (int i = 0; i < ans.n; i++) {
+            if (memcmp(ans.ids[i], at, PFS_ID_LEN) <= 0) up = 0;
+            memcpy(at, ans.ids[i], PFS_ID_LEN); seen++;
+            if (!memcmp(at, kept, 32) || !memcmp(at, akr, 32)) hit++;
+        }
+    } while (!ans.last && ++pages < 100);
+    check("boot list: the holder names every block once, in order, over many pages and snapshots", !bad && up && seen == 39 + 299);
+    check("boot list: not a student generation it keeps, not an unsealed record", !hit);
+    /* the SYNC of a node that reads lists is not answered with a stream, an older one's is */
+    PFSR_SYNC_PKT_W s; memset(&s, 0, sizeof s); s.p.magic = PFSR_SYNC_MAGIC; s.p.seq = 1; s.p.src_node = 3; s.p._pad[0] = 1;
+    UW t0 = stat_blocks_tx; pfsr_sync_take(&s.p, sizeof s.p); int quiet = stat_blocks_tx == t0;
+    s.p.seq = 2; s.p._pad[0] = 0; pfsr_sync_take(&s.p, sizeof s.p);
+    check("boot list: a SYNC that says so gets no stream, an older node's gets the table", quiet && stat_blocks_tx - t0 == 39);
+
+    /* the starting node */
+    again(); hold(1001);
+    ticks(10); check("boot list: the first peer is asked", asks == 1 && ask_to == 2 && !memcmp(ask_after, zero, 32));
+    give(3, zero, 1000, 3, 1, 1); ticks(1);
+    mkid(id, 9); give(2, id, 1000, 3, 1, 1); ticks(1);
+    check("boot list: another node's list, or one to another question, is not read", bl.state == 1 && nwant == 0);
+    give(2, zero, 1000, 16, 1, 0); ticks(1);
+    check("boot list: only what is not here is wanted, from that peer, four at a time", nwant == 4 && wants[2] == 4 && want_id[1][1] == (1002 & 255));
+    int w = nwant; ticks(12); check("boot list: a want not answered is sent again", nwant == w + 4);
+    for (int i = 0; i < 16; i++) if (i != 1) hold(1000 + i);
+    ticks(3); mkid(id, 1015);
+    check("boot list: the next page is asked after the last id", bl.state == 1 && asks == 2 && !memcmp(ask_after, id, 32));
+    ticks(12); check("boot list: a question not answered is asked again", asks == 3 && !memcmp(ask_after, id, 32));
+    give(2, id, 0, 0, 1, 1); ticks(1);
+    check("boot list: the list is read to its end", bl.state == 0 && bl_row[2] == 0xFF && bl.got == 15 && bl.lost == 0);
+    ticks(10); check("boot list: then the next peer", ask_to == 3);
+    ticks(12 * 5 + 1); int a3 = asks; ticks(100);
+    check("boot list: a silent peer is left after 5 questions", bl_row[3] == 1 && asks == a3 && a3 == 3 + 5);
+    ticks(120); check("boot list: and asked again 10 s later", asks > a3 && ask_to == 3);
+    ticks(20 * 60); check("boot list: three rounds, then no more", bl_row[3] == 3 && bl.state == 0);
+    ticks(20 * 60); check("boot list: over when nobody new came for 60 s", bl_over == 1);
+
+    /* liars */
+    again(); ticks(10); give(2, zero, 2000, 4, 0, 0); ticks(1);
+    check("boot list: a list that does not go up ends that peer", bl.state == 0 && bl_row[2] == 0xFF);
+    again(); ticks(10); memset(at, 0, sizeof at);
+    int k = 0; for (; k < 50 && ask_to == 2 && bl_row[2] != 0xFF; k++) {
+        give(2, at, 3000 + 16 * k, 16, 1, 0); mkid(at, 3000 + 16 * k + 15);
+        for (int j = 0; j < 2000 && bl.state == 2 + 0 * j; j++) ticks(1);
+        ticks(1); for (int j = 0; j < 2000 && bl.state == 2; j++) ticks(1);
+    }
+    check("boot list: a peer that lists what it does not give is left", bl_row[2] == 0xFF && k <= 3);
 }
 
 #elif defined(T_PROTECT)
