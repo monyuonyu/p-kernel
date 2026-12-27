@@ -1905,6 +1905,27 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — /shared keeps every version nobody replaced, and a deleted file stays deleted (2026-12-27): `20bc4379`
+  merges `fix/sfs-big` 51e82d11, which holds feat/sfs-versions and fix/sfsv-number (inbox #64-2 and the sfs half of 64-1;
+  audits 313, 316 and 318, different runs from the implementer, PASS with limits; R-SFSV, R-SFSN and R-SFSB put to mk_pino
+  with a recommendation, no answer past the last deadline 2026-12-27T16:52, landed on it), `--no-ff` onto `f8d8dc0d`, no
+  conflict. sfs.c is linked into both bare kernels (only the x86 one has a disk under it). So `.text` changes DELIBERATELY.
+  Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`), master and the merge from `git archive`:
+    base `f8d8dc0d`  aarch64 .text 007a50c0… 372848 B   x86 .text 37ae0164… 405031 B
+      aarch64  .text efb62fe93b567fe1ac0d63c95f0796c391738adf2c765413b12936b0a59dd556  389668 B (+16820)
+      x86      .text 9311f67c6da799c16033d4b34e068fdd4e2a0ff54e1f5a9c9a7ee45d9e042cf7  417511 B (+12480)
+    the values audit-318 measured on its trial tree, all digits. Other sections (R-CROWNRO): aarch64 .rodata 3ea73483…
+    102620 -> f2d817b4… 103340, .data 057b228f… -> a2c06d32… 857; x86 .rodata 3bdc9676… 15936 -> 0f9fb01c… 15968, .data
+    d880f022… -> 84cf6a5d… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on the merge (20bc4379): run_sfs_ver.sh, run_net_rx_unit.sh and run_x86_fs.sh rc 0;
+  run_sfs_live.sh ALL PASS (L0-L6: twelve files in 5 s, eight files of 30 KB in 79 s; its three falsifiers red); bare
+  run_tk_conform.sh x86 137/0 and AArch64 137/0, each with all 14 broken kernels red (each suite in two halves at the same
+  time, one architecture after the other, beside the live run). build_all was NOT run again: audit-318 ran it whole (181 pairs, 21 stages) on a
+  tree that differs from this merge, outside docs and README, only in a comment of ci.yml (`git diff d8bf3f92 20bc4379`).
+  Visible change: a kernel from before this merge no longer syncs /shared with a newer one (packets of version 1 are not
+  read). Limits: 30-module/sfs-versions.md (one added here: a peer with a very slow disk that is wrongly held DEAD gets one
+  file a try); [sfs-par] misses two broken forms of the give-up rule (SFSB-STATE-TEST); no real disk; one toolchain;
+  written by the run that merged.
 - CROWN RE-BLESS — an indirect probe asks other helpers when nobody answered (2026-12-27): `98741ebb` merges
   `fix/swim-helper-pick` aecca918 (inbox #62-1, the hole R-ACKR left; audit-311, a different run from the implementer,
   PASS with limits; R-HPICK put to mk_pino with a recommendation 2026-12-25T22:40, no answer past its deadline
