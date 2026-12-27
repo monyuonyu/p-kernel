@@ -26,7 +26,7 @@ BIN="$ROOT/boot/linux_x86_64/p-kernel"
 say() { echo "[ark-post-liar] $1"; }
 [ -x "$BIN" ] || { say "FAIL: no binary $BIN"; exit 1; }
 [ -x "$ROOT/relay/relay" ] || make -s -C "$ROOT/relay" > /dev/null 2>&1
-PORT="${ARK_POST_LIAR_PORT:-7783}"
+PORT="${ARK_POST_LIAR_PORT:-7791}"
 HOW="${1:-all}"
 if [ "$HOW" = all ]; then
     o=$(mktemp -d); trap 'rm -rf "$o"' EXIT

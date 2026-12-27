@@ -23,7 +23,7 @@ C="$ROOT/arch/common"; K="$ROOT/kernel/mtkernel3"
 CF="-w -g -O1 -std=gnu11 -no-pie -D_APP_X86_64_ -D_APP_LINUX_ -D_TK_HOSTED_LIBC_ -D_LINUX_X86_64_
  -I$ROOT/arch/linux/x86_64/include -I$ROOT/arch/linux/include -I$C/include/lp64 -I$C/include -I$C -I$ROOT/relay
  -I$K/kernel/knlinc -I$K/kernel/tkernel -I$K/include -I$K/include/tm -I$K/include/compat -I$K/config"
-SRC="$HERE/ark_back_test.c $C/ark_peer.c $C/ark_move.c $C/ark_life.c $C/ark_heir.c $C/ark_depo.c $C/ark_claim.c
+SRC="$HERE/ark_back_test.c $C/ark_peer.c $C/ark_move.c $C/ark_post.c $C/ark_life.c $C/ark_heir.c $C/ark_depo.c $C/ark_claim.c
  $C/ark_shamir.c $C/ark_reshare.c $C/ark_crypto.c $C/ark_pub.c $C/ed25519.c"
 
 if [ "$MODE" != nc ]; then
