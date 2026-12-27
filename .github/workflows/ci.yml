@@ -3402,7 +3402,7 @@ jobs:
     # two worst co-run flakers (shared_mind, one_mind) never share the runner. See HEAD.
     needs: [belief-revision-live]
     if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    timeout-minutes: 40  # 25 + ~4 for [merge-sane] (#62-4) + ~10 for [mw-epoch0] (#62-5; audit-314 measured ~5 min per arm at load 8-11)
+    timeout-minutes: 70  # 25 + ~4 for [merge-sane] (#62-4) + ~10 for [mw-epoch0] (#62-5; audit-314 measured ~5 min per arm at load 8-11) + ~25 for [mw-fold] x3 and the [mw-epoch0] lockout arm (MSANE-FOLD-TEST / MWE0-LOCKOUT-TEST; 5-6 min per arm with 4 at once in the audit container) + ~5 for the [mw-fold] nc-apply arm (MWF-APPLY-TEST)
     # LM-10 (living-mind.md Part XI): the WEIGHT-states converge. Where Path E
     # spreads the tiny engram (sample 41), Path W merges the rw[] themselves:
     # each node publishes its 84 KB rw[] as 22 content-addressed p-fs chunks
@@ -3442,6 +3442,25 @@ jobs:
           grep -aF '[mw-epoch0] ALL PASS' mw_epoch0.log
           timeout 600 tests/host/run_mw_epoch0.sh nc | tee mw_epoch0_nc.log
           grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_nc.log
+          # MWE0-LOCKOUT-TEST (audit-314 Y1): skipping a peer forever (not
+          # only at epoch 0) must turn E4 red with E0..E3 E5 green
+          timeout 600 tests/host/run_mw_epoch0.sh lockout | tee mw_epoch0_lock.log
+          grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_lock.log
+          make -C boot/linux_x86_64 >/dev/null
+      # MSANE-FOLD-TEST (audit-314 X1 X2): the REAL fold (mw_fold_region)
+      # leaves broken weights out, 3 nodes live (-DMW_TEST_FOLD, hosted only).
+      # nc-count must turn F2 red, nc-self F3. The script cleans boot/: rebuild.
+      # MWF-APPLY-TEST (audit-323 Z2): nc-apply never writes the mean, F4 red.
+      - name: "the real Path W fold leaves broken weights out ([mw-fold])"
+        run: |
+          timeout 600 tests/host/run_mw_fold.sh | tee mw_fold.log
+          grep -aF '[mw-fold] ALL PASS' mw_fold.log
+          timeout 600 tests/host/run_mw_fold.sh nc-count | tee mw_fold_count.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_count.log
+          timeout 600 tests/host/run_mw_fold.sh nc-self | tee mw_fold_self.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_self.log
+          timeout 600 tests/host/run_mw_fold.sh nc-apply | tee mw_fold_apply.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_apply.log
           make -C boot/linux_x86_64 >/dev/null
       - name: Run 42_one_mind/run.sh and assert the tags + RESULT PASS
         run: |
