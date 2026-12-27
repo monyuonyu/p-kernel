@@ -198,6 +198,7 @@ set(COMMON_SRC
     ${ARCH_CO}/lookup.c
     ${ARCH_CO}/placement.c
     ${ARCH_CO}/ss6_live.c
+    ${ARCH_CO}/organ.c
     ${ARCH_CO}/supernode.c
     ${ARCH_CO}/pfs_repl.c
     ${ARCH_CO}/pfs_dag.c
@@ -227,7 +228,7 @@ set(COMMON_SRC
 # student's st_set_remote_expert hook). Host mirrors this with
 # `ss6_live.o KERNEL_CFLAGS += -I$(LLM_DIR)`; do the same here so the sibling
 # header resolves. All other COMMON_SRC compile clean with the global path.
-set_source_files_properties(${ARCH_CO}/ss6_live.c PROPERTIES
+set_source_files_properties(${ARCH_CO}/ss6_live.c ${ARCH_CO}/organ.c PROPERTIES
     INCLUDE_DIRECTORIES "${ARCH_CO}/llm")
 
 # μT-Kernel 3.0 コア — boot/linux/Makefile の MTK3_KNL_SRCS と同一リスト。

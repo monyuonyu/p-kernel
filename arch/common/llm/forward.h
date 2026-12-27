@@ -109,6 +109,14 @@ void lm_reset(lm_model *m);
  * `pos` advances by one. */
 int  lm_forward(lm_model *m, int token_id);
 
+/* The same forward in three pieces, for a model whose layers are shared out
+ * between machines (organ.c): the token's row into m->x; layers a..b on m->x at
+ * position m->pos (their KV rows are written); m->x to m->logits. None moves
+ * m->pos: the caller does, once per token. */
+int  lm_embed(lm_model *m, int token_id);
+int  lm_layers(lm_model *m, int a, int b);
+int  lm_head(lm_model *m);
+
 /* argmax over m->logits (greedy). */
 int  lm_argmax(const lm_model *m);
 
