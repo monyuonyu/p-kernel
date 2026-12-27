@@ -1732,24 +1732,16 @@ static void cmd_heir(const UB *a, UW al)
 /* ---- `ark key import <64 hex>` (ark-entry.md 7.2 7): the written-down key back on a
  * node that has none. A node with an ark.key (or one that cannot be read) refuses and
  * keeps its bytes (the 269-line rule: an ark.key is never replaced). ---- */
-/* `ark key back [node]` (K2, ark_cust.h): the owner of this ark.key is on this device
- * now. Every peer SWIM holds ALIVE (or the one named) is told, with a proof: the
- * custodians stop the heirs' waiting offers and take this device's notes from here
- * on, the heir takes this device's key. A peer that is off now is not told: again
- * when it is back. */
+/* `ark key back [node]` (K2, ark_cust.h): the custodians stop the heirs' waiting offers
+ * and take this device's notes from here on, the heir takes this device's key */
 static void key_back(const UB *a, UW al)
 {
-    UW one = 0, told = 0, asked = 0;
+    UW one = 0;
     INT only = num(&a, &al, &one) == 0;
     if (!pfs_dur_exists("ark.key") || ark_key() != 0) { P("[ark-back] no ark key on this device (ark key import <64 hex>)\r\n"); return; }
     if (drpc_my_node == PK_NODE_NONE) { P("[ark-back] no network yet\r\n"); return; }
-    for (UW i = only ? one : 0; i < (only ? one + 1 : (UW)DNODE_MAX); i++) {
-        if (i == drpc_my_node || (!only && !peer_alive(i))) continue;
-        asked++;
-        told += (UW)ark_cust_back(i, ark_pub, P);
-    }
-    P("[ark-back] done told="); pdec(told); P(" of "); pdec(asked);
-    P(told ? "; next: name the heir and deposit again (ark heir set, ark heir deposit)\r\n" : "\r\n");
+    if (only && one == drpc_my_node) { P("[ark-back] that is this node\r\n"); return; }
+    ark_cust_back(only ? one : (UW)PK_NODE_NONE, P);
 }
 
 static void cmd_key(const UB *a, UW al)

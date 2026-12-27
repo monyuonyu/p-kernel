@@ -361,10 +361,82 @@ static void handle_back_proof(UW src, const U1 *m)
     back_result(src, w == 0 ? BK_TAKEN : BK_BUSY, dropped);
 }
 
-/* ---- K2: `ark key back` at the owner (one node at a time, the shell waits) --- */
+/* ---- K2: `ark key back` at the owner ----------------------------------------
+ * A device that has just started sees no peer yet, and a custodian may be off: told
+ * once, the person would believe the offers stopped while nobody had heard. So the
+ * plain form leaves the node-local file ark.back, and the custody task asks every
+ * peer that SWIM holds ALIVE and that has not answered, one at a time, from then on
+ * (a restart too). One ask is open at a time; bk_lock: the shell or the task.
+ * -DARK_BACK_NC_ONCE: only the peers seen when it was typed (M8 red). */
+#define BACK_FILE   "ark.back"
+#define BACK_MAGIC  0x314B4241u            /* "ABK1" */
+#define BACK_WAIT_S 6u
+typedef struct { UW magic, on; U1 told[DNODE_MAX]; } back_file;
+static back_file bkf;                      /* under bk_lock */
+static INT bk_loaded;
+static INT bk_lock;
 static volatile UW  bk_ask = PK_NODE_NONE;
 static volatile INT bk_done;
+static INT      bk_auto;                   /* the custody task holds bk_lock for an open ask */
+static uint64_t bk_t;
+static UW       bk_from;                   /* the next number to look at: one that never answers does not stop the rest */
 static UW bk_st, bk_dropped;
+
+static void back_load(void)
+{
+    if (bk_loaded) return;
+    INT n = pfs_dur_read(BACK_FILE, &bkf, sizeof bkf);
+    if (n != (INT)sizeof bkf || bkf.magic != BACK_MAGIC) { zero(&bkf, sizeof bkf); bkf.magic = BACK_MAGIC; }
+    bk_loaded = 1;
+}
+static INT back_send(UW node)
+{
+    U1 q[AMQ_LEN], ask[33], pub[32];
+    if (!sign_node_key_ensure() || !sign_node_pubkey()) return -1;
+    INT kn = pfs_dur_read("ark.key", ask, sizeof ask);
+    if (kn == 32) arkc_x25519_base(pub, ask);
+    zero(ask, sizeof ask);
+    if (kn != 32) return -1;
+    put32(q, ARKCUST_BACK_ASK); put32(q + 4, ARKM_VERSION);
+    cpy(q + 8, pub, 32); cpy(q + 40, sign_node_pubkey(), 32);
+    return pmesh_send((pk_node_t)node, ARKPEER_PORT, q, AMQ_LEN) == 0 ? 0 : -1;
+}
+/* node answered (bk_st): done with it unless it was busy. Holds bk_lock */
+static void back_note(UW node)
+{
+    back_load();
+    if (!bkf.on || bk_st == BK_BUSY || node >= DNODE_MAX || bkf.told[node]) return;
+    bkf.told[node] = 1;
+    if (pfs_dur_write(BACK_FILE, &bkf, sizeof bkf) != 0) con("[ark-back] warning: ark.back not written\r\n");
+}
+/* the custody task, every tick and after an answer: ask the next one */
+static void back_auto(void)
+{
+#ifndef ARK_BACK_NC_ONCE
+    if (bk_auto) {
+        if (!bk_done && now_s() >= bk_t && now_s() - bk_t < BACK_WAIT_S) return;
+        if (bk_done) {
+            char n[12]; dec(n, bk_ask);
+            con("[ark-back] told node "); con(n); con(bk_st == BK_TAKEN ? "\r\n" : bk_st == BK_BUSY ? ": busy, later\r\n" : ": it does not take it\r\n");
+            back_note(bk_ask);
+        }
+        bk_ask = PK_NODE_NONE; bk_auto = 0;
+        __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
+    }
+    if (drpc_my_node == PK_NODE_NONE || __atomic_exchange_n(&bk_lock, 1, __ATOMIC_ACQ_REL)) return;
+    back_load();
+    for (UW k = 0; bkf.on && k < DNODE_MAX; k++) {
+        UW i = (bk_from + k) % DNODE_MAX;
+        if (i == drpc_my_node || bkf.told[i] || dnode_state((pk_node_t)i) != DNODE_ALIVE) continue;
+        bk_from = i + 1;
+        bk_done = 0; bk_t = now_s(); bk_ask = i;
+        if (back_send(i) == 0) { bk_auto = 1; return; }          /* the lock stays until the answer */
+        bk_ask = PK_NODE_NONE;
+        break;
+    }
+    __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
+#endif
+}
 static void handle_back_ch(UW src, const U1 *m)
 {
     if (src != bk_ask || bk_done) return;               /* only a challenge we asked for */
@@ -385,25 +457,52 @@ static void handle_back_res(UW src, const U1 *m)
     bk_st = get32(m + 8); bk_dropped = get32(m + 12);
     __atomic_store_n(&bk_done, 1, __ATOMIC_RELEASE);
 }
-INT ark_cust_back(UW node, const U1 ark_pub[32], void (*pr)(const char *))
+/* the shell takes the lock for the whole verb; the task lets go within BACK_WAIT_S and a tick */
+static INT back_take(void)
 {
-    U1 q[AMQ_LEN];
-    if (work_sem < 0 || !sign_node_key_ensure() || !sign_node_pubkey()) { pr("[ark-back] no node key\r\n"); return 0; }
-    put32(q, ARKCUST_BACK_ASK); put32(q + 4, ARKM_VERSION);
-    cpy(q + 8, ark_pub, 32); cpy(q + 40, sign_node_pubkey(), 32);
+    for (INT t = 0; t < 100; t++) {
+        if (!__atomic_exchange_n(&bk_lock, 1, __ATOMIC_ACQ_REL)) return 0;
+        if (t % 10 == 0 && work_sem >= 0) tk_sig_sem(work_sem, 1);
+        tk_dly_tsk(100);
+    }
+    return -1;
+}
+/* one peer, the shell waiting. Holds bk_lock. 1 = the peer took it */
+static INT back_one(UW node, void (*pr)(const char *))
+{
     __atomic_store_n(&bk_done, 0, __ATOMIC_RELEASE);
     bk_ask = node;
-    for (INT t = 0; t < 60 && !__atomic_load_n(&bk_done, __ATOMIC_ACQUIRE); t++) {
-        if (t % 20 == 0) (void)pmesh_send((pk_node_t)node, ARKPEER_PORT, q, AMQ_LEN);
+    for (UW t = 0; t < BACK_WAIT_S * 10 && !__atomic_load_n(&bk_done, __ATOMIC_ACQUIRE); t++) {
+        if (t % 20 == 0) (void)back_send(node);
         tk_dly_tsk(100);
     }
     INT done = __atomic_load_n(&bk_done, __ATOMIC_ACQUIRE);
     bk_ask = PK_NODE_NONE;
     say_num(pr, "[ark-back] node ", node);
     if (!done) { pr(": no answer\r\n"); return 0; }
+    back_note(node);
     if (bk_st == BK_TAKEN) { say_num(pr, ": knows you here now, offers stopped=", bk_dropped); pr("\r\n"); return 1; }
     pr(bk_st == BK_NONE ? ": does not know this ark key\r\n" : bk_st == BK_BUSY ? ": busy, try again\r\n" : ": refused\r\n");
     return 0;
+}
+void ark_cust_back(UW node, void (*pr)(const char *))
+{
+    UW told = 0, asked = 0;
+    INT all = node == PK_NODE_NONE;
+    if (work_sem < 0 || back_take() != 0) { pr("[ark-back] busy, try again\r\n"); return; }
+    if (all) {
+        zero(&bkf, sizeof bkf);
+        bkf.magic = BACK_MAGIC; bkf.on = 1; bk_loaded = 1;
+        if (pfs_dur_write(BACK_FILE, &bkf, sizeof bkf) != 0) pr("[ark-back] warning: ark.back not written (forgotten at a restart)\r\n");
+    }
+    for (UW i = all ? 0 : node; i < (all ? (UW)DNODE_MAX : node + 1); i++) {
+        if (i == drpc_my_node || (all && dnode_state((pk_node_t)i) != DNODE_ALIVE)) continue;
+        asked++;
+        told += (UW)back_one(i, pr);
+    }
+    __atomic_store_n(&bk_lock, 0, __ATOMIC_RELEASE);
+    say_num(pr, "[ark-back] done told=", told); say_num(pr, " of ", asked);
+    pr(all ? "; this device tells the others as they appear. Next: name the heir and deposit again (ark heir set, ark heir deposit)\r\n" : "\r\n");
 }
 
 /* ---- 4c-3b: the answer at the heir ---------------------------------------- */
@@ -478,6 +577,7 @@ static void cust_task(INT stacd, void *exinf)
             else if (mg == ARKCUST_BACK_PR) handle_back_proof(src, m);
             else if (mg == ARKCUST_BACK_RES) handle_back_res(src, m);
         }
+        back_auto();
         ark_rec_give_run();
         ark_rec_tick();
     }

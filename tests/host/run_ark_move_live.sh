@@ -22,10 +22,11 @@
 #      owner 0's old deposit too (wait days=180 again, not 120)
 #  M7  D, who is not the owner, says `ark key back`: B knows no such ark key, and
 #      E's waiting offer keeps its clock
+#  M8  D was off when the owner came back; started again, it is told by itself
 # Build with -DARK_CUST_TEST_CLOCK (`ark heir clock <days>`). Negatives
 # (ARK_MOVE_EXPECT_RED): -DARKH_NC_ALIVE_KEEPS, -DARKL_NC_MOVE_NUMS,
-# -DARK_CUST_NC_NO_WAS, -DARK_CUST_NC_NO_LINK (which lines: ci.yml).
-# Two fleets that share nothing, side by side: `same` (M1 M7 M2 M3 M4) and `other`
+# -DARK_CUST_NC_NO_WAS, -DARK_CUST_NC_NO_LINK, -DARK_BACK_NC_ONCE (which lines: ci.yml).
+# Two fleets that share nothing, side by side: `same` (M1 M8 M7 M2 M3 M4) and `other`
 # (M5 M6).
 # Usage: tests/host/run_ark_move_live.sh [same|other] (default: both;
 # ARK_MOVE_BIN: default boot/linux_x86_64/p-kernel)
@@ -56,9 +57,9 @@ if [ "$PART" = both ]; then
     wait "$p1"; wait "$p2"
     cat "$o/same" "$o/other" | grep -av '^\[ark-move-live\] \(ALL PASS\|RED\|NC \)'
     # a part that ended early has not said how each of its lines went
-    n=$(cat "$o/same" "$o/other" | grep -acE '^\[ark-move-live\] (PASS|FAIL) M[1-7]: ')
-    [ "$n" = 7 ] || { say "FAIL: $n of 7 lines came"; exit 1; }
-    verdict "$(cat "$o/same" "$o/other" | sed -n 's/^\[ark-move-live\] FAIL \(M[1-7]\): .*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
+    n=$(cat "$o/same" "$o/other" | grep -acE '^\[ark-move-live\] (PASS|FAIL) M[1-8]: ')
+    [ "$n" = 8 ] || { say "FAIL: $n of 8 lines came"; exit 1; }
+    verdict "$(cat "$o/same" "$o/other" | sed -n 's/^\[ark-move-live\] FAIL \(M[1-8]\): .*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
 fi
 d=$(mktemp -d)
 PA=; PB=; PC=; PD=; PE=; PA2=; PA3=; RP=
@@ -121,9 +122,18 @@ recover() {  # -> R
     local n; n=$(count "$d/le.log" '\[ark-claim\] recover owner=0 ')
     echo "ark heir recover 0" >&5; wait_more "$d/le.log" '\[ark-claim\] recover owner=0 ' 20 "$n"
     R=$(clean "$d/le.log" | grep -a '\[ark-claim\] recover owner=0 ' | tail -1); }
-back() {  # <fd> <log>: import the key and say so, once the others are seen
-    echo "ark key import $KEY" >&"$1"; wait_for "$2" '\[ark-key\] import ' 20
-    echo "ark key back" >&"$1"; wait_for "$2" '\[ark-back\] done ' 60; }
+back() {  # <fd> <log>: import the key; tell B, C and E by number until each has answered (a
+          # node just started reaches nobody yet), then the plain form
+    local p i; echo "ark key import $KEY" >&"$1"; wait_for "$2" '\[ark-key\] import ' 20
+    for p in 1 2 4; do
+        for i in 1 2 3 4 5 6; do
+            grep -aq "\[ark-back\] node $p: knows" "$2" && break
+            local n; n=$(count "$2" '\[ark-back\] done '); echo "ark key back $p" >&"$1"
+            wait_more "$2" '\[ark-back\] (done |no )|usage' 12 "$n" || break 2
+        done
+    done
+    p=$(count "$2" 'this device tells the others'); echo "ark key back" >&"$1"
+    wait_more "$2" 'this device tells the others' 40 "$p"; }
 stop() { kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; sleep 1; }
 W180='wait days=180'
 
@@ -133,8 +143,9 @@ O1="$(ans 1) / $(ans 2)"
 stop "$PA"; PA=
 if [ "$PART" = same ]; then
 clock 100
+stop "$PD"; PD=
 node 1 a2 da2 & PA2=$!; exec 7<>"$d/fa2"
-wait_for "$d/la2.log" 'P2 version DAG ready' 90; sleep 12
+wait_for "$d/la2.log" 'P2 version DAG ready' 90
 back 7 "$d/la2.log"
 clean "$d/la2.log" | grep -a '\[ark-back\]' | sed 's/^/    A2: /'
 
@@ -143,6 +154,13 @@ clock 100; offer 1; offer 2
 if echo "$O1" | grep -q "$W180.*$W180" && ans 1 | grep -q "$W180" && ans 2 | grep -q "$W180"; then
     ok M1 "the owner back on a new device stopped the offer; a new one waits 180 days"
 else red M1 "before='$O1' b='$(ans 1)' c='$(ans 2)'"; fi
+
+# M8: a new process on D's own data
+up=$(count "$d/ld.log" 'P2 version DAG ready'); hd=$(count "$d/ld.log" '\[ark-back\] owner is on node=0 ')
+exec 6<>"$d/fd"; node 4 d dd & PD=$!
+wait_more "$d/ld.log" 'P2 version DAG ready' 60 "$up"
+if wait_more "$d/ld.log" '\[ark-back\] owner is on node=0 ' 60 "$hd"; then ok M8 "D, off at the time, was told when it came back"
+else red M8 "d='$(clean "$d/ld.log" | grep -a 'ark-back' | tail -1)'"; fi
 
 # M7
 echo "ark key back 1" >&6; wait_for "$d/ld.log" '\[ark-back\] done ' 30
@@ -173,7 +191,7 @@ else
 # M5: another number. E's offers are past their wait here
 clock 200
 node 7 a3 da3 & PA3=$!; exec 7<>"$d/fa3"
-wait_for "$d/la3.log" 'P2 version DAG ready' 90; sleep 12
+wait_for "$d/la3.log" 'P2 version DAG ready' 90
 back 7 "$d/la3.log"
 clean "$d/la3.log" | grep -a '\[ark-back\]' | sed 's/^/    A3: /'
 offer 1; offer 2

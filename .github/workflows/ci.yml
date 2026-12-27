@@ -1488,7 +1488,7 @@ jobs:
           # K2, the same build: the owner's device breaks, the owner is back on another with the
           # written-down key (`ark key back`): M1 the offer is stopped, M2 gone again: the old
           # deposit is still handed over, M3 M4 the new deposit is kept and recovered, M5 M6
-          # another node number, M7 someone else. Two fleets side by side, ~2 min.
+          # another node number, M7 someone else, M8 a custodian that was off is told later. Two fleets side by side, ~2 min.
           timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live.log
           grep -aF '[ark-move-live] ALL PASS' ark_move_live.log
           make -C boot/linux_x86_64 clean >/dev/null
@@ -2387,7 +2387,7 @@ jobs:
           ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
           # K2: the offers stay / the old device's numbers stay / the heir forgets the old device key / the
-          # new number is not tied to the old one. ~3 min each
+          # new number is not tied to the old one / told once only. 1 to 3 min each
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_ALIVE_KEEPS" >/dev/null
           ARK_MOVE_EXPECT_RED="@AK@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
@@ -2404,6 +2404,10 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_LINK" >/dev/null
           ARK_MOVE_EXPECT_RED="@NL@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
           grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_LINK.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_ONCE" >/dev/null
+          ARK_MOVE_EXPECT_RED="@ON@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_BACK_NC_ONCE.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
