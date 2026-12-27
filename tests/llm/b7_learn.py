@@ -298,6 +298,24 @@ def _save_jsonl(p, cs):
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
 
+def _gatecheck(d):
+    p = os.path.join(d, "prompt.txt")
+    with open(p, "wb") as f:
+        f.write(prompt("札").encode("utf-8") + b"\n")
+        f.write("\n".join(load_nouns()).encode("utf-8"))
+    ok = gate([p, NOUNS]) == 0
+    base = b"".join(render(c) for c in EXAMPLES)
+    bundle = C.load(C.BUNDLE)
+    n_red = 0
+    for s in (1, 2, 3):
+        q = os.path.join(d, "n2-%d.txt" % s)
+        with open(q, "wb") as f:
+            f.write(mix_one(base, bundle, s))
+        n_red += gate([q]) == 1
+    print("[b7-learn] gatecheck: prompt and nouns %s, N2 red %d of 3" % ("OK" if ok else "RED", n_red))
+    return 0 if ok and n_red == 3 else 1
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -333,23 +351,13 @@ def main(argv):
     if cmd == "gatecheck" and not a:
         # CI: the committed prompt and noun table pass the gate against the real
         # bundle, and N2 (one real bundle conversation mixed in) is red for 3 seeds
+        import shutil
         import tempfile
         d = tempfile.mkdtemp()
-        p = os.path.join(d, "prompt.txt")
-        with open(p, "wb") as f:
-            f.write(prompt("札").encode("utf-8") + b"\n")
-            f.write("\n".join(load_nouns()).encode("utf-8"))
-        ok = gate([p, NOUNS]) == 0
-        base = b"".join(render(c) for c in EXAMPLES)
-        bundle = C.load(C.BUNDLE)
-        n_red = 0
-        for s in (1, 2, 3):
-            q = os.path.join(d, "n2-%d.txt" % s)
-            with open(q, "wb") as f:
-                f.write(mix_one(base, bundle, s))
-            n_red += gate([q]) == 1
-        print("[b7-learn] gatecheck: prompt and nouns %s, N2 red %d of 3" % ("OK" if ok else "RED", n_red))
-        return 0 if ok and n_red == 3 else 1
+        try:
+            return _gatecheck(d)
+        finally:
+            shutil.rmtree(d)  # N2's files hold a real bundle conversation
     if cmd == "gate":
         bundle = None
         if len(a) >= 2 and a[0] == "--bundle":

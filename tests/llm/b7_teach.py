@@ -30,6 +30,7 @@ MODEL_ID = "llm-jp/llm-jp-3-150m-instruct3"
 TEMPERATURE = 0.8
 TOP_P = 0.95
 MAX_NEW = 64
+NOUN_MAX_NEW = 48     # the noun table (12-28: the meta used to say 64, audit-340)
 
 
 def sha_files(d):
@@ -91,6 +92,7 @@ def meta(args, extra):
     m = {"model": MODEL_ID, "model_files_sha256": sha_files(args.model),
          "instruction_data_licence": "unconfirmed (audit-333: ichikara-instruction card needs a login)",
          "temperature": TEMPERATURE, "top_p": TOP_P, "max_new_tokens": MAX_NEW,
+         "batch": args.batch, "threads": args.threads,
          "seed": args.seed, "torch": torch.__version__, "transformers": transformers.__version__,
          "prompt_sha256": hashlib.sha256(L.prompt("札").encode("utf-8")).hexdigest()}
     m.update(extra)
@@ -105,7 +107,7 @@ def cmd_nouns(args):
     while len(order) < args.count and tries < args.count * 4:
         if args.seconds and time.time() - t0 > args.seconds:
             break
-        outs = sample(torch, tok, model, [NOUN_PROMPT] * args.batch, args.seed * 1000 + tries, max_new=48)
+        outs = sample(torch, tok, model, [NOUN_PROMPT] * args.batch, args.seed * 1000 + tries, max_new=NOUN_MAX_NEW)
         tries += 1
         for o in outs:
             for ln in ("- " + o).split("\n"):
@@ -118,7 +120,7 @@ def cmd_nouns(args):
         f.write("# made by %s, b7_teach.py nouns --seed %d (%s)\n" % (MODEL_ID, args.seed, time.strftime("%Y-%m-%d")))
         for w in order:
             f.write(w + "\n")
-    meta(args, {"kind": "nouns", "kept": len(order), "batches": tries, "seconds": round(time.time() - t0, 1)})
+    meta(args, {"kind": "nouns", "max_new_tokens": NOUN_MAX_NEW, "kept": len(order), "batches": tries, "seconds": round(time.time() - t0, 1)})
     print("[b7-teach] nouns: %d in %d batches, %.0f s" % (len(order), tries, time.time() - t0))
     return 0
 
@@ -158,7 +160,7 @@ def cmd_convs(args):
     meta(args, {"kind": "convs", "tries": done, "kept": kept, "dropped": why, "seconds": round(sec, 1),
                 "kept_bytes": kb, "kept_bytes_per_s": round(kb / sec, 1) if sec else None,
                 "raw_bytes_per_s": round(raw / sec, 1) if sec else None,
-                "batch": args.batch, "threads": args.threads, "nouns_sha256": hashlib.sha256(open(args.nouns, "rb").read()).hexdigest()})
+                "nouns_sha256": hashlib.sha256(open(args.nouns, "rb").read()).hexdigest()})
     print("[b7-teach] convs: tried %d kept %d (%d bytes) in %.0f s = %.1f kept B/s; dropped %s" % (
         done, kept, kb, sec, kb / sec if sec else 0, json.dumps(why, sort_keys=True)))
     return 0

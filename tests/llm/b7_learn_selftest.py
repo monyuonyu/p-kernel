@@ -12,6 +12,7 @@ import io
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -89,6 +90,23 @@ def t_parse_bad():
     return not wrong, ", ".join(wrong)
 
 
+M3_BAD = [
+    # audit-340: M3's own drop rules on a B line (b1 copies 4 characters of a1;
+    # b2 copies 4 characters of the earlier a1)
+    ("m3-copy", "A:鉛筆を三本削った\nB:三本削ったの？\nA:宿題が多くて\nB:大変だね\nA:それ何本あった？\nB:鉛筆は三本\n"),
+    ("m3-copy-earlier", "A:鉛筆を三本削った\nB:朝から？\nA:宿題が多くて\nB:三本削ったね\nA:それ何本あった？\nB:鉛筆は三本\n"),
+]
+
+
+def t_parse_m3():
+    wrong = []
+    for want, text in M3_BAD:
+        c, why = L.parse(text, "鉛筆")
+        if why != want:
+            wrong.append("%s->%r" % (want, why))
+    return not wrong, ", ".join(wrong)
+
+
 def t_parse_cr():
     # a "\r" from the teacher is not a newline of the bundle's form
     c, why = L.parse("A:鉛筆を三本\r削った\nB:朝から？\nA:宿題が多くて\nB:大変だね\nA:それ何本あった？\nB:鉛筆は三本\n", "鉛筆")
@@ -118,8 +136,11 @@ def _gate(train_bytes, bundle):
         for c in bundle:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
     out = io.StringIO()
-    with redirect_stdout(out):
-        rc = L.gate([tp], bundle=bp)
+    try:
+        with redirect_stdout(out):
+            rc = L.gate([tp], bundle=bp)
+    finally:
+        shutil.rmtree(d)
     return rc, out.getvalue()
 
 
@@ -186,8 +207,11 @@ def t_separate():
         for c in fb:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
     out = io.StringIO()
-    with redirect_stdout(out):
-        kept, n = L.separate([GOOD, hit, hit2], bundle=bp)
+    try:
+        with redirect_stdout(out):
+            kept, n = L.separate([GOOD, hit, hit2], bundle=bp)
+    finally:
+        shutil.rmtree(d)
     train = b"".join(L.render(c) for c in kept)
     rc, gout = _gate(train, fb)
     leaked = [u for c in fb for e in c["turns"] for u in (e["a"], e["b"]) if u in out.getvalue()]
@@ -235,6 +259,22 @@ def t_n1_same_bytes():
     a = b"".join(L.render(c) for c in cs)
     b = b"".join(L.render(c) for c in sw)
     return len(a) == len(b) and a.count(b"\n") == b.count(b"\n") and sorted(a.split(b"\n")) == sorted(b.split(b"\n")), ""
+
+
+def t_n1_few():
+    # audit-340: with 40 conversations a whole one never stays by chance; with
+    # 2 or 3 it does (1 in 64 per conversation for 2), so the fix is seen here
+    whole, bad = 0, 0
+    for n in (2, 3):
+        cs = many(n)
+        for s in range(300):
+            sw = L.n1(cs, seed=s)
+            whole += sum(1 for i in range(n) if sw[i]["turns"] == cs[i]["turns"])
+            for k in range(3):
+                for who in ("a", "b"):
+                    if sorted(c["turns"][k][who] for c in sw) != sorted(c["turns"][k][who] for c in cs):
+                        bad += 1
+    return whole == 0 and bad == 0, "whole=%d multiset broken=%d" % (whole, bad)
 
 
 def t_n1_seeded():
@@ -313,6 +353,7 @@ TESTS = [
     ("T1b parse: only the first 6 lines", t_parse_trailing),
     ("T1c parse: each bad form, the right reason", t_parse_bad),
     ("T1d parse: a \\r is dropped", t_parse_cr),
+    ("T1e parse: M3's copy and copy-earlier on a B line", t_parse_m3),
     ("T2a render: the bundle's bytes", t_render),
     ("T2b render then parse", t_render_roundtrip),
     ("T3a gate: no shared 24-byte run -> OK", t_gate_clean),
@@ -325,6 +366,7 @@ TESTS = [
     ("T4a N1: each position keeps its multiset", t_n1_positions),
     ("T4b N1: lines move, no conversation stays whole", t_n1_moves),
     ("T4c N1: same lines, newlines and size", t_n1_same_bytes),
+    ("T4f N1: 2 or 3 conversations, none stays whole (300 seeds each)", t_n1_few),
     ("T4d N1: seeded", t_n1_seeded),
     ("T4e N1: input not changed", t_n1_input_kept),
     ("T5a prompt ends with the tag line and A:", t_prompt),
