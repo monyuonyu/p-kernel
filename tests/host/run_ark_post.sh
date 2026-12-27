@@ -2,9 +2,9 @@
 # tests/host/run_ark_post.sh - K1 of 30-module/research/ark-keys-recovery.md with a liar in the
 # fleet (audit-337): the real arch/common/ark_post.c and ark_cust.c on stubs (ark_post_test.c on
 # the bench of ark_back_test.c), with ASan and UBSan.
-#   plain: "[ark-post-unit] ALL PASS" (exit 0, 4 PASS lines) or RED (1)
+#   plain: "[ark-post-unit] ALL PASS" (exit 0, 5 PASS lines) or RED (1)
 #   nc:    each falsifier reddens exactly its check:
-#            -DARK_POST_NC_ACK_BARE  "I keep it" believed without a proof         [ack]
+#            -DARK_POST_NC_ACK_BARE  "I keep it" believed without a proof         [ack] [took]
 #            -DARK_POST_NC_ACK_OLD   the proof does not name the signpost         [ack]
 #            -DARK_POST_NC_EAGER     sent again at every look                     [resend]
 #            -DARK_POST_NC_CLOCK     the next time to send is believed as it is   [clock]
@@ -28,7 +28,7 @@ if [ "$MODE" != nc ]; then
     $CC $CF -fsanitize=address,undefined -fno-sanitize-recover=all $SRC -o "$W/plain" \
         || { echo "[ark-post-unit] build FAILED"; exit 1; }
     ASAN_OPTIONS=detect_leaks=0 "$W/plain" | tee "$W/plain.log"
-    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 4 ]; then
+    if grep -q 'SUMMARY: 0 FAIL' "$W/plain.log" && [ "$(grep -c '  PASS  ' "$W/plain.log")" = 5 ]; then
         echo "[ark-post-unit] ALL PASS"; exit 0
     fi
     echo "[ark-post-unit] RED"; exit 1
@@ -42,7 +42,7 @@ nc() {  # macro, the FAIL ids expected (sorted, space separated)
         echo "[ark-post-unit] nc $1 WRONG: red on '$got', want '$2'"; fi
 }
 {   # side by side; the last word is a count of the good ones
-    nc ARK_POST_NC_ACK_BARE "[ack] " &
+    nc ARK_POST_NC_ACK_BARE "[ack] [took] " &
     nc ARK_POST_NC_ACK_OLD "[ack] " &
     nc ARK_POST_NC_EAGER "[resend] " &
     nc ARK_POST_NC_CLOCK "[clock] " &

@@ -7,6 +7,8 @@
  *   [resend]  a peer that never proves it: asked again at once and often, then once an hour
  *   [clock]   the clock 40 days ahead for one look, then right: sent again within the hour
  *   [devs]    nine versions of one device, and another device's one record: both are named
+ *   [took]    a device just back has pinned nobody and can send no token: the one its old device
+ *             left with node 1 proves the answer; where none was left it does not (the control)
  * Falsifiers (run_ark_post.sh nc): see there. Output "SUMMARY: <n> FAIL". */
 #define main ark_back_main
 #define ark_rec_index no_index
@@ -119,14 +121,32 @@ static void s_devs(void)
     snprintf(t, sizeof t, "heard of %d, the best has %u records, the other device's is named %d", c, (unsigned)best, other);
     check("devs", c == 2 && best == 10 && other == 1, t);
 }
+static void s_took(void)
+{
+    char t[160]; U1 a[ARKPOST_ACK_LEN]; int more[2], got_[2], sent[2];
+    for (int left = 0; left < 2; left++) {
+        if (left) {                                          /* the old device had sent it with a note */
+            pin(0, &A); pin(1, &BB); be(0, &A); nout = 0; (void)tok_send(1);
+            static msg_t m; m = out[0]; be(1, &BB); handle_token(0, m.b);
+            ark_peer_drop(1, quiet);
+        }
+        pin(0, &A2); be(0, &A2); bk_loaded = 1; bkf.took[1] = 1;
+        sent[left] = version(1 + (UW)left);
+        got_[left] = taken_by(1, &BB, a); be(0, &A2);
+        ark_post_msg(1, a, 0);
+        more[left] = 0; for (int i = 0; i < 5; i++) { clock_off += 4000; more[left] += look(1); }
+    }
+    snprintf(t, sizeof t, "sent again after the answer: without a token %d, with the old device's %d", more[0], more[1]);
+    check("took", sent[0] == 1 && sent[1] == 1 && got_[0] && got_[1] && more[0] == 5 && more[1] == 0, t);
+}
 int main(void)
 {
-    static void (*const f[])(void) = { s_resend, s_clock, s_devs };
+    static void (*const f[])(void) = { s_resend, s_clock, s_devs, s_took };
     int bad = 0;
     snprintf(top, sizeof top, "/tmp/arkpo.%d", (int)getpid());
     fresh(); if (stage(s_before, 0)) { printf("  FAIL  [bench] no answer\n"); bad++; }
     bad += stage(s_ack, 0) != 0;
-    for (int i = 0; i < 3; i++) { fresh(); bad += stage(f[i], 0) != 0; }
+    for (int i = 0; i < 4; i++) { fresh(); bad += stage(f[i], 0) != 0; }
     char c[300]; snprintf(c, sizeof c, "rm -rf %s", top); if (system(c)) bad++;
     printf("SUMMARY: %d FAIL\n", bad);
     return bad != 0;
