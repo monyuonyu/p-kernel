@@ -206,6 +206,15 @@ INT ark_peer_by_ark(const U1 ark[32], UW *node, INT max)
     unlock();
     return m;
 }
+INT ark_peer_same_ark(UW a, UW b)
+{
+    pins_load();
+    lock();
+    const U1 *x = arkp_ark_pub(&pins, a), *y = arkp_ark_pub(&pins, b);
+    INT r = x && y && same32(x, y);
+    unlock();
+    return r;
+}
 INT ark_peer_move(UW node, const U1 ark[32], const U1 ed[32], U1 old_ed[32])
 {
     for (INT i = 0; i < 32; i++) old_ed[i] = 0;

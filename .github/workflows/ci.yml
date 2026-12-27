@@ -1345,6 +1345,13 @@ jobs:
           grep -aF '[ark-life] ALL PASS' ark_life.log
           timeout 60 tests/host/run_ark_life.sh nc | tee ark_life_nc.log
           grep -aF '[ark-life] NC RED as expected' ark_life_nc.log
+          # K2 (research/ark-keys-recovery.md): the owner back on another device proves it holds
+          # ark.key; the custodian drops the waiting offers and starts the numbers over;
+          # nc: NOMAC, REUSE, NOCTX, MOVE_NUMS, ALIVE_KEEPS red on their checks only. ~10 s.
+          timeout 60 tests/host/run_ark_move.sh | tee ark_move.log
+          grep -aF '[ark-move] ALL PASS' ark_move.log
+          timeout 60 tests/host/run_ark_move.sh nc | tee ark_move_nc.log
+          grep -aF '[ark-move] NC RED as expected' ark_move_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE, NAME_RAW red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
@@ -1478,6 +1485,12 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
           timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live.log
           grep -aF '[ark-claim-live] ALL PASS' ark_claim_live.log
+          # K2, the same build: the owner's device breaks, the owner is back on another with the
+          # written-down key (`ark key back`): M1 the offer is stopped, M2 gone again: the old
+          # deposit is still handed over, M3 M4 the new deposit is kept and recovered, M5 M6
+          # another node number, M7 someone else. Two fleets side by side, ~2 min.
+          timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live.log
+          grep -aF '[ark-move-live] ALL PASS' ark_move_live.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
 
@@ -2373,6 +2386,24 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_ROT_NC_NEW_HEAD" >/dev/null
           ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
+          # K2: the offers stay / the old device's numbers stay / the heir forgets the old device key / the
+          # new number is not tied to the old one. ~3 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_ALIVE_KEEPS" >/dev/null
+          ARK_MOVE_EXPECT_RED="@AK@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKH_NC_ALIVE_KEEPS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKL_NC_MOVE_NUMS" >/dev/null
+          ARK_MOVE_EXPECT_RED="@MN@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKL_NC_MOVE_NUMS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKL_NC_MOVE_NUMS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_WAS" >/dev/null
+          ARK_MOVE_EXPECT_RED="@NW@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_WAS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_WAS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_LINK" >/dev/null
+          ARK_MOVE_EXPECT_RED="@NL@" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_LINK.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null

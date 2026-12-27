@@ -203,11 +203,14 @@ static void handle(UW src, const U1 *m)
     if (at < 0) at = (INT)cf.n++;
     cf.e[at] = t;
 #ifndef ARK_CUST_NC_NO_LINK
-    /* K2: this owner had other numbers: its deposits under those are alive as well */
+    /* K2: this owner had other numbers: its deposits under those are alive as well. Both
+     * the proof then (ark.moved) and the pins now: a number may pass to a stranger later */
     if (moved_load(&mvf) == 0)
-        for (UW i = 0; i < mvf.n; i++)
-            for (UW j = 0; mvf.e[i].to == src && mvf.e[i].from != src && j < cf.n; j++)
+        for (UW i = 0; i < mvf.n; i++) {
+            if (mvf.e[i].to != src || mvf.e[i].from == src || !ark_peer_same_ark(src, mvf.e[i].from)) continue;
+            for (UW j = 0; j < cf.n; j++)
                 if (cf.e[j].keep.owner == mvf.e[i].from) (void)arkl_alive(&cf.e[j].keep);
+        }
 #endif
     INT w = pfs_dur_write(CUST_FILE, &cf, sizeof cf);
     char h[17]; hex(h, t.keep.heir_pub, 8);
@@ -302,10 +305,16 @@ static void handle_back_ask(UW src, const U1 *m)
     for (INT i = 0; i < BACK_OPEN; i++) if (!bk_open[i].used || bk_open[i].t < bk_open[at].t) at = i;
     for (INT i = 0; i < BACK_OPEN; i++) if (bk_open[i].used && bk_open[i].src == src) at = i;
     U1 c[AMC_LEN];
-    if (arkm_challenge(&bk_open[at], src, m + 8, m + 40, now_s()) != ARKM_OK) { back_result(src, BK_BUSY, 0); return; }
+    arkm_open *b = &bk_open[at];
+    uint64_t now = now_s();
+    /* the same ask again (the owner sends it every 2 s): the same challenge again, or on a
+     * slow net the proof under way would meet a new one and be refused */
+    INT again = b->used && b->src == src && memeq(b->ark_pub, m + 8, 32) && memeq(b->ed_pub, m + 40, 32)
+                && now >= b->t && now - b->t <= ARKM_LIFE_S / 2;
+    if (!again && arkm_challenge(b, src, m + 8, m + 40, now) != ARKM_OK) { back_result(src, BK_BUSY, 0); return; }
     zero(c, sizeof c);
     put32(c, ARKCUST_BACK_CH); put32(c + 4, ARKM_VERSION); put32(c + 8, ARKM_X25519);
-    cpy(c + 16, bk_open[at].wrap, ARKC_WRAP_LEN);
+    cpy(c + 16, b->wrap, ARKC_WRAP_LEN);
     (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, c, AMC_LEN);
 }
 static void handle_back_proof(UW src, const U1 *m)
