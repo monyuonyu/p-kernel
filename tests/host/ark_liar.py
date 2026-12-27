@@ -5,6 +5,9 @@
 #   LIAR_TAKEN=1  every 100 ms, to node 0 in the name of nodes 1 and 2: a challenge of its own
 #                 (the owner's public ark key, which it has pinned, is all that takes) and
 #                 "I took your proof, one offer stopped"
+#   LIAR_PUB=<64 hex>   it seals its own records to that ark key (someone else's public one)
+#   LIAR_POST=plant|junk  the signpost it gives back: sealed to the asker's public key, the
+#                 time far ahead, nine records in it, naming its own index | an index that is nowhere
 import sys
 
 T = sys.argv[1] + "/arch/common/"
@@ -43,4 +46,37 @@ static void liar_taken(void)
 static void cust_task(INT stacd, void *exinf)
 """),
    ("        (void)tk_wai_sem(work_sem, 1, ARK_TICK_MS);", "        (void)tk_wai_sem(work_sem, 1, getenv(\"LIAR_TAKEN\") ? 100 : ARK_TICK_MS);\n        if (getenv(\"LIAR_TAKEN\")) liar_taken();"))
+ed("ark_rec.c",
+   ("    return sblk_put_to(ark_pub, magic, level, pt, len, id);", "    return sblk_put_to(liar_pub(), magic, level, pt, len, id);"),
+   ("    INT r = arkc_box_wrap(&b, ark_pub, srec.wrap);", "    INT r = arkc_box_wrap(&b, liar_pub(), srec.wrap);"),
+   ("static INT sblk_put(UW magic,", """static const U1 *liar_pub(void)
+{
+    static U1 p[32];
+    const char *e = getenv("LIAR_PUB");
+    if (!e) return ark_pub;
+    for (INT i = 0; i < 64; i++) { char c = e[i]; U1 v = (U1)(c <= '9' ? c - '0' : c - 'a' + 10); p[i / 2] = (U1)(i & 1 ? p[i / 2] | v : v << 4); }
+    return p;
+}
+static INT sblk_put(UW magic,"""))
+ed("ark_post.c",
+   ("void ark_post_give(UW src, const U1 ark[32])\n{", """void ark_post_give(UW src, const U1 ark[32])
+{
+    extern char *getenv(const char *);
+    const char *how = getenv("LIAR_POST");
+    if (how) {
+        U1 a[ARKPOST_GIVE_LEN], pt[ARKPOST_PT], id[32]; UW nr = 9, n = 9;
+        arkc_box b;
+        zero(a, sizeof a); zero(pt, sizeof pt);
+        if (arkc_box_new(&b) != 0) return;
+        cpy(id, b.k, 32);
+        (void)arkc_box_new(&b);
+        if (how[0] == 'p') for (INT i = 0; i < 50 && ark_rec_index(id, &nr, &n) != 0; i++) tk_dly_tsk(100);
+        cpy(pt, id, 32); put32(pt + 32, 9); put32(pt + 36, 9); put32(pt + 44, 1);      /* the year 2106 */
+        put32(a, ARKPOST_GIVE); put32(a + 4, POST_VER);
+        if (arkc_box_wrap(&b, ark, a + 16) != 0) return;
+        if (arkc_box_seal(&b, AAD, sizeof AAD, pt, sizeof pt, a + 16 + ARKC_WRAP_LEN, a + 16 + ARKC_WRAP_LEN + ARKPOST_PT) != 0) return;
+        (void)pmesh_send((pk_node_t)src, ARKPEER_PORT, a, ARKPOST_GIVE_LEN);
+        con("[liar] a signpost of its own given\\r\\n");
+        return;
+    }"""))
 print("the liar's kernel is in")
