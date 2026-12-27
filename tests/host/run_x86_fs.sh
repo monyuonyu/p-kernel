@@ -29,4 +29,6 @@ gcc -std=gnu11 -O1 -w -fstack-usage $DEF $INC -c -o "$W/sfs.o" "$R/arch/common/s
 if awk -F'\t' '$2 > 1024 { print "[x86-fs] FAIL stack frame " $1 " " $2; b = 1 } END { exit b }' "$W"/sfs.su; then
     echo "[x86-fs] PASS sfs.c: no stack frame above 1 KB"
 else rc=1; fi
+# the verdict is the last line: a red test above must not end in a PASS of its last part
+if [ "$rc" = 0 ]; then echo "[x86-fs] every part: ALL PASS"; else echo "[x86-fs] every part: RED"; fi
 exit $rc
