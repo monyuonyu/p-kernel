@@ -5,7 +5,7 @@
 # holds the group key. With LIAR_LIST=1 in its environment, 50 times a second, to every node from
 # number 5 on (the empty ones) and in the name of each of the others: "my list is empty, that was
 # all", the answer to the first question of a boot list. It can not know the question's number: it
-# guesses. Unset = the plain kernel.
+# guesses. It does not give its own list. Unset = the plain kernel.
 import sys
 
 T = sys.argv[1] + "/arch/common/"
@@ -44,9 +44,9 @@ static void liar_tick(void)
             said++;
         }
     }
-    if (said >= next) { next = said + 2000; pr_puts("[liar] said "); pr_putdec(said); pr_puts("\r\n"); }
+    if (said && said >= next) { next = said + 200; pr_puts("[liar] said "); pr_putdec(said); pr_puts("\r\n"); }
 }
 
 /* --- the starting node's side --- */"""),
-   ("        ls_serve();\n        bl_tick(", "        liar_tick();\n        ls_serve();\n        bl_tick("))
+   ("        ls_serve();\n        bl_tick(", "        liar_tick();\n        if (!getenv(\"LIAR_LIST\")) ls_serve();\n        bl_tick("))
 print("liar in", T)
