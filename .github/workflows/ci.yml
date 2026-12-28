@@ -3439,12 +3439,21 @@ jobs:
           # taught (B's DMN distilling a fact that arrived over the network):
           grep -q 'distilled in-context facts -> rw\[\]' /tmp/p41_nodeB.log
           grep -q 'RESULT: PASS' /tmp/p41_ci.log
+      # ROADMAP 1-9 P0: the commands of docs/three-machines.md on three nodes of this machine,
+      # judged by tools/threenode/p0_check.py; three nodes that cannot meet answer nothing and are
+      # RED when judged as joined (the negative). ~2 min.
+      - name: "[three-p0] rehearsal of the three machines"
+        run: |
+          rm -rf /tmp/p41_three && P0_KEEP=/tmp/p41_three timeout 400 python3 tests/host/run_three_p0.py | tee /tmp/p41_three_p0.log
+          grep -aF "[three-p0] rehearsal ALL PASS" /tmp/p41_three_p0.log
       - name: Upload node logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: shared-mind-live-logs
-          path: /tmp/p41_*.log
+          path: |
+            /tmp/p41_*.log
+            /tmp/p41_three/*.log
 
   belief-revision-live:
     name: "信念の改訂 (実機3ノード: A教→B改訂→A が Site-2 で受け訂正; fresh late-joiner Z は汚染されず; 改訂者 B を kill)"
@@ -6252,6 +6261,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # ROADMAP 1-9 P0: the judge of the three machines' logs, on made-up logs (each line
+      # reddens on its own break). Python only, seconds; it rides on this job.
+      - name: "[three-p0-selftest] judge of three machines"
+        run: python3 tools/threenode/p0_check.py --selftest
       - name: reader fixtures (test_gen.py)
         run: python3 tools/cmdmatrix/test_gen.py
       - name: gen.py --check
