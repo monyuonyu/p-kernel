@@ -382,11 +382,133 @@ W kdds_open(const char *n, W q)
     static int k; (void)q;
     strcpy(kdds_topics[k].name, n); kdds_topics[k].open = 1; return k++;
 }
-W kdds_pub(W h, const void *d, W n) { memcpy(kdds_topics[h].data, d, (size_t)n); kdds_topics[h].data_len = (UH)n; return 0; }
+W kdds_pub(W h, const void *d, W n) { memcpy(kdds_topics[h].data, d, (size_t)n); kdds_topics[h].data_len = (UH)n; kdds_topics[h].data_seq++; return 0; }
 ER tk_get_otm(SYSTIM *t) { memset(t, 0, sizeof *t); t->lo = now_ms++; return E_OK; }
+static ID gone;                                          /* a task that has ended by itself */
+ER tk_ref_tsk(ID t, T_RTSK *r) { memset(r, 0, sizeof *r); r->tskstat = TTS_WAI; return t == gone ? E_NOEXS : E_OK; }
+static DNODE peer[8];                                    /* what this process calls the nodes; UNKNOWN at first */
+DNODE *dnode_row_rd(pk_node_t n) { return &peer[n & 7]; }
 ER tk_ter_tsk(ID t) { ended[nended++ & 7] = t; return E_OK; }
 ER tk_del_tsk(ID t) { (void)t; return E_OK; }
 void user_proc_teardown(ID t) { (void)t; }
+ID elf_exec(const char *p, const char *c) { static ID n = 41; (void)p; (void)c; return n++; }
+/* two nodes in one process: what a node keeps for itself is swapped, the rows are shared
+ * (as if every publication reached both) */
+static struct { DPROC_ENTRY own[DPROC_MAX]; UW lost[DPROC_MAX]; } keep[8];
+static void as(UB node)
+{
+    memcpy(keep[drpc_my_node].own, own, sizeof own); memcpy(keep[drpc_my_node].lost, own_lost, sizeof own_lost);
+    drpc_my_node = node;
+    memcpy(own, keep[node].own, sizeof own); memcpy(own_lost, keep[node].lost, sizeof own_lost);
+}
+#define PUT_OWN(s, n, t, at) do { memset(&own[s], 0, sizeof own[s]); own[s].node_id = (n); own[s].tid = (t); own[s].start_tick = (at); own[s].state = DPROC_RUNNING; } while (0)
+static DPROC_ENTRY row(INT s) { DPROC_ENTRY e; memcpy(&e, kdds_topics[s].data, sizeof e); return e; }
+static int was_ended(ID t) { for (int i = 0; i < nended && i < 8; i++) if (ended[i] == t) return 1; return 0; }
+static void fresh(void) { memset(keep, 0, sizeof keep); memset(own, 0, sizeof own); memset(own_lost, 0, sizeof own_lost); nended = 0; gone = 0; memset(peer, 0, sizeof peer);
+    for (int i = 0; i < DPROC_MAX; i++) kdds_topics[i].data_len = 0; }
+/* DPROC-BACK: node 3 runs /d.elf, node 1 calls it DEAD and starts its own copy */
+static void back(void)
+{
+    fresh(); as(3); dproc_register("/d.elf", 31);
+    as(1); dproc_on_node_dead(3);
+    ID copy = (ID)row(0).tid;
+    check("dproc: a dead node's process is started here", row(0).node_id == 1 && copy >= 41);
+    dproc_reap_killed(); check("dproc: b0 and runs on while that node is silent", !nended);
+    as(3); dproc_reap_killed();
+    check("dproc: b1 a node that was never dead takes its process back",
+          row(0).node_id == 3 && row(0).tid == 31 && row(0).state == DPROC_RUNNING && !nended);
+    as(1); dproc_reap_killed(); dproc_reap_killed();
+    check("dproc: b2 the copy ends, once, and only the copy", nended == 1 && was_ended(copy));
+    as(3); dproc_reap_killed(); dproc_reap_killed();
+    check("dproc: b3 then nothing more", nended == 1 && row(0).node_id == 3 && row(0).tid == 31);
+    as(1); dproc_on_node_dead(3);
+    check("dproc: b4 when it does die the process is started again", row(0).node_id == 1 && row(0).tid != (UW)copy);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); copy = (ID)row(0).tid;
+    as(3); memset(own, 0, sizeof own);                   /* node 3 did reboot */
+    dproc_reap_killed(); as(1); dproc_reap_killed();
+    check("dproc: b5 a node that did reboot takes nothing back", row(0).node_id == 1 && !nended);
+    as(3); PUT_OWN(0, 3, 31, 7);                         /* and has another task of that tid */
+    dproc_reap_killed(); check("dproc: b6 nor for a new task with the old tid", row(0).node_id == 1 && !nended);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); copy = (ID)row(0).tid;
+    dproc_kill_by_name("d.elf"); as(3); dproc_reap_killed();
+    check("dproc: b7 a kill of the copy ends the first one too", nended == 2 && was_ended(copy) && was_ended(31) && row(0).state == DPROC_KILLED);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); copy = (ID)row(0).tid;
+    DPROC_ENTRY lost = row(0);
+    as(3); dproc_reap_killed(); kdds_pub(0, &lost, sizeof lost);   /* node 1's row again: the taking back was lost */
+    dproc_reap_killed(); as(1); dproc_reap_killed();
+    check("dproc: b8 taken back again when the first word was lost", row(0).node_id == 3 && nended == 1 && was_ended(copy));
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_register("/e.elf", 12);
+    DPROC_ENTRY e = row(0); e.path[1] = 'e'; e.node_id = 1; e.tid = 12; kdds_pub(0, &e, sizeof e);   /* both took slot 0 at boot */
+    as(3); dproc_reap_killed(); check("dproc: b9 another node's own process in the slot is no copy", !nended && row(0).node_id == 1);
+}
+/* more than one heir, and what happens around the taking back (audit-324). The same on nodes that
+ * hear only a part of it: dproc_net_test.c */
+static ID taken(void) { fresh(); as(3); dproc_register("/d.elf", 31); as(1); dproc_on_node_dead(3); return (ID)row(0).tid; }
+static void look(int a, int b, int c) { as((UB)a); dproc_reap_killed(); as((UB)b); dproc_reap_killed(); as((UB)c); dproc_reap_killed(); }
+static void back2(void)
+{
+    fresh(); as(3); dproc_register("/d.elf", 31); DPROC_ENTRY first = row(0);
+    as(1); dproc_on_node_dead(3); ID c1 = (ID)row(0).tid; DPROC_ENTRY r1 = row(0);
+    as(2); kdds_pub(0, &first, sizeof first); dproc_on_node_dead(3); ID c2 = (ID)row(0).tid;
+    kdds_pub(0, &r1, sizeof r1);                         /* they hear each other again: node 1's row is the one that stays */
+    look(3, 1, 2);
+    check("dproc: c1 two heirs: both copies end, the first one stays", nended == 2 && was_ended(c1) && was_ended(c2) && row(0).node_id == 3);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(0); dproc_on_node_dead(3); as(1); dproc_on_node_dead(0);
+    for (int k = 0; k < 3; k++) look(3, 0, 1);           /* 3 -> 0 -> 1, nobody was dead */
+    check("dproc: c2 taken over twice in a row: the first one is left", nended == 2 && !was_ended(31) && row(0).node_id == 3);
+
+    c1 = taken(); as(3); dproc_exit_by_tid(31); look(3, 1, 3);
+    check("dproc: c3 a program that has ended takes nothing back", row(0).node_id == 1 && !nended);
+    c1 = taken(); gone = 31; look(3, 1, 3);              /* no guard told dproc.c of the end */
+    check("dproc: c3b nor when nobody said so", row(0).node_id == 1 && !nended);
+
+    c1 = taken(); as(3); dproc_reap_killed(); as(1); dproc_on_node_dead(3); c2 = (ID)row(0).tid;   /* DEAD again before the copy was ended */
+    look(3, 1, 3);
+    check("dproc: c4 called DEAD again at once: no copy is forgotten", was_ended(c1) && (c1 == c2 || was_ended(c2)) && row(0).node_id == 3);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); first = row(0);        /* node 2 runs its own: same tid, same moment, same slot */
+    as(2); PUT_OWN(0, 2, 31, first.start_tick);
+    as(1); dproc_on_node_dead(3); as(2); dproc_reap_killed();
+    check("dproc: c5 the mark says which node: node 2's own process claims nothing", row(0).node_id == 1 && !nended);
+
+    c1 = taken(); as(3); dproc_reap_killed(); as(1); peer[3].state = DNODE_DEAD;    /* taken back, and then it does die */
+    dproc_on_node_dead(3); dproc_reap_killed();
+    check("dproc: d1 the first one dies after taking back: the copy goes on, no second one", !nended && row(0).node_id == 1 && row(0).tid == (UW)c1);
+    peer[3].state = DNODE_ALIVE; look(3, 1, 3);          /* it was not dead this time either */
+    check("dproc: d2 and gives way when that was wrong", nended == 1 && was_ended(c1) && row(0).node_id == 3);
+
+    c1 = taken(); r1 = row(0); as(2); kdds_pub(0, &r1, sizeof r1); dproc_on_node_dead(1); c2 = (ID)row(0).tid; first = row(0);
+    as(3); PUT_OWN(0, 3, 0, 0);                          /* node 3 is dead, 1 and 2 each have a copy, */
+    as(1); dproc_reap_killed(); as(2); kdds_pub(0, &r1, sizeof r1); dproc_reap_killed();   /* and each hears of the other's at once */
+    check("dproc: d3 of two copies the lower node's stays", nended == 1 && was_ended(c2));
+
+    c1 = taken(); DPROC_ENTRY e = row(0); e.state = DPROC_EXITED; kdds_pub(0, &e, sizeof e); as(3); dproc_reap_killed();
+    check("dproc: d4 the copy ended, the first one runs: the table has it again", row(0).node_id == 3 && row(0).tid == 31 && row(0).state == DPROC_RUNNING && !nended);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); UH was = kdds_topics[0].data_seq; as(1); dproc_on_node_dead(3); UH d1 = (UH)(kdds_topics[0].data_seq - was);
+    as(3); was = kdds_topics[0].data_seq; dproc_reap_killed(); UH d2 = (UH)(kdds_topics[0].data_seq - was);
+    was = kdds_topics[0].data_seq; dproc_kill_by_name("d.elf"); UH d3 = (UH)(kdds_topics[0].data_seq - was);
+    check("dproc: d5 the row's number steps ahead: a copy < taking back < a kill", d1 > 1 && d2 > 2 * d1 && d3 > d1 + d2);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); first = row(0); was = kdds_topics[0].data_seq;
+    as(1); dproc_on_node_dead(3); d1 = kdds_topics[0].data_seq;
+    kdds_topics[0].data_seq = was; memcpy(kdds_topics[0].data, &first, sizeof first); as(2); dproc_on_node_dead(3); d2 = kdds_topics[0].data_seq;
+    check("dproc: d6 two heirs of one row write different numbers", d1 != d2);
+
+    fresh(); as(3); dproc_register("/d.elf", 31); as(1); PUT_OWN(0, 1, 12, 5);    /* node 1's own program took slot 0 at the same moment */
+    as(2); dproc_kill_by_name("d.elf"); as(1); dproc_reap_killed(); int early_ = row(0).state != DPROC_KILLED;
+    dproc_register("/f.elf", 13); int over = row(0).tid == 13;
+    now_ms += 3000; as(3); dproc_reap_killed();
+    check("dproc: d7 a kill waits for its node before another program's row comes back", !early_ && nended == 1 && was_ended(31));
+    check("dproc: d8 a new program does not take the slot of one that runs here", !over);
+    now_ms += 6000; as(1); dproc_reap_killed();
+    check("dproc: d9 then the table has the other program", row(0).node_id == 1 && row(0).tid == 12 && row(0).state == DPROC_RUNNING && nended == 1);
+}
 static void run(void)
 {
     dproc_init();
@@ -403,6 +525,8 @@ static void run(void)
     dproc_register("/c.elf", 11);                        /* the tid is used again */
     e.state = DPROC_KILLED; kdds_pub(0, &e, sizeof e);   /* an old row arrives late */
     dproc_reap_killed(); check("dproc: an old row does not end a new task", nended == 2);
+    back();
+    back2();
 }
 
 #elif defined(T_KLOADER)
