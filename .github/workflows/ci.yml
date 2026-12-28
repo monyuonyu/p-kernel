@@ -6083,6 +6083,21 @@ jobs:
           # bundle, and N2 (one real bundle conversation mixed in) red for 3 seeds
           python3 tests/llm/b7_learn_selftest.py
           python3 tests/llm/b7_learn.py gatecheck
+          # 2026-12-29 (research/b7-learn1.md §3, the run from the text to the table):
+          # made-up texts and a made-up bundle only; each nc-* reddens only its items
+          python3 tests/llm/b7_learn_run.py selftest
+          python3 tests/llm/b7_learn_run.py selftest nc-gate | tee b7r_g.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R3' b7r_g.log
+          python3 tests/llm/b7_learn_run.py selftest nc-sha | tee b7r_s.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R2' b7r_s.log
+          python3 tests/llm/b7_learn_run.py selftest nc-need | tee b7r_n.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R1 R2' b7r_n.log
+          python3 tests/llm/b7_learn_run.py selftest nc-n1 | tee b7r_1.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R4' b7r_1.log
+          python3 tests/llm/b7_learn_run.py selftest nc-birth2 | tee b7r_2.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R4' b7r_2.log
+          python3 tests/llm/b7_learn_run.py selftest nc-nostep | tee b7r_t.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R5 R6' b7r_t.log
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on
