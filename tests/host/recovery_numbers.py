@@ -16,6 +16,7 @@ came through on a quiet machine and never (0 of 4) on a busy one. l1 is red on i
   new device reads what the empty one took over. RECOVERY_RECORDS=<n>: records written (6);
   past 16 the blocks (4 each) no longer fit a node's 64-slot table and live on in files alone.
 RECOVERY_JOIN_BIN=<p-kernel>: another build for the nodes that join (older and newer together).
+RECOVERY_LIAR_BIN=<p-kernel>: machine 1 runs this one (pfs_liar.py); the owner is then machine 3.
 RECOVERY_KEEP=<dir>: the consoles of a fleet whose copies did not come back.
 """
 import os
@@ -35,6 +36,8 @@ HEX = re.compile(r"^[0-9a-f]{64}$")
 RECORDS = int(os.environ.get("RECOVERY_RECORDS", "6"))
 KEY = "0123456789abcdef" * 4
 JOIN_BIN = os.environ.get("RECOVERY_JOIN_BIN", BIN)
+LIAR_BIN = os.environ.get("RECOVERY_LIAR_BIN")
+OWNER = 2 if LIAR_BIN else 0
 
 
 class Node:
@@ -135,7 +138,7 @@ def fleet(d, port, last=None):
         rp = subprocess.Popen([RELAY, "-p", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               env=dict(os.environ, PKERNEL_RELAY_KEY=KEY))
         time.sleep(1)
-    ns = [None if i == last else Node(d, i + 1, "n%d" % i, port) for i in range(5)]
+    ns = [None if i == last else Node(d, i + 1, "n%d" % i, port, LIAR_BIN if LIAR_BIN and i == 0 else BIN) for i in range(5)]
     for n in ns:
         if n:
             n.wait(r"P2 version DAG ready", 90)
@@ -152,7 +155,7 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
     rp, ns, extra = None, [], []
     try:
         rp, ns = fleet(d, port, dead[0] if same_number else None)
-        a = ns[0]
+        a = ns[OWNER]
         for i in range(RECORDS):
             write(a, "record %d of the scene %s" % (i, name))
         a.ask("ark rec sync", r"\[ark-rec\] sync( done|:)", 60)
@@ -185,7 +188,7 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
         num = dead[0] if same_number else 5
         sent = sum(len(re.findall(r"\[pfs\] sent block id=\w+  len=\d+  to node %d " % num, n.log[mark[n]:])) for n in ns if n)
         keep = os.environ.get("RECOVERY_KEEP")
-        if back is None and keep:
+        if keep and (back is None or LIAR_BIN):
             os.makedirs(keep, exist_ok=True)
             for n in ns + extra:
                 with open(os.path.join(keep, name + "-" + n.name + ".log"), "w") as h:
@@ -193,6 +196,9 @@ def scene(name, dead, port, out, same_number=False, late=False, gone=False):
             with open(os.path.join(keep, name + "-lack.txt"), "w") as h:
                 for n in extra:
                     h.write("%s lacks %s\n" % (n.name, " ".join(sorted(ids - n.blocks()))))
+        if LIAR_BIN:
+            said = re.findall(r"\[liar\] said (\d+)", ns[0].log)
+            print("[recovery] the liar said it %s times or more" % (said[-1] if said else "0"))
         if gone:
             for n in ns:
                 n.kill()

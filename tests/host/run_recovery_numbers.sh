@@ -4,7 +4,7 @@
 # records in numbers (recovery_numbers.py; the scenes and the lines V1..V4 are fixed in
 # docs/architecture/30-module/research/ark-keys-recovery.md section 2, before measuring).
 # Five nodes on one machine ([live]), the plain build of boot/linux_x86_64.
-# Usage: tests/host/run_recovery_numbers.sh [alone | fill | gone]
+# Usage: tests/host/run_recovery_numbers.sh [alone | fill | gone | liar]
 #   alone: the negative, five nodes whose relay is not there: V1 V2 V3 V4 red
 #   fill: only whether a new, empty node gets every older block, in the scenes l1 (it sees
 #         nobody at first) and r1 (a dead node's number): recovery_numbers.py. Not in CI yet
@@ -15,7 +15,12 @@
 #         old nodes die: a new device with the key alone reads 25 of 25 (F2). Prints
 #         [recovery-gone] ALL PASS (0) / RED (1); RECOVERY_GONE_EXPECT_RED=1: NC RED as
 #         expected (0) / NC FAIL (1). ~2 min, the negative ~4 min.
-#   RECOVERY_RECORDS=<n>: records written in every scene (6; gone: 25)
+#   liar: `gone` with one lying node among the five (pfs_liar.py in a scratch copy): in the
+#         others' names it tells the empty node "my list is empty" (audit-339), and its control,
+#         the same kernel saying nothing, side by side. [recovery-liar] ALL PASS (0) / RED (1);
+#         RECOVERY_LIAR_EXPECT_RED=1: only the lied-to one red = NC RED as expected (0) /
+#         NC FAIL (1). ~3 min and a build.
+#   RECOVERY_RECORDS=<n>: records written in every scene (6; gone, liar: 25)
 #   RECOVERY_JOIN_BIN=<p-kernel>: another build for the nodes that join
 # Output: the numbers, one PASS / FAIL line for each line, and
 #   [recovery] AS RECORDED (0): red on exactly RECOVERY_EXPECT_RED (default: none)
@@ -42,6 +47,30 @@ if [ "${1:-}" = fill ]; then
     fi
     if [ -z "$reds" ]; then echo "[recovery-fill] ALL PASS"; exit 0; fi
     echo "[recovery-fill] RED ($reds)"; exit 1
+fi
+if [ "${1:-}" = liar ]; then
+    o=$(mktemp -d); trap 'rm -rf "$o"' EXIT
+    mkdir "$o/x"
+    tar -C "$ROOT" --exclude=./.git --exclude=./docs --exclude=./android --exclude=./samples -cf - . | tar -C "$o/x" -xf -
+    python3 "$HERE/pfs_liar.py" "$o/x" || { echo "[recovery-liar] FAIL: pfs_liar.py does not fit the code"; exit 1; }
+    make -C "$o/x/boot/linux_x86_64" -j4 > "$o/mk.log" 2>&1 \
+        || { echo "[recovery-liar] FAIL: the liar does not build"; grep -aE 'error|undefined' "$o/mk.log" | head; exit 1; }
+    export RECOVERY_LIAR_BIN="$o/x/boot/linux_x86_64/p-kernel"
+    P=${RECOVERY_PORT:-7805}
+    one() { local t=$1; shift; env -u RECOVERY_GONE_EXPECT_RED "$@" ${RECOVERY_KEEP:+RECOVERY_KEEP="$RECOVERY_KEEP-$t"} "$0" gone > "$o/$t" 2>&1; }
+    one lie RECOVERY_PORT="$P" LIAR_LIST=1 & a=$!
+    one still -u LIAR_LIST RECOVERY_PORT=$((P + 1)) & b=$!
+    wait "$a"; lie=$?; wait "$b"; still=$?
+    sed 's/^/lie: /' "$o/lie"; sed 's/^/still: /' "$o/still"
+    grep -q 'the liar said it [1-9]' "$o/lie" || { echo "[recovery-liar] FAIL: the liar said nothing"; exit 1; }
+    grep -q 'the liar said it 0 ' "$o/still" || { echo "[recovery-liar] FAIL: the control lied"; exit 1; }
+    if grep -q 'not whole before' "$o/lie" "$o/still"; then echo "[recovery-liar] FAIL: a fleet was not whole before the kill"; exit 1; fi
+    if [ -n "${RECOVERY_LIAR_EXPECT_RED:-}" ]; then
+        [ "$lie$still" = 10 ] && { echo "[recovery-liar] NC RED as expected"; exit 0; }
+        echo "[recovery-liar] NC FAIL: lied to $lie, control $still"; exit 1
+    fi
+    [ "$lie$still" = 00 ] && { echo "[recovery-liar] ALL PASS"; exit 0; }
+    echo "[recovery-liar] RED (lied to $lie, control $still)"; exit 1
 fi
 if [ "${1:-}" = gone ]; then
     o=$(mktemp); trap 'rm -f "$o"' EXIT

@@ -72,11 +72,11 @@
 
 /* boot list (hosted; research/ark-keys-recovery.md section 2, second slice): a
  * starting node asks each peer of its region what it holds and wants only what it
- * lacks. The question is a PFSR_HOLD_PKT whose id is "after this one"; an older
- * node knows neither magic and drops both. */
+ * lacks. An older node knows neither magic and drops both. */
 #define PFSR_LASK_MAGIC  0x414C4650UL  /* "PFLA" LE */
 #define PFSR_LIST_MAGIC  0x4C4C4650UL  /* "PFLL" LE */
 #define PFSR_LIST_N      16            /* ids in one answer                */
+#define PFSR_LIST_HEAD   44            /* PFSR_LIST_PKT before its ids     */
 
 /* K-DDS topics (all REGION-scoped) */
 #define PFSR_TOPIC_ANN   "pfs/ann"
@@ -124,7 +124,8 @@ typedef struct {
     pk_node8_t src_node;                 /* requester                         */
     U1   _pad[3];                  /* [0] = 1 (hosted): I read lists, a
                                     * node that gives them streams nothing;
-                                    * 0 before 2026-12-28 and on bare metal */
+                                    * 0 before 2026-12-28, on bare metal and
+                                    * when the lists did not bring it all */
 } __attribute__((packed)) PFSR_SYNC_PKT;    /* 4+4+1+3 = 12 B          */
 
 /* CHUNK — block bytes over the private pmesh port. Generalizes
@@ -156,6 +157,14 @@ typedef struct {
     U1   id[PFS_ID_LEN];           /* block-id held                     */
 } __attribute__((packed)) PFSR_HOLD_PKT;    /* 4+1+1+2+32 = 40 B       */
 
+/* LASK: which ids after h.id do you hold? (unicast, h.magic = PFSR_LASK_MAGIC) */
+typedef struct {
+    PFSR_HOLD_PKT h;
+    UW   nonce;                    /* random, new for each page: src of a
+                                    * packet can be anybody's word, so only
+                                    * an answer that repeats it is read   */
+} __attribute__((packed)) PFSR_LASK_PKT;    /* 40 + 4 = 44 B            */
+
 /* LIST: the ids after `after` that src holds, smallest first (unicast) */
 typedef struct {
     UW   magic;                    /* PFSR_LIST_MAGIC                   */
@@ -163,9 +172,10 @@ typedef struct {
     U1   n;                        /* ids that follow                   */
     U1   last;                     /* 1 = nothing after these           */
     U1   _pad;
+    UW   nonce;                    /* the question's                    */
     U1   after[PFS_ID_LEN];        /* the question's id                 */
     U1   ids[PFSR_LIST_N][PFS_ID_LEN];   /* only n of them are sent     */
-} __attribute__((packed)) PFSR_LIST_PKT;    /* 40 + 16*32 = 552 B      */
+} __attribute__((packed)) PFSR_LIST_PKT;    /* 44 + 16*32 = 556 B      */
 
 /* ------------------------------------------------------------------ */
 /* API                                                                 */
