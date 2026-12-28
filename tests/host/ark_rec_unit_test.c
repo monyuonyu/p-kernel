@@ -91,6 +91,10 @@ INT ark_peer_pinned(UW *node, U1 (*k)[32], INT max)
 INT ark_cust_send(const U1 (*ids)[32], const UH *nodes, INT n, const U1 hp[32], UW ep, const U1 hd[32], void (*pr)(const char *))
 { (void)ids; (void)nodes; (void)n; (void)hp; (void)ep; (void)hd; (void)pr; return 0; }
 uint64_t ark_cust_now_s(void) { return 1700000000u; }
+/* the signposts (ark_post.c, K1; its own tests: run_ark_post.sh): none heard of here */
+static INT post_wrote;
+void ark_post_wrote(void) { post_wrote++; }
+INT ark_post_heard(UW i, U1 id[32], UW *nrec) { (void)i; (void)id; (void)nrec; return 0; }
 void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
 
 static int fails;
@@ -110,6 +114,7 @@ int main(void)
     struct blk *gone = 0;
     check("three records", ark_rec_http_put(-1, (const U1 *)"one", 3, &no, &seq) == 0 && ark_rec_http_put(-1, (const U1 *)"two", 3, &no, &seq) == 0
           && ark_rec_http_put(1, (const U1 *)"two b", 5, &no, &seq) == 0 && ark_rec_http_put(-1, (const U1 *)"three", 5, &no, &seq) == 0);
+    check("each written version asks for a new signpost", post_wrote == 4);
     for (UW i = 0; i < nbl; i++) if (*(UW *)bl[i].d == AKS_FRAG_MAGIC) gone = &bl[i];
     U1 sd3[PFS_ID_LEN]; desc_load(); memcpy(sd3, desc.sdesc, PFS_ID_LEN);
     for (UW i = 0; i < PFS_ID_LEN; i++) sprintf(rs + strlen(rs), "%02x", desc.sdesc[i]);
