@@ -86,7 +86,7 @@ known() {
 RH=$!
 sleep 1
 BORN=$SECONDS
-settle() { local left=$(( ${N2_SETTLE:-75} - (SECONDS - BORN) )); [ "$left" -gt 0 ] && sleep "$left"; return 0; }   # XP, XQ
+settle() { local left=$(( ${N2_SETTLE:-100} - (SECONDS - BORN) )); [ "$left" -gt 0 ] && sleep "$left"; return 0; }   # XP, XQ
 for i in 1 2 3; do start "$OLD" "$i"; sleep 0.2; done
 WIDE="260 300"; [ "$NOWIDE" = 1 ] && WIDE=""
 for i in 4 44 $WIDE; do start "$NEW" "$i"; sleep 0.2; done
@@ -332,7 +332,8 @@ fi
 #   300 replicate it with origin=n3 (their WANT says 0xFF with the id in a tail, which 4 dropped
 #   before); 44 too (narrow to narrow, green before).
 #   Negative control: -DN2_NC_PFS_NO_TAIL (no tail is ever sent) leaves XP red.
-#   The puts wait until the nodes are 75 s old (N2_SETTLE): a starting node asks for the whole
+#   The puts wait until the nodes are 100 s old (N2_SETTLE; the last such question went out at 36 s,
+#   and at 75 s with the boot lists of fix/sync-list, which the old nodes never answer): a starting node asks for the whole
 #   table twice (fix/boot-sync-again), and 300's answer to the second time brought the block to 4
 #   and 44 under the negative too (container, 2026-12-28).
 #   Limit: a new -> new hop keeping 299 (44 -> 260 in one run) is not required (the race above).
