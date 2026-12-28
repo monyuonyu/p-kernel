@@ -145,7 +145,8 @@ jobs:
     #   noentrycount（preempt から knl_dispatch_entry の数えを外す）-> 1行。
     name: "RNG0 busy-task starvation 回帰試験 (x86, 3 arms)"
     runs-on: ubuntu-latest
-    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each); 45 -> 55 (2026-12-26): [sfs-live] L6
+    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each); 45 -> 55 (2026-12-26): [sfs-live] L6;
+    # 55 -> 75 (2026-12-28): 33 min in CI 52110078808 with [sfs-live] and [replica-live], + [dproc-back] (~8)
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -4053,7 +4054,9 @@ jobs:
     # bare-metal arch backends) flips .text and FAILS this gate.
     #
     # WHY RELATIVE, NOT AN ABSOLUTE PINNED HASH: the .text bytes are
-    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 32aed0ab…,
+    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 fec43849…,
+    # x86 4aeb47cb… after a program started by a wrong DEAD ends up running once (R-DPB)
+    # 2026-12-28, audit-container gcc 13.3.0; was aarch64 32aed0ab…/
     # x86 97567f49… after a deleted topic stays deleted without marks (R-RMARK)
     # 2026-12-27, audit-container gcc 13.3.0; was aarch64 efb62fe9…/
     # x86 9311f67c… after /shared keeps every version nobody replaced (R-SFSV, R-SFSN,

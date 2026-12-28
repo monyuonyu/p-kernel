@@ -1905,6 +1905,32 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — a program started by a wrong DEAD ends up running once (2026-12-28): `797225e6` merges
+  `fix/dproc-back` d66663fc (SWIM-CUT-SIDE, inbox #62 and #66-1; audit-325, a different run from the implementer, PASS with
+  limits; R-DPB put to mk_pino with a recommendation, no answer past its deadline 2026-12-28T05:51, landed on it),
+  `--no-ff` onto `33d61597`; the one conflict was ci.yml (both steps kept). dproc.c is linked into both bare kernels. So
+  `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`), from `git archive`:
+    base `33d61597`  aarch64 .text 32aed0ab… 394968 B   x86 .text 97567f49… 423007 B
+      aarch64  .text fec43849dd855ce3ea4ced7da6ff3e62a384af4126938dc590523ac9d8f09d31  395944 B (+976)
+      x86      .text 4aeb47cbdcb0e3b1c451fc92704bcd20872bed660706423e56dea732c9d32c24  424139 B (+1132)
+    measured on `e2db9ec7`, after the three merges that followed the same evening (feat/ark-signpost 57110d62,
+    fix/boot-sync-again fa7d3f59, feat/three-p0 2cb0c3d7: hosted code, tests and docs), and the values audit-325 measured for
+    dproc-back without them, all digits: those three move no bare `.text`. Other sections (R-CROWNRO): aarch64 .rodata a485b12f…
+    103836 -> 2a6eccc6… 103932, .data cec484b2… -> b511777c… 857; x86 .rodata f0135f87… -> 6949e690… 16256, .data
+    d2aa3ed0… -> 2ee235d8… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on `e2db9ec7`: run_dproc_back.sh ALL PASS (B0-B5 on four bare x86 kernels in QEMU; its two
+  falsifiers red); run_store_unit.sh ALL PASS; bare run_tk_conform.sh x86 137/0 and AArch64 137/0, each with all 14 broken
+  kernels red (beside other live runs). For the three hosted merges: run_ark_move_live.sh, run_ark_liar_live.sh,
+  run_ark_post_live.sh, run_ark_post_liar.sh ALL PASS, the units ark_life, ark_move, ark_back, ark_post ALL PASS with their
+  falsifiers red, run_recovery_numbers.sh AS RECORDED (V1-V4 green) and fill ALL PASS, run_three_p0.py ALL PASS with the
+  judge's self-test (34), 42_one_mind and run_pfs_burst.sh PASS. Once each. build_all was not run again: the tree of
+  `e2db9ec7` is git tree a5ac2ef2, the very tree audit-339 built whole (192 pairs, 21 stages, all ok).
+  Visible change: when a node was called DEAD by mistake and its program was started elsewhere too, one copy is left once the
+  nodes hear each other again, and `kill` reaches it. Limits (audit-325, on a model of the product's dproc.c unless said
+  otherwise): with real restarts mixed in, no copy at all is left in 4 of 43,000 runs (0 before this change); a cut in one
+  direction only that lasts some 20 minutes can bring back a program killed meanwhile (DPROC-ONEWAY-WRAP); two programs that
+  share a slot can still both run (DPROC-SLOT-SHARE, seen in QEMU, older than this change). No hardware; one toolchain;
+  written by the run that merged.
 - CROWN RE-BLESS — a deleted topic stays deleted, without marks that run out (2026-12-27): `4adcb8e4` merges
   `feat/replica-marks` 4b00f9da (the topic half of inbox #64-1; audit-320, a different run from the implementer, PASS with
   limits; R-RMARK put to mk_pino with a recommendation, no answer past its deadline 2026-12-27T20:04, landed on it),
