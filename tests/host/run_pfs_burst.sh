@@ -21,6 +21,12 @@
 # -DPFSR_NC_ANN_UNPACED (send at once) and -DPFSR_NC_WANT_LATEST (the old WANT read).
 # 2026-11-22 (fix/kdds-ring-cap, kept ring 32 -> 128): unpaced alone now holds 60/60 (2 of 2),
 # so CI builds it with -DKDDS_NC_RING32 (a receiver with the old ring): 33, 33 of 60 = red.
+# 2026-12-28: a starting node asks for the whole table twice since fix/boot-sync-again, the second
+# time 20 s after the first. The burst came 15 s after the start, so that second answer brought B
+# what the negatives had dropped (CI run 52281164614: -DPFS_WANT_NO_OVF 60 of 60). The burst now
+# waits until the boot's asking is over (PFS_BURST_SETTLE, 45 s).
+# Container, 0 ms: -DPFS_WANT_NO_OVF 60 at 15 s and 32 at 45 s; at 45 s unpaced + ring 32 33,
+# WANT_LATEST 59 59 59 59 58 (a thin red, as in 2026-11), ANN_LATEST 4, the plain build 60.
 # Usage: tests/host/run_pfs_burst.sh  (PFS_BURST_BIN: default boot/linux_x86_64/p-kernel)
 #        PFS_BURST_EXPECT_RED=1 ... for the negative build.
 # Output: [pfs-burst] PASS (0) / FAIL (1); with PFS_BURST_EXPECT_RED: NC RED as expected / NC FAIL.
@@ -41,11 +47,11 @@ wait_for() { local n=0; while [ "$n" -lt "$(( $3 * 2 ))" ]; do grep -aqE "$2" "$
 "$RELAY" -p "$PORT" > "$d/relay.log" 2>&1 & RP=$!
 sleep 1
 mkfifo "$d/fa" "$d/fb"
-node() { exec env PKERNEL_NODE_ID="$1" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" timeout 150 "$BIN" < "$3" > "$d/l$2.log" 2>&1; }
+node() { exec env PKERNEL_NODE_ID="$1" PKERNEL_AUTONET=1 PKERNEL_RELAY="127.0.0.1:$PORT" timeout 180 "$BIN" < "$3" > "$d/l$2.log" 2>&1; }
 node 1 a "$d/fa" & PA=$!; exec 7<>"$d/fa"
 node 2 b "$d/fb" & PB=$!; exec 8<>"$d/fb"
 wait_for "$d/la.log" 'P1 replication ready' 60; wait_for "$d/lb.log" 'P1 replication ready' 60
-sleep 15
+sleep "${PFS_BURST_SETTLE:-45}"
 GAP="${PFS_BURST_GAP:-0.01}"
 if [ "$GAP" = 0 ]; then
     # one write for the whole burst: a line + `sleep 0` (a fork) per put spread 60 puts over

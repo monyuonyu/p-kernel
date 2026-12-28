@@ -85,6 +85,8 @@ known() {
 "$REL" -p "$PORT" > "$LOGDIR/relay.log" 2>&1 &
 RH=$!
 sleep 1
+BORN=$SECONDS
+settle() { local left=$(( ${N2_SETTLE:-100} - (SECONDS - BORN) )); [ "$left" -gt 0 ] && sleep "$left"; return 0; }   # XP, XQ
 for i in 1 2 3; do start "$OLD" "$i"; sleep 0.2; done
 WIDE="260 300"; [ "$NOWIDE" = 1 ] && WIDE=""
 for i in 4 44 $WIDE; do start "$NEW" "$i"; sleep 0.2; done
@@ -330,10 +332,15 @@ fi
 #   300 replicate it with origin=n3 (their WANT says 0xFF with the id in a tail, which 4 dropped
 #   before); 44 too (narrow to narrow, green before).
 #   Negative control: -DN2_NC_PFS_NO_TAIL (no tail is ever sent) leaves XP red.
+#   The puts wait until the nodes are 100 s old (N2_SETTLE; the last such question went out at 36 s,
+#   and at 75 s with the boot lists of fix/sync-list, which the old nodes never answer): a starting node asks for the whole
+#   table twice (fix/boot-sync-again), and 300's answer to the second time brought the block to 4
+#   and 44 under the negative too (container, 2026-12-28).
 #   Limit: a new -> new hop keeping 299 (44 -> 260 in one run) is not required (the race above).
 if [ "${N2_XP:-0}" = 1 ] && [ -n "$WIDE" ] && [ "${N2_RELAY_OLD:-0}" != 1 ]; then
     putid() { tr -d '\r' < "$LOGDIR/node$1.log" | grep -aoE '\[pfs\] put len=[0-9]+  id=[0-9a-f]{16}' | tail -1 | sed 's/.*id=//'; }
     repl() { tr -d '\r' < "$LOGDIR/node$1.log" | grep -aqE "\[pfs\] replicated block id=$2  len=[0-9]+  origin=n($3)\$"; }
+    settle
     send 300 "pfs put xp wide block from 300"
     send 4 "pfs put xp narrow block from 4"
     t=0; wid=""; nid=""
@@ -375,6 +382,7 @@ if [ "${N2_XQ:-0}" = 1 ] && [ -n "$WIDE" ] && [ "${N2_RELAY_OLD:-0}" != 1 ]; the
         tr -d '\r' < "$LOGDIR/node$1.log" | grep -a "  id=$2  " | grep -aoE 'holders=\[[^]]*\]' | tail -1
     }
     pid_of() { tr -d '\r' < "$LOGDIR/node$1.log" | grep -aoE '\[protect\] DECLARE unit id=[0-9a-f]{16}' | tail -1 | sed 's/.*id=//'; }
+    settle                                       # as in XP: else 260's answer to 300's second SYNC gives it the unit
     send 260 "protect xq wide holder from 260"
     send 4 "protect xq narrow holder from 4"
     t=0; w=""; n=""
