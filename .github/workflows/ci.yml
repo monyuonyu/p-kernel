@@ -1367,6 +1367,25 @@ jobs:
           grep -aF '[ark-life] ALL PASS' ark_life.log
           timeout 60 tests/host/run_ark_life.sh nc | tee ark_life_nc.log
           grep -aF '[ark-life] NC RED as expected' ark_life_nc.log
+          # K2 (research/ark-keys-recovery.md): the owner back on another device proves it holds
+          # ark.key; the custodian drops the waiting offers and starts the numbers over;
+          # nc: NOMAC, REUSE, NOCTX, MOVE_NUMS, ALIVE_KEEPS red on their checks only. ~10 s.
+          timeout 60 tests/host/run_ark_move.sh | tee ark_move.log
+          grep -aF '[ark-move] ALL PASS' ark_move.log
+          timeout 60 tests/host/run_ark_move.sh nc | tee ark_move_nc.log
+          grep -aF '[ark-move] NC RED as expected' ark_move_nc.log
+          # audit-334: the same with a liar in the fleet and with the power cut at every write (the
+          # real ark_cust.c on stubs); nc: eleven, each red on its checks only. ~20 s.
+          timeout 120 tests/host/run_ark_back.sh | tee ark_back.log
+          grep -aF '[ark-back-unit] ALL PASS' ark_back.log
+          timeout 120 tests/host/run_ark_back.sh nc | tee ark_back_nc.log
+          grep -aF '[ark-back-unit] NC RED as expected' ark_back_nc.log
+          # K1, audit-337: "I keep your signpost" is proven, sent again until it is, one row a device
+          # (the real ark_post.c on the same bench); nc: five, each red on its check only. ~10 s.
+          timeout 120 tests/host/run_ark_post.sh | tee ark_post.log
+          grep -aF '[ark-post-unit] ALL PASS' ark_post.log
+          timeout 120 tests/host/run_ark_post.sh nc | tee ark_post_nc.log
+          grep -aF '[ark-post-unit] NC RED as expected' ark_post_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE, NAME_RAW red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
@@ -1500,6 +1519,26 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
           timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live.log
           grep -aF '[ark-claim-live] ALL PASS' ark_claim_live.log
+          # K2, the same build: the owner's device breaks, the owner is back on another with the
+          # written-down key (`ark key back`): M1 the offer is stopped, M2 gone again: the old
+          # deposit is still handed over, M3 M4 the new deposit is kept and recovered, M5 M6
+          # another node number, M7 someone else, M8 a custodian that was off is told later. Two fleets side by side, ~2 min.
+          timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live.log
+          grep -aF '[ark-move-live] ALL PASS' ark_move_live.log
+          # audit-334, the same build and a liar (ark_liar.py, a scratch copy) that says "I took your
+          # proof" in the custodians' names: not believed, and the real ones are told. ~1 min.
+          timeout 600 tests/host/run_ark_liar_live.sh | tee ark_liar_live.log
+          grep -aF '[ark-liar-live] ALL PASS' ark_liar_live.log
+          # K1, the same build: the written-down key alone (64 hex) brings the records back: S1 all
+          # records with the same sums, S2 a damaged and an old signpost, S3 a third device after the
+          # second wrote more, S4 someone else gets none. ~1 min.
+          timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live.log
+          grep -aF '[ark-post-live] ALL PASS' ark_post_live.log
+          # audit-334: a peer's forged signposts (ark_liar.py, a scratch copy) are not followed, and a
+          # record written on a new device before the restore does not hide the older ones; audit-337: nor
+          # does one liar that says "kept" for everyone keep the signposts from the peers. ~1 min.
+          timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar.log
+          grep -aF '[ark-post-liar] ALL PASS' ark_post_liar.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
 
@@ -2395,6 +2434,56 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_ROT_NC_NEW_HEAD" >/dev/null
           ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
+          # K2: the offers stay / the old device's numbers stay / the heir forgets the old device key / the
+          # new number is not tied to the old one / told once only. 1 to 3 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_ALIVE_KEEPS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M1 M7 M5 M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKH_NC_ALIVE_KEEPS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKL_NC_MOVE_NUMS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M3 M4" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKL_NC_MOVE_NUMS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKL_NC_MOVE_NUMS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_WAS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M2" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_WAS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_WAS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_LINK" >/dev/null
+          ARK_MOVE_EXPECT_RED="M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_LINK.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_ONCE" >/dev/null
+          ARK_MOVE_EXPECT_RED="M8 M3" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_BACK_NC_ONCE.log
+          # audit-334: an answer without a proof believed. ~1.5 min
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_BELIEVE" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_BELIEVE" ARK_LIAR_EXPECT_RED="L1 L2 L3" timeout 600 tests/host/run_ark_liar_live.sh | tee ark_liar_live_ARK_BACK_NC_BELIEVE.log || true
+          grep -aF "[ark-liar-live] NC RED as expected" ark_liar_live_ARK_BACK_NC_BELIEVE.log
+          # K1: no signpost is left / the first one heard is taken. ~2 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_SEND" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S2 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_NO_SEND.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_NO_SEND.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_FIRST" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_FIRST.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_FIRST.log
+          # audit-334: a signpost anyone could have sealed is believed / the newest is taken, however few records
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_MAC" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_MAC" ARK_POST_LIAR_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_NO_MAC.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_NO_MAC.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" ARK_POST_LIAR_EXPECT_RED="T3 T4" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_BY_TIME.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_BY_TIME.log
+          # audit-337: "I keep it" believed without a proof
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" ARK_POST_LIAR_EXPECT_RED="T5" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_ACK_BARE.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_ACK_BARE.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null

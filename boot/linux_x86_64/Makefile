@@ -204,6 +204,8 @@ COMMON_C_SRCS = \
     ark_reshare.c \
     ark_heir.c \
     ark_life.c \
+    ark_move.c \
+    ark_post.c \
     ark_cust.c \
     ark_claim.c \
     sign.c \

@@ -62,6 +62,9 @@ int  arkh_see_rec(arkh_custody_t *c, uint32_t ver, uint64_t now);
  * whose heirs were claimed[n_claimed] (the offer's own copy; not trusted) */
 int  arkh_offer(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint32_t points_ver,
                 const uint8_t (*claimed)[ARKH_KEY_LEN], int n_claimed, uint64_t now);
+/* K2 (ark-keys-recovery.md): the owner showed up in another way than by a newer
+ * version (it proved it holds ark.key): every waiting offer is dropped. How many */
+int  arkh_alive(arkh_custody_t *c);
 /* what to do with key's offer now */
 int  arkh_poll(arkh_custody_t *c, const uint8_t key[ARKH_KEY_LEN], uint64_t now);
 

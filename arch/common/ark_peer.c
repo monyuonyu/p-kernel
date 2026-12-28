@@ -195,6 +195,59 @@ INT ark_peer_pin_ed(UW node, U1 ed[32])
     return r;
 }
 
+/* K2: see ark_peer.h (called by the custody task, ark_cust.c) */
+static INT same32(const U1 *a, const U1 *b) { U1 d = 0; for (INT i = 0; i < 32; i++) d |= (U1)(a[i] ^ b[i]); return d == 0; }
+INT ark_peer_by_ark(const U1 ark[32], UW *node, INT max)
+{
+    INT m = 0;
+    pins_load();
+    lock();
+    for (int i = 0; i < pins.n && m < max; i++) if (same32(pins.p[i].ark_pub, ark)) node[m++] = pins.p[i].node;
+    unlock();
+    return m;
+}
+INT ark_peer_pin_ark(UW node, U1 ark[32])
+{
+    pins_load();
+    lock();
+    const U1 *x = arkp_ark_pub(&pins, node);
+    if (x) cpy(ark, x, 32);
+    unlock();
+    return x ? 0 : -1;
+}
+INT ark_peer_same_ark(UW a, UW b)
+{
+    pins_load();
+    lock();
+    const U1 *x = arkp_ark_pub(&pins, a), *y = arkp_ark_pub(&pins, b);
+    INT r = x && y && same32(x, y);
+    unlock();
+    return r;
+}
+INT ark_peer_move(UW node, const U1 ark[32], const U1 ed[32], U1 old_ed[32])
+{
+    for (INT i = 0; i < 32; i++) old_ed[i] = 0;
+    if (__atomic_exchange_n(&ask_busy, 1, __ATOMIC_ACQ_REL)) return -3;
+    pins_load();
+    INT r = -4;
+    lock();
+    INT at = -1;
+    for (int i = 0; i < pins.n; i++) if (pins.p[i].node == node) at = i;
+    if (at >= 0 && !same32(pins.p[at].ark_pub, ark)) r = -2;
+    else if (at >= 0 && same32(pins.p[at].ed_pub, ed)) r = 0;
+    else if (at >= 0) { cpy(old_ed, pins.p[at].ed_pub, 32); cpy(pins.p[at].ed_pub, ed, 32); r = 1; }
+    else if (pins.n < ARKP_PIN_MAX) {
+        arkp_pin *p = &pins.p[pins.n++];
+        p->node = node; p->seq = 1;                    /* the seq every record of a node has */
+        cpy(p->ed_pub, ed, 32); cpy(p->ark_pub, ark, 32);
+        r = 1;
+    }
+    unlock();
+    if (r == 1 && pins_save() != 0) con("[ark-peer] warning: ark.pins not written (PKERNEL_PFS_DIR?)\r\n");
+    __atomic_store_n(&ask_busy, 0, __ATOMIC_RELEASE);
+    return r;
+}
+
 /* ---- the shell ----------------------------------------------------------- */
 static const UB *skip(const UB *a, UW *al) { while (*al && (*a == ' ' || *a == '\t')) { a++; (*al)--; } return a; }
 static UW wlen(const UB *a, UW al) { UW n = 0; while (n < al && a[n] != ' ' && a[n] != '\t') n++; return n; }
