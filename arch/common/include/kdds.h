@@ -291,6 +291,15 @@ void kdds_delete_cluster(const char *name);
 /* トピックスロット tidx と、それを指す全ハンドルを閉じる (ローカルのみ)。
  * replica.c が受信した tombstone もこれで適用する。 */
 void kdds_topic_drop(W tidx);
+/* トピックのスロットに起きたこと (replica.c が番号を付ける。NULL = 複製しない)。PK_NOSW の中で呼ぶ。
+ * CLOSED (最後のハンドルが閉じた) に 0 以外を返すと、スロットは残る: 複製している物は、閉じても消した
+ * ことにはならない (前は相手の配りで 3 秒後に戻っていた) */
+#define KDDS_SLOT_NEW     0      /* この台で開かれた */
+#define KDDS_SLOT_CLOSED  1
+#define KDDS_SLOT_RECLAIM 2      /* 表が満杯で捨てる */
+#define KDDS_SLOT_DROP    3      /* 消された */
+#define KDDS_SLOT_HEARD   4      /* 配信が来てできた: 持ち主はよそにいる */
+extern INT (*kdds_slot_hook)(W tidx, INT what);
 /* 消される直前のトピックの名前で呼ばれる (NULL = なし)。net タスクからも来る */
 extern void (*kdds_drop_hook)(const char *name);
 

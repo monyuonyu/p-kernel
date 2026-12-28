@@ -83,7 +83,7 @@ Stage 2 (node 2): EDF 負荷分散オフロード先
 |---------|------|
 | `topic list` | トピック一覧（名前 / データ長 / seq） |
 | `topic pub <name> <data>` | トピックへ発行（全ノードへ pmesh 経由で配信） |
-| `topic del <name>` | トピックをクラスタ全体から削除（tombstone） |
+| `topic del <name>` | トピックをクラスタ全体から削除（離れていた台も、戻れば消す） |
 
 ## メッシュルーティング (p-mesh / port 7380)
 

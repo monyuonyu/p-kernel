@@ -1905,6 +1905,74 @@ N-4 cross-host deferred to the ThinkPad).
   is a limit of the suite, not fixed here. PR #11's own CI (all jobs but crown-text-identity) at its head 48cd578c (run 51606273228):
   53 jobs success, crown-text-identity failure as expected (the PR run measures the PR merged onto master). Limits: not run on real Android / RPi3 / x86 hardware; one toolchain; the five open rows above are
   not fixed; written by the run that merged (an independent re-measure is for a different run).
+- CROWN RE-BLESS — a program started by a wrong DEAD ends up running once (2026-12-28): `797225e6` merges
+  `fix/dproc-back` d66663fc (SWIM-CUT-SIDE, inbox #62 and #66-1; audit-325, a different run from the implementer, PASS with
+  limits; R-DPB put to mk_pino with a recommendation, no answer past its deadline 2026-12-28T05:51, landed on it),
+  `--no-ff` onto `33d61597`; the one conflict was ci.yml (both steps kept). dproc.c is linked into both bare kernels. So
+  `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`), from `git archive`:
+    base `33d61597`  aarch64 .text 32aed0ab… 394968 B   x86 .text 97567f49… 423007 B
+      aarch64  .text fec43849dd855ce3ea4ced7da6ff3e62a384af4126938dc590523ac9d8f09d31  395944 B (+976)
+      x86      .text 4aeb47cbdcb0e3b1c451fc92704bcd20872bed660706423e56dea732c9d32c24  424139 B (+1132)
+    measured on `e2db9ec7`, after the three merges that followed the same evening (feat/ark-signpost 57110d62,
+    fix/boot-sync-again fa7d3f59, feat/three-p0 2cb0c3d7: hosted code, tests and docs), and the values audit-325 measured for
+    dproc-back without them, all digits: those three move no bare `.text`. Other sections (R-CROWNRO): aarch64 .rodata a485b12f…
+    103836 -> 2a6eccc6… 103932, .data cec484b2… -> b511777c… 857; x86 .rodata f0135f87… -> 6949e690… 16256, .data
+    d2aa3ed0… -> 2ee235d8… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on `e2db9ec7`: run_dproc_back.sh ALL PASS (B0-B5 on four bare x86 kernels in QEMU; its two
+  falsifiers red); run_store_unit.sh ALL PASS; bare run_tk_conform.sh x86 137/0 and AArch64 137/0, each with all 14 broken
+  kernels red (beside other live runs). For the three hosted merges: run_ark_move_live.sh, run_ark_liar_live.sh,
+  run_ark_post_live.sh, run_ark_post_liar.sh ALL PASS, the units ark_life, ark_move, ark_back, ark_post ALL PASS with their
+  falsifiers red, run_recovery_numbers.sh AS RECORDED (V1-V4 green) and fill ALL PASS, run_three_p0.py ALL PASS with the
+  judge's self-test (34), 42_one_mind and run_pfs_burst.sh PASS. Once each. build_all was not run again: the tree of
+  `e2db9ec7` is git tree a5ac2ef2, the very tree audit-339 built whole (192 pairs, 21 stages, all ok).
+  Visible change: when a node was called DEAD by mistake and its program was started elsewhere too, one copy is left once the
+  nodes hear each other again, and `kill` reaches it. Limits (audit-325, on a model of the product's dproc.c unless said
+  otherwise): with real restarts mixed in, no copy at all is left in 4 of 43,000 runs (0 before this change); a cut in one
+  direction only that lasts some 20 minutes can bring back a program killed meanwhile (DPROC-ONEWAY-WRAP); two programs that
+  share a slot can still both run (DPROC-SLOT-SHARE, seen in QEMU, older than this change). No hardware; one toolchain;
+  written by the run that merged.
+- CROWN RE-BLESS — a deleted topic stays deleted, without marks that run out (2026-12-27): `4adcb8e4` merges
+  `feat/replica-marks` 4b00f9da (the topic half of inbox #64-1; audit-320, a different run from the implementer, PASS with
+  limits; R-RMARK put to mk_pino with a recommendation, no answer past its deadline 2026-12-27T20:04, landed on it),
+  `--no-ff` onto `639bd71d`; the one conflict was V-MODEL.md (both rows kept, PARTIAL 25). kdds.c and replica.c
+  are linked into both bare kernels, persist.c into the x86 one. So `.text` changes DELIBERATELY. Measured in pkernel_audit_ss (gcc 13.3.0,
+  `objcopy -O binary -j <section>`), master and the merge from `git archive`:
+    base `639bd71d`  aarch64 .text efb62fe9… 389668 B   x86 .text 9311f67c… 417511 B
+      aarch64  .text 32aed0ab92fd007c5b6485f43b127512b4a7acdc3a2ebd17b6ebb4843e1730cd  394968 B (+5300)
+      x86      .text 97567f49113d948a9612c5eb1fff03d8b4d0008e776201b65e2f6f95b167bc05  423007 B (+5496)
+    the values audit-320 measured on its trial tree, all digits. Other sections (R-CROWNRO): aarch64 .rodata f2d817b4…
+    103340 -> a485b12f… 103836, .data a2c06d32… -> cec484b2… 857; x86 .rodata 0f9fb01c… 15968 -> f0135f87… 16256, .data
+    84cf6a5d… -> d2aa3ed0… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on the merge (4adcb8e4): run_replica_marks.sh, run_x86_fs.sh, run_mesh_unit.sh,
+  run_net_rx_unit.sh and run_sfs_ver.sh rc 0; run_sfs_live.sh ALL PASS (its three falsifiers red) and then
+  run_replica_live.sh ALL PASS (R1-R4 on three bare x86 kernels; its falsifier red); bare run_tk_conform.sh x86 137/0 and
+  AArch64 137/0, each with all 14 broken kernels red (beside the live runs, as at the last merge). build_all was not run
+  on this merge alone: audit-324 ran it whole (181 pairs, 21 stages, all ok) on the tree ea3614f9, which differs from this
+  merge, outside docs and README, only in test/hpick-h4 (merged next) and a comment of ci.yml.
+  Visible change: a kernel from before this merge no longer shares its topic list with a newer one (publications still
+  pass). Limits: 30-module/replica-marks.md (three added here); two holes of the tests, not of the product
+  (RMARK-TEST-HOLES); no hardware; one toolchain; written by the run that merged.
+- CROWN RE-BLESS — /shared keeps every version nobody replaced, and a deleted file stays deleted (2026-12-27): `20bc4379`
+  merges `fix/sfs-big` 51e82d11, which holds feat/sfs-versions and fix/sfsv-number (inbox #64-2 and the sfs half of 64-1;
+  audits 313, 316 and 318, different runs from the implementer, PASS with limits; R-SFSV, R-SFSN and R-SFSB put to mk_pino
+  with a recommendation, no answer past the last deadline 2026-12-27T16:52, landed on it), `--no-ff` onto `f8d8dc0d`, no
+  conflict. sfs.c is linked into both bare kernels (only the x86 one has a disk under it). So `.text` changes DELIBERATELY.
+  Measured in pkernel_audit_ss (gcc 13.3.0, `objcopy -O binary -j <section>`), master and the merge from `git archive`:
+    base `f8d8dc0d`  aarch64 .text 007a50c0… 372848 B   x86 .text 37ae0164… 405031 B
+      aarch64  .text efb62fe93b567fe1ac0d63c95f0796c391738adf2c765413b12936b0a59dd556  389668 B (+16820)
+      x86      .text 9311f67c6da799c16033d4b34e068fdd4e2a0ff54e1f5a9c9a7ee45d9e042cf7  417511 B (+12480)
+    the values audit-318 measured on its trial tree, all digits. Other sections (R-CROWNRO): aarch64 .rodata 3ea73483…
+    102620 -> f2d817b4… 103340, .data 057b228f… -> a2c06d32… 857; x86 .rodata 3bdc9676… 15936 -> 0f9fb01c… 15968, .data
+    d880f022… -> 84cf6a5d… 1136. Warnings the same as master (48 aarch64, 77 x86).
+  Run by the merging run on the merge (20bc4379): run_sfs_ver.sh, run_net_rx_unit.sh and run_x86_fs.sh rc 0;
+  run_sfs_live.sh ALL PASS (L0-L6: twelve files in 5 s, eight files of 30 KB in 79 s; its three falsifiers red); bare
+  run_tk_conform.sh x86 137/0 and AArch64 137/0, each with all 14 broken kernels red (each suite in two halves at the same
+  time, one architecture after the other, beside the live run). build_all was NOT run again: audit-318 ran it whole (181 pairs, 21 stages) on a
+  tree that differs from this merge, outside docs and README, only in a comment of ci.yml (`git diff d8bf3f92 20bc4379`).
+  Visible change: a kernel from before this merge no longer syncs /shared with a newer one (packets of version 1 are not
+  read). Limits: 30-module/sfs-versions.md (one added here: a peer with a very slow disk that is wrongly held DEAD gets one
+  file a try); [sfs-par] misses two broken forms of the give-up rule (SFSB-STATE-TEST); no real disk; one toolchain;
+  written by the run that merged.
 - CROWN RE-BLESS — an indirect probe asks other helpers when nobody answered (2026-12-27): `98741ebb` merges
   `fix/swim-helper-pick` aecca918 (inbox #62-1, the hole R-ACKR left; audit-311, a different run from the implementer,
   PASS with limits; R-HPICK put to mk_pino with a recommendation 2026-12-25T22:40, no answer past its deadline

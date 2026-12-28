@@ -1,6 +1,6 @@
 **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
-> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `4de6c36e`.
+> Translated from [README.ja.md](README.ja.md) (the Japanese version is the original) at commit `0aa32d70`.
 
 # p-kernel
 
@@ -77,8 +77,10 @@ The system is thought of as a living thing with five layers.
 Claims of "works" in this README carry the strength of their evidence.
 
 - **CI**: checked on every run in GitHub Actions. Some jobs are red; see the Actions page for the latest results.
-- **[live]**: checked by actually starting several independent processes, including killing some of them mid-run. The strongest evidence.
+- **[live]**: checked by actually starting several independent processes, including killing some of them mid-run. The strongest evidence so far, but all of it was gathered inside one machine.
 - **[in-proc]**: checked by running the real code inside a single process. Does not include real process death.
+
+Nothing has yet been checked on two or more physically separate devices connected to each other ([physical]), or kept running that way for 7 days or more ([long]).
 
 Anything not listed under "What runs today" is not claimed to work.
 
@@ -179,7 +181,7 @@ Not yet: the learning-side code still runs inside the kernel, and the same isola
 - **54 CI jobs**: builds for the five targets and the relay tests, plus tests that really kill processes, on every run. It also watches that the bare-metal kernel's machine code does not change unintentionally (`crown-text-identity`).
 - All nine issues found by an external audit in June 2026 (memory safety, missing signature checks, and others) have been fixed.
 - A bug where repeatedly killing and starting devices would occasionally crash the whole kernel (KILL-CHURN) was tracked down and fixed after ruling out seven hypotheses. One of them turned out to be caused by the very change meant to fix it — found by comparing with the unfixed kernel on the same day with the same procedure.
-- Open problems are kept in one place, the [gap-ledger](docs/architecture/gap-ledger.md). There are twelve right now (2026-12-26).
+- Open problems are kept in one place, the [gap-ledger](docs/architecture/gap-ledger.md). There are ten right now (2026-12-27).
 
 ---
 

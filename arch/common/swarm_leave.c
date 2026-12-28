@@ -9,7 +9,10 @@
  *  weights files mind.rw and ns1_student.bin are removed (merged weights carry
  *  the swarm's share and cannot be split; the next boot pretrains as usual)
  *  ④ the mark swarm-left.st is written: until `join`, cmd_net stays off.
- *  The owner's own blocks, ark.key and node_seed are kept (global rule 11).
+ *  ⑤ the node-local ark files that hold OTHER people's things go too (SL_OTHERS).
+ *  The owner's own blocks, ark.key and node_seed are kept (global rule 11), and so are
+ *  the heir keys, the shares given to this person as an heir (ark.claim) and the
+ *  person's address book (ark.pins, ark.names).
  *  A block without its .org (written before S1) is moved to left-unknown/,
  *  not deleted, and counted: the owner decides.
  *
@@ -36,6 +39,21 @@ extern int pfs_dur_remove_block(const char *hex);
 extern int pfs_dur_move_aside(const char *hex, const char *sub);
 extern int pfs_dur_foreach_origin(void (*cb)(const char *hex, int origin, void *ctx), void *ctx);
 extern void pfs_dur_freeze_weights(void);
+extern void pfs_dur_refuse(const char *const *names);
+
+/* what this node keeps for others: their shares (ark_cust.c), signposts, tokens and old
+ * device keys (K1, K2 of research/ark-keys-recovery.md). A new file of that kind goes here */
+static const char *const SL_OTHERS[] = { "ark.custody", "ark.posts", "ark.toks", "ark.moved", 0 };
+static UW sl_others(void)
+{
+    UW k = 0;
+#ifndef S1_NC_LEAVE_KEEP_ARK
+    pfs_dur_refuse(SL_OTHERS);                /* before the removal: the custody task may be at it */
+    for (INT i = 0; SL_OTHERS[i]; i++)
+        if (pfs_dur_exists(SL_OTHERS[i])) { if (pfs_dur_remove(SL_OTHERS[i]) == 0) k++; }
+#endif
+    return k;
+}
 
 #define SL_MARK    "swarm-left.st"
 #define SL_UNKNOWN "left-unknown"
@@ -155,6 +173,19 @@ static void sl_seed(const UB *a, UW n, void (*out)(const char *))
 }
 #endif
 
+#ifdef SWARM_LEAVE_TEST
+/* `leave write <file>`: what the custody task does when a note comes in (the test build only) */
+static void sl_write(const UB *a, UW n, void (*out)(const char *))
+{
+    char f[32]; UW i = 0;
+    while (n && *a == ' ') { a++; n--; }
+    while (n && *a > ' ' && i < sizeof f - 1) { f[i++] = (char)*a++; n--; }
+    f[i] = 0;
+    out("[leave] write "); out(f);
+    out(pfs_dur_write(f, "x", 1) == 0 ? ": written\r\n" : ": refused\r\n");
+}
+#endif
+
 /* remove what is not this node's: the table first (a foreign block there is
  * dropped with its file), then every file left (evicted foreign blocks;
  * unknown ones are moved aside). Returns the foreign count. */
@@ -176,10 +207,11 @@ static UW sl_sweep(sl_count *c)
 void swarm_leave_cmd(const UB *a, UW n, void (*out)(const char *))
 {
     sl_count c = { 0, 0, 0, 1 };
-    UW weights = 0, foreign;
+    UW weights = 0, foreign, others;
     while (n && (*a == ' ' || *a == '\t')) { a++; n--; }
 #ifdef SWARM_LEAVE_TEST
     if (n >= 4 && a[0] == 's' && a[1] == 'e' && a[2] == 'e' && a[3] == 'd') { sl_seed(a + 4, n - 4, out); return; }
+    if (n >= 6 && a[0] == 'w' && a[1] == 'r' && a[2] == 'i' && a[3] == 't' && a[4] == 'e') { sl_write(a + 5, n - 5, out); return; }
 #endif
     if (n) { out("usage: leave   (this node leaves the swarm; `join` to come back)\r\n"); return; }
     if (!pfs_dur_active()) {
@@ -196,6 +228,8 @@ void swarm_leave_cmd(const UB *a, UW n, void (*out)(const char *))
 #endif
     /* ② what is not this node's */
     foreign = sl_sweep(&c);
+    /* ⑤ the ark files kept for others */
+    others = sl_others();
     /* ③ the weights */
     pfs_dur_freeze_weights();     /* and no write-back of the RAM copies until the restart */
     if (pfs_dur_exists("mind.rw"))         { (void)pfs_dur_remove("mind.rw"); weights++; }
@@ -206,6 +240,7 @@ void swarm_leave_cmd(const UB *a, UW n, void (*out)(const char *))
     out(" unknown "); sl_dec(out, c.unknown);
     out(" kept "); sl_dec(out, c.self);
     out(" \r\n");
+    out("[leave] kept for others "); sl_dec(out, others); out(" files removed (shares, signposts)\r\n");
     if (c.unknown) out("[leave] blocks of unknown origin are in " SL_UNKNOWN "/ (not deleted)\r\n");
     out("[leave] restart to finish (the mind in RAM still has the swarm's weights); `join` to come back\r\n");
 }
@@ -228,6 +263,7 @@ void swarm_leave_restore(void (*out)(const char *))
 #else
     foreign = 0;
 #endif
+    (void)sl_others();
     out("[leave] left at start: foreign "); sl_dec(out, foreign);
     out(" removed, unknown "); sl_dec(out, c.unknown);
     out(" moved aside\r\n");

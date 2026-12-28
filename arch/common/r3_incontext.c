@@ -5048,6 +5048,9 @@ static void m_merge(void);
 #ifdef _TK_HOSTED_LIBC_
 static void r3_foldsane_test(void);   /* #62-4 [mw-sane] */
 #endif
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+static void mwt_poison(void);         /* [mw-fold] test build: break my rw[] */
+#endif
 #ifdef _TK_HOSTED_LIBC_
 static void r3_mwguard_test(void);   /* Path W loop guard (mind mwguard) */
 #endif
@@ -5090,6 +5093,9 @@ void mind_cmd(const UB *args, UW len)
 #ifdef _TK_HOSTED_LIBC_
     else if (m_kw(&p, end, "foldsane")) r3_foldsane_test();   /* #62-4 */
     else if (m_kw(&p, end, "mwguard")) r3_mwguard_test();     /* Path W guard */
+#endif
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+    else if (m_kw(&p, end, "poison")) mwt_poison();           /* [mw-fold] test build */
 #endif
     else if (m_kw(&p, end, "onemind")) r3_onemind_test();      /* LM-10 cert */
     else if (m_kw(&p, end, "nocentral")) r3_onemind_nocentral_test();
@@ -7448,6 +7454,18 @@ static INT mw_publish_weights(void)
 #ifdef _TK_HOSTED_LIBC_
     mw_delta_report();
 #endif
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+    /* [mw-fold] test build only: a node started with PKERNEL_TEST_PUB_NAN=1
+     * publishes a NaN in what it sends (its own rw[] is left as it is), so
+     * its peers' real fold meets a broken source. */
+    {
+        extern char *getenv(const char *);
+        if (getenv("PKERNEL_TEST_PUB_NAN")) {
+            union { UW u; float f; } nb; nb.u = 0x7FC00000u;
+            mw_self[100] = nb.f;
+        }
+    }
+#endif
 
     mw_man.magic    = MW_MAGIC;
     mw_man.epoch    = merge_epoch;
@@ -7693,6 +7711,40 @@ static void mw_fold_finish(INT taken)
     for (INT i = 0; i < R_NP; i++) mw_out[i] *= inv;
 }
 
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+/* [mw-fold] (MSANE-FOLD-TEST, audit-314): test build only. [mw-sane] drives a
+ * copy of the fold's steps; these lines let tests/host/run_mw_fold.sh read
+ * what the REAL mw_fold_region took, live: one line per source counted
+ * (sane = what gl_weights_sane says of it, hash = FNV-1a of its float bits)
+ * and one for the mean it set. Prints only; the fold is unchanged. */
+static UW mwt_hash(const float *w)
+{
+    UW h = 2166136261u;
+    for (INT i = 0; i < R_NP; i++) {
+        union { float f; UW u; } b; b.f = w[i];
+        for (INT k = 0; k < 4; k++) { h ^= (b.u >> (8 * k)) & 0xFFu; h *= 16777619u; }
+    }
+    return h;
+}
+static void mwt_line(const char *what, INT o, const float *w)
+{
+    r_puts("[mw-fold] "); r_puts(what);
+    if (o >= 0) { r_puts(" row "); r_putdec((UW)o); }
+    r_puts(" sane="); r_putdec(gl_weights_sane(w, R_NP) ? 1u : 0u);
+    r_puts(" hash="); r_putdec(mwt_hash(w)); r_puts("\r\n");
+}
+/* `mind poison`: a NaN into my own rw[] (the caller holds the mind gate) */
+static void mwt_poison(void)
+{
+    union { UW u; float f; } nb; nb.u = 0x7FC00000u;
+    m_quiesce(); m_boot();
+    r3_weights_get(mw_out);
+    mw_out[5] = nb.f;
+    r3_weights_set(mw_out);
+    r_puts("[mw-fold] poisoned my rw[]\r\n");
+}
+#endif
+
 #ifdef _TK_HOSTED_LIBC_
 /* [mw-sane] #62-4 — the Path W fold (mw_fold_region) sums its sources itself
  * (it does not call gl_merge), so it carries the same check through
@@ -7796,6 +7848,9 @@ static INT mw_fold_region(void)
     INT taken = mw_fold_take(mw_self, 0);            /* {self} */
     if (!taken)
         r_puts("[onemind] fold: my own rw[] is not finite/sane — left out of the mean\r\n");
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+    mwt_line("begin self", -1, mw_self);
+#endif
     INT folded = 0;
 #ifdef _TK_HOSTED_LIBC_
     for (INT o = 0; o < MW_ROWS; o++) {             /* N2 7c 2: rows, wide too */
@@ -7820,26 +7875,46 @@ static INT mw_fold_region(void)
          * marked folded, so the same peer folds once it reaches epoch >= 1.
          * Falsifier -DMW_NC_FOLD_EPOCH0 (the old fold). */
         if (pe == 0) {
+#ifdef MW_NC_FOLD_LOCKOUT
+            /* falsifier ([mw-epoch0] E4, audit-314 Y1): the skip locks the row out */
+            mw_peer_folded[o] = 1; mw_peer_epoch[o] = 0x7FFFFFFFu;
+#endif
             r_puts("[onemind] fold: skip row "); r_putdec((UW)o);
             r_puts(" at epoch 0 (never slept; would pull rw[] back to the substrate)\r\n");
             continue;
         }
 #endif
         if (!mw_should_fold(o, (UW)pe)) continue;   /* stale (loop guard)    */
+#ifdef MW_NC_FOLD_COUNT_REFUSED
+        /* falsifier ([mw-fold] F2): a refused peer is counted (no add) */
+        (void)mw_fold_take(mw_peer, taken);
+#else
         if (!mw_fold_take(mw_peer, taken)) {         /* #62-4 broken weights  */
             r_puts("[onemind] fold: refused a peer's rw[] (not finite/sane) row ");
             r_putdec((UW)o); r_puts("\r\n");
             continue;
         }
+#endif
         taken++;
         folded++;
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+        mwt_line("took", o, mw_peer);
+#endif
     }
     if (folded == 0) {
         r_puts("[onemind] fold: no region peer with a newer epoch — rw[] unchanged\r\n");
         return 0;
     }
+#ifdef MW_NC_FOLD_SELF_COUNTED
+    taken = 1 + folded;   /* falsifier ([mw-fold] F3): the old divisor, a broken self counted */
+#endif
     mw_fold_finish(taken);
+#ifndef MW_NC_FOLD_NO_APPLY
     r3_weights_set(mw_out);
+#endif   /* falsifier ([mw-fold] F4, audit-323 Z2): the mean is never written */
+#if defined(MW_TEST_FOLD) && defined(_TK_HOSTED_LIBC_)
+    mwt_line("mean", -1, mw_out);
+#endif
     /* NOTE: a fold does NOT bump merge_epoch — the PUBLISHED epoch tracks local
      * CONSOLIDATION only (r3_consolidate_idle_round), so a peer's chunk-ids are
      * STABLE between teaches and its accumulated WANTs stay valid (the moving-

@@ -2,7 +2,7 @@
  * x86_fs_test.c — the bare x86 file system on the host: fat32.c, vfs.c, fs_ssy.c,
  * persist.c and ide.c are included whole and run on a RAM disk that this file
  * formats. ide.c comes in as the copy run_x86_fs.sh makes, without its port
- * access. Each case is a child process with a fresh disk, so a crash (ASan) is
+ * access. sfs.c is included too, for its version table and /shared/old. Each case is a child process with a fresh disk, so a crash (ASan) is
  * one FAIL. Run: tests/host/run_x86_fs.sh
  */
 #include "../../arch/x86/fat32.c"
@@ -23,6 +23,8 @@ static UB  disk[DISK_SECT][512];
 static UW  disk_n = DISK_SECT;
 static INT fail_after = -1;             /* transfers until one fails, -1 = none does */
 static INT locked, unlocked_io;         /* the vfs.c lock */
+static INT sfs_locked[2];               /* sfs.c has its own two, taken outside it */
+static INT sfs_making;
 static BOOL need_lock;
 
 static INT io_bad(UW l, UW n)
@@ -48,9 +50,9 @@ INT ark_write_file(const char *p, const void *b, U4 n) { (void)p; (void)b; (void
 INT ark_read_file(const char *p, void *b, U4 n) { (void)p; (void)b; (void)n; return -1; }
 INT ark_readdir(const char *p, ARK_DIRENT *d, INT n) { (void)p; (void)d; (void)n; return -1; }
 INT ark_stat(const char *p, U4 *s, INT *d, U4 *v) { (void)p; (void)s; (void)d; (void)v; return -1; }
-ID  tk_cre_mtx(CONST T_CMTX *c) { (void)c; return 1; }
-ER  tk_loc_mtx(ID i, TMO t) { (void)i; (void)t; if (locked) abort(); locked = 1; return E_OK; }
-ER  tk_unl_mtx(ID i) { (void)i; locked = 0; return E_OK; }
+ID  tk_cre_mtx(CONST T_CMTX *c) { (void)c; return sfs_making ? ++sfs_making : 1; }
+ER  tk_loc_mtx(ID i, TMO t) { INT *l = i > 1 ? &sfs_locked[i - 2] : &locked; (void)t; if (*l || locked) abort(); *l = 1; return E_OK; }
+ER  tk_unl_mtx(ID i) { *(i > 1 ? &sfs_locked[i - 2] : &locked) = 0; return E_OK; }
 ER  tk_dly_tsk(RELTIM t) { (void)t; return E_OK; }
 ER  tk_def_ssy(ID i, CONST T_DSSY *d) { (void)i; (void)d; return E_OK; }
 INT tm_putstring(const UB *s) { (void)s; return 0; }
@@ -286,7 +288,7 @@ static void t_persist(void)
     T(d && d->data_len == 128 && d->data[127] == 3);
     /* what only the running boot means is not kept, nor taken from an old disk */
     topic(3, "dtr/dkva/resp/1", 9, 4); topic(4, "ai/req", 9, 5); c = count("/"); persist_checkpoint(); T(count("/") == c);
-    KDDS_TOPIC old = kdds_topics[4]; T(persist_save_one(&old)); T(count("/") == c + 1);
+    T(persist_save_one(&kdds_topics[4])); T(count("/") == c + 1);
     reboot(); T(find("user/note") && !find("ai/req") && !find("dtr/dkva/resp/1"));
     /* a topic deleted in the cluster does not come back; one made again stays */
     kdds_drop_hook(find("user/note")->name); find("user/note")->open = 0;
@@ -321,6 +323,61 @@ static void t_persist_old(void)
     reboot(); T(find("sensor/watchdog") && find("sensor/watchdog")->data[0] == 77);
 }
 
+/* ---- sfs.c on this disk: which copy stays is run_sfs_ver.sh's; here the renames into
+ * /shared/old, over the old file and over the table, and what a reboot finds ---- */
+#include "../../arch/common/sfs.c"
+pk_node_t drpc_my_node = 0;
+DNODE_TABLE_DEFINE
+W    pmesh_send(pk_node_t d, UH p, const UB *b, UH n) { (void)d; (void)p; (void)b; (void)n; return 0; }
+INT  pmesh_bind(UH p, pmesh_recv_fn f) { (void)p; (void)f; return 0; }
+ER   tk_get_otm(SYSTIM *t) { t->hi = 0; t->lo = 5; return E_OK; }
+int  sign_entropy(unsigned char *o, int n) { while (n--) *o++ = 7; return 0; }
+void tk_ext_tsk(void) {}
+void sio_send_frame(const UB *b, INT n) { (void)b; (void)n; }
+static void sfs_up(void) { need_lock = FALSE; if (vfs_init() < 0) abort(); need_lock = TRUE; sfs_making = 1; sfs_init(); sfs_making = 0; }
+/* node 1 sends version ver, its ver-th write: a file (s) or a delete mark (s NULL). base: made from
+ * what was here (0: it never saw that) */
+static void from1(const char *path, const char *s, UW ver, UW base)
+{
+    SFS_PKT p; memset(&p, 0, sizeof p);
+    p.magic = SFS_MAGIC; p.version = SFS_VERSION; p.src_node = p.writer = 1; p.ver = p.c = ver; p.tab = 9; p.base = base;
+    SFS_ENT *e = shown(path); if (base && e) { p.otab = e->tab; p.oc = e->c; }
+    p.type = s ? SFS_FILE_START : SFS_FILE_DELETE; strcpy(p.path, path);
+    if (s) { p.total_size = strlen(s); p.sum = sf_fnv(FNV0, (const UB *)s, p.total_size); }
+    sfs_rx(1, SFS_PORT, (UB *)&p, sizeof p);
+    for (UW at = 0; s && at < p.total_size; at += SFS_CHUNK_SIZE, p.chunk_idx++) {
+        p.type = SFS_FILE_CHUNK; p.chunk_len = p.total_size - at < SFS_CHUNK_SIZE ? p.total_size - at : SFS_CHUNK_SIZE;
+        memcpy(p.data, s + at, p.chunk_len);
+        sfs_rx(1, SFS_PORT, (UB *)&p, sizeof p);
+    }
+    store_full();                                   /* sfs_boot_task writes what is over 2 KB */
+}
+static UW sum_of(const char *s) { return sf_fnv(FNV0, (const UB *)s, (UW)strlen(s)); }
+static void t_sfs(void)
+{
+    static const char F[] = "/shared/a longer name.txt"; static char big[3000];
+    memset(big, 'x', sizeof big - 1);
+    sfs_up();
+    vfs_mkdir("/shared"); put(F, "mine"); sfs_push(F);
+    from1(F, "theirs", 5, 0);                       /* not made from mine: mine goes to old */
+    T(is(F, "theirs")); T(count("/shared/old") == 1);
+    char o[SFS_PATH_MAX + 24]; old_name(o, F, sum_of("mine"));
+    T(is(o, "mine"));
+    from1(F, big, 6, sum_of("theirs")); T(is(F, big)); T(count("/shared/old") == 1);
+    UW u = 0;                                       /* the table and the file are rewritten: no cluster is lost */
+    for (int i = 0; i < 40; i++) { from1(F, i & 1 ? big : "theirs", 7 + i, sum_of(i & 1 ? "theirs" : big)); if (i == 1) u = used(); }
+    T(is(F, big)); T(used() == u); T(count("/shared/old") == 1);
+    from1(F, NULL, 89, sum_of(big)); T(is(F, "mine"));   /* that delete never knew of mine: it is shown again */
+    from1(F, NULL, 90, sum_of("mine")); T(!is(F, "mine"));
+    sfs_work(); sfs_up();                           /* the task saves the table; a reboot: the mark is still there */
+    from1(F, "theirs", 5, 0); T(!is(F, "theirs"));     /* it had this one */
+    T(seen_has(sfs_tab.seen, 9, 90) && row_of(9, 90) && row_of(9, 90)->dead);
+    from1(F, "again", 91, 0);  T(is(F, "again"));
+    put(F, "mine again"); disk_n = 0;               /* the disk fails: nothing is taken, nothing crashes */
+    from1(F, "theirs", 200, 0); disk_n = DISK_SECT; T(is(F, "mine again"));
+    T(unlocked_io == 0); T(locked == 0 && !sfs_locked[0] && !sfs_locked[1]);
+}
+
 static const struct { const char *name; void (*fn)(void); } cases[] = {
     { "a reader does not write the dir entry of the last writer", t_stale_writer },
     { "long names: found again, one entry each", t_long_name },
@@ -341,6 +398,7 @@ static const struct { const char *name; void (*fn)(void); } cases[] = {
     { "persist: long topics, 192 bytes, over 32 files", t_persist },
     { "persist: a full disk keeps the old copy", t_persist_full },
     { "persist: files of the old version are read and cleaned up", t_persist_old },
+    { "sfs: the losing copy goes to /shared/old, the delete mark outlives a reboot", t_sfs },
 };
 
 int main(void)

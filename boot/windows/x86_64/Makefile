@@ -189,6 +189,7 @@ COMMON_C_SRCS = \
     lookup.c \
     placement.c \
     ss6_live.c \
+    organ.c \
     supernode.c \
     pfs_repl.c \
     pfs_dag.c \
@@ -329,7 +330,7 @@ $(MTK3_SYSDEP_OBJS): %.o: $(MTK3_SYSDEP)/%.c
 $(COMMON_OBJS): %.o: $(ARCH_COMMON)/%.c
 	$(CC) $(KERNEL_CFLAGS) -c -o $@ $<
 
-ss6_live.o: KERNEL_CFLAGS += -I$(LLM_DIR)
+ss6_live.o organ.o: KERNEL_CFLAGS += -I$(LLM_DIR)
 
 dmoe_bank.o: $(LLM_DIR)/dmoe_bank.c
 	$(CC) $(CFLAGS) -I$(LLM_DIR) -c -o $@ $<

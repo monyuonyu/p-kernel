@@ -145,8 +145,9 @@ jobs:
     #   noentrycount（preempt から knl_dispatch_entry の数えを外す）-> 1行。
     name: "RNG0 busy-task starvation 回帰試験 (x86, 3 arms)"
     runs-on: ubuntu-latest
-    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each)
-    timeout-minutes: 45
+    # 20 -> 30 (2026-10-15): + the two [kload-leak] arms (about 3 min each); 45 -> 55 (2026-12-26): [sfs-live] L6;
+    # 55 -> 75 (2026-12-28): 33 min in CI 52110078808 with [sfs-live] and [replica-live], + [dproc-back] (~8)
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Install i686 cross toolchain + qemu-system-x86
@@ -196,6 +197,12 @@ jobs:
           bash tests/x86/run_ring3_sys.sh
       - name: "[kloader-boot] loader: disk, warm reset, netboot (bare x86)"
         run: bash tests/x86/run_kloader_boot.sh
+      # inbox #64: a topic deleted while a node was away, or off, stays deleted; one published
+      # again under the name stays (three bare kernels with disks, 1 falsifier inside). ~7 min.
+      - name: "[replica-live] a deleted topic stays deleted (bare x86, three nodes)"
+        run: |
+          timeout 1300 bash tests/x86/run_replica_live.sh | tee replica_live.log
+          grep -aF "[replica-live] ALL PASS" replica_live.log
       # inbox #62-1 on bare metal: four QEMUs on a hub, the frames between two of them
       # dropped; the helpers pass the ACK on, so neither calls the other DEAD, and
       # drpc_task's own watch does not either (2 falsifiers inside the script). The
@@ -205,6 +212,22 @@ jobs:
         run: |
           timeout 1500 bash tests/x86/run_indirect_cut.sh | tee bare_indirect.log
           grep -aF "[bare-indirect] ALL PASS" bare_indirect.log
+      # inbox #64: /shared between two bare kernels, each with a slow disk, cut and joined
+      # again: the newer copy stays, the losing one is kept, a deleted file stays deleted
+      # also after its mark is gone, and a new file under its name stays, on three kernels;
+      # eight files of 30 KB come in one sync (3 falsifiers inside the script). ~18 min.
+      - name: "[sfs-live] which copy of a /shared file survives (bare x86, two and three nodes)"
+        run: |
+          timeout 1800 bash tests/x86/run_sfs_live.sh | tee sfs_live.log
+          grep -aF "[sfs-live] ALL PASS" sfs_live.log
+      # SWIM-CUT-SIDE: a node that calls a living peer DEAD starts its process too. When
+      # they hear each other again the peer takes it back and every copy ends, also when
+      # all four nodes were alone and when the cut came right after the start (2 falsifiers
+      # inside the script; the rules item by item are in [store-unit] DPROC). ~8 min.
+      - name: "[dproc-back] a process started by mistake does not go on running twice (bare x86)"
+        run: |
+          timeout 1200 bash tests/x86/run_dproc_back.sh | tee dproc_back.log
+          grep -aF "[dproc-back] ALL PASS" dproc_back.log
 
   tk-conform-bare:
     # The contract suite v2 on bare-metal x86 AND AArch64 under QEMU (inbox #5,
@@ -1345,6 +1368,25 @@ jobs:
           grep -aF '[ark-life] ALL PASS' ark_life.log
           timeout 60 tests/host/run_ark_life.sh nc | tee ark_life_nc.log
           grep -aF '[ark-life] NC RED as expected' ark_life_nc.log
+          # K2 (research/ark-keys-recovery.md): the owner back on another device proves it holds
+          # ark.key; the custodian drops the waiting offers and starts the numbers over;
+          # nc: NOMAC, REUSE, NOCTX, MOVE_NUMS, ALIVE_KEEPS red on their checks only. ~10 s.
+          timeout 60 tests/host/run_ark_move.sh | tee ark_move.log
+          grep -aF '[ark-move] ALL PASS' ark_move.log
+          timeout 60 tests/host/run_ark_move.sh nc | tee ark_move_nc.log
+          grep -aF '[ark-move] NC RED as expected' ark_move_nc.log
+          # audit-334: the same with a liar in the fleet and with the power cut at every write (the
+          # real ark_cust.c on stubs); nc: eleven, each red on its checks only. ~20 s.
+          timeout 120 tests/host/run_ark_back.sh | tee ark_back.log
+          grep -aF '[ark-back-unit] ALL PASS' ark_back.log
+          timeout 120 tests/host/run_ark_back.sh nc | tee ark_back_nc.log
+          grep -aF '[ark-back-unit] NC RED as expected' ark_back_nc.log
+          # K1, audit-337: "I keep your signpost" is proven, sent again until it is, one row a device
+          # (the real ark_post.c on the same bench); nc: five, each red on its check only. ~10 s.
+          timeout 120 tests/host/run_ark_post.sh | tee ark_post.log
+          grep -aF '[ark-post-unit] ALL PASS' ark_post.log
+          timeout 120 tests/host/run_ark_post.sh nc | tee ark_post_nc.log
+          grep -aF '[ark-post-unit] NC RED as expected' ark_post_nc.log
           # ark-handover.md section 8 4a: the signed arkpub/<node> record and the reader's
           # TOFU pin table; nc: NOSIG, NOPIN, NONODE, NAME_RAW red on their checks only. ~5 s.
           timeout 60 tests/host/run_ark_pub.sh | tee ark_pub.log
@@ -1478,6 +1520,26 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DARK_CUST_TEST_CLOCK >/dev/null
           timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live.log
           grep -aF '[ark-claim-live] ALL PASS' ark_claim_live.log
+          # K2, the same build: the owner's device breaks, the owner is back on another with the
+          # written-down key (`ark key back`): M1 the offer is stopped, M2 gone again: the old
+          # deposit is still handed over, M3 M4 the new deposit is kept and recovered, M5 M6
+          # another node number, M7 someone else, M8 a custodian that was off is told later. Two fleets side by side, ~2 min.
+          timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live.log
+          grep -aF '[ark-move-live] ALL PASS' ark_move_live.log
+          # audit-334, the same build and a liar (ark_liar.py, a scratch copy) that says "I took your
+          # proof" in the custodians' names: not believed, and the real ones are told. ~1 min.
+          timeout 600 tests/host/run_ark_liar_live.sh | tee ark_liar_live.log
+          grep -aF '[ark-liar-live] ALL PASS' ark_liar_live.log
+          # K1, the same build: the written-down key alone (64 hex) brings the records back: S1 all
+          # records with the same sums, S2 a damaged and an old signpost, S3 a third device after the
+          # second wrote more, S4 someone else gets none. ~1 min.
+          timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live.log
+          grep -aF '[ark-post-live] ALL PASS' ark_post_live.log
+          # audit-334: a peer's forged signposts (ark_liar.py, a scratch copy) are not followed, and a
+          # record written on a new device before the restore does not hide the older ones; audit-337: nor
+          # does one liar that says "kept" for everyone keep the signposts from the peers. ~1 min.
+          timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar.log
+          grep -aF '[ark-post-liar] ALL PASS' ark_post_liar.log
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 >/dev/null
 
@@ -2373,6 +2435,56 @@ jobs:
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_ROT_NC_NEW_HEAD" >/dev/null
           ARK_CLAIM_EXPECT_RED="R8" timeout 600 tests/host/run_ark_claim_live.sh | tee ark_claim_live_NEW_HEAD.log || true
           grep -aF "[ark-claim-live] NC RED as expected" ark_claim_live_NEW_HEAD.log
+          # K2: the offers stay / the old device's numbers stay / the heir forgets the old device key / the
+          # new number is not tied to the old one / told once only. 1 to 3 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKH_NC_ALIVE_KEEPS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M1 M7 M5 M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKH_NC_ALIVE_KEEPS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKH_NC_ALIVE_KEEPS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARKL_NC_MOVE_NUMS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M3 M4" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARKL_NC_MOVE_NUMS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARKL_NC_MOVE_NUMS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_WAS" >/dev/null
+          ARK_MOVE_EXPECT_RED="M2" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_WAS.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_WAS.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_CUST_NC_NO_LINK" >/dev/null
+          ARK_MOVE_EXPECT_RED="M6" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_CUST_NC_NO_LINK.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_CUST_NC_NO_LINK.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_ONCE" >/dev/null
+          ARK_MOVE_EXPECT_RED="M8 M3" timeout 600 tests/host/run_ark_move_live.sh | tee ark_move_live_ARK_BACK_NC_ONCE.log || true
+          grep -aF "[ark-move-live] NC RED as expected" ark_move_live_ARK_BACK_NC_ONCE.log
+          # audit-334: an answer without a proof believed. ~1.5 min
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_BELIEVE" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_BACK_NC_BELIEVE" ARK_LIAR_EXPECT_RED="L1 L2 L3" timeout 600 tests/host/run_ark_liar_live.sh | tee ark_liar_live_ARK_BACK_NC_BELIEVE.log || true
+          grep -aF "[ark-liar-live] NC RED as expected" ark_liar_live_ARK_BACK_NC_BELIEVE.log
+          # K1: no signpost is left / the first one heard is taken. ~2 min each
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_SEND" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S2 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_NO_SEND.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_NO_SEND.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_FIRST" >/dev/null
+          ARK_POST_EXPECT_RED="S1 S3" timeout 600 tests/host/run_ark_post_live.sh | tee ark_post_live_ARK_POST_NC_FIRST.log || true
+          grep -aF "[ark-post-live] NC RED as expected" ark_post_live_ARK_POST_NC_FIRST.log
+          # audit-334: a signpost anyone could have sealed is believed / the newest is taken, however few records
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_MAC" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_NO_MAC" ARK_POST_LIAR_EXPECT_RED="T1 T2" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_NO_MAC.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_NO_MAC.log
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_BY_TIME" ARK_POST_LIAR_EXPECT_RED="T3 T4" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_BY_TIME.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_BY_TIME.log
+          # audit-337: "I keep it" believed without a proof
+          make -C boot/linux_x86_64 clean >/dev/null
+          make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" >/dev/null
+          ARK_LIAR_CFLAGS="-DARK_CUST_TEST_CLOCK -DARK_POST_NC_ACK_BARE" ARK_POST_LIAR_EXPECT_RED="T5" timeout 600 tests/host/run_ark_post_liar.sh | tee ark_post_liar_ARK_POST_NC_ACK_BARE.log || true
+          grep -aF "[ark-post-liar] NC RED as expected" ark_post_liar_ARK_POST_NC_ACK_BARE.log
           # PFS-REPL-WANT-DROP: the old drop is red
           make -C boot/linux_x86_64 clean >/dev/null
           make -C boot/linux_x86_64 -j4 EXTRA_CFLAGS=-DPFS_WANT_NO_OVF >/dev/null
@@ -3328,12 +3440,21 @@ jobs:
           # taught (B's DMN distilling a fact that arrived over the network):
           grep -q 'distilled in-context facts -> rw\[\]' /tmp/p41_nodeB.log
           grep -q 'RESULT: PASS' /tmp/p41_ci.log
+      # ROADMAP 1-9 P0: the commands of docs/three-machines.md on three nodes of this machine,
+      # judged by tools/threenode/p0_check.py; three nodes that cannot meet answer nothing and are
+      # RED when judged as joined (the negative). ~2 min.
+      - name: "[three-p0] rehearsal of the three machines"
+        run: |
+          rm -rf /tmp/p41_three && P0_KEEP=/tmp/p41_three timeout 400 python3 tests/host/run_three_p0.py | tee /tmp/p41_three_p0.log
+          grep -aF "[three-p0] rehearsal ALL PASS" /tmp/p41_three_p0.log
       - name: Upload node logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: shared-mind-live-logs
-          path: /tmp/p41_*.log
+          path: |
+            /tmp/p41_*.log
+            /tmp/p41_three/*.log
 
   belief-revision-live:
     name: "信念の改訂 (実機3ノード: A教→B改訂→A が Site-2 で受け訂正; fresh late-joiner Z は汚染されず; 改訂者 B を kill)"
@@ -3388,7 +3509,7 @@ jobs:
     # two worst co-run flakers (shared_mind, one_mind) never share the runner. See HEAD.
     needs: [belief-revision-live]
     if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    timeout-minutes: 40  # 25 + ~4 for [merge-sane] (#62-4) + ~10 for [mw-epoch0] (#62-5; audit-314 measured ~5 min per arm at load 8-11)
+    timeout-minutes: 70  # 25 + ~4 for [merge-sane] (#62-4) + ~10 for [mw-epoch0] (#62-5; audit-314 measured ~5 min per arm at load 8-11) + ~25 for [mw-fold] x3 and the [mw-epoch0] lockout arm (MSANE-FOLD-TEST / MWE0-LOCKOUT-TEST; 5-6 min per arm with 4 at once in the audit container) + ~5 for the [mw-fold] nc-apply arm (MWF-APPLY-TEST)
     # LM-10 (living-mind.md Part XI): the WEIGHT-states converge. Where Path E
     # spreads the tiny engram (sample 41), Path W merges the rw[] themselves:
     # each node publishes its 84 KB rw[] as 22 content-addressed p-fs chunks
@@ -3428,6 +3549,25 @@ jobs:
           grep -aF '[mw-epoch0] ALL PASS' mw_epoch0.log
           timeout 600 tests/host/run_mw_epoch0.sh nc | tee mw_epoch0_nc.log
           grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_nc.log
+          # MWE0-LOCKOUT-TEST (audit-314 Y1): skipping a peer forever (not
+          # only at epoch 0) must turn E4 red with E0..E3 E5 green
+          timeout 600 tests/host/run_mw_epoch0.sh lockout | tee mw_epoch0_lock.log
+          grep -aF '[mw-epoch0] NC RED as expected' mw_epoch0_lock.log
+          make -C boot/linux_x86_64 >/dev/null
+      # MSANE-FOLD-TEST (audit-314 X1 X2): the REAL fold (mw_fold_region)
+      # leaves broken weights out, 3 nodes live (-DMW_TEST_FOLD, hosted only).
+      # nc-count must turn F2 red, nc-self F3. The script cleans boot/: rebuild.
+      # MWF-APPLY-TEST (audit-323 Z2): nc-apply never writes the mean, F4 red.
+      - name: "the real Path W fold leaves broken weights out ([mw-fold])"
+        run: |
+          timeout 600 tests/host/run_mw_fold.sh | tee mw_fold.log
+          grep -aF '[mw-fold] ALL PASS' mw_fold.log
+          timeout 600 tests/host/run_mw_fold.sh nc-count | tee mw_fold_count.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_count.log
+          timeout 600 tests/host/run_mw_fold.sh nc-self | tee mw_fold_self.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_self.log
+          timeout 600 tests/host/run_mw_fold.sh nc-apply | tee mw_fold_apply.log
+          grep -aF '[mw-fold] NC RED as expected' mw_fold_apply.log
           make -C boot/linux_x86_64 >/dev/null
       - name: Run 42_one_mind/run.sh and assert the tags + RESULT PASS
         run: |
@@ -3914,9 +4054,15 @@ jobs:
     # bare-metal arch backends) flips .text and FAILS this gate.
     #
     # WHY RELATIVE, NOT AN ABSOLUTE PINNED HASH: the .text bytes are
-    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 007a50c0…,
+    # TOOLCHAIN-DEPENDENT. The canonical dev crown (currently aarch64 fec43849…,
+    # x86 4aeb47cb… after a program started by a wrong DEAD ends up running once (R-DPB)
+    # 2026-12-28, audit-container gcc 13.3.0; was aarch64 32aed0ab…/
+    # x86 97567f49… after a deleted topic stays deleted without marks (R-RMARK)
+    # 2026-12-27, audit-container gcc 13.3.0; was aarch64 efb62fe9…/
+    # x86 9311f67c… after /shared keeps every version nobody replaced (R-SFSV, R-SFSN,
+    # R-SFSB) 2026-12-27, audit-container gcc 13.3.0; was aarch64 007a50c0…/
     # x86 37ae0164… after an indirect probe asks other helpers when nobody answered
-    # (R-HPICK) 2026-12-27, audit-container gcc 13.3.0; was aarch64 0ece2291…/
+    # (R-HPICK) 2026-12-27; was aarch64 0ece2291…/
     # x86 6fb3449a… after broken weights stay out of the merge and a never-slept
     # peer is not folded (R-MSANE, R-MWE0) 2026-12-26; was aarch64 95ccbef9…/
     # x86 c7184612… after a peer only the helpers reach is not called DEAD (R-ACKR)
@@ -6000,12 +6146,60 @@ jobs:
       # the test (seconds). The run (run_b6s6_live.sh, 13 nodes per shelf) is hours: not in CI.
       - name: "[b6l-self] B6S6-LIVE judge PRE V NC (each line reddens on its own break; A4 is the mean of 4)"
         run: python3 tests/llm/b6l_selftest.py
+      # 2026-12-26 (research/conversation-continues.md §4, B7 #54): the bundle
+      # check, M1..M3 and the overlap check on fake students (3 s, no model);
+      # nc-copy switches the copy check off and must turn T2 T2b red.
+      # 2026-12-27 (audit-323): nc-generic (the same line in many conversations)
+      # must turn only T11 T15 red, nc-earlier (copies of earlier A lines)
+      # only T13 T14 T16.
+      # 2026-12-27 (audit-326): T17 (a filler with a different tail after the
+      # newline) joins nc-generic; the lines are matched whole (-x). b7_rules.py
+      # prints the rule students (learn nothing) a real student is compared with;
+      # nc-other (a1's other noun named at 3) must turn only T18 red.
+      # 2026-12-27 (the bundle names other): echoing a1 now also says the other
+      # noun, so nc-earlier alone reddens only T16; nc-earlier-other (both off)
+      # brings back T13 T14.
+      # 2026-12-27 (audit-328, a1 names three nouns): nc-other also reddens T19
+      # (other2 named at 3); b7_rules.py holds the auditors' rules too and exits
+      # 1 when one keeps 3 exchanges in 50 % or more.
+      - name: "[b7-self] B7 conversation bundle, M1 M2 M3 and overlap on fake students (nc-copy reddens T2 T2b, nc-generic T11 T15 T17, nc-earlier T16, nc-other T18 T19, nc-earlier-other T13 T14 T16 T18 T19)"
+        run: |
+          python3 tests/llm/b7_conv.py check
+          python3 tests/llm/b7_conv_selftest.py
+          python3 tests/llm/b7_conv_selftest.py nc-copy | tee b7_nc.log
+          grep -axF '[b7-selftest] NC RED as expected: T2 T2b' b7_nc.log
+          python3 tests/llm/b7_conv_selftest.py nc-generic | tee b7_ncg.log
+          grep -axF '[b7-selftest] NC RED as expected: T11 T15 T17' b7_ncg.log
+          python3 tests/llm/b7_conv_selftest.py nc-earlier | tee b7_nce.log
+          grep -axF '[b7-selftest] NC RED as expected: T16' b7_nce.log
+          python3 tests/llm/b7_conv_selftest.py nc-other | tee b7_nco.log
+          grep -axF '[b7-selftest] NC RED as expected: T18 T19' b7_nco.log
+          python3 tests/llm/b7_conv_selftest.py nc-earlier-other | tee b7_ncb.log
+          grep -axF '[b7-selftest] NC RED as expected: T13 T14 T16 T18 T19' b7_ncb.log
+          python3 tests/llm/b7_rules.py
+          # 2026-12-27: student.c in the B7 shape (b7_student.c / .py), on a fake
+          # server and 3 made-up conversations only; nc-shift reads the wrong
+          # logit row and must turn only W3 red (5 s each)
+          python3 tests/llm/b7_student.py selftest
+          python3 tests/llm/b7_student.py selftest nc-shift | tee b7_stn.log
+          grep -axF '[b7-student] NC RED as expected: W3' b7_stn.log
+          # nc-load reads the blob but never calls st_load: only W6 red
+          python3 tests/llm/b7_student.py selftest nc-load | tee b7_stl.log
+          grep -axF '[b7-student] NC RED as expected: W6' b7_stl.log
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on
-      # the real model (run_organ.sh, 145 MB, the kernel has no `organ` yet): not in CI.
+      # the real model (run_organ.sh, 145 MB) is not in CI.
       - name: "[organ-self] [organ-fake] organ judge G0 G1 G2 G3 and its live harness (each gate reddens on its own break)"
         run: python3 tests/llm/organ_check.py --self-test && timeout 300 python3 tests/llm/organ_fake_test.py
+      # 2026-12-27 (organ.c, first cut: G0 G1): what the network may do to it (host unit, 10
+      # breaks red, ~20 s), then three real kernels with a small random model made there: the
+      # tokens of one node exactly, also when every 5th packet is lost (falsifier: not asked
+      # again, no finish); both backs killed, no finish (~3.5 min).
+      - name: "[organ-unit] [organ-tiny] the layers of one model on three nodes give the tokens of one"
+        run: |
+          timeout 300 bash tests/host/run_organ_unit.sh
+          timeout 900 bash tests/llm/run_organ_tiny.sh
       # 2026-12-20 (research/b6s6-live2.md §6): the LIVE2 seed hook of the
       # -DB6L_TEST_HOOK build, 3 fresh nodes for 2 DMN passes (~70 s on the
       # audit box): the default seed twice = the same b1_held, seed 1 differs.
@@ -6070,6 +6264,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # ROADMAP 1-9 P0: the judge of the three machines' logs, on made-up logs (each line
+      # reddens on its own break). Python only, seconds; it rides on this job.
+      - name: "[three-p0-selftest] judge of three machines"
+        run: python3 tools/threenode/p0_check.py --selftest
       - name: reader fixtures (test_gen.py)
         run: python3 tools/cmdmatrix/test_gen.py
       - name: gen.py --check
@@ -6170,7 +6368,9 @@ jobs:
       - name: Receive paths of sfs and netstack, mesh units (routing, gossip, replica, raft), SWIM indirect probe
         run: |
           bash tests/host/run_net_rx_unit.sh
+          bash tests/host/run_sfs_ver.sh
           bash tests/host/run_mesh_unit.sh
+          bash tests/host/run_replica_marks.sh
           bash tests/host/run_timer_unit.sh
           mkdir -p swim_ind && timeout 110 python3 tests/host/swim_indirect.py boot/linux_x86_64/p-kernel swim_ind 17565
       # The LLM tier's edges: a hostile GGUF is refused, the frontier mouth's real

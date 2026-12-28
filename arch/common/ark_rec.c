@@ -54,6 +54,7 @@
 #include "drpc.h"
 #include "ark_shamir.h"
 #include "ark_cust.h"
+#include "ark_post.h"
 
 extern char *getenv(const char *);
 extern int   pfs_dur_write(const char *fname, const void *data, unsigned len);
@@ -824,6 +825,7 @@ static INT put_version(INT is_new, UW no, UW kind, UW len, INT vis)
 #ifndef ARK_LIFE_NC_NO_AUTO
     life_auto();                                  /* 4c-4: every version is a sign of life (and moves the head) */
 #endif
+    ark_post_wrote();                             /* K1: the new index to the peers */
     return 0;
 }
 
@@ -1181,10 +1183,21 @@ static void cmd_rec(const UB *a, UW al)
     } else if (word_is(v, n, "restore")) {
         a = skip(a, &al);
         U1 sd[PFS_ID_LEN];
-        if (wordlen(a, al) != 64) { err("usage: ark rec restore <64 hex: the sealed= id>"); return; }
+        UW nr = 0;
+        if (wordlen(a, al) == 0) {                       /* K1: the newest signpost given back */
+            if (!ark_post_heard(0, sd, &nr)) { P("[ark-rec] restore error: no index known (ark key back first, or give the sealed= id)\r\n"); return; }
+            P("[ark-rec] restore from a signpost: nrec="); pdec(nr); P(" sealed="); phex(sd, 8); P("\r\n");
+            restore(sd);
+            /* another device's, say one that wrote before it restored: nothing is lost unseen */
+            for (UW i = 1; ark_post_heard(i, sd, &nr); i++) {
+                P("[ark-rec] also heard of: nrec="); pdec(nr); P(" (on a device without records: ark rec restore "); phex(sd, PFS_ID_LEN); P(")\r\n");
+            }
+            return;
+        }
+        if (wordlen(a, al) != 64) { err("usage: ark rec restore [64 hex: the sealed= id]"); return; }
         for (UW i = 0; i < PFS_ID_LEN; i++) {
             INT h = hexv(a[2 * i]), l = hexv(a[2 * i + 1]);
-            if (h < 0 || l < 0) { err("usage: ark rec restore <64 hex: the sealed= id>"); return; }
+            if (h < 0 || l < 0) { err("usage: ark rec restore [64 hex: the sealed= id]"); return; }
             sd[i] = (U1)(h * 16 + l);
         }
         restore(sd);
@@ -1732,11 +1745,24 @@ static void cmd_heir(const UB *a, UW al)
 /* ---- `ark key import <64 hex>` (ark-entry.md 7.2 7): the written-down key back on a
  * node that has none. A node with an ark.key (or one that cannot be read) refuses and
  * keeps its bytes (the 269-line rule: an ark.key is never replaced). ---- */
+/* `ark key back [node]` (K2, ark_cust.h): the custodians stop the heirs' waiting offers
+ * and take this device's notes from here on, the heir takes this device's key */
+static void key_back(const UB *a, UW al)
+{
+    UW one = 0;
+    INT only = num(&a, &al, &one) == 0;
+    if (!pfs_dur_exists("ark.key") || ark_key() != 0) { P("[ark-back] no ark key on this device (ark key import <64 hex>)\r\n"); return; }
+    if (drpc_my_node == PK_NODE_NONE) { P("[ark-back] no network yet\r\n"); return; }
+    if (only && one == drpc_my_node) { P("[ark-back] that is this node\r\n"); return; }
+    ark_cust_back(only ? one : (UW)PK_NODE_NONE, P);
+}
+
 static void cmd_key(const UB *a, UW al)
 {
     a = skip(a, &al);
     UW n = wordlen(a, al);
-    if (!word_is(a, n, "import")) { err("usage: ark key import <64 hex>"); return; }
+    if (word_is(a, n, "back")) { key_back(a + n, al - n); return; }
+    if (!word_is(a, n, "import")) { err("usage: ark key import <64 hex> | back [node]"); return; }
     a += n; al -= n; a = skip(a, &al);
     U1 k[32];
     if (wordlen(a, al) != 64) { P("[ark-key] import refused: not 64 hex\r\n"); return; }
@@ -1749,7 +1775,7 @@ static void cmd_key(const UB *a, UW al)
     if (pfs_dur_write("ark.key", k, 32) != 0) { P("[ark-key] import failed: not written (PKERNEL_PFS_DIR?)\r\n"); zero(k, 32); return; }
     zero(k, 32);
     ark_key_ok = 0;                              /* read it again at the next use */
-    P("[ark-key] import written: ark.key (the key backup marks are set, it was written down)\r\n");
+    P("[ark-key] import written: ark.key (the key backup marks are set, it was written down); next: ark key back\r\n");
     (void)pfs_dur_write("ark.key.shown", "1", 1);
     (void)pfs_dur_write("ark.key.done", "1", 1);
 }
@@ -1794,6 +1820,30 @@ INT ark_rec_pub_try(U1 out[32])
     if (rec_take() != 0) return -2;
     INT r = -1;
     if ((ark_key_ok || pfs_dur_exists("ark.key")) && ark_key() == 0) { cpy(out, ark_pub, 32); r = 0; }
+    rec_release();
+    return r;
+}
+
+/* K1 (ark_post.c, the custody task): the newest sealed index, its number of records and
+ * the ark/rec version. 0, -1 = none, -2 = the records are busy */
+struct rec_seq { UW seq; };
+static void rec_cb(void *ctx, const char *name, UW seq, pk_node_t o)
+{
+    (void)o;
+    const char *w = "ark/rec"; UW i = 0;
+    while (w[i] && name[i] == w[i]) i++;
+    if (!w[i] && !name[i]) ((struct rec_seq *)ctx)->seq = seq;
+}
+INT ark_rec_index(U1 id[32], UW *nrec, UW *n)
+{
+    if (rec_take() != 0) return -2;
+    INT r = -1;
+    struct rec_seq s = { 0 };
+    if (desc_load() > 0 && !is0(desc.sdesc)) {
+        (void)pfs_dag_foreach_ref(rec_cb, &s);
+        cpy(id, desc.sdesc, 32); *nrec = desc.nrec; *n = s.seq;
+        r = 0;
+    }
     rec_release();
     return r;
 }

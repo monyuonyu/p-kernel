@@ -121,9 +121,15 @@ is no wine smoke test and no self-hosted-Windows CI job. The ci.yml comment name
 
 ## 5. Honest gaps
 
-- **No runtime verification exists.** The build gate never executes the binary; the
-  interactive `mind` shell reachability claimed in §1 is the commit author's report
-  from a local run, not something CI (or this doc) has reproduced.
+- **It has never been run on a real Windows, as far as any record shows.** The build gate never
+  executes the binary. The first recorded boot is under wine 9.0 in a Linux container (2026-12-27):
+  the shell, `nodes`, `mind ask`, `exit`; then as node 2 of three over the relay (nodes 1 and 3 are the
+  Linux build) it saw both others, took a fact taught on node 1 and answered it (`tests/host/run_three_p0.py`
+  with `P0_BIN2`, two runs). Not in CI. wine is not Windows: the real console input, the firewall and
+  a refusal of the unsigned exe were not seen.
+- **stdin must be a console or a pipe made by Windows.** On a stdin where `PeekNamedPipe` fails (a Unix pipe
+  under wine) `sio.c` waits in `ReadFile`, and with no preemption the whole node stands still between two lines
+  of input. `tests/windows/pipe_run.c` is the bridge the rehearsal uses.
 - **`fault.c` has no per-task isolation** (explicit v1 stub, per §1).
 - **The v1 scheduler is cooperative only** — no preemption; a runaway task can starve
   the rest of the system, and this is disclosed at boot rather than fixed.

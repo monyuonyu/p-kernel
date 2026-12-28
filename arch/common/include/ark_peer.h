@@ -33,6 +33,17 @@ void ark_peer_cmd(const UB *a, UW al, void (*pr)(const char *));
  * (NEW), 0 = it answered and was pinned before (NEWER, STALE), -1 = no answer, -2 = refused (another node key, a bad record),
  * -3 = another ask is open */
 INT ark_peer_ask(UW node, void (*pr)(const char *));
+/* K2 (ark_move.h): the pinned nodes with this ark public key, at most max; how many */
+INT ark_peer_by_ark(const U1 ark[32], UW *node, INT max);
+/* K2: the pinned ark public key of node (0), or -1 (not pinned) */
+INT ark_peer_pin_ark(UW node, U1 ark[32]);
+/* K2: 1 if both numbers are pinned, with the same ark public key */
+INT ark_peer_same_ark(UW a, UW b);
+/* K2: node proved it holds ark's secret and named ed as its device key: pin it so.
+ * 1 = a new number, or another device key than the pinned one (then old_ed = that
+ * one, else zero), 0 = pinned so already, -2 = the number is pinned with another ark
+ * key (someone else's device), -3 = an ask is open, -4 = the table is full */
+INT ark_peer_move(UW node, const U1 ark[32], const U1 ed[32], U1 old_ed[32]);
 /* `ark peer forget`: 0 = forgotten, -1 = no pin, -3 = an ask is open */
 INT ark_peer_drop(UW node, void (*pr)(const char *));
 /* 4b-2: copy the pinned peers (node, ark public key), at most max; how many */

@@ -15,6 +15,7 @@ p-kernel プロジェクトのドキュメントです。
 |------------|------|
 | [`quickstart.md`](quickstart.md) | UMP — Linux プロセスとして 60 秒で起動（aarch64 / x86_64 両対応） |
 | [`cheatsheet.md`](cheatsheet.md) | シェルコマンド チートシート（ベアメタル x86） |
+| [`three-machines.md`](three-machines.md) | 実機 3 台（Linux・Windows・Android）を家の Wi-Fi でつなぐ手順と判定（実機ではまだ通していない） |
 | [`android.md`](android.md) | UMP を Android APK としてビルド（Phase A→D） |
 | [`netboot.md`](netboot.md) | Raspberry Pi 3B+ ベアメタル netboot 反復ループ |
 | [`phase_b_relay.md`](phase_b_relay.md) | NAT 越え relay（v2 wire・HMAC・リプレイ防御） |

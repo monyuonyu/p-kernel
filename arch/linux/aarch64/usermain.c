@@ -261,6 +261,7 @@ static void cmd_help(void)
     print("  breathe - R3b: expert specialization; join smarter / leave graceful (numbers)\r\n");
     print("  dkva [infer [a b c d]] - distributed KV attention from THIS node\r\n");
     print("  ss6live [single|live]  - SS-6 LIVE cross-node expert firing cert\r\n");
+    print("  organ [serve A B|gen N ids|stop] - a public model's layers shared between nodes\r\n");
     print("  llm <prompt> - real SmolLM2-135M text gen INSIDE the kernel (greedy)\r\n");
     print("  llm -t 0.8 [-k 40 -p 0.95 -r 1.1 -s 42 -n 32] <prompt> - sampled gen\r\n");
     print("  dist   - distributed degrade level (SOLO/REDUCED/FULL)\r\n");
@@ -1540,6 +1541,18 @@ EXPORT INT usermain(void)
             for (INT i = 0; i < al; i++) argbuf[i] = (char)a[i];
             argbuf[al] = '\0';
             llm_shell_cmd(argbuf, print);
+        } else if (starts_with(line, n, "organ")) {
+            /* organ.c: a public model (PKERNEL_LLM_GGUF) whose back layers another
+             * node runs. Nothing starts by itself. */
+            extern void organ_cmd(const char *args, void (*emit)(const char *));
+            const UB *a = line + 5; INT al = n - 5;
+            while (al > 0 && (*a == ' ' || *a == '\t')) { a++; al--; }
+            while (al > 0 && (a[al - 1] == ' ' || a[al - 1] == '\r')) al--;
+            char argbuf[256];
+            if (al > (INT)sizeof(argbuf) - 1) al = (INT)sizeof(argbuf) - 1;
+            for (INT i = 0; i < al; i++) argbuf[i] = (char)a[i];
+            argbuf[al > 0 ? al : 0] = '\0';
+            organ_cmd(argbuf, print);
         } else if (starts_with(line, n, "ss6live")) {
             /* SS-6 LIVE cert (wave-ss6-live): run st_forward on the deterministic
              * cert model with the LIVE remote-expert transport. With >=2 region
