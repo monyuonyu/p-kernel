@@ -1,0 +1,570 @@
+{
+ "arms": {
+  "M0": {
+   "blob": null,
+   "blob_sha256": null,
+   "seed1": {
+    "clean_pct": 0.0,
+    "cut": 360,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 0.0,
+    "ok": 0,
+    "per_exchange": [
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     },
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     },
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     }
+    ],
+    "repeat": 0,
+    "utf8": 0
+   },
+   "seed2": {
+    "clean_pct": 0.0,
+    "cut": 360,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 0.0,
+    "ok": 0,
+    "per_exchange": [
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     },
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     },
+     {
+      "cut": 120,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 0
+     }
+    ],
+    "repeat": 0,
+    "utf8": 0
+   },
+   "tier": "M"
+  },
+  "M1": {
+   "blob": "/build/b7l5/run1/M1.bin",
+   "blob_sha256": "c824fc8a0aac399d57c432b0ce9976c8216ffb080c966a9645c7064bc0978c8d",
+   "seed1": {
+    "clean_pct": 23.88888888888889,
+    "cut": 132,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 63.333333333333336,
+    "ok": 86,
+    "per_exchange": [
+     {
+      "cut": 26,
+      "empty": 0,
+      "ok": 82,
+      "repeat": 0,
+      "utf8": 12
+     },
+     {
+      "cut": 45,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 73
+     },
+     {
+      "cut": 61,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 57
+     }
+    ],
+    "repeat": 0,
+    "utf8": 142
+   },
+   "seed2": {
+    "clean_pct": 21.666666666666668,
+    "cut": 146,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 59.44444444444444,
+    "ok": 78,
+    "per_exchange": [
+     {
+      "cut": 27,
+      "empty": 0,
+      "ok": 75,
+      "repeat": 0,
+      "utf8": 18
+     },
+     {
+      "cut": 54,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 64
+     },
+     {
+      "cut": 65,
+      "empty": 0,
+      "ok": 1,
+      "repeat": 0,
+      "utf8": 54
+     }
+    ],
+    "repeat": 0,
+    "utf8": 136
+   },
+   "tier": "M"
+  },
+  "MN1": {
+   "blob": "/build/b7l5/run1/MN1.bin",
+   "blob_sha256": "36f630b82fb4d147ad559ab671fdaac7a7482abd8203ecfe8e98e185e052e86f",
+   "seed1": {
+    "clean_pct": 28.055555555555557,
+    "cut": 96,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 73.33333333333333,
+    "ok": 101,
+    "per_exchange": [
+     {
+      "cut": 42,
+      "empty": 0,
+      "ok": 63,
+      "repeat": 0,
+      "utf8": 15
+     },
+     {
+      "cut": 31,
+      "empty": 0,
+      "ok": 28,
+      "repeat": 0,
+      "utf8": 61
+     },
+     {
+      "cut": 23,
+      "empty": 0,
+      "ok": 10,
+      "repeat": 0,
+      "utf8": 87
+     }
+    ],
+    "repeat": 0,
+    "utf8": 163
+   },
+   "seed2": {
+    "clean_pct": 30.0,
+    "cut": 84,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 76.66666666666667,
+    "ok": 108,
+    "per_exchange": [
+     {
+      "cut": 20,
+      "empty": 0,
+      "ok": 77,
+      "repeat": 0,
+      "utf8": 23
+     },
+     {
+      "cut": 35,
+      "empty": 0,
+      "ok": 24,
+      "repeat": 0,
+      "utf8": 61
+     },
+     {
+      "cut": 29,
+      "empty": 0,
+      "ok": 7,
+      "repeat": 0,
+      "utf8": 84
+     }
+    ],
+    "repeat": 0,
+    "utf8": 168
+   },
+   "tier": "M"
+  },
+  "S0": {
+   "blob": null,
+   "blob_sha256": null,
+   "seed1": {
+    "clean_pct": 0.2777777777777778,
+    "cut": 336,
+    "empty": 1,
+    "lines": 360,
+    "nl_pct": 6.666666666666667,
+    "ok": 1,
+    "per_exchange": [
+     {
+      "cut": 102,
+      "empty": 1,
+      "ok": 1,
+      "repeat": 0,
+      "utf8": 16
+     },
+     {
+      "cut": 116,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 4
+     },
+     {
+      "cut": 118,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 2
+     }
+    ],
+    "repeat": 0,
+    "utf8": 22
+   },
+   "seed2": {
+    "clean_pct": 0.2777777777777778,
+    "cut": 337,
+    "empty": 1,
+    "lines": 360,
+    "nl_pct": 6.388888888888889,
+    "ok": 1,
+    "per_exchange": [
+     {
+      "cut": 108,
+      "empty": 1,
+      "ok": 1,
+      "repeat": 0,
+      "utf8": 10
+     },
+     {
+      "cut": 112,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 8
+     },
+     {
+      "cut": 117,
+      "empty": 0,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 3
+     }
+    ],
+    "repeat": 0,
+    "utf8": 21
+   },
+   "tier": "S"
+  },
+  "S1": {
+   "blob": "/build/b7l5/run1/S1.bin",
+   "blob_sha256": "7fe68cb1e5047a1459473ac386a7301f95dcb69535ef139ddec0617a296059b3",
+   "seed1": {
+    "clean_pct": 7.222222222222222,
+    "cut": 214,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 40.55555555555556,
+    "ok": 26,
+    "per_exchange": [
+     {
+      "cut": 39,
+      "empty": 0,
+      "ok": 21,
+      "repeat": 0,
+      "utf8": 60
+     },
+     {
+      "cut": 79,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 39
+     },
+     {
+      "cut": 96,
+      "empty": 0,
+      "ok": 3,
+      "repeat": 0,
+      "utf8": 21
+     }
+    ],
+    "repeat": 0,
+    "utf8": 120
+   },
+   "seed2": {
+    "clean_pct": 6.944444444444445,
+    "cut": 226,
+    "empty": 0,
+    "lines": 360,
+    "nl_pct": 37.22222222222222,
+    "ok": 25,
+    "per_exchange": [
+     {
+      "cut": 41,
+      "empty": 0,
+      "ok": 21,
+      "repeat": 0,
+      "utf8": 58
+     },
+     {
+      "cut": 87,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 31
+     },
+     {
+      "cut": 98,
+      "empty": 0,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 20
+     }
+    ],
+    "repeat": 0,
+    "utf8": 109
+   },
+   "tier": "S"
+  },
+  "SN1": {
+   "blob": "/build/b7l5/run1/SN1.bin",
+   "blob_sha256": "4e3753927c54764817b3c1bce4f757ba95fd98e2ec2e49bbeafce764b6281d3b",
+   "seed1": {
+    "clean_pct": 13.61111111111111,
+    "cut": 122,
+    "empty": 15,
+    "lines": 360,
+    "nl_pct": 66.11111111111111,
+    "ok": 49,
+    "per_exchange": [
+     {
+      "cut": 37,
+      "empty": 0,
+      "ok": 48,
+      "repeat": 0,
+      "utf8": 35
+     },
+     {
+      "cut": 48,
+      "empty": 2,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 70
+     },
+     {
+      "cut": 37,
+      "empty": 13,
+      "ok": 1,
+      "repeat": 0,
+      "utf8": 69
+     }
+    ],
+    "repeat": 0,
+    "utf8": 174
+   },
+   "seed2": {
+    "clean_pct": 14.722222222222221,
+    "cut": 119,
+    "empty": 16,
+    "lines": 360,
+    "nl_pct": 66.94444444444444,
+    "ok": 53,
+    "per_exchange": [
+     {
+      "cut": 39,
+      "empty": 0,
+      "ok": 51,
+      "repeat": 0,
+      "utf8": 30
+     },
+     {
+      "cut": 37,
+      "empty": 3,
+      "ok": 0,
+      "repeat": 0,
+      "utf8": 80
+     },
+     {
+      "cut": 43,
+      "empty": 13,
+      "ok": 2,
+      "repeat": 0,
+      "utf8": 62
+     }
+    ],
+    "repeat": 0,
+    "utf8": 172
+   },
+   "tier": "S"
+  }
+ },
+ "pick": {
+  "bytes": 331180,
+  "convs": 2396,
+  "crossing": 1,
+  "held": 597,
+  "n": 120,
+  "overlap": {
+   "convs_b_in_learn": 82,
+   "convs_b_in_n1": 118,
+   "learn_b": 138,
+   "learn_lines": 294,
+   "n1_b": 314,
+   "n1_lines": 612
+  },
+  "seed": 1,
+  "train_end": 248352
+ },
+ "picked_index": [
+  1801,
+  1808,
+  1811,
+  1821,
+  1825,
+  1827,
+  1828,
+  1829,
+  1830,
+  1834,
+  1843,
+  1863,
+  1865,
+  1887,
+  1895,
+  1901,
+  1903,
+  1904,
+  1909,
+  1919,
+  1922,
+  1936,
+  1966,
+  1971,
+  1973,
+  1976,
+  1979,
+  1985,
+  1989,
+  1993,
+  1995,
+  2003,
+  2013,
+  2017,
+  2020,
+  2023,
+  2026,
+  2031,
+  2033,
+  2034,
+  2035,
+  2036,
+  2037,
+  2045,
+  2047,
+  2060,
+  2061,
+  2064,
+  2071,
+  2079,
+  2086,
+  2089,
+  2090,
+  2094,
+  2095,
+  2102,
+  2109,
+  2110,
+  2114,
+  2124,
+  2136,
+  2139,
+  2151,
+  2152,
+  2172,
+  2174,
+  2178,
+  2182,
+  2187,
+  2189,
+  2197,
+  2198,
+  2200,
+  2201,
+  2202,
+  2212,
+  2213,
+  2219,
+  2223,
+  2225,
+  2231,
+  2232,
+  2237,
+  2242,
+  2244,
+  2247,
+  2248,
+  2252,
+  2255,
+  2259,
+  2264,
+  2269,
+  2279,
+  2282,
+  2286,
+  2287,
+  2289,
+  2290,
+  2298,
+  2300,
+  2306,
+  2310,
+  2311,
+  2313,
+  2316,
+  2318,
+  2319,
+  2322,
+  2325,
+  2339,
+  2340,
+  2348,
+  2353,
+  2367,
+  2373,
+  2380,
+  2381,
+  2383,
+  2390,
+  2395
+ ],
+ "picks_sha256": "6e820ec8c0d85cdba69c2057ebd32eac0e49a50681293fadf3db135069e23819"
+}
