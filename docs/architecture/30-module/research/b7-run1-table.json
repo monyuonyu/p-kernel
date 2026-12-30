@@ -1,0 +1,363 @@
+{
+ "arms": {
+  "M0": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 25.27777777777778,
+   "M1_swap": 23.88888888888889,
+   "M2": 1.3888888888888893,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     120,
+     0,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 120
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     120,
+     0,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 120
+    }
+   },
+   "arm": "M0",
+   "blob": null,
+   "blob_sha256": null,
+   "learned": false,
+   "m1_s": 710.6,
+   "m3_s1": 20.3,
+   "m3_s2": 19.9,
+   "tier": "M"
+  },
+  "M1": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 24.166666666666668,
+   "M1_swap": 23.055555555555557,
+   "M2": 1.1111111111111107,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     82,
+     37,
+     1,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 63,
+     "utf8": 57
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     75,
+     45,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 53,
+     "utf8": 67
+    }
+   },
+   "arm": "M1",
+   "blob": "/build/b7l5/run1/M1.bin",
+   "blob_sha256": "c824fc8a0aac399d57c432b0ce9976c8216ffb080c966a9645c7064bc0978c8d",
+   "learned": false,
+   "m1_s": 469.1,
+   "m3_s1": 19.7,
+   "m3_s2": 20.6,
+   "tier": "M"
+  },
+  "MN1": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 23.61111111111111,
+   "M1_swap": 23.055555555555557,
+   "M2": 0.5555555555555536,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     72,
+     40,
+     8,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 45,
+     "utf8": 75
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     76,
+     39,
+     5,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 45,
+     "tag": 1,
+     "utf8": 74
+    }
+   },
+   "arm": "MN1",
+   "blob": "/build/b7l5/run1/MN1.bin",
+   "blob_sha256": "36f630b82fb4d147ad559ab671fdaac7a7482abd8203ecfe8e98e185e052e86f",
+   "learned": false,
+   "m1_s": 429.1,
+   "m3_s1": 21.3,
+   "m3_s2": 20.0,
+   "tier": "M"
+  },
+  "S0": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 22.77777777777778,
+   "M1_swap": 26.38888888888889,
+   "M2": -3.6111111111111107,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     119,
+     1,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 109,
+     "empty": 1,
+     "utf8": 10
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     119,
+     1,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 110,
+     "utf8": 10
+    }
+   },
+   "arm": "S0",
+   "blob": null,
+   "blob_sha256": null,
+   "learned": false,
+   "m1_s": 60.1,
+   "m3_s1": 1.6,
+   "m3_s2": 1.5,
+   "tier": "S"
+  },
+  "S1": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 21.944444444444443,
+   "M1_swap": 24.444444444444443,
+   "M2": -2.5,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     116,
+     4,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 61,
+     "utf8": 59
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     117,
+     3,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 57,
+     "utf8": 63
+    }
+   },
+   "arm": "S1",
+   "blob": "/build/b7l5/run1/S1.bin",
+   "blob_sha256": "7fe68cb1e5047a1459473ac386a7301f95dcb69535ef139ddec0617a296059b3",
+   "learned": false,
+   "m1_s": 60.4,
+   "m3_s1": 1.6,
+   "m3_s2": 1.6,
+   "tier": "S"
+  },
+  "SN1": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 26.11111111111111,
+   "M1_swap": 23.88888888888889,
+   "M2": 2.2222222222222214,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     101,
+     19,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 57,
+     "utf8": 63
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     98,
+     22,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 52,
+     "empty": 2,
+     "utf8": 66
+    }
+   },
+   "arm": "SN1",
+   "blob": "/build/b7l5/run1/SN1.bin",
+   "blob_sha256": "4e3753927c54764817b3c1bce4f757ba95fd98e2ec2e49bbeafce764b6281d3b",
+   "learned": false,
+   "m1_s": 59.9,
+   "m3_s1": 2.0,
+   "m3_s2": 2.0,
+   "tier": "S"
+  }
+ },
+ "bundle_sha256": "c6eaa178c0694e0ccfe3d3fbb0e9a6eb3088b61b1321d8432320d7917630e206",
+ "counts": {
+  "in": 2412,
+  "learn": 2396,
+  "select_kept": 2406,
+  "select_why": {
+   "q3": 6
+  },
+  "separated": 10
+ },
+ "gate": "OK",
+ "manifest": {
+  "bytes": 333385,
+  "convs": "/build/b7l1/gen/convs.jsonl",
+  "n": 2412,
+  "need": 300000,
+  "prompt_sha256": "dbec8c9fff453e1905c89b6ac47c20e03b6a3718f8afa82d30b6d7ff64a29c86",
+  "seed": 1,
+  "sha256": "9a2e566f8a2fb6a3ca3be9d7a2b47ce40f35d5c36cd4bf14bfa15180c8806931",
+  "tags_sha256": "0320a75cb7ec9e7fb3859e71c241f1f2349e612352ef557dace80bdc7e616e9b"
+ },
+ "n1_sha256": "66c5954767c33b9b69d25b92833500a500e16466f9a6a9685de16806f4690247",
+ "seconds": 2601.9,
+ "text_sha256": "0b834230c22a232ec75c8a75878a4c98217f5a847b97b4e0aad05b9cb10f165d",
+ "train": [
+  {
+   "arm": "S1",
+   "blob": "/build/b7l5/run1/S1.bin",
+   "blob_sha256": "7fe68cb1e5047a1459473ac386a7301f95dcb69535ef139ddec0617a296059b3",
+   "held_after": 1.332811,
+   "held_before": 5.523411,
+   "seed": 47806,
+   "tier": "S",
+   "train_s": 137.0,
+   "windows": 7761
+  },
+  {
+   "arm": "SN1",
+   "blob": "/build/b7l5/run1/SN1.bin",
+   "blob_sha256": "4e3753927c54764817b3c1bce4f757ba95fd98e2ec2e49bbeafce764b6281d3b",
+   "held_after": 1.127202,
+   "held_before": 5.524666,
+   "seed": 47806,
+   "tier": "S",
+   "train_s": 136.5,
+   "windows": 7761
+  },
+  {
+   "arm": "M1",
+   "blob": "/build/b7l5/run1/M1.bin",
+   "blob_sha256": "c824fc8a0aac399d57c432b0ce9976c8216ffb080c966a9645c7064bc0978c8d",
+   "held_after": 1.244433,
+   "held_before": 5.570166,
+   "seed": 47806,
+   "tier": "M",
+   "train_s": 1282.2,
+   "windows": 7761
+  },
+  {
+   "arm": "MN1",
+   "blob": "/build/b7l5/run1/MN1.bin",
+   "blob_sha256": "36f630b82fb4d147ad559ab671fdaac7a7482abd8203ecfe8e98e185e052e86f",
+   "held_after": 1.264215,
+   "held_before": 5.570946,
+   "seed": 47806,
+   "tier": "M",
+   "train_s": 1288.6,
+   "windows": 7761
+  }
+ ],
+ "verdict": [
+  {
+   "C1": false,
+   "C2": false,
+   "C3": false,
+   "N1_M2_under8": true,
+   "N1_full53": false,
+   "birth2": null,
+   "full53": false,
+   "learned": false,
+   "tier": "S"
+  },
+  {
+   "C1": false,
+   "C2": false,
+   "C3": false,
+   "N1_M2_under8": true,
+   "N1_full53": false,
+   "birth2": null,
+   "full53": false,
+   "learned": false,
+   "tier": "M"
+  }
+ ]
+}
