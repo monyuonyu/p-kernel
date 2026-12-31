@@ -9,6 +9,9 @@ conversation-continues.md §4 through b7_measure.py, not changed here).
       holds exactly progress' kept conversations and their rendered bytes add
       up to kept_bytes. Writes the sha256, the count and the bytes.
   b7_learn_run.py run <manifest.json> <work> [--tiers S,M] [--jobs N]
+                      [--seqlen 2..256] [--rounds 1..64]
+      (defaults 32 and 1 = memo §3; 256 is research/b7-window.md, the lines
+      are the same at any window)
       Refused (exit 3) when the manifest's need is under NEED or the file is
       not the one frozen (sha256, count, bytes). Then
         select -> separate -> text, N1 (seed N1_SEED) -> text
@@ -139,14 +142,17 @@ def build_train(out_dir, nc=None):
     return exe
 
 
-def train(exe, tier, seed, text, blob):
+def train(exe, tier, seed, text, blob, seqlen=SEQLEN, rounds=ROUNDS):
+    if NC == "nc-seqlen":
+        seqlen, rounds = SEQLEN, ROUNDS
     t0 = time.time()
-    r = subprocess.run([exe, tier, str(seed), text, str(ROUNDS), LR, str(SEQLEN), blob],
+    r = subprocess.run([exe, tier, str(seed), text, str(rounds), LR, str(seqlen), blob],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode != 0:
         raise RuntimeError("b7_train %s: rc %d %s" % (tier, r.returncode, r.stderr.decode()[-200:]))
     w = r.stdout.decode().split()
     return {"tier": tier, "seed": seed, "blob": blob, "blob_sha256": sha_file(blob),
+            "seqlen": seqlen, "rounds": rounds,
             "held_before": float(w[8]), "held_after": float(w[10]), "windows": int(w[12]),
             "train_s": round(time.time() - t0, 1)}
 
@@ -165,12 +171,15 @@ def prepare(convs, work, bundle=None, separate=L.separate):
 
 
 def run(manifest_path, work, bundle=None, need=NEED, tiers=("S", "M"), jobs=2,
-        separate=L.separate, measure=None, train_exe=None):
+        separate=L.separate, measure=None, train_exe=None, seqlen=SEQLEN, rounds=ROUNDS):
+    if NC == "nc-seqlen":
+        seqlen, rounds = SEQLEN, ROUNDS
     with open(manifest_path) as f:
         man = json.load(f)
     convs = verify(man, need)
     os.makedirs(work, exist_ok=True)
-    res = {"manifest": man, "bundle_sha256": sha_file(bundle or C.BUNDLE), "started": time.time()}
+    res = {"manifest": man, "bundle_sha256": sha_file(bundle or C.BUNDLE), "started": time.time(),
+           "seqlen": seqlen, "rounds": rounds}
     text, n1text, res["counts"] = prepare(convs, work, bundle, separate)
     res["text_sha256"], res["n1_sha256"] = sha_file(text), sha_file(n1text)
     g = 0 if NC == "nc-gate" else L.gate([text, n1text], bundle=bundle)
@@ -197,7 +206,8 @@ def run(manifest_path, work, bundle=None, need=NEED, tiers=("S", "M"), jobs=2,
         jobsl.append((t + "1", t, BIRTH, text))
         jobsl.append((t + "N1", t, BIRTH, n1text))
     with ThreadPoolExecutor(jobs) as ex:
-        tr = list(ex.map(lambda j: (j[0], train(exe, j[1], j[2], j[3], os.path.join(work, j[0] + ".bin"))), jobsl))
+        tr = list(ex.map(lambda j: (j[0], train(exe, j[1], j[2], j[3], os.path.join(work, j[0] + ".bin"),
+                                                seqlen, rounds)), jobsl))
     for name, r in tr:
         r["arm"] = name
         res["train"].append(r)
@@ -210,7 +220,7 @@ def run(manifest_path, work, bundle=None, need=NEED, tiers=("S", "M"), jobs=2,
     for t in tiers:
         a = arms.get(t + "1")
         if a is not None and c1(a):
-            r2 = train(exe, t, BIRTH2, text, os.path.join(work, t + "2.bin"))
+            r2 = train(exe, t, BIRTH2, text, os.path.join(work, t + "2.bin"), seqlen, rounds)
             r2["arm"] = t + "2"
             res["train"].append(r2)
             arms[t + "2"] = meas("%s2:%s:%s" % (t, t, r2["blob"]))
@@ -226,7 +236,8 @@ def run(manifest_path, work, bundle=None, need=NEED, tiers=("S", "M"), jobs=2,
 
 
 def table_md(res):
-    ln = ["| arm | M1 | M2 | M3 s1 med / full | M3 s2 med / full |", "|---|---|---|---|---|"]
+    ln = ["seqlen %s, rounds %s" % (res.get("seqlen"), res.get("rounds")), "",
+          "| arm | M1 | M2 | M3 s1 med / full | M3 s2 med / full |", "|---|---|---|---|---|"]
     for k in sorted(res["arms"]):
         a = res["arms"][k]
         ln.append("| %s | %.2f | %+.2f | %s / %.1f%% | %s / %.1f%% |" % (
@@ -241,6 +252,34 @@ def table_md(res):
     return "\n".join(ln) + "\n"
 
 
+def parse_run_args(rest):
+    """--tiers S,M --jobs N --seqlen 2..256 --rounds 1..64 (the product's
+    limits: ST_MAXSEQ and the shell's 64 rounds); None when anything is off."""
+    a = {"tiers": ("S", "M"), "jobs": 2, "seqlen": SEQLEN, "rounds": ROUNDS}
+    rest = list(rest)
+    while rest:
+        if len(rest) < 2:
+            return None
+        k, v = rest[0], rest[1]
+        try:
+            if k == "--tiers":
+                a["tiers"] = tuple(v.split(","))
+            elif k == "--jobs":
+                a["jobs"] = int(v)
+            elif k == "--seqlen":
+                a["seqlen"] = int(v)
+            elif k == "--rounds":
+                a["rounds"] = int(v)
+            else:
+                return None
+        except ValueError:
+            return None
+        rest = rest[2:]
+    if not (2 <= a["seqlen"] <= 256 and 1 <= a["rounds"] <= 64 and a["jobs"] >= 1):
+        return None
+    return a
+
+
 def main(argv):
     if argv[:1] == ["selftest"]:
         import b7_learn_run_selftest as S
@@ -251,18 +290,11 @@ def main(argv):
             print("[b7-run] frozen: %d conversations, %d bytes, sha256 %s" % (m["n"], m["bytes"], m["sha256"][:16]))
             return 0
         if argv[:1] == ["run"] and len(argv) >= 3:
-            tiers, jobs = ("S", "M"), 2
-            rest = argv[3:]
-            while rest:
-                if rest[0] == "--tiers":
-                    tiers = tuple(rest[1].split(","))
-                elif rest[0] == "--jobs":
-                    jobs = int(rest[1])
-                else:
-                    print(__doc__)
-                    return 2
-                rest = rest[2:]
-            return run(argv[1], argv[2], tiers=tiers, jobs=jobs)
+            a = parse_run_args(argv[3:])
+            if a is None:
+                print(__doc__)
+                return 2
+            return run(argv[1], argv[2], **a)
     except Refused as e:
         print("[b7-run] REFUSED: %s" % e)
         return 3

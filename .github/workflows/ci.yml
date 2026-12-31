@@ -6206,7 +6206,10 @@ jobs:
           python3 tests/llm/b7_learn_run.py selftest nc-birth2 | tee b7r_2.log
           grep -axF '[b7-run-selftest] NC RED as expected: R4' b7r_2.log
           python3 tests/llm/b7_learn_run.py selftest nc-nostep | tee b7r_t.log
-          grep -axF '[b7-run-selftest] NC RED as expected: R5 R6' b7r_t.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R5 R6 R7' b7r_t.log
+          # 2027-01-01 (research/b7-window.md §4): --seqlen and --rounds reach b7_train
+          python3 tests/llm/b7_learn_run.py selftest nc-seqlen | tee b7r_w.log
+          grep -axF '[b7-run-selftest] NC RED as expected: R7' b7r_w.log
       # 2026-12-22 (research/organ-petals.md §4): a public model over three nodes, test
       # first: the judge G0..G3 on made-up records, then the harness and the judge on a
       # fake kernel (~1 min: green, and red for the right gate four ways). The run on
