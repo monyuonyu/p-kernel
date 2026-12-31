@@ -48,6 +48,9 @@ _Static_assert(sizeof(PFSR_SYNC_PKT) == 12,  "SYNC pkt must be 12 bytes");
 _Static_assert(sizeof(PFSR_BLK_PKT)  == 52 + PFSR_CHUNK_SIZE,
                "BLK pkt must be 564 bytes");
 _Static_assert(sizeof(PFSR_HOLD_PKT) == 40, "HOLD pkt must be 40 bytes");
+_Static_assert(sizeof(PFSR_LASK_PKT) == 44,  "LASK pkt must be 44 bytes");
+_Static_assert(sizeof(PFSR_LIST_PKT) == PFSR_LIST_HEAD + PFSR_LIST_N * PFS_ID_LEN && sizeof(PFSR_LIST_PKT) <= PMESH_DATA_MAX,
+               "LIST pkt must fit a pmesh DATA payload");
 _Static_assert(sizeof(PFSR_ANN_PKT)  <= KDDS_DATA_MAX,
                "ANN must fit a K-DDS payload");
 _Static_assert(sizeof(PFSR_WANT_PKT) <= KDDS_DATA_MAX,
@@ -382,6 +385,9 @@ static INT sync_heard;               /* how many SYNCs went to somebody */
 #define PFSR_SYNC_TIMES 2
 #endif
 #endif
+#ifdef _TK_HOSTED_LIBC_
+static U1 sync_plain;                /* 1: the lists did not do (bl_fall_back), stream the table */
+#endif
 static void publish_sync(void)
 {
     if (drpc_my_node == 0xFF || h_sync_pub < 0) return;
@@ -391,6 +397,9 @@ static void publish_sync(void)
     s.magic    = PFSR_SYNC_MAGIC;
     s.seq      = ++sync_seq;
     s.src_node = pk_node_v1(drpc_my_node);
+#if defined(_TK_HOSTED_LIBC_) && !defined(PFSR_NC_NO_LIST)
+    s._pad[0]  = !sync_plain;                /* the boot list asks for the rest */
+#endif
 #ifdef _TK_HOSTED_LIBC_
     {
         PFSR_SYNC_PKT_W sw;
@@ -481,6 +490,17 @@ static INT quiet_lazy(const U1 id[PFS_ID_LEN]) { return quiet_find(id) >= 0; }
  * No pending entry: the caller asks again on its next pass. */
 #define PFSR_UWANT_MAGIC 0x57554650UL  /* "PFUW" LE */
 static UW stat_uwant_tx, stat_uwant_rx;
+/* a HOLD-layout packet of another magic straight to one node */
+static void send_to_holder(pk_node_t to, UW magic, const U1 id[PFS_ID_LEN])
+{
+    PFSR_HOLD_PKT h;
+    pr_memset(&h, 0, (UW)sizeof(h));
+    h.magic    = magic;
+    h.src_node = pk_node_v1(drpc_my_node);
+    h.origin   = pk_node_v1(to);
+    pr_memcpy(h.id, id, PFS_ID_LEN);
+    pmesh_send(to, PFSR_PORT, (const UB *)&h, (UH)sizeof(h));
+}
 void pfs_repl_want_from(const U1 id[PFS_ID_LEN], pk_node_t holder)
 {
     if (drpc_my_node == 0xFF) return;
@@ -488,13 +508,7 @@ void pfs_repl_want_from(const U1 id[PFS_ID_LEN], pk_node_t holder)
     if (holder == drpc_my_node) return;
     if (holder >= DNODE_MAX && !PK_NODE_IS_WIDE(holder)) return;
     quiet_add(id);
-    PFSR_HOLD_PKT h;
-    pr_memset(&h, 0, (UW)sizeof(h));
-    h.magic    = PFSR_UWANT_MAGIC;
-    h.src_node = pk_node_v1(drpc_my_node);
-    h.origin   = pk_node_v1(holder);
-    pr_memcpy(h.id, id, PFS_ID_LEN);
-    pmesh_send(holder, PFSR_PORT, (const UB *)&h, (UH)sizeof(h));
+    send_to_holder(holder, PFSR_UWANT_MAGIC, id);
     stat_uwant_tx++;
 }
 #endif
@@ -831,6 +845,339 @@ static void pending_tick(UW elapsed_ms)
 #endif
 }
 
+#ifdef _TK_HOSTED_LIBC_
+/* ------------------------------------------------------------------ */
+/* the boot list: ask each peer what it holds, want only what is not   */
+/* here (research/ark-keys-recovery.md section 2, second slice)        */
+/* ------------------------------------------------------------------ */
+/* The boot SYNC is answered from the 64-slot table: a block that lives on in its
+ * file alone was never sent, so of 25 records an empty node got half, and when the
+ * old nodes were gone none could be read. Now the starting node asks every peer of
+ * its region, one by one, for the ids it holds (16 at a time, in order), and wants
+ * the missing ones from that peer. Hosted only.
+ * One lying peer must not cost the node what an honest one holds (audit-339): only an
+ * answer that repeats the question's random number is read (pmesh's src is not signed),
+ * a peer has a turn of about 10 s and then the next is asked, and when the lists did not
+ * bring what they should the table is asked for as before them (bl_fall_back).
+ * -DPFSR_NC_LIST_TABLE: the holder lists its table only (the negative);
+ * -DPFSR_NC_NO_LIST: the starting node asks for no list and says so in its SYNC;
+ * -DPFSR_NC_LIST_ANY_ANSWER: the number is not looked at;
+ * -DPFSR_NC_LIST_NO_TURN: a peer is read to its end; -DPFSR_NC_LIST_NO_FALL_BACK;
+ * -DPFSR_NC_LIST_USES_NUMBER: a SYNC that asks for no stream uses up its number. */
+extern int sign_entropy(unsigned char *out, int n);
+extern int pfs_dur_list(const unsigned char after[32], const char *head,
+                        int (*skip)(const unsigned char id[32]),
+                        unsigned char (*out)[32], int n, int max, int *more);
+
+static INT pr_id_cmp(const U1 a[PFS_ID_LEN], const U1 b[PFS_ID_LEN])
+{
+    for (INT i = 0; i < PFS_ID_LEN; i++)
+        if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+/* what a joining node is not told of: a quietly held protected unit (G28) and a
+ * student generation this node keeps (B5 gc-restart 2b), as in the SYNC stream */
+static int ls_skip(const unsigned char id[PFS_ID_LEN])
+{
+    if (sync_filter && sync_filter(id)) return 1;
+#ifndef B5_NC_SYNC_STUDENT
+    if (gl_gc_holds && gl_gc_holds(id)) return 1;
+#endif
+    return 0;
+}
+
+/* --- the holder's side: the net task notes the question, pfs_repl_task answers --- */
+#ifndef PFSR_LIST_SNAP
+#define PFSR_LIST_SNAP 4096          /* ids kept sorted between two questions; more
+                                      * are read from the directory as it goes on */
+#endif
+#define PFSR_LIST_ASKERS 16
+static struct { pk_node_t src; U1 used; UW nonce; U1 after[PFS_ID_LEN]; } ls_q[PFSR_LIST_ASKERS];
+static U1  ls_snap[PFSR_LIST_SNAP][PFS_ID_LEN];
+static U1  ls_base[PFS_ID_LEN];      /* the snapshot holds what is after this */
+static INT ls_n = -1;                /* -1: none yet */
+static int ls_more;                  /* larger ones were left out */
+static UW  ls_age;                   /* ticks since it was read */
+
+static void ls_asked(pk_node_t src, const PFSR_LASK_PKT *q, UH len)
+{
+    INT k = -1;
+    if (len < sizeof(*q) || src == drpc_my_node || src == PK_NODE_NONE) return;
+    PK_NOSW_ENTER();
+    for (INT i = 0; i < PFSR_LIST_ASKERS; i++) {
+        if (ls_q[i].used && ls_q[i].src == src) { k = i; break; }   /* its newest question */
+        if (!ls_q[i].used && k < 0) k = i;
+    }
+    if (k >= 0) {                    /* all taken: it asks again */
+        ls_q[k].src = src;
+        ls_q[k].nonce = q->nonce;
+        pr_memcpy(ls_q[k].after, q->h.id, PFS_ID_LEN);
+        ls_q[k].used = 1;
+    }
+    PK_NOSW_LEAVE();
+}
+
+static void ls_read(const U1 after[PFS_ID_LEN])
+{
+    INT n = 0;
+    pr_memcpy(ls_base, after, PFS_ID_LEN);
+    for (UW i = 0; i < PFS_MAX_BLOCKS && n < PFSR_LIST_SNAP; i++) {
+        U1 id[PFS_ID_LEN], h[4];
+        if (!pfs_slot_info(i, id, 0, 0) || pr_id_cmp(id, after) <= 0 || ls_skip(id)) continue;
+#ifndef ARK_REC_SHARED
+        if (pfs_get(id, h, 4) >= 4 && h[0] == 'A' && h[1] == 'K' && h[2] == 'R') continue;   /* never sent */
+#endif
+        pr_memcpy(ls_snap[n++], id, PFS_ID_LEN);
+    }
+    /* of the blocks in files alone only the sealed records ("AKS", ark_rec.c): a named
+     * object is found again through its name (pfs_dag.c), nothing names these to a
+     * stranger; and a student's chunk must not come this way (gl_gc_holds) */
+#ifdef PFSR_NC_LIST_TABLE
+    ls_n = pfs_dur_list(after, "\xff\xff\xff", ls_skip, ls_snap, n, PFSR_LIST_SNAP, &ls_more);
+#else
+    ls_n = pfs_dur_list(after, "AKS", ls_skip, ls_snap, n, PFSR_LIST_SNAP, &ls_more);
+#endif
+    ls_age = 0;
+}
+
+static void ls_answer(pk_node_t to, const U1 after[PFS_ID_LEN], UW nonce)
+{
+    static const U1 zero[PFS_ID_LEN];
+    static PFSR_LIST_PKT p;
+    if (ls_n < 0 || pr_id_cmp(after, ls_base) < 0
+        || (pr_id_eq(after, zero) && ls_age >= 40)                     /* a new asker, 2 s old */
+        || (ls_more && ls_n > 0 && pr_id_cmp(after, ls_snap[ls_n - 1]) >= 0))
+        ls_read(after);
+    INT lo = 0, hi = ls_n;
+    while (lo < hi) {
+        INT m = (lo + hi) / 2;
+        if (pr_id_cmp(ls_snap[m], after) <= 0) lo = m + 1; else hi = m;
+    }
+    pr_memset(&p, 0, (UW)sizeof(p));
+    p.magic    = PFSR_LIST_MAGIC;
+    p.src_node = pk_node_v1(drpc_my_node);
+    p.nonce    = nonce;
+    pr_memcpy(p.after, after, PFS_ID_LEN);
+    while (p.n < PFSR_LIST_N && lo < ls_n) pr_memcpy(p.ids[p.n++], ls_snap[lo++], PFS_ID_LEN);
+    p.last = lo >= ls_n && !ls_more;
+    pmesh_send(to, PFSR_PORT, (const UB *)&p, (UH)(sizeof(p) - (UW)(PFSR_LIST_N - p.n) * PFS_ID_LEN));
+}
+
+static void ls_serve(void)           /* each tick: up to 4 answers */
+{
+    static INT at;
+    INT done = 0;
+    if (ls_age < 0xFFFFFFu) ls_age++;
+    for (INT i = 0; i < PFSR_LIST_ASKERS && done < 4; i++) {
+        U1 after[PFS_ID_LEN]; pk_node_t src;
+        INT k = at;
+        at = (at + 1) % PFSR_LIST_ASKERS;
+        PK_NOSW_ENTER();
+        INT u = ls_q[k].used;
+        UW nonce = ls_q[k].nonce;
+        src = ls_q[k].src;
+        pr_memcpy(after, ls_q[k].after, PFS_ID_LEN);
+        ls_q[k].used = 0;
+        PK_NOSW_LEAVE();
+        if (!u) continue;
+        ls_answer(src, after, nonce);
+        done++;
+    }
+}
+
+/* --- the starting node's side --- */
+#define BL_RETRY_MS   600            /* a question or a want not answered: again */
+#define BL_ASKS       5              /* so 3 s, then the next peer */
+#define BL_WANTS      10
+#define BL_AT_ONCE    4              /* wants out: the receiver puts one block together at a time */
+#define BL_ROUNDS     3
+#define BL_ROUND_MS   10000
+#define BL_QUIET_MS   60000
+#ifndef PFSR_NC_LIST_NO_TURN
+#define BL_TURN_MS    10000          /* looked at after each page, which takes 27 s at the most */
+#else
+#define BL_TURN_MS    0xFFFFFFFFu
+#endif
+static U1 bl_row[DNODE_ROWS];        /* rounds without an answer; 0xFF = its list is read */
+static UW bl_at[DNODE_ROWS];         /* when the last one ended */
+static struct { U1 after[PFS_ID_LEN]; UW seen, got, lost; } bl_keep[DNODE_ROWS];   /* where its next turn goes on */
+static INT bl_last = -1;             /* the row asked last */
+static UW bl_now, bl_quiet;
+static U1 bl_answered, bl_over, bl_seen;     /* bl_seen: some list named a block */
+static struct {
+    volatile U1 state;               /* 0 none, 1 asked, 2 wanting */
+    U1 n, last, tries;
+    pk_node_t peer;
+    UW ms, turn, nonce, seen, got, lost;
+    U1 after[PFS_ID_LEN];
+    U1 ids[PFSR_LIST_N][PFS_ID_LEN];
+    U1 want[PFSR_LIST_N];            /* 0 = here or given up, else 1 + wants sent */
+    UW age[PFSR_LIST_N];
+    UW page_got, page_lost;
+} bl;
+static PFSR_LIST_PKT bl_in;          /* the net task fills it, pfs_repl_task empties it */
+static volatile U1 bl_in_full;
+
+/* net task: only the peer asked, only the answer to the question that is out (its number) */
+static void bl_heard(pk_node_t src, const PFSR_LIST_PKT *p, UH len)
+{
+    if (len < PFSR_LIST_HEAD || p->n > PFSR_LIST_N || len < PFSR_LIST_HEAD + (UH)p->n * PFS_ID_LEN) return;
+    PK_NOSW_ENTER();
+    if (bl.state == 1 && !bl_in_full && src == bl.peer && pr_id_eq(p->after, bl.after)
+#ifndef PFSR_NC_LIST_ANY_ANSWER
+        && p->nonce == bl.nonce
+#endif
+        && (p->n || p->last)) {
+        pr_memset(&bl_in, 0, (UW)sizeof(bl_in));
+        pr_memcpy(&bl_in, p, PFSR_LIST_HEAD + (UW)p->n * PFS_ID_LEN);
+        bl_in_full = 1;
+    }
+    PK_NOSW_LEAVE();
+}
+
+static void bl_ask(void)
+{
+    PFSR_LASK_PKT q;
+    pr_memset(&q, 0, (UW)sizeof(q));
+    bl.ms = 0; bl.tries++;
+    q.h.magic    = PFSR_LASK_MAGIC;
+    q.h.src_node = pk_node_v1(drpc_my_node);
+    q.h.origin   = pk_node_v1(bl.peer);
+    q.nonce      = bl.nonce;
+    pr_memcpy(q.h.id, bl.after, PFS_ID_LEN);
+    pmesh_send(bl.peer, PFSR_PORT, (const UB *)&q, (UH)sizeof(q));
+}
+
+/* the page after `after` of the peer bl.peer: a new question, with a number of its own */
+static void bl_page(const U1 after[PFS_ID_LEN])
+{
+    UW nonce = 0;
+    (void)sign_entropy((unsigned char *)&nonce, (int)sizeof nonce);
+    PK_NOSW_ENTER();
+    pr_memcpy(bl.after, after, PFS_ID_LEN);
+    bl.nonce = nonce; bl.tries = 0; bl_in_full = 0; bl.state = 1;
+    PK_NOSW_LEAVE();
+    bl_ask();
+}
+
+/* The lists did not bring what they should: a peer never answered (an older one, or its
+ * places for questions were taken), one named what it did not give, or all were empty.
+ * Then the boot SYNC goes out again as before the lists, for the 64-slot table of every
+ * peer: at most the blocks a node without lists is sent. Once in a life. */
+static void bl_fall_back(void)
+{
+#ifndef PFSR_NC_LIST_NO_FALL_BACK
+    if (sync_plain) return;
+    sync_plain = 1;
+    pr_puts("[pfs] boot list: not all came by the lists, asking for the tables too\r\n");
+#ifdef PFSR_SYNC_AGAIN
+    sync_heard = 0;                          /* pfs_repl_task sends it, as often as at boot */
+#else
+    publish_sync();
+#endif
+#endif
+}
+
+static void bl_peer_end(INT answered)
+{
+    INT r = pk_node_row_find(bl.peer);
+    bl.state = 0;
+    if (r >= 0) {
+        bl_row[r] = answered ? 0xFF : (U1)(bl_row[r] + 1); bl_at[r] = bl_now;
+        pr_memset(&bl_keep[r], 0, (UW)sizeof(bl_keep[r]));
+        if (bl_row[r] == BL_ROUNDS && dnode_state(bl.peer) != DNODE_DEAD) bl_fall_back();
+    }
+    if (!answered) return;
+    if (bl.lost) bl_fall_back();
+    pr_puts("[pfs] boot list of n"); pr_putdec(bl.peer);
+    pr_puts(": blocks "); pr_putdec(bl.seen);
+    pr_puts(" fetched "); pr_putdec(bl.got);
+    pr_puts(" not got "); pr_putdec(bl.lost); pr_puts("\r\n");
+}
+
+static void bl_next_peer(void)
+{
+    INT later = 0;
+    region_recompute();
+    for (INT k = 1; k <= DNODE_ROWS; k++) {      /* by turns: from the row after the last one */
+        INT r = (bl_last + k) % DNODE_ROWS;
+        pk_node_t id = pk_node_of_row(r);
+        if (id == PK_NODE_NONE || id == drpc_my_node || bl_row[r] >= BL_ROUNDS || !region_is_member(id)) continue;
+        if (bl_row[r] && bl_now - bl_at[r] < BL_ROUND_MS) { later = 1; continue; }
+        bl_quiet = 0;
+        PK_NOSW_ENTER();
+        pr_memset(&bl, 0, (UW)sizeof(bl));
+        bl.peer = id; bl_last = r;
+        PK_NOSW_LEAVE();
+        bl.seen = bl_keep[r].seen; bl.got = bl_keep[r].got; bl.lost = bl_keep[r].lost;
+        bl_page(bl_keep[r].after);
+        return;
+    }
+    if (!later && bl_answered && !bl_seen) bl_fall_back();
+}
+
+static void bl_tick(UW ms)
+{
+#ifdef PFSR_NC_NO_LIST
+    (void)ms; (void)bl_next_peer;
+#else
+    if (bl_over || drpc_my_node == 0xFF) return;
+    bl_now += ms;
+    if (bl.state == 0) {
+        if (bl_answered && (bl_quiet += ms) >= BL_QUIET_MS) { bl_over = 1; return; }
+        if (bl_now % 500 < ms) bl_next_peer();
+        return;
+    }
+    bl.turn += ms;
+    /* it died: the next peer now, not after every want has run out */
+    if (dnode_state(bl.peer) == DNODE_DEAD) { bl_peer_end(0); return; }
+    if (bl.state == 1) {
+        if (!bl_in_full) {
+            if ((bl.ms += ms) < BL_RETRY_MS) return;
+            if (bl.tries < BL_ASKS) bl_ask(); else bl_peer_end(0);
+            return;
+        }
+        bl_answered = 1;
+        bl.n = bl_in.n; bl.last = bl_in.last; bl.page_got = bl.page_lost = 0;
+        for (INT i = 0; i < bl.n; i++) {
+            if (pr_id_cmp(bl_in.ids[i], i ? bl_in.ids[i - 1] : bl.after) <= 0) {   /* no list: it could go on for ever */
+                bl_in_full = 0; bl_peer_end(1); return;
+            }
+            pr_memcpy(bl.ids[i], bl_in.ids[i], PFS_ID_LEN);
+            bl.want[i] = pfs_has(bl.ids[i]) ? 0 : 1;
+        }
+        bl.seen += bl.n;
+        if (bl.n) bl_seen = 1;
+        bl_in_full = 0;
+        bl.state = 2;
+    }
+    INT out = 0;
+    for (INT i = 0; i < bl.n && out < BL_AT_ONCE; i++) {
+        if (!bl.want[i]) continue;
+        if (pfs_has(bl.ids[i])) { bl.want[i] = 0; bl.page_got++; continue; }
+        out++;
+        if (bl.want[i] > 1 && (bl.age[i] += ms) < BL_RETRY_MS) continue;
+        if (bl.want[i] > BL_WANTS) { bl.want[i] = 0; bl.page_lost++; continue; }
+        bl.want[i]++; bl.age[i] = 0;
+        send_to_holder(bl.peer, PFSR_UWANT_MAGIC, bl.ids[i]);
+        stat_uwant_tx++;
+    }
+    if (out) return;
+    bl.got += bl.page_got; bl.lost += bl.page_lost;
+    if (bl.last || (bl.lost >= 2 * PFSR_LIST_N && bl.lost > bl.got)) { bl_peer_end(1); return; }   /* read, or it lists what it does not give */
+    INT r = pk_node_row_find(bl.peer);
+    if (bl.turn >= BL_TURN_MS && r >= 0) {       /* the next peer; this one goes on when it is its turn again */
+        pr_memcpy(bl_keep[r].after, bl.ids[bl.n - 1], PFS_ID_LEN);
+        bl_keep[r].seen = bl.seen; bl_keep[r].got = bl.got; bl_keep[r].lost = bl.lost;
+        bl.state = 0;
+        return;
+    }
+    bl_page(bl.ids[bl.n - 1]);
+#endif
+}
+#endif
+
 /* ------------------------------------------------------------------ */
 /* chunk receive (sfs_rx FILE_START/FILE_CHUNK generalized)            */
 /* ------------------------------------------------------------------ */
@@ -851,6 +1198,8 @@ void pfs_repl_rx(pk_node_t src_node, UH dst_port, const UB *data, UH len)
             if (src_node != drpc_my_node && pfs_has(hp->id)) send_block_to(src_node, hp->id);
             return;
         }
+        if (hp->magic == PFSR_LASK_MAGIC) { ls_asked(src_node, (const PFSR_LASK_PKT *)data, len); return; }
+        if (hp->magic == PFSR_LIST_MAGIC) { bl_heard(src_node, (const PFSR_LIST_PKT *)data, len); return; }
 #endif
         if (hp->magic == PFSR_HOLD_MAGIC) {
 #ifdef _TK_HOSTED_LIBC_
@@ -1068,7 +1417,15 @@ static void pfsr_sync_take(const PFSR_SYNC_PKT *s, W r)
     pk_node_t src = pw_get(s->src_node, tail ? sw->src_lo : 0, tail ? sw->src_hi : 0, tail);
     INT row = pw_row(src);
     if (row >= 0 && s->seq != last_sync_seq[row]) {
+        /* it asks for the list (ls_asked). Before its number is noted: whoever sent this in
+         * src's name must not use up the number of src's own plain SYNC (audit-344) */
+#ifndef PFSR_NC_LIST_USES_NUMBER
+        if (s->_pad[0] & 1) return;
+#endif
         last_sync_seq[row] = s->seq;
+#ifdef PFSR_NC_LIST_USES_NUMBER
+        if (s->_pad[0] & 1) return;
+#endif
         for (UW i = 0; i < PFS_MAX_BLOCKS; i++) {
             U1 sid[PFS_ID_LEN];
             if (!pfs_slot_info(i, sid, 0, 0)) continue;
@@ -1341,6 +1698,10 @@ void pfs_repl_task(INT stacd, void *exinf)
         }
 
         pending_tick(PFSR_POLL_MS);
+#ifdef _TK_HOSTED_LIBC_
+        ls_serve();
+        bl_tick(PFSR_POLL_MS);
+#endif
 #ifdef PFSR_SYNC_AGAIN
         if (sync_heard < PFSR_SYNC_TIMES && (sync_ms += PFSR_POLL_MS) >= (sync_heard ? 20000 : 3000)) { sync_ms = 0; publish_sync(); }
 #endif
@@ -1420,6 +1781,7 @@ static void pfs_repl_row_clear(int row)
     if (row < 0 || row >= DNODE_ROWS) return;
     last_ann_seq[row] = 0;
     last_want_seq[row] = 0;
+    bl_row[row] = 0; bl_at[row] = 0; pr_memset(&bl_keep[row], 0, (UW)sizeof(bl_keep[row]));   /* the next owner is asked for its list */
 #ifndef N3R_NC_PFS_KEEP
     last_sync_seq[row] = 0;
 #endif
