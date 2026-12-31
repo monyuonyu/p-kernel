@@ -3,7 +3,7 @@
 Raw Ethernet frames to and from the RTL8139 driver of one bare-metal node
 (QEMU -netdev socket,udp=). Prints one line per check; exit 0 = all PASS.
 See run_rtl8139_rx.sh."""
-import os, re, socket, struct, subprocess, sys, tempfile, time
+import os, re, socket, struct, subprocess, sys, tempfile, threading, time
 
 arch, image, elf = sys.argv[1:4]
 P = int(sys.argv[4]) if len(sys.argv) > 4 else 30500      # P: we, P+1: QEMU
@@ -19,6 +19,7 @@ if arch == 'x86':
     cmd = ['qemu-system-x86_64', '-m', '256', '-cpu', 'qemu64']
 else:
     cmd = ['qemu-system-aarch64', '-M', 'virt,gic-version=2', '-cpu', 'cortex-a53', '-m', '256M']
+NOWAIT = os.environ.get('RTL_RX_NC') == 'nowait'
 log = open(tmp + '/uart.log', 'wb')
 q = subprocess.Popen(cmd + ['-kernel', image, '-serial', 'stdio', '-display', 'none', '-no-reboot',
     '-monitor', f'unix:{mon},server,nowait',
@@ -69,14 +70,57 @@ def ping(n, seq):
 
 def big(n):
     send(NODE + ME + b'\x08\0' + b'A' * (n - 14))
-    time.sleep(0.05)
+
+
+def symbol(name):
+    """Address and size of a variable of the kernel."""
+    nm = subprocess.run(['nm', '-S', elf], capture_output=True, text=True).stdout
+    m = re.search(r'^(\w+) (\w+) \w %s$' % name, nm, re.M)
+    return int(m[1], 16), int(m[2], 16)
+
+
+def monitor(line):
+    c = socket.socket(socket.AF_UNIX)
+    c.connect(mon)
+    c.settimeout(5.0)
+    c.sendall(line + b'\n')
+    out = b''
+    while out.count(b'(qemu)') < 2:
+        out += c.recv(65536)
+    return out
+
+
+def rx_pos():
+    """The driver's read position in the ring."""
+    return int(re.search(rb': 0x(\w+)', monitor(b'xp /1wx 0x%x' % symbol('rx_pos')[0]))[1], 16)
+
+
+def hold():
+    """Keep the driver from reading for 200 ms; the chip still receives (x86) or
+    gets the frames right after (aarch64, whose monitor can not write a port)."""
+    if arch == 'x86':
+        io = int(re.search(rb': 0x(\w+)', monitor(b'xp /1hx 0x%x' % symbol('rtl_io')[0]))[1], 16)
+        imr = int(re.search(rb'= 0x(\w+)', monitor(b'i /h 0x%x' % (io + 0x3c)))[1], 16)
+        off, on = b'o /h 0x%x 0' % (io + 0x3c), b'o /h 0x%x 0x%x' % (io + 0x3c, imr)
+    else:
+        off, on = b'stop', b'cont'
+    monitor(off)
+    threading.Timer(0.2, monitor, (on,)).start()
+
+
+def wait_read(pos, t=5.0):
+    """Until the driver has moved on from read position pos."""
+    e = time.time() + t
+    while time.time() < e:
+        if rx_pos() != pos:
+            return True
+        time.sleep(0.01)
+    return False
 
 
 def behind():
     """Words 0x41414141 in the 4 KB behind rx_buf."""
-    nm = subprocess.run(['nm', '-S', elf], capture_output=True, text=True).stdout
-    m = re.search(r'^(\w+) (\w+) \w rx_buf$', nm, re.M)
-    end = int(m[1], 16) + int(m[2], 16)
+    end = sum(symbol('rx_buf'))
     c = socket.socket(socket.AF_UNIX)
     c.connect(mon)
     c.settimeout(1.0)
@@ -136,10 +180,23 @@ try:
     check('R5 reception goes on after a 1518-byte (802.1Q size) frame', n2 == 5, '%d/5' % n2)
 
     # Longer than the ring: the frame overwrites its own header, so the driver
-    # does not find one at its read position.
-    big(16500)
-    n3 = sum(arp() is not None for _ in range(5))
-    check('R6 reception goes on after a frame longer than the ring', n3 == 5, '%d/5' % n3)
+    # does not find one at its read position and empties the ring, with whatever
+    # came in behind the frame. So the next frame goes out when the driver has
+    # done that, however long it takes. NOWAIT (must be red): it goes out after
+    # 50 ms, as before 2027-01-01, to a driver that is 200 ms late.
+    n3 = moved = 0
+    for _ in range(5):
+        pos = rx_pos()
+        if NOWAIT:
+            hold()
+        big(16500)
+        if NOWAIT:
+            time.sleep(0.05)
+        else:
+            moved += wait_read(pos)
+        n3 += arp() is not None
+    check('R6 reception goes on after a frame longer than the ring', n3 == 5 and (moved == 5 or NOWAIT),
+          '%d/5, the driver read on after %d/5' % (n3, moved))
 finally:
     q.kill()
     q.wait()
