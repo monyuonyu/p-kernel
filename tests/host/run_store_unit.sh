@@ -5,7 +5,7 @@
 # With DPROC also [dproc-net] (dproc_net_test.c: the same file on 2 to 5 nodes that hear only a
 # part of each other) and its falsifiers DPROC_NC_NO_BACK, DPROC_NC_NO_STEP (n1 must turn red)
 # and, in the DPROC section, DPROC_NC_YIELD_TO_DEAD (d1 must turn red). With BOOTLIST its
-# falsifiers PFSR_NC_LIST_ANY_ANSWER, _NO_TURN and _NO_FALL_BACK (pfs_repl.c).
+# falsifiers PFSR_NC_LIST_ANY_ANSWER, _NO_TURN, _NO_FALL_BACK and _USES_NUMBER (pfs_repl.c).
 set -u
 export UBSAN_OPTIONS=halt_on_error=1      # else a report leaves the exit status 0
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,6 +42,7 @@ case " ${*:-BOOTLIST} " in *" BOOTLIST "*)
     red PFSR_NC_LIST_ANY_ANSWER store_unit_test.c "FAIL boot list: an answer without the question's number" -DT_BOOTLIST $BL
     red PFSR_NC_LIST_NO_TURN store_unit_test.c "FAIL boot list: a peer without an end" -DT_BOOTLIST $BL
     red PFSR_NC_LIST_NO_FALL_BACK store_unit_test.c "FAIL boot list: every list empty" -DT_BOOTLIST $BL
+    red PFSR_NC_LIST_USES_NUMBER store_unit_test.c "FAIL boot list: a SYNC that says so does not use up its number" -DT_BOOTLIST $BL
 esac
 # the real pfs_dur_list on a real directory (pfs_durable.c takes no kernel header)
 case " ${*:-DURLIST} " in *" DURLIST "*)

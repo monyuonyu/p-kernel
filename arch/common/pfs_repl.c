@@ -862,7 +862,8 @@ static void pending_tick(UW elapsed_ms)
  * -DPFSR_NC_LIST_TABLE: the holder lists its table only (the negative);
  * -DPFSR_NC_NO_LIST: the starting node asks for no list and says so in its SYNC;
  * -DPFSR_NC_LIST_ANY_ANSWER: the number is not looked at;
- * -DPFSR_NC_LIST_NO_TURN: a peer is read to its end; -DPFSR_NC_LIST_NO_FALL_BACK. */
+ * -DPFSR_NC_LIST_NO_TURN: a peer is read to its end; -DPFSR_NC_LIST_NO_FALL_BACK;
+ * -DPFSR_NC_LIST_USES_NUMBER: a SYNC that asks for no stream uses up its number. */
 extern int sign_entropy(unsigned char *out, int n);
 extern int pfs_dur_list(const unsigned char after[32], const char *head,
                         int (*skip)(const unsigned char id[32]),
@@ -1416,8 +1417,15 @@ static void pfsr_sync_take(const PFSR_SYNC_PKT *s, W r)
     pk_node_t src = pw_get(s->src_node, tail ? sw->src_lo : 0, tail ? sw->src_hi : 0, tail);
     INT row = pw_row(src);
     if (row >= 0 && s->seq != last_sync_seq[row]) {
+        /* it asks for the list (ls_asked). Before its number is noted: whoever sent this in
+         * src's name must not use up the number of src's own plain SYNC (audit-344) */
+#ifndef PFSR_NC_LIST_USES_NUMBER
+        if (s->_pad[0] & 1) return;
+#endif
         last_sync_seq[row] = s->seq;
-        if (s->_pad[0] & 1) return;            /* it asks for the list (ls_asked) */
+#ifdef PFSR_NC_LIST_USES_NUMBER
+        if (s->_pad[0] & 1) return;
+#endif
         for (UW i = 0; i < PFS_MAX_BLOCKS; i++) {
             U1 sid[PFS_ID_LEN];
             if (!pfs_slot_info(i, sid, 0, 0)) continue;
