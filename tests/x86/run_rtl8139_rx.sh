@@ -4,7 +4,8 @@
 # a UDP socket (rtl8139_rx.py): zero padding, wrap at the ring end, oversized
 # frames. Before 2026-12-23 one frame above 1514 bytes stopped all reception
 # for good, and the chip wrote long frames over the variables behind rx_buf.
-# Seconds after the build. Exit 0 = all PASS and the falsifier (nowait) red.
+# Seconds after the build. Exit 0 = all PASS, the falsifier (nowait) red, and
+# a driver that is 1.5 s late (slow) green with the late answer counted.
 set -u
 ARCH="${1:-x86}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,3 +23,7 @@ rx || exit 1
 RTL_RX_NC=nowait rx > "$LOG" 2>&1
 if [ "$(grep -c FAIL "$LOG")" = 1 ] && grep -q 'FAIL R6' "$LOG"; then echo "[rtl-rx $ARCH] nowait: RED as expected"
 else cat "$LOG"; echo "[rtl-rx $ARCH] FAIL nowait: not red at R6 alone"; exit 1; fi
+# A late answer is not a lost one, but it must show: count, state, seconds.
+RTL_RX_NC=slow rx > "$LOG" 2>&1; rc=$?
+if [ $rc = 0 ] && grep -qE 'late: R5 answer after [0-9]+ ms' "$LOG" && grep -q '  ISR: 0x' "$LOG"; then echo "[rtl-rx $ARCH] slow: green, and the late answer is counted"
+else cat "$LOG"; echo "[rtl-rx $ARCH] FAIL slow: rc=$rc, or the late answer did not show"; exit 1; fi

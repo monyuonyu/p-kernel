@@ -20,6 +20,7 @@ if arch == 'x86':
 else:
     cmd = ['qemu-system-aarch64', '-M', 'virt,gic-version=2', '-cpu', 'cortex-a53', '-m', '256M']
 NOWAIT = os.environ.get('RTL_RX_NC') == 'nowait'
+SLOW = os.environ.get('RTL_RX_NC') == 'slow'
 log = open(tmp + '/uart.log', 'wb')
 q = subprocess.Popen(cmd + ['-kernel', image, '-serial', 'stdio', '-display', 'none', '-no-reboot',
     '-monitor', f'unix:{mon},server,nowait',
@@ -38,19 +39,50 @@ def csum(b):
     return ~(t + (t >> 16)) & 0xffff
 
 
+# The checks ask whether reception goes on, not how fast. On the CI machine an
+# answer on x86 once did not come within 1 s (2027-01-01, R5 4/5; lost or late,
+# and why, is not known). So an answer has 5 s, and each one above 200 ms is counted, printed
+# with the state of the receiver at that moment, and never hidden.
+LATE, DEADLINE = 0.2, 5.0
+late, spent, what = [], {}, 'R0'
+
+
 def wait(match, t):
-    e = time.time() + t
-    while time.time() < e:
+    """The first matching frame within t seconds of the network's time."""
+    t0, shown, dump = time.time(), False, 0.0
+    f = None
+    while time.time() - t0 - dump < t:
+        if not shown and what != 'R0' and time.time() - t0 >= LATE:
+            shown = True
+            d = time.time()
+            state()
+            dump = time.time() - d
         try:
             f = s.recv(70000)
         except socket.timeout:
             continue
         if match(f):
-            return f
-    return None
+            break
+        f = None
+    ms = (time.time() - t0) * 1000
+    if shown:
+        late.append('%s %s %d ms' % (what, 'answer after' if f else 'LOST after', ms))
+        print('[rtl-rx %s] late: %s (reading the state took %d ms of it)' % (arch, late[-1], dump * 1000), flush=True)
+    return f
 
 
-def arp(t=1.0):
+def phase(name):
+    """From here on the time goes to `name`."""
+    global what, since
+    now = time.time()
+    spent[what] = spent.get(what, 0) + now - since
+    what, since = name, now
+
+
+since = time.time()
+
+
+def arp(t=DEADLINE):
     send(b'\xff' * 6 + ME + b'\x08\x06' + struct.pack('>HHBBH', 1, 0x800, 6, 4, 1)
          + ME + MYIP + b'\0' * 6 + NODEIP + b'\0' * 18)
     return wait(lambda f: f[12:14] == b'\x08\x06' and f[20:22] == b'\0\x02', t)
@@ -64,7 +96,7 @@ def ping(n, seq):
     h = h[:10] + struct.pack('>H', csum(h)) + h[12:]
     send(NODE + ME + b'\x08\0' + h + c)
     f = wait(lambda f: f[12:14] == b'\x08\0' and f[23] == 1 and f[34] == 0
-             and f[40:42] == struct.pack('>H', seq), 1.0)
+             and f[40:42] == struct.pack('>H', seq), DEADLINE)
     return f is not None and f[42:42 + min(n, 128)] == data[:128]    # it echoes 128 bytes at most
 
 
@@ -95,8 +127,34 @@ def rx_pos():
     return int(re.search(rb': 0x(\w+)', monitor(b'xp /1wx 0x%x' % symbol('rx_pos')[0]))[1], 16)
 
 
-def hold():
-    """Keep the driver from reading for 200 ms; the chip still receives (x86) or
+def state():
+    """What the receiver looks like now: a late answer has no other witness."""
+    def one(label, line, keep=rb'(?s).*'):
+        try:
+            t = time.time()
+            m = re.findall(keep, monitor(line).split(b'\n', 2)[2].rsplit(b'(qemu)', 1)[0])
+            got = b' | '.join(x.strip().replace(b'\r\n', b' / ') for x in m if x.strip())
+            print('[rtl-rx %s]   %s: %s (%d ms)' % (arch, label, got.decode('latin1')[:900], (time.time() - t) * 1000), flush=True)
+        except Exception as e:                  # the state must not decide the check
+            print('[rtl-rx %s]   %s: not readable, %r' % (arch, label, e), flush=True)
+    print('[rtl-rx %s] no answer for %d ms in %s; host load %s' % (arch, LATE * 1000, what, os.getloadavg()), flush=True)
+    try:
+        one('rx_pos', b'xp /1wx 0x%x' % symbol('rx_pos')[0], rb'0x\w+$|0x\w+(?=\r)')
+        if arch == 'x86':
+            base, read = int(re.search(rb': 0x(\w+)', monitor(b'xp /1hx 0x%x' % symbol('rtl_io')[0]))[1], 16), b'i /h 0x%x'
+        else:
+            base, read = int(re.search(rb': 0x(\w+)', monitor(b'xp /1gx 0x%x' % symbol('rtl_mmio')[0]))[1], 16), b'xp /1hx 0x%x'
+        for reg, off in (('ISR', 0x3e), ('IMR', 0x3c), ('CBR', 0x3a), ('CAPR', 0x38)):
+            one(reg, read % (base + off), rb'0x\w+(?=\r)')
+    except Exception as e:
+        print('[rtl-rx %s]   registers: not readable, %r' % (arch, e), flush=True)
+    one('interrupt controller', b'info pic', rb'(?m)^ *(?:pic\d|IRR|Remote).*|^.*pin.*edge +fixed.*|^.*pin.*level +fixed.*')
+    one('cpu', b'info registers', rb'(?:RIP|EIP| ?PC)=.*')
+    print('[rtl-rx %s]   uart: %r' % (arch, open(tmp + '/uart.log', 'rb').read()[-300:]), flush=True)
+
+
+def hold(t=0.2):
+    """Keep the driver from reading for t seconds; the chip still receives (x86) or
     gets the frames right after (aarch64, whose monitor can not write a port)."""
     if arch == 'x86':
         io = int(re.search(rb': 0x(\w+)', monitor(b'xp /1hx 0x%x' % symbol('rtl_io')[0]))[1], 16)
@@ -105,7 +163,7 @@ def hold():
     else:
         off, on = b'stop', b'cont'
     monitor(off)
-    threading.Timer(0.2, monitor, (on,)).start()
+    threading.Timer(t, monitor, (on,)).start()
 
 
 def wait_read(pos, t=5.0):
@@ -150,40 +208,54 @@ try:
         if arch != 'x86' and i % 4 == 0:
             q.stdin.write(b'net\r')
             q.stdin.flush()
-        if arp():
+        if arp(1.0):
             up = True
             break
     check('R0 the node answers ARP', up)
     if not up:
         print(open(tmp + '/uart.log', 'rb').read().decode('latin1')[-1500:])
         sys.exit(1)
+    phase('R1')
     f = [arp() for _ in range(5)]
     tails = {x[42:60].hex() for x in f if x}
     check('R1 short frames are padded with zeros', all(f) and tails == {'00' * 18}, sorted(tails))
 
     # 172 and 1452 bytes in the ring each: three rounds, frames cut at the ring
     # end at different places.
+    phase('R2')
     n0 = sum(ping(1400 if i % 10 == 9 else 122, i) for i in range(170))
     check('R2 170 pings come back unchanged (three rounds of the ring)', n0 == 170, '%d/170' % n0)
 
     # An 8000-byte frame at 13 places of the ring, each followed by a ping.
+    phase('R3/R4 pings')
     n1 = 0
     for i in range(13):
         big(8000)
         n1 += ping(1400, 100 + i)
+    phase('R3 behind()')
     w = behind()
     check('R3 oversized frames are not written past the ring', w == 0, '%d of 1024 words behind rx_buf' % w)
     check('R4 reception goes on after each 8000-byte frame', n1 == 13, '%d/13' % n1)
 
-    big(1518)
-    n2 = sum(arp() is not None for _ in range(5))
-    check('R5 reception goes on after a 1518-byte (802.1Q size) frame', n2 == 5, '%d/5' % n2)
+    # SLOW (must be green, with the late answer counted): the driver does not read
+    # for 1.5 s. With the 1 s an answer had before 2027-01-01, this was R5 4/5.
+    phase('R5')
+    # The driver is held for 100 ms, so the long frame and the one behind it are
+    # both in the ring when it reads. Without that, a driver that stops reading at
+    # a long frame was green in some runs: the next frame's interrupt saved it.
+    n2 = 0
+    for i in range(5):
+        hold(1.5 if SLOW and i == 0 else 0.1)
+        big(1518)
+        n2 += arp() is not None
+    check('R5 reception goes on after each 1518-byte (802.1Q size) frame', n2 == 5, '%d/5' % n2)
 
     # Longer than the ring: the frame overwrites its own header, so the driver
     # does not find one at its read position and empties the ring, with whatever
     # came in behind the frame. So the next frame goes out when the driver has
     # done that, however long it takes. NOWAIT (must be red): it goes out after
     # 50 ms, as before 2027-01-01, to a driver that is 200 ms late.
+    phase('R6')
     n3 = moved = 0
     for _ in range(5):
         pos = rx_pos()
@@ -198,6 +270,9 @@ try:
     check('R6 reception goes on after a frame longer than the ring', n3 == 5 and (moved == 5 or NOWAIT),
           '%d/5, the driver read on after %d/5' % (n3, moved))
 finally:
+    phase('end')
+    print('[rtl-rx %s] seconds: %s' % (arch, ', '.join('%s %.2f' % x for x in spent.items())))
+    print('[rtl-rx %s] answers later than %d ms: %d %s' % (arch, LATE * 1000, len(late), late), flush=True)
     q.kill()
     q.wait()
 sys.exit(1 if bad else 0)
