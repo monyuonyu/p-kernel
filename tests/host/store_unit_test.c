@@ -281,7 +281,7 @@ static PFSR_SYNC_PKT synced; static int syncs;
 W kdds_pub(W h, const void *d, W n) { (void)h; (void)n; memcpy(&synced, d, sizeof synced); syncs++; return 0; }
 UW kdds_pub_fanout(void) { return 1; }
 static U1 hidden[PFS_ID_LEN];
-static BOOL hide(const U1 *id) { return !memcmp(id, hidden, PFS_ID_LEN); }
+static INT hide(const U1 *id) { return !memcmp(id, hidden, PFS_ID_LEN); }
 static void question(pk_node_t from, const U1 *after, UW nonce)
 {
     PFSR_LASK_PKT q; memset(&q, 0, sizeof q); q.h.magic = PFSR_LASK_MAGIC; q.nonce = nonce; memcpy(q.h.id, after, PFS_ID_LEN);
