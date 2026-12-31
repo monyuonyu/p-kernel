@@ -20,7 +20,11 @@ of b7_conv are not changed either).
       sorted by b7_conv.drop_reason (no tag, no copy check): cut (no "\\n"
       within 36 B), empty, utf8 (a "\\n" in time but the bytes before it are
       not UTF-8), repeat, or ok.
-  b7_nl_diag.py selftest [nc-cut|nc-utf8|nc-held|nc-overlap]
+  b7_nl_diag.py run --tail <N> <exe> <picks.json> <out.json> ARM...
+      The same, but a context over N bytes is cut to its last N bytes, moved
+      forward to the start of a character (tail()). Nothing is learned again;
+      the seeds are the same as without the cut.
+  b7_nl_diag.py selftest [nc-cut|nc-utf8|nc-held|nc-overlap|nc-tail-mid]
       exit 0 = ALL PASS. Made-up texts and a fake student only; reads no real
       text, no bundle, no weights. Each nc- mode miscounts on purpose and must
       turn its own items red.
@@ -123,7 +127,18 @@ def kind(line):
 
 
 def tail(ctx, cut):
-    return ctx                      # not written yet (the test comes first)
+    """The last `cut` bytes of the context, moved forward past UTF-8 continuation
+    bytes so it starts on a character (at most `cut`, at least cut - 3 bytes).
+    A context within `cut` is returned as it is. nc-tail-mid keeps the raw cut."""
+    if len(ctx) <= cut:
+        return ctx
+    t = ctx[-cut:]
+    if NC == "nc-tail-mid":
+        return t
+    j = 0
+    while j < 3 and j < len(t) and t[j] & 0xC0 == 0x80:
+        j += 1
+    return t[j:]
 
 
 def count(student, picks, seed, cut=None):
@@ -133,6 +148,9 @@ def count(student, picks, seed, cut=None):
     for i, p in enumerate(picks):
         for k in range(C.N_TURN):
             ctx = C.render(p["turns"], k)
+            if cut is not None and len(ctx) > cut:
+                ctx = tail(ctx, cut)
+                c["tail_cut"][k] += 1
             line = C.head(student.gen(ctx, seed * 1000003 + i * 7 + k, C.LINE_MAX + 1))
             r = kind(line)
             c[r] += 1
@@ -145,12 +163,13 @@ def count(student, picks, seed, cut=None):
     return c
 
 
-def run(exe, picks_path, out, specs):
+def run(exe, picks_path, out, specs, cut=None):
     import b7_student as W
     import hashlib
     with open(picks_path) as f:
         pk = json.load(f)
-    res = {"picks_sha256": hashlib.sha256(open(picks_path, "rb").read()).hexdigest(), "arms": {}}
+    res = {"picks_sha256": hashlib.sha256(open(picks_path, "rb").read()).hexdigest(), "arms": {},
+           "tail": cut}
     for spec in specs:
         parts = spec.split(":", 2)
         name, tier = parts[0], parts[1]
@@ -159,7 +178,7 @@ def run(exe, picks_path, out, specs):
         r = {"tier": tier, "blob": blob,
              "blob_sha256": hashlib.sha256(open(blob, "rb").read()).hexdigest() if blob else None}
         for seed in (1, 2):
-            r["seed%d" % seed] = count(st, pk["picks"], seed)
+            r["seed%d" % seed] = count(st, pk["picks"], seed, cut=cut)
             s = r["seed%d" % seed]
             print("[b7-nl] %s seed %d nl %.1f%% clean %.1f%% ok %d repeat %d empty %d utf8 %d cut %d" % (
                 name, seed, s["nl_pct"], s["clean_pct"], s["ok"], s["repeat"], s["empty"],
@@ -380,6 +399,8 @@ def main(argv):
         print("[b7-nl] bytes %d train_end %d convs %d held %d crossing %d picked %d overlap %s" % (
             r["bytes"], r["train_end"], r["convs"], r["held"], r["crossing"], r["n"], r["overlap"]))
         return 0
+    if len(argv) >= 6 and argv[0] == "run" and argv[1] == "--tail":
+        return run(argv[3], argv[4], argv[5], argv[6:], cut=int(argv[2]))
     if len(argv) >= 4 and argv[0] == "run":
         return run(argv[1], argv[2], argv[3], argv[4:])
     print(__doc__)
