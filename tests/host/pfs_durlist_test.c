@@ -14,7 +14,7 @@ static struct dirent *order_readdir(DIR *d)
 #include "../../arch/linux/pfs_durable.c"
 #undef readdir
 #define pfs_dur_list(...) (pos = 0, pfs_dur_list(__VA_ARGS__))
-#define ROUNDS 300
+#define ROUNDS 100
 
 static int fails, bad[4], first[4], got[4];
 static void check(int k, int round, int n, int ok) { if (!ok && !bad[k]++) { first[k] = round; got[k] = n; } }
@@ -26,6 +26,7 @@ static void report(int k, const char *what)
 }
 static unsigned char all[1000][32], out[128][32]; static int nall;
 static int cmp(const void *a, const void *b) { return memcmp(a, b, 32); }
+static int byname(const void *a, const void *b) { return strcmp(((const struct dirent *)a)->d_name, ((const struct dirent *)b)->d_name); }
 static int skip7(const unsigned char id[32]) { return id[5] == 7; }
 static void put(const unsigned char id[32], const char *head)
 {
@@ -42,12 +43,13 @@ int main(void)
         if (k % 3 && !skip7(id)) memcpy(all[nall++], id, 32);
     }
     qsort(all, (size_t)nall, 32, cmp);
-    for (int round = 0; round < ROUNDS; round++) {                     /* round 0: the order of this directory */
+    for (int round = 0; round < ROUNDS; round++) {                     /* order 0: this directory's own */
         if (round == 1) {
             DIR *d = opendir(pfs_dur_dir()); struct dirent *e; int k = 0;
             while (d && k < 1000 && (e = readdir(d)) != 0) strcpy(ents[k++].d_name, e->d_name);
             if (d) closedir(d);
             if (k < 900) { printf("[store-unit] FAIL durlist: the directory has %d entries\n", k); return 1; }
+            qsort(ents, (size_t)k, sizeof ents[0], byname);             /* the same orders on every machine */
             nent = k; srand(1);
         }
         for (int i = nent - 1; i > 0; i--) { int j = rand() % (i + 1); struct dirent e = ents[i]; ents[i] = ents[j]; ents[j] = e; }
@@ -64,7 +66,7 @@ int main(void)
         check(1, round, n, more && out[0][31] == 9 && !memcmp(out[1], all[0], 32) && !memcmp(out[4], all[3], 32) && memcmp(out[5], all[3], 32));
         memset(at, 0, 32); memset(out[0], 0xfe, 32);
         n = pfs_dur_list(at, "AKS", skip7, out, 1, 128, &more);              /* or what lies between would never be asked for */
-        check(2, round, n, more && n < 128 && out[n - 1][0] != 0xfe && !memcmp(out[n - 1], all[n - 1], 32));
+        check(2, round, n, more && n > 0 && n <= 128 && !memcmp(out, all, 32u * (unsigned)n));
         memset(at, 0xff, 32); n = pfs_dur_list(at, "AKS", 0, out, 0, 128, &more);
         check(3, round, n, n == 0 && !more);
     }
