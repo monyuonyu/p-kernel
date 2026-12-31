@@ -122,9 +122,14 @@ def kind(line):
     return r or "ok"
 
 
-def count(student, picks, seed):
+def tail(ctx, cut):
+    return ctx                      # not written yet (the test comes first)
+
+
+def count(student, picks, seed, cut=None):
     c = {k: 0 for k in KINDS}
     per = [{k: 0 for k in KINDS} for _ in range(C.N_TURN)]
+    c["tail_cut"] = [0] * C.N_TURN
     for i, p in enumerate(picks):
         for k in range(C.N_TURN):
             ctx = C.render(p["turns"], k)
@@ -132,7 +137,7 @@ def count(student, picks, seed):
             r = kind(line)
             c[r] += 1
             per[k][r] += 1
-    tot = sum(c.values())
+    tot = sum(c[k] for k in KINDS)
     c["lines"] = tot
     c["nl_pct"] = 100.0 * (tot - c["cut"]) / tot
     c["clean_pct"] = 100.0 * (c["ok"] + c["repeat"]) / tot
@@ -195,6 +200,31 @@ class Fake:
         if k == 1:
             return (U36 + b"!\n")[:maxb] if i % 2 == 0 else b"\xe3\x81\nq"
         return b"z" * maxb
+
+
+class Rec:
+    """Writes down what it is asked; answers a clean line."""
+
+    def __init__(self):
+        self.calls = []
+
+    def gen(self, ctx, seed, maxb):
+        self.calls.append((ctx, seed, maxb))
+        return U36[:9] + b"\n"
+
+
+class FakeEmpty:
+    """k=0 an empty line, k=1 ok, k=2 cut (k from the count of "A:")."""
+
+    def gen(self, ctx, seed, maxb):
+        k = ctx.count(b"A:") - 1
+        return (b"\nq", U36[:6] + b"\n", b"z" * maxb)[k][:maxb]
+
+
+def _conv2(j):
+    """Like _conv, with numbers of a fixed width (changing one line keeps every length)."""
+    return [{"a": "あ%02d" % j, "b": "い%02d" % j}, {"a": "う%02d" % j, "b": "え%02d" % j},
+            {"a": "お%02d" % j, "b": "か%02d" % j}]
 
 
 def selftest(mode):
@@ -267,6 +297,67 @@ def selftest(mode):
     ref = [C.drop_reason(s, "", None, copy_check=False) or "ok" for s in samples]
     say("D8", [kind(s) for s in samples] == ref == ["ok", "empty", "cut", "ok", "utf8", "repeat"],
         "%s" % [kind(s) for s in samples])
+    # D9 what the student is asked: the teacher's own history, the m3 seed with
+    # i and k, LINE_MAX + 1 bytes (audit-347 holes m1, m3)
+    rec = Rec()
+    cv = [{"turns": _conv(j)} for j in range(3)]
+    count(rec, cv, 2)
+    want9 = [(C.render(cv[i]["turns"], k), 2 * 1000003 + i * 7 + k, C.LINE_MAX + 1)
+             for i in range(3) for k in range(C.N_TURN)]
+    say("D9", rec.calls == want9, "calls %s" % rec.calls[:4])
+    # D10 an empty line is a newline in time but not clean (holes m6, m10):
+    # k0 4 empty, k1 4 ok, k2 4 cut -> nl 8/12, clean 4/12
+    c = count(FakeEmpty(), [{"turns": _conv(j)} for j in range(4)], 1)
+    say("D10", (c["empty"], c["ok"], c["cut"]) == (4, 4, 4) and abs(c["nl_pct"] - 200.0 / 3) < 1e-9 and
+        abs(c["clean_pct"] - 100.0 / 3) < 1e-9,
+        "empty %d ok %d cut %d nl %.2f clean %.2f" % (c["empty"], c["ok"], c["cut"], c["nl_pct"], c["clean_pct"]))
+    # D11 an A line of a held conversation that also sits in the train part counts
+    # as a line, not as a B line (hole m9)
+    cv11 = [_conv2(j) for j in range(40)]
+    t11 = b"".join(_render(t) for t in cv11)
+    e11 = train_end(len(t11))
+    s11, pos = [], 0
+    for t in cv11:
+        s11.append(pos)
+        pos += len(_render(t))
+    h11 = [j for j in range(40) if s11[j] >= e11]
+    cv11[0][0]["a"] = cv11[h11[0]][0]["a"]          # same length: the split does not move
+    t11 = b"".join(_render(t) for t in cv11)
+    o11 = pick(t11, t11, 1, len(h11))["overlap"]
+    say("D11", (o11["learn_lines"], o11["learn_b"], o11["convs_b_in_learn"]) == (1, 0, 0),
+        "overlap %s" % o11)
+    # D12 the tail cut: a context within the cut is not touched; a longer one keeps
+    # its last `cut` bytes, moved forward to the start of a character, so it is
+    # valid UTF-8, at most `cut` bytes, and still ends with "B:"
+    short = C.render(_conv(1), 0)
+    t_ok = tail(b"x" * 40 + b"A:abc\nB:", 32)
+    mid = "A:" + "あ" * 20 + "\nB:"                  # 3-byte characters: the cut falls inside one
+    raw = mid.encode("utf-8")
+    t_mid = tail(raw, 32)
+    good = True
+    try:
+        t_mid.decode("utf-8")
+    except UnicodeDecodeError:
+        good = False
+    say("D12", tail(short, 32) == short and t_ok == (b"x" * 40 + b"A:abc\nB:")[-32:] and
+        len(t_ok) == 32 and good and raw.endswith(t_mid) and 30 <= len(t_mid) <= 32 and
+        t_mid.endswith(b"B:") and raw[-32] & 0xC0 == 0x80,
+        "tail lengths %d %d" % (len(t_ok), len(t_mid)))
+    # D13 count with the cut: every context the student sees is tail(render), the
+    # seeds are the same as without the cut, and nothing is cut when all fit
+    rec = Rec()
+    longc = [{"turns": [{"a": "あ" * 8, "b": "い" * 8}] * 3}]
+    c = count(rec, longc, 1, cut=32)
+    want13 = [(tail(C.render(longc[0]["turns"], k), 32), 1 * 1000003 + k, C.LINE_MAX + 1)
+              for k in range(C.N_TURN)]
+    rec2 = Rec()
+    small = [{"turns": [{"a": "a", "b": "b"}] * 3}]
+    c2 = count(rec2, small, 1, cut=32)
+    rec3 = Rec()
+    count(rec3, small, 1)
+    say("D13", rec.calls == want13 and all(len(x[0]) <= 32 for x in rec.calls) and
+        c["tail_cut"] == [0, 1, 1] and rec2.calls == rec3.calls and c2["tail_cut"] == [0, 0, 0],
+        "cut %s %s" % (c["tail_cut"], [len(x[0]) for x in rec.calls]))
     print("[b7-nl-selftest] %s" % ("ALL PASS" if not fails else "FAIL " + " ".join(fails)))
     return 0 if not fails else 1
 
