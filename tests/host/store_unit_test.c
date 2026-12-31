@@ -275,7 +275,8 @@ W pmesh_send(pk_node_t d, UH port, const UB *p, UH n)
     return 0;
 }
 static void ticks(int n) { while (n--) bl_tick(PFSR_POLL_MS); }
-int sign_entropy(unsigned char *o, int n) { static UW c = 77; c = c * 1103515245u + 12345u; memcpy(o, &c, (size_t)n); return 1; }
+static UW drawn;                           /* the last number sign_entropy gave */
+int sign_entropy(unsigned char *o, int n) { static UW c = 77; c = c * 1103515245u + 12345u; memcpy(o, &c, (size_t)n); drawn = c; return 1; }
 static PFSR_SYNC_PKT synced; static int syncs;
 W kdds_pub(W h, const void *d, W n) { (void)h; (void)n; memcpy(&synced, d, sizeof synced); syncs++; return 0; }
 UW kdds_pub_fanout(void) { return 1; }
@@ -336,6 +337,12 @@ static void run(void)
     UW t0 = stat_blocks_tx; pfsr_sync_take(&s.p, sizeof s.p); int quiet = stat_blocks_tx == t0;
     s.p.seq = 2; s.p._pad[0] = 0; pfsr_sync_take(&s.p, sizeof s.p);
     check("boot list: a SYNC that says so gets no stream, an older node's gets the table", quiet && stat_blocks_tx - t0 == 39);
+    /* a liar in 3's name: "I read lists" with the number 3's next SYNC will have (audit-344) */
+    s.p.seq = 3; s.p._pad[0] = 1; t0 = stat_blocks_tx; pfsr_sync_take(&s.p, sizeof s.p); quiet = stat_blocks_tx == t0;
+    s.p._pad[0] = 0; pfsr_sync_take(&s.p, sizeof s.p);
+    check("boot list: a SYNC that says so does not use up its number, the plain one of that number gets the table", quiet && stat_blocks_tx - t0 == 39);
+    t0 = stat_blocks_tx; pfsr_sync_take(&s.p, sizeof s.p);
+    check("boot list: the same plain SYNC again gets nothing", stat_blocks_tx == t0);
 
     /* the starting node */
     again(); hold(1001);
@@ -356,6 +363,7 @@ static void run(void)
     ticks(3); mkid(id, 1015);
     check("boot list: the next page is asked after the last id", bl.state == 1 && asks == 2 && !memcmp(ask_after, id, 32));
     check("boot list: each page has its own number", ask_nonce == bl.nonce && ask_nonce != page1);
+    check("boot list: a question's number is drawn at random, not counted", ask_nonce == drawn);
     ticks(12); check("boot list: a question not answered is asked again", asks == 3 && !memcmp(ask_after, id, 32));
     give(2, id, 0, 0, 1, 1); ticks(1);
     check("boot list: the list is read to its end", bl.state == 0 && bl_row[2] == 0xFF && bl.got == 15 && bl.lost == 0);
@@ -415,6 +423,8 @@ static void run(void)
     again(); until(1, 2, 20); give(2, zero, 0, 0, 1, 1); ticks(1); int early = sync_plain;
     until(1, 3, 40); give(3, zero, 0, 0, 1, 1); ticks(20);
     check("boot list: every list empty: the plain SYNC", !early && sync_plain && sync_heard == 0);
+    sync_heard = 2; ticks(200);
+    check("boot list: once in a life, the lists still empty 10 s later", sync_plain && sync_heard == 2 && !bl_over);
     again(); until(1, 2, 20); hold(1000); give(2, zero, 1000, 1, 1, 1); ticks(2);
     until(1, 3, 40); give(3, zero, 1000, 1, 1, 1); ticks(40);
     check("boot list: everything told is here: no plain SYNC", bl_row[2] == 0xFF && bl_row[3] == 0xFF && !sync_plain);

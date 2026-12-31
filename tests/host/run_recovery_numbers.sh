@@ -4,7 +4,7 @@
 # records in numbers (recovery_numbers.py; the scenes and the lines V1..V4 are fixed in
 # docs/architecture/30-module/research/ark-keys-recovery.md section 2, before measuring).
 # Five nodes on one machine ([live]), the plain build of boot/linux_x86_64.
-# Usage: tests/host/run_recovery_numbers.sh [alone | fill | gone | liar]
+# Usage: tests/host/run_recovery_numbers.sh [alone | fill | gone | liar | thief]
 #   alone: the negative, five nodes whose relay is not there: V1 V2 V3 V4 red
 #   fill: only whether a new, empty node gets every older block, in the scenes l1 (it sees
 #         nobody at first) and r1 (a dead node's number): recovery_numbers.py. Not in CI yet
@@ -20,6 +20,9 @@
 #         the same kernel saying nothing, side by side. [recovery-liar] ALL PASS (0) / RED (1);
 #         RECOVERY_LIAR_EXPECT_RED=1: only the lied-to one red = NC RED as expected (0) /
 #         NC FAIL (1). ~3 min and a build.
+#   thief: `liar` with another lie (LIAR_LIST=3, audit-344): it takes every place for questions
+#         and sends the empty node's next SYNC number first. 6 records: the empty node is left
+#         with the 64-slot tables. Lines as in `liar`; the negative is -DPFSR_NC_LIST_USES_NUMBER.
 #   RECOVERY_RECORDS=<n>: records written in every scene (6; gone, liar: 25)
 #   RECOVERY_JOIN_BIN=<p-kernel>: another build for the nodes that join
 # Output: the numbers, one PASS / FAIL line for each line, and
@@ -48,7 +51,8 @@ if [ "${1:-}" = fill ]; then
     if [ -z "$reds" ]; then echo "[recovery-fill] ALL PASS"; exit 0; fi
     echo "[recovery-fill] RED ($reds)"; exit 1
 fi
-if [ "${1:-}" = liar ]; then
+if [ "${1:-}" = liar ] || [ "${1:-}" = thief ]; then
+    lies=1; [ "$1" = thief ] && { lies=3; export RECOVERY_RECORDS="${RECOVERY_RECORDS:-6}"; }
     o=$(mktemp -d); trap 'rm -rf "$o"' EXIT
     mkdir "$o/x"
     tar -C "$ROOT" --exclude=./.git --exclude=./docs --exclude=./android --exclude=./samples -cf - . | tar -C "$o/x" -xf -
@@ -58,7 +62,7 @@ if [ "${1:-}" = liar ]; then
     export RECOVERY_LIAR_BIN="$o/x/boot/linux_x86_64/p-kernel"
     P=${RECOVERY_PORT:-7805}
     one() { local t=$1; shift; env -u RECOVERY_GONE_EXPECT_RED "$@" ${RECOVERY_KEEP:+RECOVERY_KEEP="$RECOVERY_KEEP-$t"} "$0" gone > "$o/$t" 2>&1; }
-    one lie RECOVERY_PORT="$P" LIAR_LIST=1 & a=$!
+    one lie RECOVERY_PORT="$P" LIAR_LIST=$lies & a=$!
     one still -u LIAR_LIST RECOVERY_PORT=$((P + 1)) & b=$!
     wait "$a"; lie=$?; wait "$b"; still=$?
     sed 's/^/lie: /' "$o/lie"; sed 's/^/still: /' "$o/still"
