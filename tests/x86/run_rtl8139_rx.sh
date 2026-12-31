@@ -17,13 +17,15 @@ make -C "$B" clean >/dev/null 2>&1
 # shellcheck disable=SC2086
 make -C "$B" $T > "$LOG" 2>&1 || { tail -20 "$LOG"; echo "[rtl-rx $ARCH] FAIL (build)"; exit 1; }
 rx() { timeout 150 python3 "$ROOT/tests/x86/rtl8139_rx.py" "$ARCH" "$IMG" "$B/kernel.elf" "${PORT:-30500}"; }
+# The log of an arm that did as it should is dropped, but not its late answers.
+count() { grep 'answers later than' "$LOG" | sed "s/^/  $1: /"; }
 rx || exit 1
 # The falsifier: a frame sent right behind one longer than the ring is lost
 # with it, so R6 without its wait must be the one red item.
 RTL_RX_NC=nowait rx > "$LOG" 2>&1
-if [ "$(grep -c FAIL "$LOG")" = 1 ] && grep -q 'FAIL R6' "$LOG"; then echo "[rtl-rx $ARCH] nowait: RED as expected"
+if [ "$(grep -c FAIL "$LOG")" = 1 ] && grep -q 'FAIL R6' "$LOG"; then echo "[rtl-rx $ARCH] nowait: RED as expected"; count nowait
 else cat "$LOG"; echo "[rtl-rx $ARCH] FAIL nowait: not red at R6 alone"; exit 1; fi
 # A late answer is not a lost one, but it must show: count, state, seconds.
 RTL_RX_NC=slow rx > "$LOG" 2>&1; rc=$?
-if [ $rc = 0 ] && grep -qE 'late: R5 answer after [0-9]+ ms' "$LOG" && grep -q '  ISR: 0x' "$LOG"; then echo "[rtl-rx $ARCH] slow: green, and the late answer is counted"
+if [ $rc = 0 ] && grep -qE 'late: R5 answer after [0-9]+ ms' "$LOG" && grep -q '  ISR: 0x' "$LOG"; then echo "[rtl-rx $ARCH] slow: green, and the late answer is counted"; count slow
 else cat "$LOG"; echo "[rtl-rx $ARCH] FAIL slow: rc=$rc, or the late answer did not show"; exit 1; fi

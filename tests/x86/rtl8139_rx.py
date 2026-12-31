@@ -41,8 +41,9 @@ def csum(b):
 
 # The checks ask whether reception goes on, not how fast. On the CI machine an
 # answer on x86 once did not come within 1 s (2027-01-01, R5 4/5; lost or late,
-# and why, is not known). So an answer has 5 s, and each one above 200 ms is counted, printed
-# with the state of the receiver at that moment, and never hidden.
+# and why, is not known). So an answer has 5 s, and each one above 200 ms is counted and
+# printed with the state of the receiver at that moment. run_rtl8139_rx.sh shows all of it
+# for the plain run, and of the nowait and slow runs only the count and the times.
 LATE, DEADLINE = 0.2, 5.0
 late, spent, what = [], {}, 'R0'
 
@@ -153,13 +154,21 @@ def state():
     print('[rtl-rx %s]   uart: %r' % (arch, open(tmp + '/uart.log', 'rb').read()[-300:]), flush=True)
 
 
+IMR = 0
+
+
 def hold(t=0.2):
     """Keep the driver from reading for t seconds; the chip still receives (x86) or
-    gets the frames right after (aarch64, whose monitor can not write a port)."""
+    gets the frames right after (aarch64, whose monitor can not write a port).
+    IMR is read once, before the first hold. A slow guest can answer from a read
+    it had begun while IMR is still 0; read again then, the 0 would be put back
+    for good, and a correct driver would never hear of a frame again."""
+    global IMR
     if arch == 'x86':
         io = int(re.search(rb': 0x(\w+)', monitor(b'xp /1hx 0x%x' % symbol('rtl_io')[0]))[1], 16)
-        imr = int(re.search(rb'= 0x(\w+)', monitor(b'i /h 0x%x' % (io + 0x3c)))[1], 16)
-        off, on = b'o /h 0x%x 0' % (io + 0x3c), b'o /h 0x%x 0x%x' % (io + 0x3c, imr)
+        IMR = IMR or int(re.search(rb'= 0x(\w+)', monitor(b'i /h 0x%x' % (io + 0x3c)))[1], 16)
+        assert IMR, 'the driver has no interrupt enabled'
+        off, on = b'o /h 0x%x 0' % (io + 0x3c), b'o /h 0x%x 0x%x' % (io + 0x3c, IMR)
     else:
         off, on = b'stop', b'cont'
     monitor(off)
