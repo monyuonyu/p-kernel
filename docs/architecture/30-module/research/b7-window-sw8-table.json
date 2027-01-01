@@ -1,0 +1,215 @@
+{
+ "arms": {
+  "S0": {
+   "C1_this_seed": false,
+   "C2": false,
+   "C3": false,
+   "M1": 22.77777777777778,
+   "M1_swap": 26.38888888888889,
+   "M2": -3.6111111111111107,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     119,
+     1,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 109,
+     "empty": 1,
+     "utf8": 10
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     119,
+     1,
+     0,
+     0
+    ],
+    "median": 0.0,
+    "why": {
+     "cut": 110,
+     "utf8": 10
+    }
+   },
+   "arm": "S0",
+   "blob": null,
+   "blob_sha256": null,
+   "learned": false,
+   "m1_s": 61.5,
+   "m3_s1": 1.6,
+   "m3_s2": 1.6,
+   "tier": "S"
+  },
+  "S1": {
+   "C1_this_seed": false,
+   "C2": true,
+   "C3": false,
+   "M1": 26.944444444444443,
+   "M1_swap": 27.5,
+   "M2": -0.5555555555555571,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     3,
+     8,
+     109,
+     0
+    ],
+    "median": 2.0,
+    "why": {
+     "copy-earlier": 1,
+     "cut": 5,
+     "generic": 5,
+     "tag": 107,
+     "utf8": 2
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     5,
+     4,
+     111,
+     0
+    ],
+    "median": 2.0,
+    "why": {
+     "cut": 8,
+     "tag": 105,
+     "utf8": 7
+    }
+   },
+   "arm": "S1",
+   "blob": "/build/b7w/sw8/S1.bin",
+   "blob_sha256": "946525de1e2e59c8cf09ee3481e1135b495731321cd3f25a501b4b667ea37e84",
+   "learned": false,
+   "m1_s": 61.4,
+   "m3_s1": 8.3,
+   "m3_s2": 7.8,
+   "tier": "S"
+  },
+  "SN1": {
+   "C1_this_seed": false,
+   "C2": true,
+   "C3": false,
+   "M1": 27.22222222222222,
+   "M1_swap": 26.11111111111111,
+   "M2": 1.1111111111111107,
+   "M3_seed1": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     11,
+     14,
+     95,
+     0
+    ],
+    "median": 2.0,
+    "why": {
+     "cut": 6,
+     "generic": 18,
+     "other": 1,
+     "repeat": 1,
+     "tag": 92,
+     "utf8": 2
+    }
+   },
+   "M3_seed2": {
+    "full_pct": 0.0,
+    "kept_hist": [
+     15,
+     3,
+     102,
+     0
+    ],
+    "median": 2.0,
+    "why": {
+     "copy": 3,
+     "cut": 8,
+     "generic": 13,
+     "tag": 95,
+     "utf8": 1
+    }
+   },
+   "arm": "SN1",
+   "blob": "/build/b7w/sw8/SN1.bin",
+   "blob_sha256": "70a8aae4339cc420fe2751af650163bf7e3cbccc16e4dcf42a1719196fdfe94e",
+   "learned": false,
+   "m1_s": 56.8,
+   "m3_s1": 7.3,
+   "m3_s2": 7.3,
+   "tier": "S"
+  }
+ },
+ "bundle_sha256": "c6eaa178c0694e0ccfe3d3fbb0e9a6eb3088b61b1321d8432320d7917630e206",
+ "counts": {
+  "in": 2412,
+  "learn": 2396,
+  "select_kept": 2406,
+  "select_why": {
+   "q3": 6
+  },
+  "separated": 10
+ },
+ "gate": "OK",
+ "manifest": {
+  "bytes": 333385,
+  "convs": "/build/b7l1/gen/convs.jsonl",
+  "n": 2412,
+  "need": 300000,
+  "prompt_sha256": "dbec8c9fff453e1905c89b6ac47c20e03b6a3718f8afa82d30b6d7ff64a29c86",
+  "seed": 1,
+  "sha256": "9a2e566f8a2fb6a3ca3be9d7a2b47ce40f35d5c36cd4bf14bfa15180c8806931",
+  "tags_sha256": "0320a75cb7ec9e7fb3859e71c241f1f2349e612352ef557dace80bdc7e616e9b"
+ },
+ "n1_sha256": "66c5954767c33b9b69d25b92833500a500e16466f9a6a9685de16806f4690247",
+ "rounds": 8,
+ "seconds": 1465.5,
+ "seqlen": 256,
+ "text_sha256": "0b834230c22a232ec75c8a75878a4c98217f5a847b97b4e0aad05b9cb10f165d",
+ "train": [
+  {
+   "arm": "S1",
+   "blob": "/build/b7w/sw8/S1.bin",
+   "blob_sha256": "946525de1e2e59c8cf09ee3481e1135b495731321cd3f25a501b4b667ea37e84",
+   "held_after": 0.842259,
+   "held_before": 5.517628,
+   "rounds": 8,
+   "seed": 47806,
+   "seqlen": 256,
+   "tier": "S",
+   "train_s": 1323.9,
+   "windows": 7752
+  },
+  {
+   "arm": "SN1",
+   "blob": "/build/b7w/sw8/SN1.bin",
+   "blob_sha256": "70a8aae4339cc420fe2751af650163bf7e3cbccc16e4dcf42a1719196fdfe94e",
+   "held_after": 0.778388,
+   "held_before": 5.518657,
+   "rounds": 8,
+   "seed": 47806,
+   "seqlen": 256,
+   "tier": "S",
+   "train_s": 1315.1,
+   "windows": 7752
+  }
+ ],
+ "verdict": [
+  {
+   "C1": false,
+   "C2": true,
+   "C3": false,
+   "N1_M2_under8": true,
+   "N1_full53": false,
+   "birth2": null,
+   "full53": false,
+   "learned": false,
+   "tier": "S"
+  }
+ ]
+}
