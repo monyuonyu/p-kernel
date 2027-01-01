@@ -7,6 +7,8 @@
 #                 "I took your proof, one offer stopped"
 #   LIAR_ACK=1    every 100 ms, to node 0 in the name of nodes 1 2 3: "I keep your signpost, version
 #                 4294967295" (audit-337)
+#   LIAR_KEEPS=1  a custodian that answers the owner's `back` "taken", with a true proof, and stops
+#                 no offer (2027-01-01)
 #   LIAR_PUB=<64 hex>   it seals its own records to that ark key (someone else's public one)
 #   LIAR_POST=plant|junk  the signpost it gives back: sealed to the asker's public key, the
 #                 time far ahead, nine records in it, naming its own index | an index that is nowhere
@@ -27,6 +29,8 @@ ed("pmesh.c",
    ("    data_pkt.src_node = pk_node_v1(drpc_my_node);", "    data_pkt.src_node = liar_src != 0xFFu ? (UB)liar_src : pk_node_v1(drpc_my_node);"),
    ("static void local_dispatch(", "volatile UW liar_src = 0xFFu;\nstatic void local_dispatch("))
 ed("ark_cust.c",
+   ("            if (had[i] == src && arkl_check(", """            { extern char *getenv(const char *); if (getenv("LIAR_KEEPS")) continue; }
+            if (had[i] == src && arkl_check("""),
    ("static void cust_task(INT stacd, void *exinf)\n", """extern char *getenv(const char *);
 extern volatile UW liar_src;
 static void liar_ack(void)
