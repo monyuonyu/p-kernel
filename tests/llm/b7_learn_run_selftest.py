@@ -15,9 +15,16 @@ and the real teacher's text are never read, and nothing is scored on them.
      blob, the blob is not the birth's and its held loss went down
   R6 the whole run on S with the made-up texts (need lowered for the test
      only): gate OK, S0 S1 SN1 measured, a verdict row, S1 and SN1 differ
+  R7 the window and the passes (research/b7-window.md §4): the defaults are
+     pinned (1 pass, lr 0.001, seqlen 32, BIRTH 0x0BABE, BIRTH2 another);
+     the CLI takes --seqlen 2..256 and --rounds 1..64 and nothing else; the
+     default table says 32 / 1; a run at 256 gives the blob b7_train gives
+     on that text at 256 directly (not the 32 one), 2 passes another blob
+     with twice the windows, and the table and the train rows say so
 
   modes: nc-gate (R3 red), nc-sha (R2 red), nc-need (R1 R2 red), nc-n1 and
-  nc-birth2 (R4 red), nc-nostep (b7_train without the Adam step: R5 R6 red)
+  nc-birth2 (R4 red), nc-nostep (b7_train without the Adam step: R5 R6 R7 red),
+  nc-seqlen (the run drops --seqlen and --rounds: R7 red)
 """
 import copy
 import json
@@ -30,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 NC_REDS = {"nc-gate": ["R3"], "nc-sha": ["R2"], "nc-need": ["R1", "R2"], "nc-n1": ["R4"],
-           "nc-birth2": ["R4"], "nc-nostep": ["R5", "R6"]}
+           "nc-birth2": ["R4"], "nc-nostep": ["R5", "R6", "R7"], "nc-seqlen": ["R7"]}
 
 WORDS = ["みかん", "かさ", "ほん", "いす", "つくえ", "まど", "くつ", "ぼうし", "かばん", "はさみ",
          "えんぴつ", "ちゃわん", "おなべ", "やかん", "まくら", "ふとん", "せっけん", "たおる",
@@ -217,6 +224,52 @@ def main(argv):
             and os.path.exists(os.path.join(w6, "table.md")),
             "rc %s gate %s arms %s verdict rows %d, S1 and SN1 differ %s" % (
                 rc6, t6["gate"], names, len(t6.get("verdict", [])), sh.get("S1") != sh.get("SN1")))
+
+        # R7: the window and the passes (research/b7-window.md §4)
+        pins = (R.ROUNDS, R.LR, R.SEQLEN, R.BIRTH) == (1, "0.001", 32, 0x0BABE) and R.BIRTH2 != R.BIRTH
+        pa = getattr(R, "parse_run_args", None)
+        if pa is None:
+            parse_ok = False
+        else:
+            parse_ok = (pa([]) == {"tiers": ("S", "M"), "jobs": 2, "seqlen": 32, "rounds": 1}
+                        and pa(["--seqlen", "256", "--rounds", "8", "--tiers", "S"]) ==
+                        {"tiers": ("S",), "jobs": 2, "seqlen": 256, "rounds": 8}
+                        and all(pa(bad) is None for bad in (["--seqlen", "257"], ["--seqlen", "1"],
+                                                            ["--rounds", "0"], ["--rounds", "65"],
+                                                            ["--seqlen"], ["--what", "1"])))
+        t6_32 = t6.get("seqlen") == 32 and t6.get("rounds") == 1
+        fakem = []
+
+        def fake_measure(spec):
+            fakem.append(spec)
+            return arm(spec.split(":")[0], 20.0, 0.0, 0.0, 0.0, med=0)
+        got = {}
+        for sl, rr in ((256, 1), (256, 2)):
+            w7 = os.path.join(g6, "w7-%d-%d" % (sl, rr))
+            try:
+                rc7 = R.run(man6, w7, bundle=bundle, need=10, tiers=("S",), train_exe=exe,
+                            measure=fake_measure, seqlen=sl, rounds=rr)
+                with open(os.path.join(w7, "table.json")) as f:
+                    t7 = json.load(f)
+            except TypeError as e:          # the script does not take them
+                rc7, t7 = "raised %s" % e, {}
+            tr7 = {r["arm"]: r for r in t7.get("train", [])}
+            got[(sl, rr)] = (rc7, t7.get("seqlen"), t7.get("rounds"), tr7.get("S1", {}))
+        direct = os.path.join(d, "direct256.bin")
+        dr = subprocess.run([exe, "S", str(R.BIRTH), os.path.join(g6, "w", "learn.txt"), "1", "0.001", "256", direct],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        a1, a2 = got[(256, 1)], got[(256, 2)]
+        s32 = sh.get("S1")
+        win = [a1[3].get("windows"), a2[3].get("windows")]
+        ok7 = (a1[0] == 0 and a1[1:3] == (256, 1) and a2[0] == 0 and a2[1:3] == (256, 2)
+               and dr.returncode == 0 and a1[3].get("blob_sha256") == R.sha_file(direct)
+               and a1[3].get("blob_sha256") != s32 and a2[3].get("blob_sha256") not in (None, s32, a1[3].get("blob_sha256"))
+               and win[0] is not None and win[1] == 2 * win[0]
+               and a1[3].get("seqlen") == 256 and a2[3].get("rounds") == 2)
+        say("R7", pins and parse_ok and t6_32 and ok7,
+            "pins %s; parse %s; default table 32/1 %s; 256x1 rc %s = direct %s, 256x2 rc %s, windows %s" % (
+                pins, parse_ok, t6_32, a1[0], a1[3].get("blob_sha256") == R.sha_file(direct) if dr.returncode == 0 else dr.returncode,
+                a2[0], win))
 
     reds = sorted(k for k, v in res.items() if not v)
     if not mode:
